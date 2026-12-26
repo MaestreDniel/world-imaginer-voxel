@@ -1,0 +1,3015 @@
+{
+  "id": "sp7e.water.examples",
+  "seed": "42",
+  "head": "04c34eb6dca31903f46c0ba6b594ee03d47d8aff",
+  "source": "SP7e Task 72 (spec §20): scratch scans at 04c34eb6dca31903f46c0ba6b594ee03d47d8aff (GENERATOR_VERSION 11), never committed, over regions generated and decorated in Node, each candidate then played in the real sim there; the places of links 5b and 6 are Task 7's (places.md). Each was opened in headless Chrome with software rendering before it went in. The rows from lavaEndless on are Task 53's, found the same way at 3b67d5e49d0aac405eb56bff7d22cd505d6a22b2 (the same GENERATOR_VERSION): lavaSmall's and lavaBucket's places are Task 7's (links 8 and 9). seen: the generated world at each action's voxel (block state, fluid byte), a tool's at its first corner.",
+  "scans": {
+    "seaCut": {
+      "rule": "default, chunks x -68 … -45, z -76 … -53: the boxes 6 × 6 × 6 all of water whose top is at y 62 or lower and whose bottom is on the bed or one block above it, with a solid block to mark at each of two opposite corners, at most 1 block past the box at the lower corner and 2 at the higher, both seen through the water from an eye 8 to 24 blocks away in open air. beyondTheBox: how far the two marks lie past the box, in blocks. dryAt1s: cells still dry 20 ticks after the cut in the sim in Node; all 216 are water again at tick 25 in every one. Chosen: the one nearest the surface among those with beyondTheBox 3 and 12 cells dry at 1 s or more. Task 7's open sea (-800, 63, -1112) is 23 to 41 deep and has no block to mark within reach",
+      "candidates": [
+        {
+          "box": [
+            -912,
+            40,
+            -999
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -907,
+              39,
+              -999
+            ],
+            [
+              -912,
+              45,
+              -993
+            ]
+          ],
+          "beyondTheBox": 2,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -911,
+            40,
+            -999
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -906,
+              39,
+              -999
+            ],
+            [
+              -911,
+              45,
+              -993
+            ]
+          ],
+          "beyondTheBox": 2,
+          "dryAt1s": 10
+        },
+        {
+          "box": [
+            -910,
+            40,
+            -999
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -905,
+              39,
+              -999
+            ],
+            [
+              -910,
+              45,
+              -993
+            ]
+          ],
+          "beyondTheBox": 2,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -910,
+            56,
+            -912
+          ],
+          "bed": 56,
+          "marks": [
+            [
+              -910,
+              55,
+              -906
+            ],
+            [
+              -904,
+              61,
+              -912
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -910,
+            56,
+            -911
+          ],
+          "bed": 56,
+          "marks": [
+            [
+              -910,
+              55,
+              -906
+            ],
+            [
+              -904,
+              61,
+              -912
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 15
+        },
+        {
+          "box": [
+            -910,
+            57,
+            -911
+          ],
+          "bed": 56,
+          "marks": [
+            [
+              -910,
+              57,
+              -905
+            ],
+            [
+              -905,
+              62,
+              -913
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 12
+        },
+        {
+          "box": [
+            -911,
+            55,
+            -913
+          ],
+          "bed": 55,
+          "marks": [
+            [
+              -911,
+              54,
+              -907
+            ],
+            [
+              -906,
+              60,
+              -914
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -911,
+            55,
+            -912
+          ],
+          "bed": 55,
+          "marks": [
+            [
+              -911,
+              54,
+              -907
+            ],
+            [
+              -906,
+              60,
+              -914
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 12
+        },
+        {
+          "box": [
+            -911,
+            56,
+            -912
+          ],
+          "bed": 55,
+          "marks": [
+            [
+              -911,
+              56,
+              -906
+            ],
+            [
+              -906,
+              61,
+              -914
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 8
+        },
+        {
+          "box": [
+            -914,
+            54,
+            -915
+          ],
+          "bed": 54,
+          "marks": [
+            [
+              -914,
+              53,
+              -910
+            ],
+            [
+              -909,
+              59,
+              -917
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 13
+        },
+        {
+          "box": [
+            -913,
+            54,
+            -915
+          ],
+          "bed": 54,
+          "marks": [
+            [
+              -913,
+              53,
+              -909
+            ],
+            [
+              -907,
+              59,
+              -915
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 10
+        },
+        {
+          "box": [
+            -913,
+            54,
+            -914
+          ],
+          "bed": 54,
+          "marks": [
+            [
+              -913,
+              53,
+              -909
+            ],
+            [
+              -907,
+              59,
+              -915
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 8
+        },
+        {
+          "box": [
+            -912,
+            54,
+            -914
+          ],
+          "bed": 54,
+          "marks": [
+            [
+              -912,
+              53,
+              -908
+            ],
+            [
+              -907,
+              59,
+              -915
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -912,
+            54,
+            -913
+          ],
+          "bed": 54,
+          "marks": [
+            [
+              -912,
+              53,
+              -908
+            ],
+            [
+              -907,
+              59,
+              -915
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 15
+        },
+        {
+          "box": [
+            -901,
+            43,
+            -999
+          ],
+          "bed": 43,
+          "marks": [
+            [
+              -896,
+              42,
+              -999
+            ],
+            [
+              -901,
+              48,
+              -992
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 10
+        },
+        {
+          "box": [
+            -900,
+            43,
+            -999
+          ],
+          "bed": 43,
+          "marks": [
+            [
+              -895,
+              42,
+              -999
+            ],
+            [
+              -900,
+              48,
+              -992
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 11
+        },
+        {
+          "box": [
+            -899,
+            43,
+            -999
+          ],
+          "bed": 43,
+          "marks": [
+            [
+              -894,
+              42,
+              -999
+            ],
+            [
+              -899,
+              48,
+              -992
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 12
+        },
+        {
+          "box": [
+            -909,
+            40,
+            -999
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -904,
+              39,
+              -999
+            ],
+            [
+              -909,
+              45,
+              -992
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -907,
+            40,
+            -999
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -907,
+              39,
+              -999
+            ],
+            [
+              -902,
+              45,
+              -992
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 8
+        },
+        {
+          "box": [
+            -908,
+            40,
+            -998
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -903,
+              39,
+              -998
+            ],
+            [
+              -908,
+              45,
+              -991
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 4
+        },
+        {
+          "box": [
+            -907,
+            40,
+            -998
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -907,
+              39,
+              -999
+            ],
+            [
+              -902,
+              45,
+              -992
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 8
+        },
+        {
+          "box": [
+            -907,
+            40,
+            -998
+          ],
+          "bed": 40,
+          "marks": [
+            [
+              -902,
+              39,
+              -998
+            ],
+            [
+              -907,
+              45,
+              -991
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 8
+        },
+        {
+          "box": [
+            -740,
+            39,
+            -1081
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -740,
+              38,
+              -1075
+            ],
+            [
+              -735,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -740,
+            39,
+            -1081
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -735,
+              38,
+              -1075
+            ],
+            [
+              -740,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -739,
+            39,
+            -1081
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -739,
+              38,
+              -1075
+            ],
+            [
+              -734,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -739,
+            39,
+            -1081
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -734,
+              38,
+              -1075
+            ],
+            [
+              -739,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -738,
+            39,
+            -1081
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -738,
+              38,
+              -1075
+            ],
+            [
+              -733,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -738,
+            39,
+            -1081
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -733,
+              38,
+              -1075
+            ],
+            [
+              -738,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -740,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -740,
+              38,
+              -1075
+            ],
+            [
+              -735,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -740,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -735,
+              38,
+              -1075
+            ],
+            [
+              -740,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -739,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -739,
+              38,
+              -1075
+            ],
+            [
+              -734,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 4
+        },
+        {
+          "box": [
+            -739,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -734,
+              38,
+              -1075
+            ],
+            [
+              -739,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 4
+        },
+        {
+          "box": [
+            -738,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -738,
+              38,
+              -1075
+            ],
+            [
+              -733,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 4
+        },
+        {
+          "box": [
+            -738,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -733,
+              38,
+              -1075
+            ],
+            [
+              -738,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 4
+        },
+        {
+          "box": [
+            -737,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -737,
+              38,
+              -1075
+            ],
+            [
+              -732,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 4
+        },
+        {
+          "box": [
+            -737,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -732,
+              38,
+              -1075
+            ],
+            [
+              -737,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 4
+        },
+        {
+          "box": [
+            -736,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -736,
+              38,
+              -1074
+            ],
+            [
+              -731,
+              44,
+              -1081
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 8
+        },
+        {
+          "box": [
+            -736,
+            39,
+            -1080
+          ],
+          "bed": 39,
+          "marks": [
+            [
+              -731,
+              38,
+              -1075
+            ],
+            [
+              -736,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 8
+        },
+        {
+          "box": [
+            -737,
+            39,
+            -1081
+          ],
+          "bed": 38,
+          "marks": [
+            [
+              -737,
+              38,
+              -1075
+            ],
+            [
+              -732,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        },
+        {
+          "box": [
+            -737,
+            39,
+            -1081
+          ],
+          "bed": 38,
+          "marks": [
+            [
+              -732,
+              38,
+              -1075
+            ],
+            [
+              -737,
+              44,
+              -1082
+            ]
+          ],
+          "beyondTheBox": 3,
+          "dryAt1s": 7
+        }
+      ]
+    },
+    "seaRoom": {
+      "rule": "the same water as seaCut: the first 7 × 5 × 7 box, west to east, whose bottom layer lies in the bed and whose other four layers, and the one above them, are all water",
+      "candidates": [
+        {
+          "box": [
+            -914,
+            55,
+            -914
+          ],
+          "bottomLayer": "partly rock",
+          "waterAbove": 4
+        }
+      ]
+    },
+    "torchCorridor": {
+      "rule": "cave_heavy, the permanent flowing water voxels (no source) with 8 solid voxels in a row on one side, the floor under them, the roof over them and both walls beside the 2nd to the 8th solid too, and the end wall. Each was then dug and lit as the action does, and its 1st voxel broken, in the sim in Node: reachesTheSeventh, the water runs in and no torch is left 10 s later. Water that falls onto water does not spread sideways, so most let nothing in. Within 24 blocks of SP7F_POSES.wallFront5 none does. Chosen: the nearest to that pose that does. Listed: those within 24.5 blocks, and every one that does",
+      "candidates": [
+        {
+          "voxel": [
+            -116,
+            66,
+            -4
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 23.2,
+          "reachesTheSeventh": false
+        },
+        {
+          "voxel": [
+            -116,
+            67,
+            -4
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 23.4,
+          "reachesTheSeventh": false
+        },
+        {
+          "voxel": [
+            -115,
+            65,
+            -4
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 23.7,
+          "reachesTheSeventh": false
+        },
+        {
+          "voxel": [
+            -115,
+            66,
+            -4
+          ],
+          "side": "N",
+          "level": 1,
+          "distance": 23.8,
+          "reachesTheSeventh": false
+        },
+        {
+          "voxel": [
+            -116,
+            64,
+            -3
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 24,
+          "reachesTheSeventh": false
+        },
+        {
+          "voxel": [
+            -114,
+            64,
+            -4
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 24.3,
+          "reachesTheSeventh": false
+        },
+        {
+          "voxel": [
+            -114,
+            65,
+            -4
+          ],
+          "side": "N",
+          "level": 1,
+          "distance": 24.3,
+          "reachesTheSeventh": false
+        },
+        {
+          "voxel": [
+            -132,
+            96,
+            -2
+          ],
+          "side": "W",
+          "level": "falling",
+          "distance": 38.7,
+          "reachesTheSeventh": true
+        },
+        {
+          "voxel": [
+            -118,
+            39,
+            8
+          ],
+          "side": "W",
+          "level": "falling",
+          "distance": 41.6,
+          "reachesTheSeventh": true
+        },
+        {
+          "voxel": [
+            -118,
+            39,
+            8
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 41.6,
+          "reachesTheSeventh": true
+        },
+        {
+          "voxel": [
+            -117,
+            37,
+            9
+          ],
+          "side": "W",
+          "level": "falling",
+          "distance": 43.8,
+          "reachesTheSeventh": true
+        },
+        {
+          "voxel": [
+            -117,
+            37,
+            9
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 43.8,
+          "reachesTheSeventh": true
+        },
+        {
+          "voxel": [
+            -116,
+            34,
+            10
+          ],
+          "side": "W",
+          "level": "falling",
+          "distance": 46.7,
+          "reachesTheSeventh": true
+        },
+        {
+          "voxel": [
+            -116,
+            34,
+            10
+          ],
+          "side": "N",
+          "level": "falling",
+          "distance": 46.7,
+          "reachesTheSeventh": true
+        }
+      ]
+    },
+    "bucketShore": {
+      "rule": "default, the chunks round the big rim (-1408, 33, 1526): its own lake (1,924 voxels) fills its cave to the roof, with no surface open to air, so it has no shore. The lake of 3,140 voxels with its surface at y 20 is the nearest over 1,000 voxels that has one. Its banks: open voxels over a solid block at the height above the surface, at most 4 blocks from it, by their distance to the rim. take: what the empty bucket answers at the poured voxel at 3 s (changed: the water had run off by then); smallWaterAt45s: small water within 8 blocks, in the sim in Node. Chosen: the nearest",
+      "candidates": [
+        {
+          "bank": [
+            -1409,
+            21,
+            1465
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1410,
+            21,
+            1465
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1406,
+            21,
+            1465
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1406,
+            21,
+            1464
+          ],
+          "take": "changed",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1407,
+            21,
+            1463
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1406,
+            21,
+            1463
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1405,
+            21,
+            1463
+          ],
+          "take": "changed",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1412,
+            21,
+            1463
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1413,
+            21,
+            1460
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1414,
+            21,
+            1458
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1414,
+            21,
+            1457
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1402,
+            21,
+            1456
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1401,
+            21,
+            1456
+          ],
+          "take": "changed",
+          "smallWaterAt45s": 0
+        },
+        {
+          "bank": [
+            -1400,
+            21,
+            1456
+          ],
+          "take": "changed",
+          "smallWaterAt45s": 1
+        },
+        {
+          "bank": [
+            -1415,
+            21,
+            1455
+          ],
+          "take": "ok",
+          "smallWaterAt45s": 0
+        }
+      ]
+    },
+    "bucketFill": {
+      "rule": "Task 7's shore (link 5b): sand at y 64, level over x -948 … -942 at z -934, the sea at x -950. The land voxel is the further of the two that ruling R11 allows from the water's edge that is seen from the eye",
+      "candidates": [
+        {
+          "land": [
+            -943,
+            65,
+            -934
+          ]
+        },
+        {
+          "land": [
+            -942,
+            65,
+            -934
+          ]
+        }
+      ]
+    },
+    "currentStream": {
+      "rule": "the sheet of flowing water at the foot of springFall's fall, at y 64 over a pool: feet at every block corner of it, walked for 60 ticks with no key in Node. Chosen: beside the fall's column, 2.3 blocks along the ground in 3 s",
+      "candidates": [
+        {
+          "feet": [
+            -654,
+            64,
+            -113
+          ],
+          "along": 2.32
+        },
+        {
+          "feet": [
+            -653,
+            64,
+            -112
+          ],
+          "along": 2.09
+        },
+        {
+          "feet": [
+            -654,
+            64,
+            -112
+          ],
+          "along": 2.3
+        }
+      ]
+    },
+    "currentRiver": {
+      "rule": "Task 7's river (link 6): of the 5 × 5 columns round (61, 464), 20 are 2 deep and 5 are 3 deep, all standing water, with no flowing water within 12 blocks",
+      "candidates": [
+        {
+          "feet": [
+            61,
+            62,
+            464
+          ],
+          "along": 0
+        }
+      ]
+    },
+    "lavaEndless": {
+      "rule": "Task 7's endless pool (3,811 voxels, link 7), default: the solid voxels with a source of the pool on one side and dry air on the opposite one, that air with 1 to 9 blocks of air under it down to rock. Each was broken at 0 s and a stone put back at 10 s in the sim in Node; lavaAt9s, lavaAt35s, lavaAt40s: the lava outside the bank then. Out of Task 7's own bank (-1253, -33, -13960) the lava falls 13 blocks, and 3 voxels of it are still there at 35 s. Chosen: the longest fall among those with none left at 35 s",
+      "candidates": [
+        {
+          "bank": [
+            -1246,
+            -40,
+            -13974
+          ],
+          "outside": [
+            -1246,
+            -40,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1245,
+            -40,
+            -13974
+          ],
+          "outside": [
+            -1245,
+            -40,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -40,
+            -13967
+          ],
+          "outside": [
+            -1253,
+            -40,
+            -13967
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1247,
+            -39,
+            -13974
+          ],
+          "outside": [
+            -1247,
+            -39,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1246,
+            -39,
+            -13974
+          ],
+          "outside": [
+            -1246,
+            -39,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13967
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13967
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 1,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13966
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13966
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13965
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13965
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13964
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13964
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1248,
+            -38,
+            -13975
+          ],
+          "outside": [
+            -1248,
+            -38,
+            -13976
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 1,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13967
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13967
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 12,
+          "lavaAt40s": 4
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13966
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13966
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13965
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13965
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 1,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13962
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13962
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 2,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13961
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13961
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13960
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13960
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -33,
+            -13966
+          ],
+          "outside": [
+            -1254,
+            -33,
+            -13966
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -33,
+            -13961
+          ],
+          "outside": [
+            -1254,
+            -33,
+            -13961
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -33,
+            -13960
+          ],
+          "outside": [
+            -1254,
+            -33,
+            -13960
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 2
+        },
+        {
+          "bank": [
+            -1233,
+            -31,
+            -13962
+          ],
+          "outside": [
+            -1232,
+            -31,
+            -13962
+          ],
+          "lavaAt9s": 4,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1233,
+            -29,
+            -13962
+          ],
+          "outside": [
+            -1232,
+            -29,
+            -13962
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1233,
+            -28,
+            -13962
+          ],
+          "outside": [
+            -1232,
+            -28,
+            -13962
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -24,
+            -13961
+          ],
+          "outside": [
+            -1252,
+            -24,
+            -13960
+          ],
+          "lavaAt9s": 2,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        }
+      ]
+    },
+    "contacts": {
+      "rule": "the group: default, chunks x 6 … 11, z 0 … 5, the first voxel in the order cz, cx, index in the column that holds generated lava in air with generated water beside or above it (naturalContact's rule, Task 44), then every such voxel joined to it face to face. The stone: in the water on top of a voxel of the group, against rock that is seen from open air within reach; broken at 1 s in the sim in Node, it leaves none of the group. dry: a stone in the dry air beside the water, which wakes no lava",
+      "candidates": [
+        {
+          "voxel": [
+            151,
+            -51,
+            10
+          ],
+          "group": 65,
+          "box": [
+            [
+              149,
+              -51,
+              10
+            ],
+            [
+              157,
+              -51,
+              26
+            ]
+          ],
+          "stone": [
+            156,
+            -50,
+            26
+          ],
+          "dry": [
+            151,
+            -50,
+            9
+          ],
+          "ownGroup": [
+            148,
+            -51,
+            13
+          ]
+        }
+      ]
+    },
+    "lavaFall": {
+      "rule": "default, 49 windows of 20 × 20 chunks (x -1920 … 3199, z -1920 … 2879), 145 lava springs: the ones with generated water at most 18 lava steps from the spring, under its fall or under a side of it, with at most 5 blocks to break on the way. There is none. The six springs at x -640 … -321, z -640 … 319, listed, were closed at 0 s and opened at 2 s in the sim in Node: no stone and no cobblestone. So the water is brought to a spring's fall. lavaCells: its settled lava, lowestY: how deep it goes. Chosen: a short fall onto a floor 2 blocks wide between rock, which keeps the water where it is put",
+      "candidates": [
+        {
+          "spring": [
+            -537,
+            11,
+            -399
+          ],
+          "outlet": [
+            -536,
+            11,
+            -399
+          ],
+          "lavaCells": 25,
+          "lowestY": 3,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -490,
+            27,
+            23
+          ],
+          "outlet": [
+            -490,
+            27,
+            24
+          ],
+          "lavaCells": 86,
+          "lowestY": 10,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -396,
+            -44,
+            -86
+          ],
+          "outlet": [
+            -396,
+            -44,
+            -85
+          ],
+          "lavaCells": 13,
+          "lowestY": -50,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -456,
+            -28,
+            87
+          ],
+          "outlet": [
+            -455,
+            -28,
+            87
+          ],
+          "lavaCells": 63,
+          "lowestY": -50,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -446,
+            -28,
+            94
+          ],
+          "outlet": [
+            -447,
+            -28,
+            94
+          ],
+          "lavaCells": 110,
+          "lowestY": -50,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -370,
+            -19,
+            54
+          ],
+          "outlet": [
+            -370,
+            -19,
+            53
+          ],
+          "lavaCells": 35,
+          "lowestY": -40,
+          "touchesWater": false
+        }
+      ]
+    }
+  },
+  "poses": {
+    "slopePaste": {
+      "x": -632,
+      "y": 99.5,
+      "z": -100,
+      "yaw": 291,
+      "pitch": -14.1,
+      "profile": "amplified",
+      "from": "SP7D_POSES.springFall, turned to the box",
+      "action": [
+        {
+          "at": [
+            -660,
+            91,
+            -112
+          ],
+          "state": 0,
+          "fluid": 16,
+          "afterS": 0,
+          "tool": "paste",
+          "to": [
+            -657,
+            93,
+            -109
+          ]
+        },
+        {
+          "at": [
+            -660,
+            91,
+            -112
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 10,
+          "undo": true
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 9,
+          "kind": "count",
+          "from": [
+            -664,
+            64,
+            -116
+          ],
+          "to": [
+            -654,
+            90,
+            -104
+          ],
+          "of": "smallWater",
+          "min": 1,
+          "max": 3861
+        },
+        {
+          "atS": 20,
+          "kind": "asBefore",
+          "from": [
+            -660,
+            91,
+            -112
+          ],
+          "to": [
+            -657,
+            93,
+            -109
+          ]
+        }
+      ],
+      "sequence": [
+        0,
+        9,
+        20
+      ],
+      "nightVision": false,
+      "shots": [
+        "review-slope-paste-0s.png",
+        "review-slope-paste-9s.png",
+        "review-slope-paste-20s.png"
+      ],
+      "note": "4 × 3 × 4 of water pasted on the ledge at the middle of the view, which has rock under four of its sixteen columns; it runs down the hill beside the spring's own fall and is mostly in the lake after 10 s. The undo then empties the pasted cells and leaves the water that ran off. By hand: copy a box of that size from any sea, paste it here, wait, Ctrl+Z"
+    },
+    "seaCut": {
+      "x": -918,
+      "y": 65.62,
+      "z": -912,
+      "yaw": 110,
+      "pitch": -25.6,
+      "profile": "default",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -910,
+            57,
+            -911
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0,
+          "tool": "cut",
+          "to": [
+            -905,
+            62,
+            -906
+          ]
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 16
+        }
+      ],
+      "readings": [
+        {
+          "atS": 1,
+          "kind": "count",
+          "from": [
+            -910,
+            57,
+            -911
+          ],
+          "to": [
+            -905,
+            62,
+            -906
+          ],
+          "of": "water",
+          "min": 0,
+          "max": 215
+        },
+        {
+          "atS": 60,
+          "kind": "count",
+          "from": [
+            -910,
+            57,
+            -911
+          ],
+          "to": [
+            -905,
+            62,
+            -906
+          ],
+          "of": "water",
+          "min": 216,
+          "max": 216
+        }
+      ],
+      "sequence": [
+        0,
+        1,
+        60
+      ],
+      "nightVision": false,
+      "shots": [
+        "review-sea-cut-0s.png",
+        "review-sea-cut-1s.png",
+        "review-sea-cut-60s.png"
+      ],
+      "note": "an arm of the sea 7 deep. By hand: mark (-910, 57, -905) and (-905, 62, -913), both in view through the water, and cut: that box is 3 blocks longer than the scripted one and takes some rock with it. Full again after a little more than a second. In the open sea nothing can be marked: the selection's ray passes through water and finds no block within its reach"
+    },
+    "seaRoom": {
+      "x": -910,
+      "y": 57.62,
+      "z": -909,
+      "yaw": 345.4,
+      "pitch": -6.8,
+      "profile": "default",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -914,
+            55,
+            -914
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0,
+          "tool": "paste",
+          "to": [
+            -908,
+            59,
+            -908
+          ]
+        },
+        {
+          "at": [
+            -913,
+            56,
+            -913
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0,
+          "tool": "cut",
+          "to": [
+            -909,
+            58,
+            -909
+          ]
+        },
+        {
+          "at": [
+            -912,
+            56,
+            -912
+          ],
+          "state": 32,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -912,
+            56,
+            -912
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 5
+        },
+        {
+          "at": [
+            -911,
+            57,
+            -914
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 15
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 16
+        },
+        {
+          "state": 0,
+          "fluid": 16
+        },
+        {
+          "state": 0,
+          "fluid": 16
+        },
+        {
+          "state": 0,
+          "fluid": 16
+        },
+        {
+          "state": 0,
+          "fluid": 16
+        }
+      ],
+      "readings": [
+        {
+          "atS": 14,
+          "kind": "count",
+          "from": [
+            -913,
+            56,
+            -913
+          ],
+          "to": [
+            -909,
+            58,
+            -909
+          ],
+          "of": "water",
+          "min": 0,
+          "max": 0
+        },
+        {
+          "atS": 30,
+          "kind": "count",
+          "from": [
+            -913,
+            56,
+            -913
+          ],
+          "to": [
+            -909,
+            58,
+            -909
+          ],
+          "of": "water",
+          "min": 1,
+          "max": 75
+        }
+      ],
+      "sequence": [
+        4,
+        14,
+        30
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-sea-room-4s.png",
+        "review-sea-room-14s.png",
+        "review-sea-room-30s.png"
+      ],
+      "note": "the eye is inside the room. By hand: build a closed room of 7 × 5 × 7 with a torch in it on land, copy it, fly here and paste it round yourself (its air is pasted as air, so it is dry); break the torch and nothing comes in; break one block of a wall and the sea does"
+    },
+    "torchCorridor": {
+      "x": -130,
+      "y": 97.1,
+      "z": -2,
+      "yaw": 265.9,
+      "pitch": -5.7,
+      "profile": "cave_heavy",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -134,
+            96,
+            -2
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0,
+          "tool": "cut",
+          "to": [
+            -140,
+            97,
+            -2
+          ]
+        },
+        {
+          "at": [
+            -135,
+            96,
+            -2
+          ],
+          "state": 32,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -136,
+            96,
+            -2
+          ],
+          "state": 32,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -137,
+            96,
+            -2
+          ],
+          "state": 32,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -138,
+            96,
+            -2
+          ],
+          "state": 32,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -139,
+            96,
+            -2
+          ],
+          "state": 32,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -133,
+            96,
+            -2
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 5
+        }
+      ],
+      "seen": [
+        {
+          "state": 1,
+          "fluid": 0
+        },
+        {
+          "state": 1,
+          "fluid": 0
+        },
+        {
+          "state": 1,
+          "fluid": 0
+        },
+        {
+          "state": 1,
+          "fluid": 0
+        },
+        {
+          "state": 1,
+          "fluid": 0
+        },
+        {
+          "state": 1,
+          "fluid": 0
+        },
+        {
+          "state": 1,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 4,
+          "kind": "count",
+          "from": [
+            -140,
+            96,
+            -2
+          ],
+          "to": [
+            -134,
+            97,
+            -2
+          ],
+          "of": {
+            "state": 32
+          },
+          "min": 5,
+          "max": 5
+        },
+        {
+          "atS": 4,
+          "kind": "count",
+          "from": [
+            -140,
+            96,
+            -2
+          ],
+          "to": [
+            -134,
+            97,
+            -2
+          ],
+          "of": "water",
+          "min": 0,
+          "max": 0
+        },
+        {
+          "atS": 15,
+          "kind": "count",
+          "from": [
+            -140,
+            96,
+            -2
+          ],
+          "to": [
+            -134,
+            97,
+            -2
+          ],
+          "of": {
+            "state": 32
+          },
+          "min": 0,
+          "max": 0
+        },
+        {
+          "atS": 15,
+          "kind": "count",
+          "from": [
+            -140,
+            96,
+            -2
+          ],
+          "to": [
+            -134,
+            97,
+            -2
+          ],
+          "of": "water",
+          "min": 1,
+          "max": 14
+        }
+      ],
+      "sequence": [
+        4,
+        5.5,
+        6,
+        7,
+        15
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-torch-corridor-4s.png",
+        "review-torch-corridor-5.5s.png",
+        "review-torch-corridor-6s.png",
+        "review-torch-corridor-7s.png",
+        "review-torch-corridor-15s.png"
+      ],
+      "note": "a corridor 2 high and 7 long in the rock west of a permanent stream, five torches on its floor, one block left between it and the water, which goes at 5 s: the torches go out one by one, a block every quarter of a second. Not at wallFront5 itself, 39 blocks from it: near that pose no permanent stream lets water into such a corridor (scans.torchCorridor). The eye is in the stream, looking along the corridor. By hand: from the stream break into the rock at (-133, 96, -2) last"
+    },
+    "bucketShore": {
+      "x": -1412,
+      "y": 24.5,
+      "z": 1462,
+      "yaw": 135,
+      "pitch": -34.5,
+      "profile": "default",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -1409,
+            21,
+            1465
+          ],
+          "state": 0,
+          "fluid": 144,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -1409,
+            21,
+            1465
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 3,
+          "take": true
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 45,
+          "kind": "count",
+          "from": [
+            -1417,
+            13,
+            1457
+          ],
+          "to": [
+            -1401,
+            29,
+            1473
+          ],
+          "of": "smallWater",
+          "min": 0,
+          "max": 0
+        }
+      ],
+      "sequence": [
+        0,
+        45
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-bucket-shore-0s.png",
+        "review-bucket-shore-45s.png"
+      ],
+      "note": "a full bucket poured on the lake's bank and taken back at the same place 3 s later: after 45 s no film is left within 8 blocks. The named rim (-1408, 33, 1526) has no shore, so this is the nearest bank of a big lake to it (scans.bucketShore). A bucket poured here and left alone may take from 60 to about 92 s to dry (ruling R38)"
+    },
+    "bucketFill": {
+      "x": -945,
+      "y": 66.62,
+      "z": -940,
+      "yaw": 189.5,
+      "pitch": -23.3,
+      "profile": "default",
+      "from": "Task 7's shore (link 5b), 3 blocks further back",
+      "action": [
+        {
+          "at": [
+            -950,
+            63,
+            -934
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0,
+          "take": true
+        },
+        {
+          "at": [
+            -943,
+            65,
+            -934
+          ],
+          "state": 0,
+          "fluid": 144,
+          "afterS": 2
+        },
+        {
+          "at": [
+            -943,
+            65,
+            -934
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 4,
+          "take": true
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 16
+        },
+        {
+          "state": 0,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 3,
+          "kind": "voxel",
+          "at": [
+            -943,
+            65,
+            -934
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 5,
+          "kind": "asBefore",
+          "from": [
+            -950,
+            63,
+            -934
+          ],
+          "to": [
+            -950,
+            63,
+            -934
+          ]
+        },
+        {
+          "atS": 5,
+          "kind": "voxel",
+          "at": [
+            -943,
+            65,
+            -934
+          ],
+          "is": "dry"
+        }
+      ],
+      "sequence": [
+        0,
+        3,
+        5
+      ],
+      "nightVision": false,
+      "shots": [
+        "review-bucket-fill-0s.png",
+        "review-bucket-fill-3s.png",
+        "review-bucket-fill-5s.png"
+      ],
+      "note": "the empty bucket at the sea (-950, 63, -934): it fills and the sea stays as it was. Then pour on the sand at x -943 or -942, z -934 (nearer the sea it runs off into it), and take it back at the same block: the bucket is full, empty, full. The sea voxel is within reach flying (10 blocks), not walking (6)"
+    },
+    "currentStream": {
+      "x": -654,
+      "y": 65.62,
+      "z": -113,
+      "yaw": 215,
+      "pitch": -25,
+      "profile": "amplified",
+      "from": "SP7D_POSES.springFall's stream",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "feet",
+          "moves": "sideways"
+        }
+      ],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-current-stream.png"
+      ],
+      "note": "F here puts the feet in the flowing sheet under springFall's fall: with no key held it carries you away from the fall, about 2 blocks in 3 s"
+    },
+    "currentFall": {
+      "x": -652.5,
+      "y": 103.62,
+      "z": -112.5,
+      "yaw": 60,
+      "pitch": -50,
+      "profile": "amplified",
+      "from": "SP7D_POSES.springFall's fall",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "feet",
+          "moves": "down"
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-current-fall.png"
+      ],
+      "note": "the page opens at the corner of the falling column; F, and with no key held the fall takes you down 5 to 6 blocks in 3 s. The column goes on down to y 64, into the cave"
+    },
+    "currentRiver": {
+      "x": 61,
+      "y": 63.62,
+      "z": 464,
+      "yaw": 85.6,
+      "pitch": 5,
+      "profile": "default",
+      "from": "Task 7's river (link 6)",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "feet",
+          "moves": "no"
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-current-river.png"
+      ],
+      "note": "F here stands you on the bed of a river 2 deep, the water up to your eyes: with no key held you stay where you are. T7's own pose on the bank is ?at=55,465&y=65.62&yaw=85.6&pitch=-14"
+    },
+    "lavaEndless": {
+      "x": -1257,
+      "y": -38.5,
+      "z": -13960,
+      "yaw": 53,
+      "pitch": -20.2,
+      "profile": "default",
+      "from": "Task 7's endless pool (link 7), another of its banks",
+      "action": [
+        {
+          "at": [
+            -1252,
+            -39,
+            -13964
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -1252,
+            -39,
+            -13964
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 10
+        },
+        {
+          "at": [
+            -1237,
+            -24,
+            -13964
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 40,
+          "tool": "cut",
+          "to": [
+            -1235,
+            -23,
+            -13962
+          ]
+        }
+      ],
+      "seen": [
+        {
+          "state": 61,
+          "fluid": 0
+        },
+        {
+          "state": 61,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 32
+        }
+      ],
+      "readings": [
+        {
+          "atS": 9,
+          "kind": "count",
+          "from": [
+            -1262,
+            -47,
+            -13970
+          ],
+          "to": [
+            -1253,
+            -39,
+            -13956
+          ],
+          "of": "lava",
+          "min": 1,
+          "max": 1350
+        },
+        {
+          "atS": 35,
+          "kind": "count",
+          "from": [
+            -1262,
+            -47,
+            -13970
+          ],
+          "to": [
+            -1253,
+            -39,
+            -13956
+          ],
+          "of": "lava",
+          "min": 0,
+          "max": 0
+        },
+        {
+          "atS": 41,
+          "kind": "count",
+          "from": [
+            -1237,
+            -24,
+            -13964
+          ],
+          "to": [
+            -1235,
+            -23,
+            -13962
+          ],
+          "of": "lava",
+          "min": 18,
+          "max": 18
+        },
+        {
+          "atS": 41,
+          "kind": "asBefore",
+          "from": [
+            -1237,
+            -24,
+            -13964
+          ],
+          "to": [
+            -1235,
+            -23,
+            -13962
+          ]
+        }
+      ],
+      "sequence": [
+        0,
+        9,
+        35,
+        41
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-endless-0s.png",
+        "review-lava-endless-9s.png",
+        "review-lava-endless-35s.png",
+        "review-lava-endless-41s.png"
+      ],
+      "note": "the bank (-1252, -39, -13964) is one rock between an endless pool and a cave: without it lava runs out and falls 6 blocks. At 10 s the rock is put back, what ran out draws back, and none of it is left by 30 s. By hand: break it, wait 10 s, put a stone in the same place. The box cut at 40 s lies in the pool and is out of this view: fly to ?at=-1238,-13964&y=-20.38&yaw=36.6&pitch=-51.1, put a stone against (-1237, -24, -13967), turn to yaw 131, pitch -11.9 and put one against (-1234, -22, -13961), mark the two stones and cut the 3 × 3 × 6 box between them; the lava is full again at once"
+    },
+    "lavaSmall": {
+      "x": -1365,
+      "y": -5.38,
+      "z": 1581,
+      "yaw": 141.2,
+      "pitch": -68.4,
+      "profile": "default",
+      "from": "Task 7's small pool (link 8)",
+      "action": [
+        {
+          "at": [
+            -1363,
+            -14,
+            1583
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "seen": [
+        {
+          "state": 62,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 60,
+          "kind": "count",
+          "from": [
+            -1364,
+            -14,
+            1580
+          ],
+          "to": [
+            -1352,
+            -11,
+            1598
+          ],
+          "of": "lavaEighths",
+          "min": 1,
+          "max": 3103
+        },
+        {
+          "atS": 60,
+          "kind": "count",
+          "from": [
+            -1364,
+            -14,
+            1580
+          ],
+          "to": [
+            -1352,
+            -11,
+            1598
+          ],
+          "of": "smallLava",
+          "min": 1,
+          "max": 988
+        }
+      ],
+      "sequence": [
+        0,
+        60
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-small-0s.png",
+        "review-lava-small-60s.png"
+      ],
+      "note": "a pool of 357 lava voxels with one bank rock broken: it runs out and does not come back. It wakes a voxel per step, so at 60 s 83 % of the lava of its box is still there; 58 % at 3 min, 43 % at 5 and 29 % at 10. By hand: break (-1363, -14, 1583) and stay; the rock is in the middle of the view, 9 blocks away"
+    },
+    "lavaBucket": {
+      "x": -1334,
+      "y": -20.38,
+      "z": 1558,
+      "yaw": 355.6,
+      "pitch": -14,
+      "profile": "default",
+      "from": "Task 7's pool seen from above (link 9)",
+      "action": [
+        {
+          "at": [
+            -1335,
+            -22,
+            1551
+          ],
+          "state": 0,
+          "fluid": 144,
+          "afterS": 0
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 5,
+          "kind": "voxel",
+          "at": [
+            -1335,
+            -23,
+            1551
+          ],
+          "is": {
+            "state": 65
+          }
+        },
+        {
+          "atS": 5,
+          "kind": "voxel",
+          "at": [
+            -1335,
+            -22,
+            1551
+          ],
+          "is": "water"
+        }
+      ],
+      "sequence": [
+        0,
+        5
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-bucket-0s.png",
+        "review-lava-bucket-5s.png"
+      ],
+      "note": "a full bucket poured on the pool at (-1335, -22, 1551): the lava under it is obsidian from the first half second, its sides next to the water that runs off are cobblestone, and the water still lies on top at 10 s and is gone by 60 s. By hand: fly (the place is 7 blocks away, past walking reach) and pour on the lava at the middle of the view"
+    },
+    "contacts": {
+      "x": 150,
+      "y": -43.5,
+      "z": 12,
+      "yaw": 147.2,
+      "pitch": -36.5,
+      "profile": "default",
+      "from": "naturalContact's voxel (151, -51, 10)",
+      "action": [
+        {
+          "at": [
+            156,
+            -50,
+            26
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            156,
+            -50,
+            26
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 1
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 22
+        },
+        {
+          "state": 0,
+          "fluid": 22
+        }
+      ],
+      "readings": [
+        {
+          "atS": 30,
+          "kind": "count",
+          "from": [
+            149,
+            -51,
+            10
+          ],
+          "to": [
+            157,
+            -51,
+            26
+          ],
+          "of": {
+            "state": 65
+          },
+          "min": 1,
+          "max": 153
+        },
+        {
+          "atS": 30,
+          "kind": "count",
+          "from": [
+            149,
+            -51,
+            10
+          ],
+          "to": [
+            157,
+            -51,
+            26
+          ],
+          "of": "contacts",
+          "min": 0,
+          "max": 0
+        }
+      ],
+      "sequence": [
+        0,
+        30
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-contacts-0s.png",
+        "review-contacts-30s.png"
+      ],
+      "note": "a stream over a lava lake that stands as generated: 65 lava voxels under the water, still until something touches them. The stone goes in the water at (156, -50, 26), on top of one of them, and is broken at 1 s; by 10 s all 65 are obsidian. By hand: fly to ?at=154,26&y=-48.5&yaw=99.5&pitch=-18.2 (3 blocks), put a stone against the rock (157, -50, 26) and break it. A stone beside the water in dry air, (151, -50, 9), wakes nothing. The contact (148, -51, 13) stays: it meets the group only at a corner, so it is a group of its own"
+    },
+    "lavaFall": {
+      "x": -536,
+      "y": 10.5,
+      "z": -392,
+      "yaw": 34.7,
+      "pitch": -19.5,
+      "profile": "default",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -536,
+            11,
+            -399
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -532,
+            2,
+            -403
+          ],
+          "state": 0,
+          "fluid": 16,
+          "afterS": 0,
+          "tool": "paste",
+          "to": [
+            -531,
+            3,
+            -398
+          ]
+        },
+        {
+          "at": [
+            -536,
+            11,
+            -399
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 2
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 34
+        },
+        {
+          "state": 64,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 34
+        }
+      ],
+      "readings": [
+        {
+          "atS": 30,
+          "kind": "voxel",
+          "at": [
+            -532,
+            3,
+            -399
+          ],
+          "is": {
+            "state": 1
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "voxel",
+          "at": [
+            -532,
+            4,
+            -399
+          ],
+          "is": "lava"
+        },
+        {
+          "atS": 30,
+          "kind": "voxel",
+          "at": [
+            -532,
+            2,
+            -399
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 30,
+          "kind": "count",
+          "from": [
+            -532,
+            3,
+            -397
+          ],
+          "to": [
+            -531,
+            3,
+            -397
+          ],
+          "of": {
+            "state": 29
+          },
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "sequence": [
+        0,
+        30
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-fall-0s.png",
+        "review-lava-fall-30s.png"
+      ],
+      "note": "no lava spring of seed 42 found falls on water (scans.lavaFall), so the water is brought: while the outlet (-536, 11, -399) is closed, 2 × 2 × 6 of water is pasted into the floor and one block over it. Opened, the lava falls 8 blocks: stone (1) where it lands on the water, the lava lying on that stone, water still under it, and cobblestone beside it at z -397. By hand it is enough to leave the outlet alone, copy a 2 × 2 × 6 box from any sea and paste it on that floor, at (-532, 3, -403) … (-531, 4, -398), under the running fall: stone with lava on it, cobblestone and water side by side within half a minute"
+    }
+  }
+}

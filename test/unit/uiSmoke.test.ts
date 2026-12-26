@@ -135,6 +135,8 @@ import {
   type Sp7dAction, type Sp7dPoseId,
   SP7F_ACTIONS, SP7F_AT, SP7F_NIGHT_VISION, SP7F_POSE_IDS, SP7F_POSES, SP7F_REVEALS_IDLE_MS, SP7F_SEQUENCES, SP7F_SHOTS, sp7fLink, sp7fPose, sp7fShotFile,
   sp7fShotQuery, type Sp7fPoseId,
+  feetReading, readingHolds, readingVoxels, SP7E_ACTIONS, SP7E_AT, SP7E_NIGHT_VISION, SP7E_POSE_IDS, SP7E_POSES, SP7E_READINGS, SP7E_SEQUENCES, SP7E_SHOTS,
+  sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchReadings, type Sp7ePoseId, type Sp7eReading,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
 import { SIM_TPS } from '../../src/core/constants';
@@ -1270,8 +1272,9 @@ describe('UI smoke test: the build and walk steps (SP5a spec §6.4)', () => {
   });
 
   test('the state and fluid literals are the registry\'s (air, stone, torch, a water source)', () => {
-    expect(SMOKE_STATE).toEqual({ air: AIR, stone: STONE, torch: REGISTRY.stateOf(REGISTRY.typeId('torch')) });
-    expect(SMOKE_STATE).toEqual({ air: 0, stone: 1, torch: 32 });
+    const stateOf = (id: string) => REGISTRY.stateOf(REGISTRY.typeId(id));
+    expect(SMOKE_STATE).toEqual({ air: AIR, stone: STONE, cobblestone: stateOf('cobblestone'), torch: stateOf('torch'), obsidian: stateOf('obsidian') });
+    expect(SMOKE_STATE).toEqual({ air: 0, stone: 1, cobblestone: 29, torch: 32, obsidian: 65 });
     expect(SMOKE_WATER_SOURCE).toBe(WATER_SOURCE);
     // The voxel beside a torch reads one step of falloff below its emission (14 → 13; final review GOV-7).
     expect(TORCH_MIN_LIGHT).toBe(EMIT[REGISTRY.stateOf(REGISTRY.typeId('torch'))]! - 1);
@@ -1770,8 +1773,8 @@ describe('UI smoke test: SP5c\'s `menus` and `modify` notes and its review scree
 
 describe('UI smoke test: arguments', () => {
   test('arguments: build, the OS temp directory and no screenshots by default', () => {
-    expect(parseArgs([])).toEqual({ build: true, profileDir: null, shots: null });
-    expect(parseArgs(['--skip-build', '--profile-dir', '/tmp/p', '--shots', 'docs/x'])).toEqual({ build: false, profileDir: '/tmp/p', shots: 'docs/x' });
+    expect(parseArgs([])).toEqual({ build: true, profileDir: null, shots: null, links: null });
+    expect(parseArgs(['--skip-build', '--profile-dir', '/tmp/p', '--shots', 'docs/x'])).toEqual({ build: false, profileDir: '/tmp/p', shots: 'docs/x', links: null });
     expect(() => parseArgs(['--shots'])).toThrow(/--shots needs a value/);
     expect(() => parseArgs(['--what'])).toThrow(/unknown argument --what/);
   });
@@ -3657,5 +3660,351 @@ describe('SP7f\'s review links (SP7f spec §12)', () => {
     const run = body('runSim');
     expect(run.indexOf('await linkShots(t, SP7F_LINK_SET);')).toBeGreaterThan(run.indexOf('await linkShots(t, SP7D_LINK_SET);'));
     expect(run.indexOf('await linkShots(t, SP7D_LINK_SET);')).toBeGreaterThan(run.indexOf('if (t.shots === null) return;'));
+  });
+});
+
+describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => {
+  type P3 = [number, number, number];
+  type Sp7eFileAction = { at: P3; state: number; fluid: number; afterS: number; take?: true; tool?: 'cut' | 'paste'; to?: P3; undo?: true };
+  type Sp7eFilePose = {
+    x: number; y: number; z: number; yaw: number; pitch: number; profile: Sp7aProfile; from: string; action: Sp7eFileAction[];
+    seen: Array<{ state: number; fluid: number }>; readings: Sp7eReading[]; sequence: number[] | null; nightVision: boolean; shots: string[]; note: string;
+  };
+  const readSp7e = () => JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp7e/water.examples.json', import.meta.url), 'utf8')) as {
+    id: string; seed: string; head: string; source: string; scans: Record<string, { rule: string; candidates: unknown[] }>; poses: Record<string, Sp7eFilePose>;
+  };
+  const src = readFileSync(new URL('../tools/uiSmoke.ts', import.meta.url), 'utf8');
+  /** The body of the tool's function `name` (to its closing brace at the line start). */
+  const body = (name: string): string => {
+    const start = src.indexOf(`async function ${name}(`);
+    expect(start, name).toBeGreaterThan(-1);
+    return src.slice(start, src.indexOf('\n}\n', start));
+  };
+  /** The plan's links in order: the water's (Task 72), then the lava's (Task 53). */
+  const LINKS: readonly Sp7ePoseId[] = [
+    'slopePaste', 'seaCut', 'seaRoom', 'torchCorridor', 'bucketShore', 'bucketFill', 'currentStream', 'currentFall', 'currentRiver',
+    'lavaEndless', 'lavaSmall', 'lavaBucket', 'contacts', 'lavaFall',
+  ];
+  const poseOf = (e: Sp7eFilePose) => ({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: e.pitch, profile: e.profile });
+
+  test('the SP7E constants mirror the committed poses; each names its shots and says what to do by hand', () => {
+    const file = readSp7e();
+    expect([file.id, file.seed]).toEqual(['sp7e.water.examples', '42']);
+    expect(file.head).toMatch(/^[0-9a-f]{40}$/);
+    expect(SP7E_POSE_IDS).toEqual(LINKS);
+    for (const o of [file.poses, SP7E_ACTIONS, SP7E_READINGS, SP7E_AT]) expect(Object.keys(o)).toEqual(LINKS);
+    for (const id of SP7E_POSE_IDS) {
+      const e = file.poses[id]!;
+      expect(Object.keys(e), id).toEqual(['x', 'y', 'z', 'yaw', 'pitch', 'profile', 'from', 'action', 'seen', 'readings', 'sequence', 'nightVision', 'shots', 'note']);
+      expect(SP7E_POSES[id], id).toEqual(poseOf(e));
+      expect(SP7E_ACTIONS[id], id).toEqual(e.action);
+      expect(SP7E_READINGS[id], id).toEqual(e.readings);
+      expect(e.seen.length, id).toBe(e.action.length);
+      expect(e.sequence, id).toEqual(SP7E_SEQUENCES[id] ?? null);
+      expect(e.nightVision, id).toBe(SP7E_NIGHT_VISION.includes(id));
+      expect(e.shots, id).toEqual((SP7E_SEQUENCES[id] ?? [null]).map((t) => sp7eShotFile(id, t)));
+      expect(e.note.length, id).toBeGreaterThan(40);
+      const { at: _at, ...opened } = sp7ePose(id);
+      expect(opened, id).toEqual(SP7E_POSES[id]);
+    }
+    for (const [name, scan] of Object.entries(file.scans)) {
+      expect(scan.rule.length, name).toBeGreaterThan(40);
+      expect(scan.candidates.length, name).toBeGreaterThan(0);
+    }
+    // The bucket's link by hand: poured nearer the sea the water runs off, and the sea is within reach only in flight (ruling R11).
+    expect(file.poses.bucketFill!.note).toMatch(/x -943 or -942/);
+    expect(file.poses.bucketFill!.note).toMatch(/flying/);
+  });
+
+  test('every link has a reading that is not only `asBefore`, each at one of its sequence\'s seconds or after its last action', () => {
+    for (const id of SP7E_POSE_IDS) {
+      const readings = SP7E_READINGS[id];
+      expect(readings.some((r) => r.kind !== 'asBefore'), id).toBe(true);
+      const last = SP7E_ACTIONS[id].at(-1)?.afterS ?? 0;
+      for (const r of readings) expect((SP7E_SEQUENCES[id] ?? []).includes(r.atS) || r.atS >= last, `${id} at ${r.atS} s`).toBe(true);
+      // The actions are in the order of their seconds, a tool's box has both corners, and an undo follows a step.
+      const at = SP7E_ACTIONS[id].map((a) => a.afterS);
+      expect(at, id).toEqual([...at].sort((a, b) => a - b));
+      for (const [i, a] of SP7E_ACTIONS[id].entries()) {
+        expect(a.tool === undefined, `${id} ${i}`).toBe(a.to === undefined);
+        if (a.undo === true) expect(i, id).toBeGreaterThan(0);
+      }
+    }
+    // The table's sizes and seconds (plan, Task 53).
+    const size = (a: { readonly at: readonly number[]; readonly to?: readonly number[] }) => a.at.map((v, i) => Math.abs(a.to![i]! - v) + 1);
+    expect(size(SP7E_ACTIONS.slopePaste[0]!)).toEqual([4, 3, 4]);
+    expect(size(SP7E_ACTIONS.seaCut[0]!)).toEqual([6, 6, 6]);
+    expect(SP7E_ACTIONS.seaRoom.slice(0, 2).map(size)).toEqual([[7, 5, 7], [5, 3, 5]]);
+    expect(size(SP7E_ACTIONS.torchCorridor[0]!)).toEqual([7, 2, 1]);
+    expect(SP7E_ACTIONS.torchCorridor.filter((a) => a.state === SMOKE_STATE.torch).length).toBe(5);
+    expect(SP7E_READINGS.seaCut.map((r) => [r.atS, r.kind === 'count' ? [r.min, r.max] : null])).toEqual([[1, [0, 215]], [60, [216, 216]]]);
+    expect(SP7E_READINGS.bucketShore.map((r) => r.atS)).toEqual([45]);
+  });
+
+  test('the lava links do and read what the plan\'s table says (Task 53)', () => {
+    /** An action without its place: the block, the fluid, the second, and a tool's kind and size. */
+    const what = (id: Sp7ePoseId) => SP7E_ACTIONS[id].map((a) => [
+      a.tool ?? (a.fluid !== 0 ? 'pour' : a.state === SMOKE_STATE.air ? 'break' : 'place'), a.afterS,
+      ...(a.to === undefined ? [] : [a.at.map((v, i) => Math.abs(a.to![i]! - v) + 1)]),
+    ]);
+    const reads = (id: Sp7ePoseId) => SP7E_READINGS[id].map((r) => [r.atS, r.kind === 'voxel' ? r.is : r.kind === 'count' ? r.of : r.kind]);
+    // An endless pool's bank opened at 0 and closed at 10, then a 3 × 2 × 3 box cut out of the pool, which is full again.
+    expect(what('lavaEndless')).toEqual([['break', 0], ['place', 10], ['cut', 40, [3, 2, 3]]]);
+    expect(SP7E_ACTIONS.lavaEndless[1]!.at).toEqual(SP7E_ACTIONS.lavaEndless[0]!.at);
+    expect(reads('lavaEndless')).toEqual([[9, 'lava'], [35, 'lava'], [41, 'lava'], [41, 'asBefore']]);
+    expect(SP7E_READINGS.lavaEndless.slice(0, 3).map((r) => (r.kind === 'count' ? [r.min > 0, r.max] : null))).toEqual([[true, 1350], [false, 0], [true, 18]]);
+    // A small pool: 60 s after its bank is opened fewer eighths are left in it, some of them small lava.
+    expect(what('lavaSmall')).toEqual([['break', 0]]);
+    expect(reads('lavaSmall')).toEqual([[60, 'lavaEighths'], [60, 'smallLava']]);
+    // A full bucket on the pool: obsidian where the lava's top was, the water above it.
+    expect(what('lavaBucket')).toEqual([['pour', 0]]);
+    expect(SP7E_ACTIONS.lavaBucket[0]!.fluid).toBe(SMOKE_FULL_BUCKET);
+    const [top, over] = SP7E_READINGS.lavaBucket as ReadonlyArray<Extract<Sp7eReading, { kind: 'voxel' }>>;
+    expect([top!.is, over!.is, top!.atS, over!.atS]).toEqual([{ state: SMOKE_STATE.obsidian }, 'water', 5, 5]);
+    expect(over!.at).toEqual(SP7E_ACTIONS.lavaBucket[0]!.at);
+    expect(over!.at.map((v, i) => v - top!.at[i]!)).toEqual([0, 1, 0]);
+    // One stone put beside a natural contact's group and broken again: rock in the group, and no contact left.
+    expect(what('contacts')).toEqual([['place', 0], ['break', 1]]);
+    expect(SP7E_ACTIONS.contacts[1]!.at).toEqual(SP7E_ACTIONS.contacts[0]!.at);
+    expect(reads('contacts')).toEqual([[30, { state: SMOKE_STATE.obsidian }], [30, 'contacts']]);
+    // A fall closed at 0 and opened at 2 onto water: stone under the lava, the water still below it, cobblestone at its side.
+    expect(what('lavaFall')).toEqual([['place', 0], ['paste', 0, [2, 2, 6]], ['break', 2]]);
+    expect(SP7E_ACTIONS.lavaFall[2]!.at).toEqual(SP7E_ACTIONS.lavaFall[0]!.at);
+    expect(reads('lavaFall')).toEqual([[30, { state: SMOKE_STATE.stone }], [30, 'lava'], [30, 'water'], [30, { state: SMOKE_STATE.cobblestone }]]);
+    const column = SP7E_READINGS.lavaFall.slice(0, 3) as ReadonlyArray<Extract<Sp7eReading, { kind: 'voxel' }>>;
+    expect(column.map((r) => r.at.map((v, i) => v - column[0]!.at[i]!))).toEqual([[0, 0, 0], [0, 1, 0], [0, -1, 0]]);
+  });
+
+  test('`contacts`\' group is the generated one of `naturalContact`\'s voxel: 65 lava voxels with water beside or above them, joined face to face', () => {
+    const r = SP7E_READINGS.contacts.find((q) => q.kind === 'count' && q.of === 'contacts')!;
+    const voxels = readingVoxels(r);
+    const world = new Map(generatedAt('default', voxels).map((v, i) => [voxels[i]!.join(','), (v.fluid >> 4) & 3]));
+    const near = ([x, y, z]: readonly number[]) => [[x! - 1, y!, z!], [x! + 1, y!, z!], [x!, y!, z! - 1], [x!, y!, z! + 1], [x!, y! + 1, z!]] as P3[];
+    const contact = (p: P3) => world.get(p.join(',')) === 2 && near(p).some((q) => world.get(q.join(',')) === 1);
+    const group = new Map<string, P3>();
+    const queue: P3[] = [[151, -51, 10]];
+    for (let p = queue.pop(); p !== undefined; p = queue.pop()) {
+      if (group.has(p.join(',')) || !contact(p)) continue;
+      group.set(p.join(','), p);
+      const [x, y, z] = p;
+      queue.push(...near(p), [x, y - 1, z]);
+    }
+    expect(group.size).toBe(65);
+    // The box holds the group and touches it on each side: a contact beyond it (148, −51, 13) is of no face of the group's.
+    if (r.kind !== 'count') throw new Error('a count');
+    for (const k of [0, 1, 2]) expect([Math.min(...[...group.values()].map((p) => p[k]!)), Math.max(...[...group.values()].map((p) => p[k]!))], `axis ${k}`).toEqual([r.from[k], r.to[k]]);
+  });
+
+  /** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T. */
+  const generatedAt = (profile: Sp7aProfile, voxels: ReadonlyArray<readonly [number, number, number]>): Array<{ state: number; fluid: number }> => {
+    const ctx = createGenContext(seedFromInput('42'), resolveProfile(profile));
+    const store = createStore({ shared: false });
+    const never = (): boolean => false;
+    const done = new Set<string>();
+    return voxels.map(([x, y, z]) => {
+      const [cx, cz] = [x >> 4, z >> 4];
+      if (!done.has(`${cx},${cz}`)) {
+        done.add(`${cx},${cz}`);
+        for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (store.proto(cx + dx, cz + dz) === null) expect(fillColumnT(store, ctx, cx + dx, cz + dz, never)).toBe(true);
+        expect(fillColumnD(store, ctx, cx, cz, never)).toBe(true);
+      }
+      store.enterRead();
+      try {
+        const v = store.final(cx, cz)!;
+        return { state: v.block(x & 15, y, z & 15), fluid: v.fluid(x & 15, y, z & 15) };
+      } finally {
+        store.exitRead();
+      }
+    });
+  };
+
+  test.each(LINKS.filter((id) => SP7E_ACTIONS[id].length > 0))('%s: each action\'s voxel holds the JSON\'s `seen` on the generated world', (id) => {
+    const e = readSp7e().poses[id]!;
+    expect(generatedAt(e.profile, e.action.map((a) => a.at))).toEqual(e.seen);
+  });
+
+  test('each SP7e link\'s `at` is SP7A_AT\'s corner of its eye\'s voxel on its own profile\'s generator (terrainSolidAt)', () => {
+    const dcs = new Map<Sp7aProfile, ReturnType<typeof createDensityContext>>();
+    const densityOf = (profile: Sp7aProfile) => {
+      let dc = dcs.get(profile);
+      if (dc === undefined) dcs.set(profile, dc = createDensityContext(createGenContext(seedFromInput('42'), resolveProfile(profile))));
+      return dc;
+    };
+    for (const id of SP7E_POSE_IDS) {
+      const pose = sp7ePose(id);
+      const dc = densityOf(pose.profile);
+      const solid = (x: number, y: number, z: number): boolean => terrainSolidAt(aquiferOf(dc.ctx), dc, x, y, z);
+      const [vx, vy, vz] = [Math.floor(pose.x), Math.floor(pose.y), Math.floor(pose.z)];
+      expect(solid(vx, vy, vz), `${id}: its eye's voxel is open`).toBe(false);
+      const corners: Array<[number, number]> = [[vx, vz], [vx + 1, vz], [vx, vz + 1], [vx + 1, vz + 1]];
+      const clear = corners.find(([ax, az]) => ([[-1, -1], [0, -1], [-1, 0], [0, 0]] as const).every(([dx, dz]) => !solid(ax + dx, vy, az + dz)));
+      expect(clear, `${id}: an open corner of its eye's voxel`).toBeDefined();
+      expect(SP7E_AT[id], id).toEqual(clear);
+      expect(pose.at, id).toEqual(SP7E_AT[id]);
+    }
+  });
+
+  test('an SP7e link opens seed 42 on the pose\'s profile in flight at RD 12; its page in the smoke the same place on batch with the hook, in the capture mode', () => {
+    for (const id of SP7E_POSE_IDS) {
+      const pose = sp7ePose(id);
+      const link = sp7eLink(id);
+      expect(link, id).toMatch(/^\/\?at=-?\d+,-?\d+&y=-?[\d.]+&yaw=[\d.]+&pitch=-?[\d.]+&rd=12#/);
+      const url = new URL(link, 'http://127.0.0.1');
+      expect(decodeMapState(url.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: pose.profile });
+      const q = parseWorldQuery(url.searchParams);
+      expect(q.at, id).toEqual({ x: SP7E_AT[id][0], z: SP7E_AT[id][1] });
+      expect([q.y, q.yaw, q.pitch, q.rd, q.renderer, q.world, q.shot], id).toEqual([pose.y, pose.yaw, pose.pitch, SHOT_RD, null, null, false]);
+      const shot = new URL(`/${sp7eShotQuery(id)}`, 'http://127.0.0.1');
+      const sq = parseWorldQuery(shot.searchParams);
+      expect([sq.at, sq.y, sq.yaw, sq.pitch, sq.rd, sq.renderer, sq.shot, shot.searchParams.get('wiTest'), shot.hash], id)
+        .toEqual([q.at, q.y, q.yaw, q.pitch, SHOT_RD, 'batch', true, '1', url.hash]);
+    }
+  });
+
+  test('--links sp7e runs that set alone, --shots takes its pictures too; each PNG is committed in assets/sp7e at 1400 × 900', () => {
+    expect(parseArgs(['--links', 'sp7e'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp7e' });
+    expect(parseArgs(['--skip-build', '--links', 'sp7e', '--shots', '/tmp/x'])).toEqual({ build: false, profileDir: null, shots: '/tmp/x', links: 'sp7e' });
+    expect(() => parseArgs(['--links', 'sp7d'])).toThrow(/--links takes sp7e, not sp7d/);
+    expect(() => parseArgs(['--links'])).toThrow(/--links needs a value/);
+    expect([sp7eShotFile('torchCorridor', 5.5), sp7eShotFile('currentFall', null)]).toEqual(['review-torch-corridor-5.5s.png', 'review-current-fall.png']);
+    expect(SP7E_SHOTS).toEqual(SP7E_POSE_IDS.flatMap((id) => readSp7e().poses[id]!.shots));
+    for (const file of SP7E_SHOTS) {
+      const png = readFileSync(new URL(`../../docs/superpowers/specs/assets/sp7e/${file}`, import.meta.url));
+      expect(png.subarray(1, 4).toString('latin1'), file).toBe('PNG');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([VIEWPORT.width, VIEWPORT.height]);
+    }
+    // The set runs through the same body as SP7d's and SP7f's, after them in the `sim` step under --shots only, or alone.
+    const run = body('runSim');
+    expect(run.indexOf('await linkShots(t, SP7E_LINK_SET);')).toBeGreaterThan(run.indexOf('await linkShots(t, SP7F_LINK_SET);'));
+    expect(run.indexOf('await linkShots(t, SP7F_LINK_SET);')).toBeGreaterThan(run.indexOf('if (t.shots === null) return;'));
+    expect(body('main')).toContain('if (args.links === null) await runSmoke(smoke);');
+    // A tool's step and an undo go through the page's own paths.
+    const actions = body('linkActions');
+    expect(actions).toContain('`__wiTest.tool(');
+    expect(actions).toContain('await undoLinkStep(p)');
+    expect(body('undoLinkStep')).toContain('await p.undoKey();');
+  });
+
+  test('a reading holds only for the values it names, and says where it does not', () => {
+    const water = 16;
+    const small = 0x93;
+    const at = [1, 2, 3] as const;
+    const voxel = (is: 'dry' | 'water' | 'lava' | { readonly state: number }) => ({ atS: 1, kind: 'voxel', at, is }) as const;
+    expect(readingVoxels(voxel('dry'))).toEqual([[1, 2, 3]]);
+    expect([[0], [STONE << 8], [water], [32], [-1]].map((v) => readingHolds(voxel('dry'), v).ok)).toEqual([true, true, false, false, false]);
+    expect([[0], [small], [32]].map((v) => readingHolds(voxel('water'), v).ok)).toEqual([false, true, false]);
+    expect([[SMOKE_STATE.torch << 8], [STONE << 8]].map((v) => readingHolds(voxel({ state: SMOKE_STATE.torch }), v).ok)).toEqual([true, false]);
+    const box = { from: [0, 5, 0], to: [1, 6, 0] } as const;
+    const count = (of: 'water' | 'smallWater' | 'smallLava' | 'lavaEighths', min: number, max: number) => ({ atS: 1, kind: 'count', ...box, of, min, max }) as const;
+    expect(readingVoxels(count('water', 0, 0))).toEqual([[0, 5, 0], [1, 5, 0], [0, 6, 0], [1, 6, 0]]);
+    expect(readingHolds(count('water', 2, 2), [water, small, 0, 32])).toEqual({ ok: true, read: '2 of 4' });
+    expect(readingHolds(count('smallWater', 0, 0), [water, small, 0, 32])).toEqual({ ok: false, read: '1 of 4: (1, 5, 0) state 0 fluid 147' });
+    expect(readingHolds(count('smallLava', 1, 4), [water, small, 0, 32]).ok).toBe(false);
+    // Lava's eighths: a source is 8, a level 3 is 5, a falling voxel 8 whatever its level, water none.
+    expect(readingHolds(count('lavaEighths', 21, 21), [32, 0xA3, 0x2B, water])).toEqual({ ok: true, read: '21 eighths' });
+    expect(readingHolds(count('lavaEighths', 1, 20), [32, 0xA3, 0x2B, water])).toEqual({ ok: false, read: '21 eighths' });
+    // A contact: lava of the box with water on any of its six sides, also just outside the box, never at a corner.
+    const contacts = { atS: 1, kind: 'count', from: [0, 5, 0], to: [1, 5, 0], of: 'contacts', min: 0, max: 0 } as const;
+    const cells = readingVoxels(contacts);
+    expect(cells.length).toBe(4 * 3 * 3);
+    const withWaterAt = (p: readonly number[]) => readingHolds(contacts, cells.map((c) => (c[1] === 5 && c[2] === 0 ? 32 : c.join() === p.join() ? water : 0)));
+    for (const p of [[0, 6, 0], [0, 4, 0], [0, 5, 1], [0, 5, -1]]) expect(withWaterAt(p), p.join()).toEqual({ ok: false, read: '1 of 36: (0, 5, 0) state 0 fluid 32' });
+    for (const p of [[0, 6, 1], [2, 6, 0]]) expect(withWaterAt(p), p.join()).toEqual({ ok: true, read: '0 of 36' });
+    // A voxel off the loaded area is no reading, whatever the bounds.
+    expect(readingHolds(count('water', 0, 4), [water, -1, 0, 0])).toEqual({ ok: false, read: '1 of 4 voxels not loaded' });
+    const same = { atS: 1, kind: 'asBefore', ...box } as const;
+    expect(readingHolds(same, [0, 1, 2, 3], [0, 1, 2, 3]).ok).toBe(true);
+    expect(readingHolds(same, [0, 1, 2, 16], [0, 1, 2, 3])).toEqual({ ok: false, read: '1 of 4 changed: (1, 6, 0) state 0 fluid 16' });
+  });
+
+  test('a `feet` reading\'s bounds: carried sideways, carried down in the water, or not at all', () => {
+    const track = (end: readonly number[], max = end.map(Math.abs), wet = true) => ({ seconds: 3, start: [0, 0, 0], end, max, wet });
+    expect([track([0.4, -2, 0.4]), track([0.3, -2, 0.3])].map((t) => feetReading('sideways', t).ok)).toEqual([true, false]);
+    // 1.9 blocks a second with the push, 0.5 without it; a free fall is faster, and out of the water it proves nothing.
+    expect([track([0, -5.3, 0]), track([0, -1.5, 0]), track([0, -9, 0]), track([0, -5.3, 0], [0, 5.3, 0], false)].map((t) => feetReading('down', t).ok)).toEqual([true, false, false, false]);
+    expect([track([0, 0, 0]), track([0, 0, 0], [0, 0.06, 0])].map((t) => feetReading('no', t).ok)).toEqual([true, false]);
+    // The lock first (no current pushes without it), then the reveals, then F; without the lock nothing is claimed.
+    const feet = body('feetTrack');
+    expect(feet.indexOf('takeLock(p)')).toBeLessThan(feet.indexOf('REVEALS_IDLE'));
+    expect(feet.indexOf('REVEALS_IDLE')).toBeLessThan(feet.indexOf("p.key('f', 'KeyF'"));
+    expect(body('checkReading')).toContain('not tested here');
+  });
+
+  test('a rest is waited out on the wall clock, since small water dries by timers no tick counts', async () => {
+    const slept: number[] = [];
+    // At rest after 40 ticks (2 s): the clock jumped to 45 s after 20 quiet seconds, so 23 s are still ahead.
+    const state = { base: 100, skipped: 43 };
+    await waitOutRest(async () => 140, state, 45, 0, { sleep: async (ms) => { slept.push(ms); } });
+    expect(slept).toEqual([23_000]);
+    expect(state.skipped).toBe(43);
+    // Ticks run during the wait are the same seconds: the clock still reads 45.
+    await waitOutRest(async () => 200, state, 45, 43, { sleep: async (ms) => { slept.push(ms); } });
+    expect(slept).toEqual([23_000]);
+    expect((200 - state.base) / SHOT_TPS + state.skipped).toBe(45);
+  });
+
+  test('the page takes a reading\'s values at its own tick, once, and never those of `feet`', async () => {
+    const readings: Sp7eReading[] = [
+      { kind: 'voxel', atS: 1, at: [1, 2, 3], is: 'water' }, { kind: 'feet', atS: 0, moves: 'no' }, { kind: 'voxel', atS: 3, at: [1, 2, 3], is: 'dry' },
+    ];
+    let ticks = 100;
+    let value = 16;
+    const win: { __wiReadings?: Array<{ ticks: number; skipped: number; values: number[] } | null> } = {};
+    const hook = { simTicks: () => ticks, valueAt: () => value };
+    vi.useFakeTimers();
+    try {
+      const page = { eval: async (js: string) => new Function('window', '__wiTest', `return ${js}`)(win, hook) as never };
+      await watchReadings(page, readings, 100);
+      ticks = 119;
+      vi.advanceTimersByTime(50);
+      expect(win.__wiReadings).toEqual([null, null, null]);
+      ticks = 121;
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings).toEqual([{ ticks: 21, skipped: 0, values: [16] }, null, null]);
+      ticks = 160;
+      value = 0;
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings).toEqual([{ ticks: 21, skipped: 0, values: [16] }, null, { ticks: 60, skipped: 0, values: [0] }]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a reading after a jump of the clock at rest is taken when the clock reads its second, before the shot (`tellSkipped`)', async () => {
+    const readings: Sp7eReading[] = [{ kind: 'voxel', atS: 45, at: [1, 2, 3], is: 'dry' }, { kind: 'voxel', atS: 47, at: [1, 2, 3], is: 'dry' }];
+    let ticks = 100;
+    const win: { __wiReadings?: unknown[] } = {};
+    const hook = { simTicks: () => ticks, valueAt: () => 0 };
+    vi.useFakeTimers();
+    try {
+      const page = { eval: async (js: string) => new Function('window', '__wiTest', `return ${js}`)(win, hook) as never };
+      await watchReadings(page, readings, 100);
+      // At rest after 40 ticks (2 s): no tick comes any more, and the clock jumped the 43 s to 45.
+      ticks = 140;
+      vi.advanceTimersByTime(50);
+      expect(win.__wiReadings).toEqual([null, null]);
+      await tellSkipped(page, 43);
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings).toEqual([{ ticks: 40, skipped: 43, values: [0] }, null]);
+      // An action then wakes the sim: the ticks go on from the jumped second.
+      ticks = 179;
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings![1]).toBeNull();
+      ticks = 180;
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings![1]).toEqual({ ticks: 80, skipped: 43, values: [0] });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    // The smoke tells the page after each jump: before a second's shot, and before an action the clock jumped to.
+    const start = src.indexOf('async function linkShots<');
+    expect(start).toBeGreaterThan(-1);
+    const links = src.slice(start, src.indexOf('\n}\n', start));
+    expect(links.indexOf('await waitOutRest(')).toBeGreaterThan(-1);
+    expect(links.indexOf('await tellSkipped(p, sim.skipped);')).toBeGreaterThan(links.indexOf('await waitOutRest('));
+    expect(links.indexOf('await dismissSlow(p);', links.indexOf('await waitOutRest('))).toBeGreaterThan(links.indexOf('await tellSkipped(p, sim.skipped);'));
+    expect(body('linkActions')).toContain('await tellSkipped(p, sim.skipped);');
   });
 });

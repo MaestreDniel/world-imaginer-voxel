@@ -49,9 +49,9 @@ import { EYE, createWalkState } from '../../src/player/walk';
 import { NEAR_FLY, NEAR_WALK } from '../../src/render/renderer';
 import { createReloader, createWorldUrl, savedWorldUrl, worldHash, type HereState } from '../../src/ui/world/reload';
 import {
-  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickPost, createClickQueue, createHookEdit, createHookTake, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
+  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickPost, createClickQueue, createHookEdit, createHookTake, createHookTool, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
   benchSetTime, benchWalk, handleStreamEvent, settingsChange, installRepeatStop, installUndoKeys, installWiTest, mapKey, offerLowerRd, paletteFirst, onDriverStatus, onSimFailure, pushCoordinatorTeardown, rdShownOnLoad, releaseOnFailure, reloadRd, runTeardown, speedKey, stopAfterFailure, switchMode,
-  UNDO_NOTICE_MS, editPathNotices, hookFlushed, markOlderGenerator, type WiTest, type WiTestPage, clipboardHash, selectionHooks,
+  UNDO_NOTICE_MS, editPathNotices, hookFlushed, markOlderGenerator, type WiTest, type WiTestPage, clipboardHash, selectionHooks, valueRead,
   CLIPBOARD_FAILED_MS, NO_GHOST, SELECTION_TOO_LARGE, SELECTION_UNLOADED, TOOL_DONE_MS, TOOL_NOTICE_MS, aimReach, createClipboardKv, createSelectActions,
   markTwoCorners, pageKeyName, placeEditable, routeButton, selectToolAction, toolClicks, type ClickTool,
 } from '../../src/ui/world/worldPage';
@@ -74,6 +74,7 @@ import { PLACE_SAVED_NOTICE, PLACES_FULL_NOTICE, createPlaces } from '../../src/
 import { mountPlaceDialog } from '../../src/ui/world/placeDialog';
 import { BACKUP_NOTICE_MS, backupFailureReason, createModifyMode, createModifySwitch } from '../../src/ui/world/modifyMode';
 import { TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE } from '../../src/ui/world/teleport';
+import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { editedValue } from '../../src/sim/edits';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg, TickedMsg } from '../../src/workers/protocol';
@@ -102,7 +103,8 @@ import { SimFailed, createSimClient } from '../../src/engine/simClient';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { createSimHandler } from '../../src/workers/simHandler';
-import type { VoxelStore } from '../../src/world/store/store';
+import { createStore, type VoxelStore } from '../../src/world/store/store';
+import { cutBatch, pasteBatch, type Box } from '../../src/ui/world/pasteBatch';
 import { gv9SurfaceTrees } from '../harness/gv9Trees';
 import { inProcessSimWorker } from '../harness/inProcessSim';
 import { openPersistWorld } from '../harness/persistWorld';
@@ -1232,6 +1234,8 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(() => hook.owner()).toThrow(/not attached/);
     expect(() => hook.blockAt(0, 0, 0)).toThrow(/not attached/);
     expect(() => hook.take(0, 0, 0)).toThrow(/not attached/);
+    expect(() => hook.tool('cut', [0, 0, 0], [1, 1, 1], 0)).toThrow(/not attached/);
+    expect(() => hook.valueAt(0, 0, 0)).toThrow(/not attached/);
     expect(() => hook.feet()).toThrow(/not attached/);
     expect(hook.tileRequests()).toBe(0);
     expect(hook.lastLanding()).toBeNull();
@@ -1247,7 +1251,9 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
       revealActive: () => 3,
       edit: vi.fn(async (x: number, y: number, z: number, state: number, fluid: number) => `${x} ${y} ${z} ${state} ${fluid}`),
       take: vi.fn(async (x: number, y: number, z: number) => ({ reply: `take ${x} ${y} ${z}`, takenFluid: 1, takenEighths: 8 })),
+      tool: vi.fn(async (kind: 'cut' | 'paste', from: readonly number[], to: readonly number[], value: number) => `${kind} ${from.join(' ')} ${to.join(' ')} ${value}`),
       blockAt: (x, y, z) => x + y + z,
+      valueAt: (x, y, z) => x * y * z,
       mode: () => 'walk',
       aim: () => ({ hit: true, x: 4, y: 69, z: -2, face: 4, outline: false }),
       hotbar: () => ({ active: 2, slots: ['Stone', 'Dirt', 'Bricks'] }),
@@ -1291,6 +1297,9 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(await hook.take(2, 71, -4)).toEqual({ reply: 'take 2 71 -4', takenFluid: 1, takenEighths: 8 });
     expect((page.take as ReturnType<typeof vi.fn>).mock.calls).toEqual([[2, 71, -4]]);
     expect(hook.blockAt(1, 2, 3)).toBe(6);
+    // The review links' tool batch and value read (SP7e, Task 72) pass through to the page.
+    expect(await hook.tool('paste', [1, 2, 3], [4, 5, 6], 256)).toBe('paste 1 2 3 4 5 6 256');
+    expect(hook.valueAt(2, 3, 4)).toBe(24);
     // The build and walk steps' reads (spec §6.4) pass through to the page too.
     expect(hook.mode()).toBe('walk');
     expect(hook.aim()).toEqual({ hit: true, x: 4, y: 69, z: -2, face: 4, outline: false });
@@ -2806,6 +2815,53 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(posted[0]).toEqual([emptyBucketAt({ ...createRayHit(), hit: true, x: 1, y: 70, z: 2 }, { blockAt: () => AIR, fluidAt: () => 0x93 })]);
     // The page's hook takes through the recording post, so the take and its gathered voxels are one history step.
     expect(src()).toMatch(/take: createHookTake\(actionPost, \(x, y, z\) => voxelValue\(store, x, y, z\)\),/);
+  });
+
+  test('the hook\'s `tool` posts one batch of the page\'s own `cutBatch` or `pasteBatch` with the tool\'s kind: \'ok\', or the refusal (SP7e, Task 72)', async () => {
+    const posts: Array<{ edits: Edit[]; tClick: number | undefined; tool: string | undefined }> = [];
+    const copies: Array<{ box: Box; generated: boolean }> = [];
+    const SEA = (AIR << 8) | WATER_SOURCE;
+    // Two voxels of water, one of stone and one dry, over generated values that only a cut asks for.
+    let values: Uint32Array | null = Uint32Array.of(SEA, STONE << 8, 0, SEA);
+    let reply: EditOutcome = { ok: false, why: 'changed' };
+    const tool = createHookTool(
+      (box, generated) => { copies.push({ box, generated }); return Promise.resolve({ values, generated: generated && values !== null ? new Uint32Array(4) : null }); },
+      (edits, tClick, kind) => { posts.push({ edits: [...edits], tClick, tool: kind }); return Promise.resolve(reply); },
+    );
+    // The corners in any order make one box; a cut reads the generated values too and leaves the dry cell out.
+    const box: Box = { x0: 5, y0: 60, z0: -4, w: 2, h: 1, d: 2 };
+    expect(await tool('cut', [6, 60, -4], [5, 60, -3], 0)).toBe('changed');
+    expect(copies).toEqual([{ box, generated: true }]);
+    expect(posts).toEqual([{ edits: cutBatch(box, values, new Uint32Array(4)), tClick: undefined, tool: 'cut' }]);
+    expect(posts[0]!.edits.map((e) => [e.x, e.z, e.value, e.still, e.tool])).toEqual([[5, -4, 0, true, true], [6, -4, 0, true, true], [6, -3, 0, true, true]]);
+    // A paste fills the box with `value`, the cells that hold it already left out.
+    const none = new Uint32Array(0);
+    reply = { ok: true, prev: none, next: none, gathered: new Int32Array(0), gatheredPrev: none, gatheredNext: none, takenFluid: 0, takenEighths: 0 };
+    expect(await tool('paste', [5, 60, -4], [6, 60, -3], STONE << 8)).toBe('ok');
+    expect(copies[1]).toEqual({ box, generated: false });
+    expect(posts[1]).toEqual({ edits: pasteBatch({ w: 2, h: 1, d: 2, values: new Uint32Array(4).fill(STONE << 8) }, 0, box, values), tClick: undefined, tool: 'paste' });
+    expect(posts[1]!.edits.length).toBe(3);
+    // A box over a column that is not loaded, or a batch over the cap, posts nothing.
+    values = null;
+    expect(await tool('cut', [5, 60, -4], [6, 60, -3], 0)).toBe('unloaded');
+    const big = MAX_STEP_EDITS + 1;
+    values = new Uint32Array(big);
+    expect(await tool('paste', [0, 60, 0], [big - 1, 60, 0], STONE << 8)).toBe('tooMany');
+    expect(posts.length).toBe(2);
+    // The page's hook copies through the sim client and posts through the recording post.
+    expect(src()).toContain('tool: createHookTool((b, generated) => simClient!.copy(b, generated), actionPost),');
+  });
+
+  test('the hook\'s `valueAt` answers `state << 8 | fluid`, and −1 off the loaded area', () => {
+    const store = createStore({ shared: false });
+    expect(valueRead(store, 5, 60, -4)).toBe(-1);
+    let open = 0;
+    const read = valueRead({
+      enterRead: () => { open++; }, exitRead: () => { open--; },
+      blockAt: () => { expect(open).toBe(1); return STONE; }, fluidAt: () => 0x93,
+    }, 5, 60, -4);
+    expect([read, open]).toEqual([(STONE << 8) | 0x93, 0]);
+    expect(src()).toContain('valueAt: (x, y, z) => valueRead(store, x, y, z),');
   });
 });
 
