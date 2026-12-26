@@ -2362,6 +2362,39 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       for (let k = 0; k < plain.length; k++) expect(messaged[k], `after tick ${6 + k}`).toEqual(plain[k]);
     });
 
+    test('water pasted beside a flood of lava (the review of SP7e, its finding 1): the autosave writes at every tick, and the sim goes on', async () => {
+      // A floor of 48 × 48 at y 300, over C and the 8 columns round it, the ones that tick.
+      const [X, Y, Z] = [16 * C[0] - 16, 300, 16 * C[1] - 16];
+      const boxOf = ([x0, y0, z0]: readonly number[], [w, h, d]: readonly number[]): Array<[number, number, number]> => Array.from(
+        { length: w! * h! * d! }, (_, i) => [x0! + (i % w!), y0! + Math.floor(i / (w! * d!)), z0! + (Math.floor(i / w!) % d!)],
+      );
+      const box = boxOf([X, Y, Z], [48, 14, 48]).map(([x, y, z]) => [x, y, z, valueAt(store, x, y, z)] as const);
+      expect(box.every(([, , , v]) => v === val(AIR))).toBe(true);
+      const u = fresh(createMemoryKV());
+      u.send(loadMsg(++id, 'ws4', { flushSeq: 0 }));
+      await vi.waitFor(() => expect(u.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
+      u.send(resume);
+      const paste = (ps: ReadonlyArray<[number, number, number]>, value: number): void => {
+        u.send({ type: 'edits', id: ++id, packed: packEdits(ps.map(([x, y, z]): Edit => ({ x, y, z, op: 'set', value, expect: valueAt(store, x, y, z), still: true }))) });
+        expect(u.got.at(-1)).toMatchObject({ type: 'edited', id, refused: null });
+      };
+      paste(boxOf([X, Y, Z], [48, 1, 48]), val(STONE));
+      paste(boxOf([X + 1, Y + 1, Z + 8], [24, 4, 24]), val(AIR, packFluid(FLUID_LAVA, 0, false, false, true)));
+      u.clock.advance(2000);
+      paste(boxOf([X + 25, Y + 1, Z + 12], [16, 8, 16]), val(AIR, packFluid(FLUID_WATER, 0, false, false, true)));
+      for (let k = 0; k < 20; k++) {
+        u.clock.advance(50);
+        u.send({ type: 'flush', id: ++id, state: { ...stateOf('ws4'), flushSeq: 0 }, history: null, atStepEnd: true });
+      }
+      u.clock.advance(50 * REVEAL_TICKS_WATER);
+      expect(u.got.filter((m) => m.type === 'error')).toEqual([]);
+      await vi.waitFor(() => expect(u.got.filter((m) => m.type === 'flushed')).toHaveLength(20), { timeout: 2000 });
+      expect(u.got.filter((m) => m.type === 'flushed').every((m) => (m as FlushedMsg).ok)).toBe(true);
+      paste([[X + 47, Y + 9, Z]], val(STONE));
+      u.handler.stop();
+      putBack(box);
+    });
+
     test('an edit batch behind a waiting `view` commits the step first, then runs the `view`, then itself: `ticked`, `viewed`, `edited` in that order', () => {
       const { t, p, box } = opened();
       t.send({ type: 'view', seq: 3, cx: C[0], cz: C[1], simDistance: 2 });

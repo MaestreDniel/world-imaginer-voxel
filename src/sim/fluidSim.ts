@@ -2226,9 +2226,11 @@ class Engine implements FluidSim {
   /**
    * Pushes the voxel, or keeps the earlier dueTick when it is pending, noting a change's later one (`wokenAt`). With
    * `queued`, `dueTick` is the next grid tick and the entry takes the first step with room from there (`placeDue`); one
-   * pending keeps its place unless that is earlier. `asked` is a loaded tick's asked step. With `lava` the turn is
-   * `'lava'`, unless the voxel is pending as `'any'`, and a `dueTick` that would run in no step of lava's becomes the
-   * next one's, `queued`; without it a voxel pending as `'lava'` becomes `'any'`.
+   * pending keeps its place unless that is earlier. One that moves to a step past `dueTick`'s keeps the first of the steps
+   * it asked for, which may be `dueTick`'s: lava put off that water wakes had asked for a later one, and an asked step
+   * after its own would be saved as an age below 0. `asked` is a loaded tick's asked step. With `lava` the turn is `'lava'`,
+   * unless the voxel is pending as `'any'`, and a `dueTick` that would run in no step of lava's becomes the next one's,
+   * `queued`; without it a voxel pending as `'lava'` becomes `'any'`.
    */
   enqueue(dueTick: number, cz: number, cx: number, idx: number, key: number, queued = false, asked = NO_ASK, lava = false): void {
     if (lava) {
@@ -2256,7 +2258,7 @@ class Engine implements FluidSim {
       this.countDue(due, 1);
       if (due === dueTick) this.setAsked(h, asked);
       else if (asked !== NO_ASK) this.setAsked(h, Math.min(asked, this.asked[h]!));
-      else if (this.asked[h] === NO_ASK) this.setAsked(h, dueTick / WATER_TICKS);
+      else this.setAsked(h, Math.min(this.asked[h]!, dueTick / WATER_TICKS));
       this.due[at] = due;
       this.siftUp(at);
       this.heapVer++;

@@ -6,7 +6,7 @@ import {
 } from '../../src/persist/diffCodec';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, isLavaTick, lavaStepDelay, type FluidSim, type FluidSimOptions, type TickLog } from '../../src/sim/fluidSim';
-import { FLUID_WATER, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { engineWorld } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
@@ -352,6 +352,20 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     expect([t.dueOffset, tickAge(t.packedPos), hasTurn(t)]).toEqual([60, 14, true]);
   });
 
+  test('put off past a full lava step, then woken by water while the next water step is full: it asks for the step water asked for', () => {
+    // The cap 4, so 20 places a step: the 21st of lava waits for step 12, having asked for step 6.
+    const { sim } = lavaSim({ maxUpdates: 4 });
+    const p = lava(21)[20]!;
+    const saved = (): FluidTick => sim.ticksOf(p[0] >> 4, 0).find((e) => (e.packedPos & TICK_INDEX_MASK) === idxOf(p))!;
+    for (const q of lava(21)) sim.schedule(...q, undefined, 'lava');
+    expect([saved().dueOffset, tickAge(saved().packedPos), hasTurn(saved())]).toEqual([60, 6, true]);
+    // Step 1 is full of stone, so the wake-up for it finds room in step 2: one step after the one asked for, not four before.
+    for (const q of stone(20)) sim.schedule(...q);
+    sim.schedule(...p);
+    expect(saved()).toEqual({ packedPos: idxOf(p) + (1 << TICK_AGE_SHIFT), dueOffset: 10 });
+    expect(decodeColumnDiff(encodeColumnSections(null, [1, 2], sim.ticksOf(p[0] >> 4, 0)), 65536).ticks).toEqual(sim.ticksOf(p[0] >> 4, 0));
+  });
+
   test('lava\'s room: a request past the first full steps does not hide a nearer one\'s, nor does room given back stay hidden', () => {
     // The cap 4: 20 places a step.
     const all = lava(63);
@@ -443,5 +457,44 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     expect(kept).toHaveLength(N);
     expect(kept.every((t, i) => (t.packedPos & TICK_INDEX_MASK) === i)).toBe(true);
     expect(sim.trailerOver(0, 0)).toBe(0);
+  });
+
+  test('a flood of water beside a flood of lava, at the cap the game has: every column\'s ticks can be saved at every tick', () => {
+    // 2,048 of lava, and 1,024 of water beside it 13 ticks later, on a plain.
+    const w = createSimWorld({ x0: -64, y0: -4, z0: -64, w: 128, h: 24, d: 128 }, (y) => (y <= 0 ? STONE : AIR));
+    w.generate();
+    const sim = simOf(w, []);
+    sim.setDisc(0, 0, 4);
+    const paste = ([x0, y0, z0]: Pos, [sx, sy, sz]: Pos, value: number): void => {
+      const n = sx * sy * sz;
+      const b = { n, x: new Int32Array(n), y: new Int32Array(n), z: new Int32Array(n), before: new Uint32Array(n).fill(AIR << 8) };
+      for (let i = 0; i < n; i++) {
+        const [x, y, z] = [x0 + (i % sx), y0 + Math.floor(i / (sx * sz)), z0 + (Math.floor(i / sx) % sz)];
+        b.x[i] = x;
+        b.y[i] = y;
+        b.z[i] = z;
+        w.write(x, y, z, value);
+      }
+      sim.editedBatch(b);
+    };
+    paste([-32, 1, -10], [32, 2, 32], (AIR << 8) | packFluid(FLUID_LAVA, 0, false, false, true));
+    for (let t = 0; t < 13; t++) sim.tick();
+    paste([0, 1, -8], [16, 4, 16], (AIR << 8) | packFluid(FLUID_WATER, 0, false, false, true));
+    const wrong: string[] = [];
+    let aged = 0;
+    while (sim.simTick < 100) {
+      sim.tick();
+      for (const key of sim.columnsWithTicks()) {
+        const ticks = sim.ticksOf(colKeyCx(key), colKeyCz(key));
+        aged += ticks.filter((t) => tickAge(t.packedPos) > 0).length;
+        try {
+          encodeColumnSections(null, [1, 2], ticks);
+        } catch (e) {
+          wrong.push(`tick ${sim.simTick}: ${String(e)}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(aged, 'some waited').toBeGreaterThan(0);
   });
 });
