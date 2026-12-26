@@ -3,7 +3,7 @@
  * §4.3, D21), owned by the sim worker. The rules below are water's; lava takes a branch of its own (`lavaStep.ts`; SP7e
  * spec §9): an evaluation of a voxel that holds lava, and of a dry one that water leaves as it is, goes on there, so where
  * both could enter a dry voxel water does. It reads the permanent rule with lava's numbers over the same start, and
- * counts the small lava that endless lava replaced in `absorbedLava`.
+ * counts the small lava that endless lava replaced, or that fell into it, in `absorbedLava`.
  * - **A voxel's class** (§2.2, Spec correction 8) reads its fluid byte, never its DiffStore entry (`voxelClass`): bit 7
  *   set → finite; else the fluid byte equal to the generated fluid byte → classified (`classOf`, §2.3); else
  *   permanent, the mark (below) included. So an edit that keeps a voxel's water keeps its class: a waterlogging block
@@ -645,7 +645,7 @@ export interface Stepper {
    * `FluidSim.absorbed` takes them back (rulings R61 m3).
    */
   readonly absorbed: number;
-  /** The eighths of small lava that endless lava replaced, counted as `absorbed` is (SP7e spec §9.3). */
+  /** The eighths of small lava that endless lava replaced or that fell into it, counted as `absorbed` is (SP7e spec §9.3, §9.4). */
   readonly absorbedLava: number;
   /**
    * Evaluations that met `CLASS_MISSING`: the voxel's own, of water that could feed it, or of the water generated there,
@@ -1370,7 +1370,10 @@ export interface FluidSim {
    * not these).
    */
   readonly absorbed: number;
-  /** The eighths of small lava that endless lava replaced (SP7e spec §9.3), cumulative as `absorbed`; a refused commit gives its share back. */
+  /**
+   * The eighths of small lava that endless lava replaced or that fell into it (SP7e spec §9.3, §9.4), cumulative as
+   * `absorbed`; a refused commit gives its share back.
+   */
   readonly absorbedLava: number;
   /** Eighths taken by drying (SP7e spec §7.3), cumulative as `absorbed`; a refused commit gives its share back. */
   readonly evaporated: number;

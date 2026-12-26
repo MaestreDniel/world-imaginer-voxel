@@ -531,6 +531,10 @@ export interface ScenarioRun {
   readonly absorbed: number;
   /** The finite eighths the edits added (negative: taken), over the scenario's `meta.box`. */
   readonly editEighths: number;
+  /** The eighths of small lava that endless lava took in (SP7e spec §9.3, §9.4). */
+  readonly absorbedLava: number;
+  /** The eighths of small lava the edits added, as `editEighths`. */
+  readonly lavaEditEighths: number;
   /** Per voxel (`voxelKey`), the tick of its first write that left it holding water. */
   readonly firstArrival: Map<number, number>;
   /** Evaluations that met a voxel without a class (`Stepper.missing`): a fixture's world too small for its windows. */
@@ -562,11 +566,14 @@ export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
   for (const [x, y, z] of s.seeds) scheduleAround(sim, x, y, z);
   let ticks = 0;
   let editEighths = 0;
+  let lavaEditEighths = 0;
   for (let step = 0; ; step++) {
     if (step < s.edits.length) {
       const before = finiteEighths(world, s.meta.box);
+      const lavaBefore = finiteEighths(world, s.meta.box, FLUID_LAVA);
       for (const e of s.edits[step]!) applyScenarioEdit(world, sim, e);
       editEighths += finiteEighths(world, s.meta.box) - before;
+      lavaEditEighths += finiteEighths(world, s.meta.box, FLUID_LAVA) - lavaBefore;
     }
     while (sim.pendingCount() > 0 && ticks < maxTicks) {
       sim.tick();
@@ -574,18 +581,21 @@ export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
     }
     if (sim.pendingCount() > 0 || step + 1 >= s.edits.length) break;
   }
-  return { ticks, atRest: sim.pendingCount() === 0 && sim.parkedCount() === 0, log, absorbed: sim.absorbed, editEighths, firstArrival, missing: sim.missing };
+  return {
+    ticks, atRest: sim.pendingCount() === 0 && sim.parkedCount() === 0, log, absorbed: sim.absorbed, editEighths,
+    absorbedLava: sim.absorbedLava, lavaEditEighths, firstArrival, missing: sim.missing,
+  };
 }
 
-/** Σ `volumeOf` over the water of `box` whose class (`voxelClass` by `world.classOf`) is finite: its finite eighths. */
-export function finiteEighths(world: SimWorld, box: ScenarioBox): number {
+/** Σ `volumeOf` over the fluid `type` of `box` whose class (`voxelClass` by `world.classOf`) is finite: its finite eighths. */
+export function finiteEighths(world: SimWorld, box: ScenarioBox, type: number = FLUID_WATER): number {
   const [x0, y0, z0, x1, y1, z1] = box;
   let sum = 0;
   for (let y = y0; y < y1; y++) {
     for (let z = z0; z < z1; z++) {
       for (let x = x0; x < x1; x++) {
         const v = world.value(x, y, z);
-        if (v < 0 || fluidType(v & 0xFF) !== FLUID_WATER) continue;
+        if (v < 0 || fluidType(v & 0xFF) !== type) continue;
         if (voxelClass(v, world.generated(x, y, z), world.classOf, x, y, z) === CLASS_FINITE) sum += volumeOf(v & 0xFF);
       }
     }

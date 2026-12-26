@@ -1,5 +1,5 @@
 /**
- * Lava's part of the sim's stepper (SP7e spec §9.2, §9.3), owned by the sim worker: one voxel evaluated once, over the
+ * Lava's part of the sim's stepper (SP7e spec §9.2-§9.4), owned by the sim worker: one voxel evaluated once, over the
  * step's start for the rule and the current values for what the voxel holds. `fluidSim.ts`' `Step` calls it for a voxel of
  * lava, and for a dry one that water leaves as it is; this module writes and schedules through its hooks alone.
  * - **Endless lava** is lava's permanent kind. It takes the best offer of its neighbours by the local rule with lava's
@@ -7,7 +7,12 @@
  *   generated source keeps its byte, a held flow gives way only to a fuller offer, any other takes its offer or, with none,
  *   dries. Its bytes are `endlessLavaByte`'s, so where it was generated it leaves no entry.
  * - **Small lava** (bit 7, or generated in a small pool) is replaced by an offer at least as full (`finiteCode`), and what
- *   it held is counted (`absorb`). It does not move by itself yet.
+ *   it held is counted (`absorb`). Else it moves (`planLava`, over the current values): it falls into a voxel below that is
+ *   dry or small lava under 8/8, or whole into endless lava, which counts it too; then it shares what is left, an eighth at
+ *   a time, with the sides that are dry or small lava. It looks for no edge and has no drain map, and it never dries. Its
+ *   bytes have bit 7, bit 6 clear, and are falling while the voxel below has room. Where nothing moves, only a wrong
+ *   falling bit of lava that already has bit 7 is written, so an untouched pool keeps its bytes. Every move lowers its
+ *   volume, its height or the sum of its squared volumes, in that order, so it comes to rest (the spec's proof).
  * - **A dry voxel** that fluid passes takes its offer. Where no lava stands above it or beside it, nothing else is read:
  *   the water's evaluations come through here too.
  * - **Water** is a wall: a voxel that holds it takes no lava, and lava does not enter it.
@@ -16,12 +21,13 @@
  * - **Unchanged**, it wakes for lava's next step each neighbour whose own value would change, or hangs on a class that is
  *   missing, and does what water's step does for the flows below it (the joint).
  */
-import { endlessLavaByte, FLUID_LAVA, FLUID_NONE, fluidType, volumeOf } from '../world/blocks/fluid';
-import { FLUID_VALUE_DRY, isPassable, withFluid } from '../world/blocks/fluidRules';
+import { endlessLavaByte, FLUID_FINITE, FLUID_LAVA, FLUID_NONE, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
+import { FLUID_VALUE_DRY, isPassable, shareEighths, withFluid } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, codeOf, finiteCode } from './flowWalk';
 import type { ClassOf, StepWorld } from './fluidSim';
 import type { LocalFlow } from './localFlow';
+import { LAVA_SHARE_EIGHTHS } from './simLimits';
 import { standingProto } from './simReader';
 
 // Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
@@ -40,6 +46,22 @@ const MISSING = CLASS_MISSING;
 const CODE_OF = codeOf;
 const FINITE_CODE = finiteCode;
 const STANDING = standingProto;
+const FINITE = FLUID_FINITE;
+const PACK = packFluid;
+const SHARE = shareEighths;
+const SHARE_SIZE: number = LAVA_SHARE_EIGHTHS;
+/** Small lava's sides in the order W, E, N, S (−x, +x, −z, +z), and `shareEighths`' index of each (N, E, S, W). */
+const SIDE_DX = [-1, 1, 0, 0] as const;
+const SIDE_DZ = [0, 0, -1, 1] as const;
+const SHARE_SIDE = [3, 1, 0, 2] as const;
+/** What a voxel is to small lava (`Lava.takes`), where it is not its eighths, 0 … 8. */
+const CLOSED = -1;
+const TAKES_ALL = -2;
+const UNKNOWN = -3;
+/** What `Lava.move` did: nothing, wrote, or nothing for want of a class. */
+const STAYED = 0;
+const MOVED = 1;
+const WAITS = 2;
 
 export const LAVA_DONE = 0;
 /** Schedule the voxel for lava's next step. */
@@ -66,13 +88,37 @@ export interface LavaHooks {
 }
 
 export interface LavaStep {
-  /** The value the last `step` gave its voxel by the endless rule; −1 while a class is missing. */
+  /** The value the last `step` gave its voxel, by the endless rule or by small lava's move; −1 while a class is missing. */
   readonly next: number;
   /**
    * Evaluates voxel (x, y, z), `lavaTurn` in one of lava's steps: `LAVA_DONE` (written when `next` is not the value it
    * held), `LAVA_AGAIN` or `LAVA_ASLEEP`.
    */
   step(x: number, y: number, z: number, lavaTurn: boolean): number;
+}
+
+// `planLava`'s scratch: the sides and what each is given, in shares and in `shareEighths`' order.
+const shareSides = new Int32Array(4);
+const shareGiven = new Int32Array(4);
+
+/**
+ * The move of small lava of `n` eighths (SP7e spec §9.4), planned: first the fall, min(n, 8 − `below`), then shares of
+ * `LAVA_SHARE_EIGHTHS`, each to the emptiest side while it holds at least two shares less than what is left here, ties W,
+ * E, N, S. `below` is the eighths under it, 0 … 8, `sides` those beside it, W, E, N, S; −1 closed. Writes into `out` the
+ * eighths that go down, W, E, N and S, and answers those that stay.
+ */
+export function planLava(n: number, below: number, sides: Int32Array, out: Int32Array): number {
+  const fall = below >= 0 ? Math.min(n, 8 - below) : 0;
+  out[0] = fall;
+  let kept = n - fall;
+  for (let i = 0; i < 4; i++) shareSides[SHARE_SIDE[i]!] = sides[i]! < 0 ? -1 : Math.ceil(sides[i]! / SHARE_SIZE);
+  SHARE(Math.floor(kept / SHARE_SIZE), shareSides, shareGiven);
+  for (let i = 0; i < 4; i++) {
+    const given = shareGiven[SHARE_SIDE[i]!]! * SHARE_SIZE;
+    out[1 + i] = given;
+    kept -= given;
+  }
+  return kept;
 }
 
 class Lava implements LavaStep {
@@ -83,6 +129,10 @@ class Lava implements LavaStep {
   private ownX = 0;
   private ownY = 0;
   private ownZ = 0;
+  /** `move`'s plan: the sides' eighths (W, E, N, S), what `planLava` gives down and to each, and the bytes to write. */
+  private readonly sides = new Int32Array(4);
+  private readonly given = new Int32Array(5);
+  private readonly bytes = new Int32Array(5);
   private readonly visit = (x: number, y: number, z: number): void => this.probeAll(x, y, z);
 
   constructor(w: StepWorld, h: LavaHooks) {
@@ -109,8 +159,12 @@ class Lava implements LavaStep {
     const next = lava ? this.lavaNext(x, y, z, v) : this.dryNext(x, y, z, v);
     this.next = next;
     if (next < 0) return LAVA_ASLEEP;
-    if (next === v) this.probeAll(x, y, z);
-    else if (!lavaTurn) return LAVA_AGAIN;
+    if (next === v) {
+      const r = lava && h.classAt(v, x, y, z) === SMALL ? this.move(x, y, z, v) : STAYED;
+      if (r === MOVED) return LAVA_DONE;
+      this.probeAll(x, y, z);
+      if (r === WAITS) return LAVA_ASLEEP;
+    } else if (!lavaTurn) return LAVA_AGAIN;
     // The joint, as water's step asks it (`Step.step`): data missing on its way, the voxel waits as it is, for that alone.
     h.lacks.length = 0;
     if (h.flow.joint(x, y, z, this.visit, h.lacks)) return LAVA_ASLEEP;
@@ -118,6 +172,67 @@ class Lava implements LavaStep {
     if (lava && h.classAt(v, x, y, z) === SMALL) h.absorb(VOLUME_OF(v & 0xFF));
     h.put(x, y, z, next);
     return LAVA_DONE;
+  }
+
+  /**
+   * The move of small lava v at (x, y, z) (the module comment), planned whole and then written: down, W, E, N, S, then the
+   * voxel itself, whose value `next` then holds. `WAITS`, with nothing written, while the class of lava below it, beside
+   * it, or below a voxel it would write is missing.
+   */
+  private move(x: number, y: number, z: number, v: number): number {
+    const { h, sides, given, bytes } = this;
+    const n = VOLUME_OF(v & 0xFF);
+    const below = this.takes(x, y - 1, z);
+    if (below === UNKNOWN) return WAITS;
+    const room = below === TAKES_ALL ? 0 : below;
+    // The sides are asked only when the fall leaves something to share.
+    const shares = n - (room < 0 ? 0 : 8 - room) >= 2 * SHARE_SIZE;
+    for (let i = 0; i < 4; i++) {
+      const side = shares ? this.takes(x + SIDE_DX[i]!, y, z + SIDE_DZ[i]!) : CLOSED;
+      if (side === UNKNOWN) return WAITS;
+      sides[i] = side === TAKES_ALL ? CLOSED : side;
+    }
+    const kept = planLava(n, room, sides, given);
+    for (let k = 0; k < 5; k++) {
+      bytes[k] = -1;
+      if (given[k] === 0 || (k === 0 && below === TAKES_ALL)) continue;
+      const falls = k === 0 ? this.falls(x, y - 1, z) : this.falls(x + SIDE_DX[k - 1]!, y, z + SIDE_DZ[k - 1]!);
+      if (falls === MISSING) return WAITS;
+      bytes[k] = PACK(LAVA, 8 - (k === 0 ? room : sides[k - 1]!) - given[k]!, falls === 1, false, true);
+    }
+    // What stays has no room below it: the fall took all that fitted. Unmoved, only a falling bit the sim wrote is mended.
+    if (kept === n && ((v & FINITE) === 0 || (v & 8) === 0)) return STAYED;
+    if (below === TAKES_ALL) h.absorb(given[0]!);
+    if (bytes[0]! >= 0) this.fill(x, y - 1, z, bytes[0]!);
+    for (let i = 0; i < 4; i++) if (bytes[1 + i]! >= 0) this.fill(x + SIDE_DX[i]!, y, z + SIDE_DZ[i]!, bytes[1 + i]!);
+    this.next = kept === 0 ? v & ~0xFF : WITH_FLUID(v, PACK(LAVA, 8 - kept, false, false, true));
+    h.put(x, y, z, this.next);
+    return MOVED;
+  }
+
+  /** Writes fluid byte `b` into (x, y, z). */
+  private fill(x: number, y: number, z: number, b: number): void {
+    this.h.put(x, y, z, WITH_FLUID(this.w.value(x, y, z), b));
+  }
+
+  /**
+   * What (x, y, z) is to small lava now: the eighths it holds, 0 when dry and open; `TAKES_ALL` for endless lava,
+   * `CLOSED` for what lets none in, water included, `UNKNOWN` for lava of a missing class.
+   */
+  private takes(x: number, y: number, z: number): number {
+    const v = this.w.value(x, y, z);
+    if (v < 0 || !PASSABLE(v >> 8, MODES)) return CLOSED;
+    const type = TYPE_OF(v & 0xFF);
+    if (type === NONE) return 0;
+    if (type !== LAVA) return CLOSED;
+    const c = this.h.classAt(v, x, y, z);
+    return c === SMALL ? VOLUME_OF(v & 0xFF) : c === MISSING ? UNKNOWN : TAKES_ALL;
+  }
+
+  /** Whether the voxel below (x, y, z) has room for small lava: 1, 0, or `CLASS_MISSING`. */
+  private falls(x: number, y: number, z: number): number {
+    const below = this.takes(x, y - 1, z);
+    return below === UNKNOWN ? MISSING : below === TAKES_ALL || (below >= 0 && below < 8) ? 1 : 0;
   }
 
   /** The value lava v at (x, y, z) takes by the endless rule: v when it stays, −1 when a class that decides it is missing. */

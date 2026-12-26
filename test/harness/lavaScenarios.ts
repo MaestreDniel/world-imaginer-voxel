@@ -1,11 +1,13 @@
 /**
  * SP7e's lava fixtures over `simWorld.ts` (spec §6.4, §9): `lavaPool`, a pool of endless lava in rock with a box inside it
  * to cut, and `cutBoxOf`, the page's Cut of that box by the sim's rules between two ticks (`returnReadOf` its read); and
- * lava that flows (§9.3): `lavaHill`, whose bank `lavaBreakAndPlug` opens and closes, and `endlessPlane`.
+ * lava that flows (§9.3): `lavaHill`, whose bank `lavaBreakAndPlug` opens and closes, and `endlessPlane`; and §9.4's worked
+ * examples of small lava: `smallLavaOnPlain`, `smallLavaOnStep`, `smallRowOpened` and `smallPoolOverShaft`.
  */
 import { editedValue, returnRules } from '../../src/sim/edits';
 import { fluidReturns, springOwnVoxel, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
+import { CLASS_FINITE } from '../../src/sim/permanence';
 import { cutBatch } from '../../src/ui/world/pasteBatch';
 import { FLUID_LAVA, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, STONE } from '../../src/world/blocks/index';
@@ -66,6 +68,42 @@ export function endlessPlane(): SimScenario {
   world.clearFlows();
   return { name: 'endlessPlane', world, edits: [], seeds: [[0, 1, 0]], meta: { box: bandOf(world) } };
 }
+
+/** A bucket's 8/8 of small lava at (0, 1, 0) of `world`, at tick 0 (a pasted source is written small). */
+function smallLavaAt(name: string, world: SimWorld): SimScenario {
+  return { name, world, seeds: [], meta: { box: bandOf(world) }, edits: [[{ x: 0, y: 1, z: 0, op: 'set', value: LAVA_SOURCE, expect: 0, still: true }]] };
+}
+
+/** A bucket of small lava on a stone plane (y ≤ 0). */
+export function smallLavaOnPlain(): SimScenario {
+  return smallLavaAt('smallLavaOnPlain', createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR)));
+}
+
+/** A bucket of small lava on the edge of a step: the floor under x ≥ 1 one block lower. */
+export function smallLavaOnStep(): SimScenario {
+  const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+  for (let z = -16; z < 16; z++) for (let x = 1; x < 16; x++) w.setBlock(x, 0, z, AIR);
+  return smallLavaAt('smallLavaOnStep', w);
+}
+
+/** Generated small lava in rock from y −24 on, sources in `pool`, its shaft open; `(x, y, z)`, the stone over the shaft, broken. */
+function smallPoolBroken(name: string, pool: ScenarioBox, shaft: ScenarioBox, x: number, y: number, z: number): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -24, z0: -16, w: 32, h: 32, d: 32 }, () => STONE);
+  for (const p of voxels(pool)) world.setFluid(...p, LAVA_SOURCE);
+  for (const p of voxels(shaft)) world.setBlock(...p, AIR);
+  world.generate();
+  world.classOf = () => CLASS_FINITE;
+  return {
+    name, world, seeds: [], meta: { box: bandOf(world) },
+    edits: [[{ x, y, z, op: 'set', value: AIR << 8, expect: STONE << 8, looseFluid: true }]],
+  };
+}
+
+/** A trench of 8 full cells (x 0 … 7, y 1), the stone at its west end broken over a shaft of 4 cells (y 0 … −3). */
+export const smallRowOpened = (): SimScenario => smallPoolBroken('smallRowOpened', [0, 1, 0, 8, 2, 1], [-1, -3, 0, 0, 1, 1], -1, 1, 0);
+
+/** A pool of 3 × 3 × 2 (y 1 … 2), its floor broken in the middle over a shaft of 20 cells (y −1 … −20). */
+export const smallPoolOverShaft = (): SimScenario => smallPoolBroken('smallPoolOverShaft', [-1, 1, -1, 2, 3, 2], [0, -20, 0, 1, 0, 1], 0, 0, 0);
 
 /**
  * A pool of 24 × 12 × 24 generated lava sources (x, z −12 … 11, y −12 … −1) in a world of stone, endless (the world's
