@@ -6693,6 +6693,15 @@ describe('SP7e: the documents as built (its spec §22)', () => {
       '5.28', 'software', // L7
       '| 52008953758 | 5:20 |', '| 52009622984 | 5:19 |', '| 51971196990 | 6:04 |', // CI
     ]) expect(measured, p).toContain(p);
+    // Task 58: each test job of the cold pair, its seconds and its CPU.
+    const jobs = measured.split('\n').filter((l) => /^\| `(check|unit|metrics-)/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
+    expect(new Set(jobs.map((c) => c[1])).size, 'the 20 test jobs').toBe(20);
+    expect(jobs).toHaveLength(20);
+    for (const [run, seconds, cpu, longest, slow] of [['52008953758', 2, 3, 268, 4], ['52009622984', 4, 5, 280, 2]] as const) {
+      expect(Math.max(...jobs.map((c) => Number(c[seconds]))), `${run}, the longest`).toBe(longest);
+      for (const c of jobs) expect(c[cpu], `${run}, ${c[1]}`).toMatch(/^(EPYC|Xeon) /);
+      expect(jobs.filter((c) => c[cpu] === 'EPYC 7763'), `${run}, the slow machine`).toHaveLength(slow);
+    }
     // What is open stands in one list at the end, each line with who reads it.
     const gaps = built.slice(built.indexOf('### 24.7 '));
     expect(built.slice(0, built.indexOf('### 24.7 ')).toLowerCase(), 'a gap outside the list').not.toContain('to be read');

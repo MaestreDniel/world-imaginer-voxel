@@ -1047,6 +1047,31 @@ In §23's order:
 | 52009622984 | 5:19 | 280 `terrain-surface-default` (7763), 277 fast `rest` (9V74), 257 `heavy-b` (7763) | 2 of 20 |
 | 51971196990 | 6:04 | 277 `heavy-a`, 274 `check`, 273 `liveness` and `waterfalls-caves-slice-1` (all 7763) | 7 of 20 |
 
+Each test job of the pair, in seconds, with the CPU that its log names:
+
+| Job | 52008953758 | CPU | 52009622984 | CPU |
+|---|---|---|---|---|
+| `metrics-quick (terrain-surface-default)` | 268 | EPYC 9V74 | 280 | EPYC 7763 |
+| `metrics-fast (rest)` | 195 | Xeon 6975P-C | 277 | EPYC 9V74 |
+| `metrics-quick (waterfalls-caves-slice-1)` | 268 | EPYC 7763 | 198 | EPYC 9V74 |
+| `metrics-fast (caves-clipboard-dt1)` | 266 | EPYC 7763 | 172 | Xeon 6973P-C |
+| `metrics-quick (caves)` | 262 | EPYC 7763 | 213 | EPYC 9V74 |
+| `metrics-quick (terrain-surface-large-slice-1)` | 260 | Xeon Platinum 8370C | 167 | Xeon 6975P-C |
+| `unit (heavy-b)` | 193 | EPYC 9V74 | 257 | EPYC 7763 |
+| `unit (heavy-c)` | 242 | EPYC 7763 | 166 | Xeon 6975P-C |
+| `metrics-quick (persist-render)` | 170 | EPYC 9V45 | 229 | EPYC 9V74 |
+| `unit (liveness)` | 221 | EPYC 9V74 | 183 | Xeon 6975P-C |
+| `metrics-quick (rest)` | 201 | EPYC 9V74 | 218 | Xeon Platinum 8573C |
+| `metrics-quick (caves-presets-params)` | 214 | EPYC 9V74 | 204 | EPYC 9V74 |
+| `metrics-quick (terrain-surface-large-slice-0)` | 213 | EPYC 9V74 | 200 | EPYC 9V74 |
+| `metrics-fast (terrain-surface)` | 209 | EPYC 9V74 | 171 | EPYC 9V45 |
+| `unit (rest)` | 187 | Xeon 6973P-C | 209 | EPYC 9V74 |
+| `unit (heavy-a)` | 173 | Xeon 6973P-C | 206 | EPYC 9V74 |
+| `metrics-quick (waterfalls-light-slice-0)` | 196 | EPYC 9V74 | 198 | EPYC 9V74 |
+| `metrics-quick (region-params)` | 189 | Xeon 6973P-C | 187 | EPYC 9V45 |
+| `check` | 160 | EPYC 9V45 | 169 | EPYC 9V45 |
+| `metrics-quick (caves-biomes-edit)` | 133 | EPYC 9V45 | 158 | Xeon 6973P-C |
+
 - `caves-presets-params`, with the lava files, took 214 and 204 s in the pair, both on an EPYC 9V74.
 - **The 6:04** is an earlier cold pass, on 4949c2f9, green and four seconds over. Seven of its jobs drew the slow machine, one of them the last that `metrics-merge` waits for, and the waits and the merge after it took 60 s. None of §16.1's levers touches that; what might is in the backlog.
 - Before it, 51969190822 on 4949c2f9, cold: 5:16, with `persist-render` at 279 s on an EPYC 7763.
