@@ -3084,8 +3084,9 @@ class Engine implements FluidSim {
 
   /**
    * An over-full step of lava's: of the due entries of lava's turn, at the heap's slots `lava`, a tick's part of the
-   * places kept for them goes before all else, in the heap's order. They get a due tick before every other's, and this
-   * tick pops them all, since the part is at most the cap.
+   * places kept for them goes before all else, in the heap's order. They get a due tick before every other's, so this
+   * tick pops them all, as the part is at most the cap; but not where a commit refused at the step's opening took places
+   * of the tick for its retries: those left are then put off with the rest (`deferDue`).
    */
   lavaFirst(lava: number[]): void {
     const first = lava.sort((a, b) => (this.less(a, b) ? -1 : 1)).slice(0, this.keptPlaces / WATER_TICKS).map((i) => this.hh[i]!);

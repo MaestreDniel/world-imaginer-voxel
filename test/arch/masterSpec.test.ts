@@ -391,7 +391,7 @@ import * as presetTrees from '../../src/core/params/presetTrees';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { SCHEMA } from '../../src/core/params/schema';
 import { MAX_STEP_EDITS, SUB_BATCH } from '../../src/sim/edits';
-import { EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS, GATHER_RADIUS } from '../../src/sim/simLimits';
+import { EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS, GATHER_RADIUS, LAVA_STEP_PLACES, LAVA_TICK_MIN } from '../../src/sim/simLimits';
 import { SCHEMA_VERSION } from '../../src/core/params/migrate';
 import { TICK_AGE_MAX, TICK_AGE_SHIFT, TICK_LAVA_TURN, TICK_TIMER } from '../../src/persist/diffCodec';
 import { WIWORLD_VERSION } from '../../src/persist/wiworld';
@@ -6469,7 +6469,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect([TICK_TIMER, TICK_AGE_SHIFT, TICK_AGE_MAX, TICK_LAVA_TURN]).toEqual([2 ** 17, 18, 8191, 2 ** 31]);
   });
 
-  test('§4.11: lava\'s rule, drying, the reactions, the cap of 256, the asked step, the Apply', () => {
+  test('§4.11: lava\'s rule, its step spread and its places, drying, the reactions, the cap of 256, the asked step, the Apply', () => {
     const s = section('### 4.11 ', '\n### 4.12 ');
     expect(s).toContain('keyed by `(dueTick, asked step, cz, cx, column-local voxel index)`');
     expect(s).toContain('**Drying (SP7e, its spec §7).**');
@@ -6478,6 +6478,9 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(s).toContain('**Lava (SP7e, its spec §9; `lavaStep.ts`).**');
     expect(s).toContain('step 2, last level 6');
     expect(s).toContain('on every sixth of water\'s steps');
+    expect(s).toContain(`not under ${LAVA_TICK_MIN} evaluations a tick (\`LAVA_TICK_MIN\`)`);
+    expect(s).toContain('every other step commits once, at its end');
+    expect(s).toContain(`still takes up to ${LAVA_STEP_PLACES} entries that wait for lava's turn (\`LAVA_STEP_PLACES\`)`);
     expect(s).toContain('falls, then shares by single eighths');
     expect(s).toContain('with no search for an edge and no drain map');
     expect(s).toContain('**Water meets lava (SP7e, its spec §10).**');
@@ -6561,6 +6564,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
       ['2026-12-04-sp7c-water-sim-design.md', [
         '**D2, amended by SP7e**', 'Thin layers dry since SP7e', 'bit 7 is legal on lava', 'The rule since SP7e', '**Superseded by SP7e**',
         '**(dueTick, asked step, cz, cx, voxel index)**', '**Since SP7e** (its spec §6.1, §6.2)', '**Lava since SP7e**', '**The bucket since SP7e**',
+        `not under ${LAVA_TICK_MIN} (\`LAVA_TICK_MIN\`)`, `up to ${LAVA_STEP_PLACES} entries of lava's turn (\`LAVA_STEP_PLACES\`)`,
         '**A tool\'s step since SP7e**', '**The trailer since SP7e**', '**The Apply since SP7e**', '**What became of these notes (SP7e',
       ]],
       ['2026-12-15-sp7d-water-simple-measure-design.md', [
