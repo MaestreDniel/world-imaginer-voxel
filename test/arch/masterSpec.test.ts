@@ -371,7 +371,7 @@
  * SP7e (its spec §22): the first commit (Task 1) rewrites its entry (header, contents, deliverable, Exit and Cut line; the
  * cap reads 256, also in SP7c's "Received from SP7a" line, and the runtime cap 14 leaves its "Received from SP7c" line),
  * so the earlier describes' pins of those lines are rewritten in place; its documents as built (Task 77) are pinned
- * in the last describe (its own spec's §24, README, CLAUDE.md and the backlog at Task 80), and what they added to lines
+ * in the last describe (its own spec's §14 and §24, README, CLAUDE.md and the backlog at Tasks 80 and 56), and what they added to lines
  * that earlier describes pin whole stands in `SP7E_ADDS` and `SP7E_OUTCOME`. Obsidian (Task 29) lands §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs",
  * which must equal `DET_FILES`), pinned in 'master spec amendments (SP7e §11)'; the SP7a describe's pins of that list's
  * end moved here.
@@ -710,6 +710,7 @@ const SP7E_ADDS = {
   bit7: '; since SP7e set on small lava too, and read by the walk for the push of a current (amended by SP7e, its spec §8, §9.5)',
   move: ' A source cell whose generated value holds a fluid is left dry instead, but for a spring\'s own voxel, and for standing lava that touches an endless pool, whose source comes back in the same edit; a cut and a paste of air follow the same rule (amended by SP7e, its spec §6.4). The undo or redo of a tool\'s step accepts what the fluids did in its cells since (a fluid that came, went or changed level, a torch washed away, rock made by a reaction) and writes the stored values back; a block changed by hand refuses the whole step (but for stone, cobblestone or obsidian put by hand where the step left air or fluid, which reads as a reaction\'s). A click\'s step keeps the exact comparison (amended by SP7e, its spec §6.3).',
   step2: '(SP7c; paste, cut and move too since SP7e, and only where fluid is near, §4.11)',
+  exit: ' On 2026-12-26: built and measured; the full pass, the merge and the user\'s look in Firefox remain.',
   cutLine: ' None was taken: all three shipped.',
   a2: '; SP7e (its spec §9.1, §15): `permanenceLava`, the generated lava voxels, standing and flowing, whose runtime class is not the reference\'s by R-A′ or is missing, gated 0 on quick in the biomes group and on full in every group; `contacts` stays recorded, its bound SP8b\'s',
   f1: '; SP7e (its spec §7.3, §15; `lavaSim.metric.ts`, drying off in every part above): `dryRest`, the resting water of 1/8 or 2/8 that could dry and did not, over twelve small basins, with the wide lake\'s rim on full; and over the fixtures with lava (`LAVA_FIXTURES`) `lavaTickLogDiffs`, the write logs of two runs, `lavaVolumeDrift`, the volume of small water and small lava with all that left it counted, `lavaReturnMismatch`, what a break and its plug, a cut, and a wall opened and closed leave changed (bit 6 aside), `lavaRestState`, endless lava stopped short or with no source, `lavaRestTicks`, the most ticks to rest, and `contactsLeft`, the lava at rest in a touched group that could still react with water',
@@ -5376,7 +5377,7 @@ describe('master spec amendments (SP7c §16)', () => {
       expect.stringMatching(/^- Received from SP7d \(its spec §18; amended by SP7d\): /),
       // SP7f's hand-off (the SP7f spec §16 item 8; its own test pins the phrases).
       expect.stringMatching(/^- Received from SP7f \(its spec §16; amended by SP7f\): /),
-      '- **Exit:** as the SP7e spec §21: F1-F3 with the cases of lava and drying in parts of their own, `A2.permanenceLava` 0, `DT1` with a lava region; `A2.contacts` stays recorded and goes to SP8b.',
+      '- **Exit:** as the SP7e spec §21: F1-F3 with the cases of lava and drying in parts of their own, `A2.permanenceLava` 0, `DT1` with a lava region; `A2.contacts` stays recorded and goes to SP8b.' + SP7E_ADDS.exit,
       '- **Cut line:** as the SP7e spec §19, in this order: the ghost\'s fluids (→ SP11); lava over water makes stone, then the current\'s push (→ SP12, each only with the user\'s word). Lava reactions beyond obsidian, cobblestone and stone (→ SP12).' + SP7E_ADDS.cutLine,
       '- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.',
     ]);
@@ -6596,7 +6597,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(end, `no ${next} after ${head}`).toBeGreaterThan(at);
     return s.slice(at, end);
   };
-  const STATUS = 'implemented, being measured; not merged';
+  const STATUS = 'built and measured; the full pass, the merge and the user\'s look in Firefox remain';
 
   test('§4.17: the push of a current, one line of the walk', () => {
     const push = section('### 4.17 ', '\n## ').split('\n').filter((l) => l.startsWith('  - the push of a current (SP7e'));
@@ -6611,6 +6612,10 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(status).toContain('**Approved by the user on 2026-12-25**');
     expect(status).toContain(`SP7e ${STATUS}`);
     expect(status).not.toContain('Nothing is built yet');
+    expect(s, 'the user answered on 2026-12-26 (R63)').not.toMatch(/has not decided/);
+    for (const [head, next] of [['### 9.6 ', '### 9.7 '], ['### 9.7 ', '## 10. '], ['## 14. ', '## 15. ']] as const) {
+      expect(own(head, next), `${head}: the user's answer`).toContain('"Me parece bien 1a y 2a"');
+    }
     expect(own('### 9.2 ', '### 9.3 ')).toContain(`up to ${LAVA_STEP_PLACES} entries of lava's turn (\`LAVA_STEP_PLACES\``);
     expect(own('### 9.6 ', '### 9.7 ')).toContain(`not under ${LAVA_TICK_MIN} evaluations (\`LAVA_TICK_MIN\`)`);
     expect(own('### 9.7 ', '## 10. ')).toContain(`the ${LAVA_STEP_PLACES} places are kept (\`LAVA_STEP_PLACES\`)`);
@@ -6620,6 +6625,30 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(links).toContain('within about 92 s, half of them within 60 s of the rest (§7.5)');
     expect(links).toContain('83 % is left at 1 min, 58 % at 3, 43 % at 5, 29 % at 10');
     expect(own('## 22. ', '## 23. '), 'line numbers of before SP7e').not.toContain('2126, 3606');
+  });
+
+  test('SP7e\'s spec §14: beside each bound, the published reading and SP7e\'s (Task 55)', () => {
+    const rows = own('## 14. ', '## 15. ').split('\n').filter((l) => l.startsWith('| '));
+    const read: ReadonlyArray<readonly [what: string, before: string, now: string, budget: string]> = [
+      ['Sim tick p50 / p95 / p99', '0.717 / 1.393 / 1.936 ms', '0.782 / 1.306 / 1.570 ms', 'p95 ≤ 4 ms'],
+      ['Flood tick p95 in Chrome', '1.380 ms', '1.505 ms', '4'],
+      ['Flood, edit → visible', '10.3 ms', '21.2 ms', '50'],
+      ['Edit → visible p95', '29.2 ms', '29.3 ms', '50'],
+      ['Paste of the house → visible, p95 of 28', '149.1 ms', '141.3 ms', '500'],
+      ['Largest paste → visible', '426.6 ms', '401.3 ms', '2,000'],
+      ['Ghost slice', '1.61 ms', '1.91 ms', '4'],
+      ['First load, 4 workers', '6,073 ms', '6,094 ms', '7,000'],
+      ['GPU memory', '138.8 MB', '138.8 MB', '150'],
+      ['JS heap / shared, streaming', '355.5 / 130.8 MB', '358.1 / 129.8 MB', '+10 MB at most'],
+    ];
+    for (const [what, before, now, budget] of read) {
+      const mine = rows.filter((l) => l.startsWith(`| ${what} |`));
+      expect(mine, `one row "${what}"`).toHaveLength(1);
+      const cells = mine[0]!.split('|').map((c) => c.trim());
+      expect(cells[2], `${what}, published`).toBe(before);
+      expect(cells[3], `${what}, SP7e`).toBe(now);
+      expect(cells[5], `${what}, the bound`).toContain(budget);
+    }
   });
 
   test('SP7e\'s spec §24: each decision rule with its figure and its task, the answers to §23, and one list of what is open', () => {
@@ -6656,16 +6685,25 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     const answers = built.slice(built.indexOf('### 24.5 '), built.indexOf('### 24.6 ')).split('\n').filter((l) => /^\d+\. /.test(l));
     expect(points).toHaveLength(10);
     expect(answers).toHaveLength(points.length);
+    // Tasks 55 and 58: the gated cell's three runs, the undo, the links and CI's cold pair.
+    const measured = built.slice(built.indexOf('### 24.6 '), built.indexOf('### 24.7 '));
+    for (const p of [
+      '18:21', '19:17', '21:49', '"Sí, repite la medida de rendimiento"', 'every 0.5 s', '8.8 ms', // L3 (R65)
+      '105.3-109.3', '180.0-184.8', '101.6-104.6', '177.3-181.1', // the undo, by both measures
+      '5.28', 'software', // L7
+      '| 52008953758 | 5:20 |', '| 52009622984 | 5:19 |', '| 51971196990 | 6:04 |', // CI
+    ]) expect(measured, p).toContain(p);
     // What is open stands in one list at the end, each line with who reads it.
     const gaps = built.slice(built.indexOf('### 24.7 '));
     expect(built.slice(0, built.indexOf('### 24.7 ')).toLowerCase(), 'a gap outside the list').not.toContain('to be read');
     const open = gaps.split('\n').filter((l) => l.startsWith('- '));
-    expect(open.length).toBeGreaterThanOrEqual(7);
+    expect(open, 'the full pass, the lava on a real GPU, the push and the film').toHaveLength(4);
     for (const l of open) expect(l).toMatch(/to be read(: | by |, )/);
-    for (const t of ['Task 55', 'Task 57', 'Task 58', 'Task 59', '4.41 ms against 4', '89 ticks against 60', String(CURRENT_PUSH), 'film', 'undo']) expect(gaps, t).toContain(t);
+    for (const t of ['Task 57', 'Task 59', 'cb0e87ff', '`lavaSmall`', String(CURRENT_PUSH), 'film']) expect(gaps, t).toContain(t);
+    for (const t of ['Task 55', 'Task 58']) expect(gaps, `${t} is read`).not.toContain(t);
   });
 
-  test('README.md, CLAUDE.md and the backlog say what SP7e built and that it is not merged', () => {
+  test('README.md, CLAUDE.md and the backlog say what SP7e built and measured, and what remains', () => {
     const readme = root('README.md');
     const claude = root('CLAUDE.md');
     for (const [file, s] of [['README.md', readme], ['CLAUDE.md', claude]] as const) {
@@ -6681,6 +6719,9 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     const backlog = root('docs/backlog.md');
     const relight = backlog.split('\n').find((l) => l.startsWith('- **A lava step\'s light costs'))!;
     expect(relight, 'the relight entry').toBeDefined();
-    for (const t of ['Task 46', 'one relight for neighbouring sections', '17.5', '6.7', 'not read in Chrome yet']) expect(relight, t).toContain(t);
+    for (const t of ['Task 46', 'one relight for neighbouring sections', '17.5', '6.7', '5.28', '"Me parece bien 1a y 2a"', '83-85 %']) expect(relight, t).toContain(t);
+    expect(backlog, 'back to SP7d\'s time (its spec §24.6)').not.toContain('An undo is slower since SP7f');
+    expect(backlog, 'the drive').toContain('- **Frames of about 150 ms in the bench: probably the laptop\'s drive waking');
+    expect(readme, 'the cause since found').not.toContain('whose cause is not known');
   });
 });

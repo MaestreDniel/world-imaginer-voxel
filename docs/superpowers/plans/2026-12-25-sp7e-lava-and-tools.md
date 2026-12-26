@@ -4124,7 +4124,7 @@ All six committed measurements are stale: the code changed. They are recorded ag
 | L7 | `uiSmoke.ts --links sp7e` (Task 53) | Task 53's readings, on the measured build |
 | L8 | `olderBundle.ts` (Task 54) | its record: `equal` true, `head` the measured commit |
 
-  A part that is red **for frames of about 150 ms** (seen on 2026-12-23, cause unknown) runs once more. Red twice: STOP, both files to the user: the two copies in `.superpowers/sp7e/runs/`, since the second run wrote over the first one's file in `assets/sp7e/`. The bound does not move. The heap's + 10 MB is no metric row: over it, STOP all the same.
+  A part that is red **for frames of about 150 ms** (seen on 2026-12-23; the cause, found on 2026-12-26, is probably the laptop's drive waking: `docs/backlog.md`, "Performance") runs once more. Red twice: STOP, both files to the user: the two copies in `.superpowers/sp7e/runs/`, since the second run wrote over the first one's file in `assets/sp7e/`. The bound does not move. The heap's + 10 MB is no metric row: over it, STOP all the same.
 - [ ] **Step 6: the undo.** From L3's file: undo over 9 and 22 columns against S §6.2's figures (102-108 and 186-196 ms before SP7f; 179-204 and 274-292 after it). Written down with Task 16's reading beside it.
 - [ ] **Step 7: verify.** H `npx vitest run --project metrics-quick test/metrics/g1.metric.ts --maxWorkers=4` and `test/metrics/fluidSimF2.metric.ts`: green. `benchFiles.test.ts` green. After the commit, `node test/tools/select.ts --base HEAD --json` shows `staleCells` empty.
 - [ ] **Step 8: commit** `perf(bench): every measurement on SP7e's code (SP7e §14)`: each JSON by path; the figures and conditions go into the spec's "as built" section (Task 56).

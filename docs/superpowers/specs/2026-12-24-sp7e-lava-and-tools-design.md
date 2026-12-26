@@ -1,7 +1,7 @@
 # SP7e — Lava, and the tools meet the water (Design)
 
 Date: 2026-12-24
-Status: **Approved by the user on 2026-12-25**, with A (a), B (a) and the consequences of §3, except number 2, which the user changed: the empty bucket fills at an endless pool (U9, §7.7). Number 1 follows §9.4's rule, read and confirmed the same day: small lava shares by eighths (U10). Revised twice before that (four reviews; three questions from a builder who read it). **SP7e implemented, being measured; not merged** (2026-12-26): §24 says what was built, and §24.7 what is open.
+Status: **Approved by the user on 2026-12-25**, with A (a), B (a) and the consequences of §3, except number 2, which the user changed: the empty bucket fills at an endless pool (U9, §7.7). Number 1 follows §9.4's rule, read and confirmed the same day: small lava shares by eighths (U10). Revised twice before that (four reviews; three questions from a builder who read it). **SP7e built and measured; the full pass, the merge and the user's look in Firefox remain** (2026-12-26; not merged, not published): §24 says what was built and what was read, and §24.7 what is open.
 Size: **L, 46-62 plan tasks, 70-95 real ones** at the ratio of the last three SPs (estimate, §17). One sub-project, one merge (the user's 1b). Branch `sp7e/lava-and-tools`, at 75bafe4a.
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7e entry. Cited: `2026-11-01-sp5c-selection-tool-design.md` ("S5c"), `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c"), `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"), `2026-12-19-sp7f-water-fronts-design.md` ("S7f").
@@ -210,6 +210,8 @@ It covers clicks, tools, undo and redo alike. Fluid means water or lava.
 *Known difference from today:* an old dry pocket 3 or more steps from an edit, beside old water, may not be woken by it, where today a chain of looks can reach it. It wakes when touched nearer. S7c §8.2's case (the block beside the pocket) still passes, because the water lies within 2 steps.
 
 **Decision rule.** Before the lever, task 1 records the undo's profile. After it, an undo over 9 columns must read at or under SP7d's 102-108 ms and over 22 columns at or under 186-196 ms (today 179-204 and 274-292). If not, the profile names the next cause and it is fixed or written down.
+
+**Read (2026-12-26, §24.6):** 101.6-104.6 ms and 177.3-181.1, within the rule. The four figures above are the sim's edit time (`editMs`), as the cells of SP7d and SP7f hold them. By the whole reply (`replyMs`), which the plan's table and the early readings used, it reads 105.3-109.3 and 180.0-184.8.
 
 ### 6.3 Undo and redo of a tool's step
 
@@ -521,13 +523,13 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
   - Only a lava step with entries of lava's turn due is spread. Each of its 5 ticks takes an equal part of what is still due, not under 32 evaluations (`LAVA_TICK_MIN`).
   - A tick of a lava step commits before the step's end only when it wrote lava. Water written in that step by then goes with it.
   - It stays one step: its evaluations read the start it opened at, and the autosave, a backup or a move of the simulated area waits for its end (an edit, or the save as the page hides, closes or leaves, commits it at once and ends it: SP7c spec §4.2). Water's own steps still commit once.
-  - One natural pool still reads 4.41 ms at p95 against the 4 of this rule. **The user has not decided yet** (§14).
+  - One natural pool still reads 4.41 ms at p95 against the 4 of this rule. The user accepted it on 2026-12-26 ("Me parece bien 1a y 2a"); a cheaper relight is in the backlog (§14).
 
 ### 9.7 One cap, fair shares
 
 - Both fluids share the 256 evaluations a tick and one queue. What has waited longest goes first (the order since 2026-12-23).
 - **Decision rule (task 21):** a flood that holds the cap, with a lava stream beside it. If lava's wait passes 60 ticks (two of its steps) at p95, 160 of the 1,280 places of each **lava step** are kept for lava. If not, nothing is added.
-  - **Read (2026-12-26, Task 47):** a stream 16 wide, beside the heaviest paste there is falling apart on a plain (32,768 voxels of small water, every step full), over 1,800 ticks. Lava's wait: **p50 90, p95 150, max 150 ticks**, so the 160 places are kept (`LAVA_STEP_PLACES`). With them: **p50 0, p95 89, max 175**, still above 60, and the stream reaches 317 voxels where it reached 176. What asks for lava's step now waits 1 tick at most. The rest, 131 of the 552 evaluations read, are checks for water that a change woke: they wait in water's queue, which the kept places do not touch, and happened to run in a lava step. All 131 fall in the first 1,800 ticks: a scratch probe over 3,600 ticks still counts 131, of 1,132 evaluations. So the p95 of 89 depends on the window read. Beside a paste of 16,384 voxels or fewer (2,048, 3,072, 10,164 and 16,384 were read) the p95 was 60 or less before the places were kept; with them it is 29 or less at the last three, and 2,048 was not read again. **The p95 of 89 against the 60 of this rule: the user has not decided yet.**
+  - **Read (2026-12-26, Task 47):** a stream 16 wide, beside the heaviest paste there is falling apart on a plain (32,768 voxels of small water, every step full), over 1,800 ticks. Lava's wait: **p50 90, p95 150, max 150 ticks**, so the 160 places are kept (`LAVA_STEP_PLACES`). With them: **p50 0, p95 89, max 175**, still above 60, and the stream reaches 317 voxels where it reached 176. What asks for lava's step now waits 1 tick at most. The rest, 131 of the 552 evaluations read, are checks for water that a change woke: they wait in water's queue, which the kept places do not touch, and happened to run in a lava step. All 131 fall in the first 1,800 ticks: a scratch probe over 3,600 ticks still counts 131, of 1,132 evaluations. So the p95 of 89 depends on the window read. Beside a paste of 16,384 voxels or fewer (2,048, 3,072, 10,164 and 16,384 were read) the p95 was 60 or less before the places were kept; with them it is 29 or less at the last three, and 2,048 was not read again. **The user accepted it on 2026-12-26 ("Me parece bien 1a y 2a"):** the 60 ticks of this rule are for entries of lava's own turn, which wait 1 tick at p95 and at most. The checks for water that a change wakes (p95 90, max 175) wait in water's queue. No code changed.
 - **The flood that never ends** (backlog, 2026-12-23: with steps overfull, `deferDue` always puts the same southern voxels last): **fixed here** (builder's call). Lava makes overfull steps more likely. What is left over is ordered by the step it first asked for, then by place, so the oldest takes the first room. **That age is saved,** or a reload would run things in another order: the steps waited, up to 8,191, go in bits 18-30 of the tick's `packedPos`, which are free; bit 31 says that the tick waits for lava's step (added with the plan: without it, a lava step that was over-full when saved would go on in a water step after the reload). Older saves read 0 in both. A tick that parks drops both, saved or not. The synthetic flood in the backlog becomes the test, with a reload in its middle.
 - **A cut cave stream under load** (backlog, same date): **measured, not fixed.** One longer Node run of `wallFront5` under the same load, recorded. If it ends, the entry closes; if not, it stays with the new figure.
 - **Notes on columns left behind** (backlog, 2026-12-22, at least 130 KB each by reading): **fixed here**, because lava adds a second set. Columns that hold no tick and no timer and are more than 2 columns outside the simulated area drop their caches, at most 4 a tick, never one whose search is running.
@@ -656,20 +658,22 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
 
 ## 14. Performance and memory
 
-| What | Today | Where recorded | Budget |
-|---|---|---|---|
-| Sim tick p50 / p95 / p99 | 0.717 / 1.393 / 1.936 ms | `assets/sp7f/sim-tick.json` | p95 ≤ 4 ms; the bench's regression gate allows 1.3 × the committed baseline |
-| Sim tick, drift since SP7d | × 1.263 | S7f §17 | recorded again, no gate |
-| Flood tick p95 in Chrome | 1.380 ms | `assets/sp7f/bench-iris-chrome.json` | 4 |
-| Flood, edit → visible | 10.3 ms | same | 50 |
-| Edit → visible p95 | 29.2 ms | same | 50 |
-| Paste of the house → visible | 149.1 ms | same | 500 |
-| Largest paste → visible | 426.6 ms | same | 2,000 |
-| Ghost slice | 1.61 ms | same | 4 |
-| First load, 4 workers | 6,073 ms | `assets/sp7f/bench-iris-chrome-w4.json` | 7,000 |
-| GPU memory | 138.8 MB | `assets/sp7f/bench-iris-chrome.json` | 150 |
-| JS heap / shared, streaming | 355.5 / 130.8 MB | S7f's second session | recorded; +10 MB at most (builder's call) |
-| Undo, 9 / 22 columns | 179-204 / 274-292 ms | S7d's and S7f's assets | §6.2's rule |
+| What | Published version | SP7e | Where recorded (`assets/sp7f/`, `assets/sp7e/`) | Budget |
+|---|---|---|---|---|
+| Sim tick p50 / p95 / p99 | 0.717 / 1.393 / 1.936 ms | 0.782 / 1.306 / 1.570 ms | `sim-tick.json` | p95 ≤ 4 ms; the bench's regression gate allows 1.3 × the committed baseline |
+| Sim tick, drift since SP7d | × 1.263 | × 1.378 | `test/baselines.json`, the p50's ratio against SP7d's 891,605 | recorded again, no gate |
+| Flood tick p95 in Chrome | 1.380 ms | 1.505 ms | `bench-iris-chrome.json` | 4 |
+| Flood, edit → visible | 10.3 ms | 21.2 ms | same | 50 |
+| Edit → visible p95 | 29.2 ms | 29.3 ms | same | 50 |
+| Paste of the house → visible, p95 of 28 | 149.1 ms | 141.3 ms | same; the longest, the first paste, 161.0 and 164.2 | 500 |
+| Largest paste → visible | 426.6 ms | 401.3 ms | same, its undos counted | 2,000 |
+| Ghost slice | 1.61 ms | 1.91 ms | same | 4 |
+| First load, 4 workers | 6,073 ms | 6,094 ms | `bench-iris-chrome-w4.json` | 7,000 |
+| GPU memory | 138.8 MB | 138.8 MB | `bench-iris-chrome.json` | 150 |
+| JS heap / shared, streaming | 355.5 / 130.8 MB | 358.1 / 129.8 MB | same; the published figure is S7f's second session's | recorded; +10 MB at most (builder's call) |
+| Undo, 9 / 22 columns | 179-204 / 274-292 ms | 102-105 / 177-181 ms | same, the edit's time; the whole reply is in §24.6 | §6.2's rule |
+
+SP7e's column was read on 2026-12-26 at 7c4308df, whose `src/` equals cb0e87ff's; how, and on which run, is in §24.6. Every bound holds and none was changed. The flood's edit → visible has doubled in this cell, but not in the 4-worker one (20.9 before, 22.3 now), and the published code read 10.5 to 21.0 in four runs of one night (S7f §17).
 
 - **Two unknowns come first:** what the largest paste costs with ticks, and what the bench's sealed paste does. **Decision rule (task 5), two cases:**
   - a **dry** paste with no fluid near schedules **0** ticks. If not, the wake test is wrong and is fixed before anything is built on it;
@@ -683,7 +687,7 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
   | `sim.lavaContact`: a contact group touched | 1.84, 1.74 | 2.38, 2.28 | 12 |
   | `sim.lavaPool`: the bank of the review link `lavaSmall` broken at (−1363, −14, 1583), read to tick 2,600 | 3.78, 3.79 | **4.41, 4.41** | 412 |
 
-  - **The pool is still over 4 ms, by a tenth (4.41): the user has not decided yet.** Its longest tick is 5.2 ms, of the 50 a tick has.
+  - **The pool is still over 4 ms, by a tenth (4.41), and the user accepted it on 2026-12-26** ("Me parece bien 1a y 2a"). Its longest tick is 5.2 ms, of the 50 a tick has. Cheaper relights are in the backlog. With the same words the user accepted lava's wait beside the heaviest paste (§9.7).
   - *By a scratch probe, not in the rows:* the first engine of a process reads 2.8 ms in the last column, every later one 4.3-4.4; the row pools later ones alone. The game's sim worker builds one engine and keeps it. Committed at once, the same probe read 7.0 and 12.0, with up to 1,486 voxels a commit.
   - *The contact's limits:* its longest ticks, the first after each break, read up to 5.3 ms; three runs give 3 of them among 57, just outside the p95. Held ticks search classes, evaluate nothing and are in no row: up to 7.3 ms.
 - New memory: timers (§7.4), lava classes (as water's, freed by §9.7), one texture layer.
@@ -726,7 +730,7 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
 | quick `rest` | 254 read on a 7763 | nothing: it already holds F1, F3 and `DT1`'s sim part; `DT1`'s lava case would take it past 300 on a 7763 |
 | quick `caves-biomes-edit` | 246 read | `A2.permanenceLava`, its three regions, gated there by itself |
 | quick `caves` (part 0), `waterfalls-caves-slice-1` | 244 and 256 projected, budget 280: the merge waits for them | nothing |
-| quick `caves-presets-params` | 327 read; 217 and 221 on a 7763 once about 20 of U2's 109 leaves had moved out | **the F1 and F3 cases (`lavaSim.metric.ts`, Task 44) and `DT1`'s lava case (`dt1Lava.metric.ts`, rulings R52).** It feeds no merge. The files' times added up give 313, but one of its three workers is idle, and a model of vitest's sequencer gives 201 s of files. The job must read at most 300 on a 7763 in CI, or the file moves. |
+| quick `caves-presets-params` | 327 read; 217 and 221 on a 7763 once about 20 of U2's 109 leaves had moved out | **the F1 and F3 cases (`lavaSim.metric.ts`, Task 44) and `DT1`'s lava case (`dt1Lava.metric.ts`, rulings R52).** It feeds no merge. The files' times added up give 313, but one of its three workers is idle, and a model of vitest's sequencer gives 201 s of files. The job must read at most 300 on a 7763 in CI, or the file moves: read there at 270 and 269 (§24.6). |
 | quick `terrain-surface-large-slice-0` | 227 projected, budget 280 | those leaves (builder's call) |
 | quick `region-params` | 285 read | nothing |
 | fast `rest`, `terrain-surface`, `caves-clipboard-dt1` | 287, 286, 281 read | **nothing new**: every new fixture is quick and full only |
@@ -735,6 +739,7 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
 
 - **Order:** the U2 move is made and read green **before** the first lava fixture lands.
 - **Two integration files on a push that selects few metrics (Task 67).** Run 51783628768 (31e15682) was green in **6:25**, over the limit: `check` took 5:49 on an EPYC 7763, 316 s of it vitest. The push selected only some metrics, so the matrix held neither quick shard of SP7f §10, and `caveSavedWorld.test.ts` (120 s) and `loadRun.test.ts` (101 s) ran in `check`, while `unit (heavy-a)`, `(heavy-b)` and `(heavy-c)` took 42-52 s. Each of the two now runs in exactly one place: its quick shard when the matrix holds it (`caves`, `waterfalls-caves-slice-1`); else a unit shard when that matrix does (`heavy-a`, `heavy-b`), alone after its unit files; else `check`; docs-only, nowhere. No job, limit or sample changed, and `shards.test.ts` runs the workflow's own conditions over the combinations. Projected for `check` on a 7763 with both gone: **4:38**, its reading in run 51769924047, where both ran in their quick shards. What remains: a push that selects neither those quick shards nor the heavy unit ones (30 of the 226 `src/` files, each changed alone) still runs both in `check`, 5:49 on a 7763.
+- **Read at the exit (2026-12-26): 5:20 and 5:19 on two cold full passes, 20 jobs, no lever used** (§24.6).
 - **If the wall still passes 6:00:** first move one of the two lava files to the shortest shard; then run it with fewer worker threads beside a one-thread file. Skipping the fast copies of `persistCopies` (174 s) or `dt1Sim` (63 s) would need the user's word and is not planned.
 
 ### 16.2 The laptop, in short parts
@@ -742,27 +747,27 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
 Long passes are a problem: one fault once cost almost 4 hours. The cause was a script that wrote over each run's results and showed its fault only at the end. So:
 - **Each part saves its result under its own name and time, at once.** Nothing is overwritten. A small ledger file says which parts are done, on which commit.
 - **Any part can be repeated alone.** A red part stops itself, not the others.
-- Each part starts with its own condition check and refuses to start, in seconds, if one fails.
+- Each part starts with its own condition check and refuses to start if one fails: in seconds, except that a part that needs a quiet machine waits up to 4 minutes for the load to fall.
 - The ledger and this check are one small script, built in task 1.
 
 | Part | What | Length on record | Needs |
 |---|---|---|---|
-| L0 | conditions: AC, clock check with 6 and 20 threads, memory, load | about 1 min | AC on |
-| L1 | Node, sim rows only | not read | L0, load ≤ 1.0, one heavy command at a time in the 6 GB scope |
-| L2 | Node, one bench at a time, three times | about 31 min in all, about 10 each | same |
+| L0 | conditions: AC, clock check with 6 and 20 threads, memory, load | 2 to 5 min, with the wait for the load | AC on |
+| L1 | Node, sim rows only | about 20 s | L0, load ≤ 1.0, one heavy command at a time in the 6 GB scope |
+| L2 | Node, one bench at a time, three times | about 10 min in all, 3 min 15 s each | same |
 | L3 | Chrome bench, 6 workers | about 11 min | L0; NVIDIA on demand, unlocked session, internal screen primary at 240 Hz, no external monitor or the X11 flag; laptop left alone |
-| L4 | Chrome bench, 4 workers | not read | same |
-| L5 | the flight, 6 and 12 | not read | same |
-| L6 | entering a world | not read | same |
-| LA | Chrome, one page with `--legs L7-L14`: the undo's and the pastes' figures (§6.2, §14) | not read; one page load | as L3 |
-| L7 | the review links' readings | not read | none special |
-| L8 | the older bundle's check (§12.1) | not read | a build of SP7f |
-| FP1-FP7 | **the full pass**, each a part by itself: `npm test`; the goldens and Bun; the caves by their three groups; the other metric files; the smoke | 1 h 44 in all, in 36 commands (S7f §17) | L0, one heavy command at a time |
+| L4 | Chrome bench, 4 workers | about 11 min | same |
+| L5 | the flight, 6 and 12 | about 1 min 20 s | same |
+| L6 | entering a world | about 1 min 30 s | same |
+| LA | Chrome, one page with `--legs L7-L14`: the undo's and the pastes' figures (§6.2, §14) | 9 to 16 min | as L3 |
+| L7 | the review links' readings | about 23 min | memory, and load ≤ 1.0: it reads frame times |
+| L8 | the older bundle's check (§12.1) | about 20 s | memory; a build of SP7f |
+| FP1-FP7 | **the full pass**, each a part by itself: `npm test` with at most 6 workers; the goldens and Bun; the caves by their three groups; the other metric files; the smoke | 1 h 44 in all, in 36 commands (S7f §17) | L0, one heavy command at a time |
 
 - A gated Chrome cell must come from one whole run of its script, so L3 cannot be cut below about 11 min.
-- The long frames of about 150 ms seen on 2026-12-23 have no known cause and can turn L3 or L5 red. That part is run again once. If it is red twice, it is written down with both files and shown to the user; the bound does not move.
+- The long frames of about 150 ms, seen on 2026-12-23 and again on 2026-12-26, can turn L3 or L5 red. Their cause is, probably, the laptop's drive waking from its deepest sleep (`docs/backlog.md`, "Performance"). That part is run again once. If it is red twice, it is written down with both files and shown to the user; the bound does not move. It came to that on 2026-12-26 (§24.6).
 - **The full pass is asked for at the exit** (S7d §5.1; M §10, SP7e). None of its parts needs the user there. If a part passes 20 minutes, it is cut in two by files.
-- **In all, at the exit: about 65 minutes for L2-L6 on record** (Chrome and Node), and 1 h 44 for the full pass, plus the new cases. Any order, any day, on the same commit.
+- **In all, at the exit: about 34 minutes of commands for L2-L6** (Chrome and Node, read on 2026-12-26; 65 on record before), with 2 to 5 minutes of conditions before each part, and 1 h 44 for the full pass, plus the new cases. Any order, any day, on the same commit.
 - During the build: L1, when a task touches the stepper, and LA once, at the end of block A.
 
 ## 17. Order of work
@@ -889,7 +894,7 @@ Each link opens at one place, with a written reading of what it must show. The p
 | An older world opens with its blocks and stays still | integration test; the user |
 | Sim tick p95 ≤ 4 ms and within 1.3 × the baseline | L1, L2 |
 | G1 and G2 within bounds | L3-L6 |
-| CI at or under 6:00 on two cold full passes, 20 jobs, the wall written here | GitHub Actions |
+| CI at or under 6:00 on two cold full passes, 20 jobs, the wall written here: 5:20 and 5:19 (§24.6) | GitHub Actions |
 
 ## 22. Amendments to other specs
 
@@ -929,13 +934,13 @@ Said so that nobody reads it as known. This is the list as approved; §24.5 answ
 
 ## 24. As built
 
-Written on 2026-12-26 at 4949c2f9, with the code finished and the measurements still to come. Every figure is from the report of the task named beside it. Where a figure is a probe's or a model's, it says so. What is still open is in §24.7 and nowhere else.
+Written on 2026-12-26: at 4949c2f9 with the code finished, and again at cb0e87ff with the measurements read. Every figure is from the report of the task named beside it, or from the file named. Where a figure is a probe's or a model's, it says so. What someone still has to read is in §24.7. Three things that nobody read, and that nothing waits for, are said where they belong: §24.5's points 3 and 4, and the ghost's cold slice in §24.6.
 
 ### 24.1 The decision rules, and what each chose
 
 | Rule | What was read | What it chose | Tasks |
 |---|---|---|---|
-| §6.2 the wake lever | the waking was 0.363 of an undo over 9 dry columns, and 0.340 once the case stood on the ground; a second step was for a share under 0.14 | one lever, no second step. In Node, before → after: 9 dry columns 45.9 → 29.9 ms, 22 dry 385.9 → 256.0; on the sea 43.2 → 39.6 and 366.6 → 253.5. A dry undo schedules 0 ticks | Tasks 4, 61, 8 |
+| §6.2 the wake lever | the waking was 0.363 of an undo over 9 dry columns, and 0.340 once the case stood on the ground; a second step was for a share under 0.14 | one lever, no second step. In Node, before → after: 9 dry columns 45.9 → 29.9 ms, 22 dry 385.9 → 256.0; on the sea 43.2 → 39.6 and 366.6 → 253.5. A dry undo schedules 0 ticks. In Chrome: §24.6 | Tasks 4, 61, 8 |
 | §14, a dry paste | 32,768 voxels schedule 0 ticks; the edit takes 137 ms and its light 22 | the wake test is right | Task 12 |
 | §14, the sealed paste | 43,008 voxels scheduled and looked at once each, 0 written; at rest after 176 ticks (8.8 s), 4 of them held; longest tick 8.8 ms, the edit 179 ms | the bench waits for the pending count; the paste fits its 30 s | Task 12 |
 | §6.4, the sea closes a cut | 16 × 16 × 16 in the open sea at chunk (−61, −52): full again after 219 ticks (11 s), 37,725 evaluations, 0 entries | the table of §6.4 stands: Cut and Move return only a spring's own water | Task 14 |
@@ -943,8 +948,8 @@ Written on 2026-12-26 at 4949c2f9, with the code finished and the measurements s
 | §7.2 the basins | ten basins, then twelve: thin water dries whole or holds as the corrected table says. `lakeRimWide` rests at tick 7,230 and its last timer ends at 93,130 | the rule stays, the table was corrected (the user: "Puedes dejarla como está") | Tasks 20, 71 |
 | §7.5 the bucket's film | §24.2 | `GATHER_RADIUS` 4; the drying times stay (the user, 2026-12-26) | Task 21 |
 | §9.4 small lava's share | 52 pools, the median that stays: by quarters 95.0 % with the lowest layer counted and 68.3 % without it; by eighths 70.6 and 18.9. Over 50 % by quarters, the rule asks for eighths | `LAVA_SHARE_EIGHTHS` 1, confirmed by the user | Tasks 7, 37 |
-| §9.6 light and commits | the pool of `lavaSmall`: 9.18 and 9.29 ms at p95 over the ticks that commit, against 4. With the step spread: 4.41 in both reads, longest 5.20. The front reads 0.77 at most, the contact 2.38 | a lava step commits over its 5 ticks, not under `LAVA_TICK_MIN` 32 evaluations each | Task 46 |
-| §9.7, lava beside a flood | its wait at p95: 150 ticks, against 60. With places kept: 89, longest 175; what asks for lava's own step waits 1 tick at most | `LAVA_STEP_PLACES` 160 | Task 47 |
+| §9.6 light and commits | the pool of `lavaSmall`: 9.18 and 9.29 ms at p95 over the ticks that commit, against 4. With the step spread: 4.41 in both reads, longest 5.20. The front reads 0.77 at most, the contact 2.38 | a lava step commits over its 5 ticks, not under `LAVA_TICK_MIN` 32 evaluations each; the user accepted the 4.41 (2026-12-26) | Task 46 |
+| §9.7, lava beside a flood | its wait at p95: 150 ticks, against 60. With places kept: 89, longest 175; what asks for lava's own step waits 1 tick at most | `LAVA_STEP_PLACES` 160; the user accepted the wait, and the rule's 60 ticks are for lava's own turn (2026-12-26) | Task 47 |
 | §9.7, the cut stream under load | it ends: half dry at tick 9,439, all dry at 14,739, everything at rest at 27,601; alone, 5,084 | nothing built; the backlog's entry says slow, not stuck | Task 25 |
 | §12.1 the number 7 | no golden and none of the three saved worlds' generator keys moved. An SP7f build lists both new worlds, refuses them and leaves the database equal | the number is the guard | Tasks 27, 28, 54 |
 | §16.1 the shard | `persist-render` with the lava files was projected at 309 s on an EPYC 7763, over its 300 | both files run in `caves-presets-params` | Tasks 44, 45 |
@@ -965,12 +970,12 @@ All of them end dry. SP7d's reading was 75 of 75, 4 of 75 and 51 of 122. The sec
 
 ### 24.3 Choices of the plan that stood
 
-The plan marks with **(plan)** what this spec leaves open. These were built as written:
+The plan marks with **(plan)** what this spec leaves open. This is a selection, of those that decide how the thing behaves or how it is tested. The rest are in the plan, each at its mark, and were built as written unless §24.4 names them. As these were:
 
-- **The engine.** An entry too late to be prepared joins the oldest group, and throws in tests (Task 2). A voxel written twice in a batch keeps its first `before` (Task 8). One comparison, `editAccepts`, decides every undo (Task 10). `still` edits also write nothing where the value is already right (Task 14). The timers' table is private to the sim (Task 17), and the clock never skips past something due (Task 18).
-- **Lava.** Only a spring places lava without a tag, so the class asks for no spring there (Task 30). A missing class makes endless lava wait (Task 32). A dry voxel with no lava beside it costs lava nothing. Lava whose neighbour changed in its step is looked at again 5 ticks later, not 30 (both Task 36). Which of lava's ticks wait for which step is decided when they are asked for (Task 35).
-- **Saves.** `currentSchema` gives back the same record when the migration refuses it (Task 27).
-- **The page.** Obsidian is not carvable and sits in the terrain category (Task 29). A pour that wrote nothing keeps the bucket full (Task 23). A block needs a published column to put a body beside it (Task 41). A bucket pours on lava unless the eye is in lava (Task 43). The ghost's fluids are drawn at half opacity, with no face between two cells of one fluid (Task 51).
+- **The engine.** An entry too late to be prepared joins the oldest group, and throws in tests (Task 2). A voxel written twice in a batch keeps its first `before` (Task 8). One comparison, `editAccepts`, decides every undo (Task 10). `still` edits also write nothing where the value is already right (Task 14). The timers' table is private to the sim (Task 17), and the clock never skips past something due (Task 18). A click's refused undo says that it turned to rock only where that rock is not the generated block (Task 10). An Apply's pause drops the ticks only once the world has been resumed for the first time, so that the ticks of a loaded world live until then (Task 5).
+- **Lava.** Only a spring places lava without a tag, so the class asks for no spring there (Task 30). A missing class makes endless lava wait (Task 32). A dry voxel with no lava beside it costs lava nothing. Lava whose neighbour changed in its step is looked at again 5 ticks later, not 30 (both Task 36). Which of lava's ticks wait for which step is decided when they are asked for (Task 35). Lava held back by water wakes all the water above and beside that voxel, not only the water that would enter it (Task 40).
+- **Saves.** `currentSchema` gives back the same record when the migration refuses it (Task 27). A tick's saved age is counted from the step it is due in, so it does not change while the tick waits (Task 24).
+- **The page.** Obsidian is not carvable and sits in the terrain category (Task 29). A pour that wrote nothing keeps the bucket full (Task 23). A block needs a published column to put a body beside it (Task 41). A bucket pours on lava unless the eye is in lava (Task 43). The ghost's fluids are drawn at half opacity (Task 51).
 - **Tests and tools.** The clock check refuses under 1.8 GHz with 20 threads or 2.2 with 6, below 70 °C. L5 is the one gated flight cell (both Task 3). The flood that never ends allows a wait of 200 ticks and reads 30 (Task 24). `DT1_LAVA_REGION` is 17 × 17 chunks at (0, −6), reloaded at tick 109 (Task 45). Link 6 has three ids, and `--links sp7e` runs SP7e's links alone (Task 72).
 
 ### 24.4 Departures
@@ -992,36 +997,66 @@ From this spec or the plan, each with its reason:
 In §23's order:
 
 1. **Films:** drying removes every one of them in the real sim, but not all within 60 s: the last goes 1,835 ticks (92 s) after the rest (Task 21).
-2. **A paste with ticks:** 0 ticks when dry, 176 when it is sealed water (Task 12). In Chrome the largest paste took 400 to 410 ms to show, read early (§24.6).
+2. **A paste with ticks:** 0 ticks when dry, 176 when it is sealed water (Task 12). In Chrome the largest paste takes 387 to 401 ms to show (§24.6).
 3. **A cut in the open sea** fills to the top and saves nothing: 219 ticks for 16 × 16 × 16 (Task 14). The largest cut, 32,768 cells, was not timed in the sea.
 4. **A small pool's crust:** at the link `lavaSmall`, 83 % of the lava in the reading's box is left at 1 min, 58 % at 3, 43 % at 5 and 29 % at 10 (Task 53). It was not followed to its rest in the running sim; the like fixture `smallPoolOpened` rests at tick 6,720, 5.6 min (Task 44).
 5. **The class searches of the largest lava cut:** 101.1 ms for the whole return (Task 38).
-6. **A lava front's light and meshes:** the light is in §24.1. In headless Chrome, drawn by software: 4.7 ms a column mesh at p50 for two small rooms, 6.9 at p95; 12.3 and 16.2 for the pool (Task 46). A real GPU's frames are open.
-7. **`persist-render` does not hold the lava files:** 309 s projected of 300. They run in `caves-presets-params` (Tasks 44, 45), which took 181 s in CI 51969190822 on a Xeon 6975P-C, a fast machine. A slow one's reading is open.
+6. **A lava front's light and meshes:** the light is in §24.1. In headless Chrome, drawn by software: 4.7 ms a column mesh at p50 for two small rooms, 6.9 at p95; 12.3 and 16.2 for the pool (Task 46). The frames while the pool drains are in §24.6, also drawn by software.
+7. **`persist-render` does not hold the lava files:** 309 s projected of 300. They run in `caves-presets-params` (Tasks 44, 45), which took 181 s in CI 51969190822 on a Xeon 6975P-C, a fast machine, and 270 and 269 of its 300 on an EPYC 7763, the slow one (job 160683899345 of the same run, and run 51971196990).
 8. **A flood with drying** is shorter: 22 % fewer ticks, 20 % fewer evaluations (Task 25).
 9. **The schema number moves nothing else** (Task 27).
 10. **How the push feels:** open. Only the user can say, on a computer with a keyboard.
 
-### 24.6 Early readings, on the way
+### 24.6 The measurements
 
-Not the exit's figures, which come from one commit at the end.
+**The laptop (Task 55), on 2026-12-26.** The parts of §16.2, at 7c4308df; `src/` is the same at cb0e87ff, which holds the files. §14 has the figures beside the bounds.
 
-- **The undo in Chrome** (part LA, 2026-12-25, three runs at a12cbda7 and e24b72a8): over 9 columns 88.3 to 109.3 ms, over 22 columns 169.8 to 190.0. §6.2 asks for 108 and 196 at most: one of nine readings passed the first by 1.3 ms. Before SP7e: 179-204 and 274-292. While pasting, the first and last runs drew no frame over 33 ms; the second drew three, not seen again.
-- **`sim.tick` at p95** (part L1, limit 4 and 1.811 ms): between 1.296 and 1.427 in seven runs from Task 8 to Task 47, the last 1.322 at 2e16aa04.
-- **CI:** 51969190822 on 4949c2f9 is green in 5:16 from a cold cache, with `persist-render` at 279 s on an EPYC 7763.
+- **Node.** L1 at 21:00: `sim.tick` 0.809 / 1.355 / 1.618 ms at p50 / p95 / p99, against 4 and 1.811. Then the new baseline (`sim-tick.json`, `test/baselines.json`). Against the old one the highest ratios are `persist.flush.flood` × 1.17 and `sim.tick` × 1.09, of the 1.3 allowed. L2 is green three times in a row (21:07, 21:14, 21:20).
+- **The bench with 6 workers (L3) took three runs.** The gates allow no frame over 33 ms but the first hover frame of L0, which every run has.
+
+  | Start | Long frames, L0's apart | What it is |
+  |---|---|---|
+  | 18:21 | 6, of 146 to 162 ms | red; every other figure within its bound |
+  | 19:17 | 7, of 146 to 167 ms | red; the same |
+  | 21:49 | none | **the cell**, with the drive kept awake |
+
+  Two reds stop the part by §16.2's rule. The cause was then looked for and, probably, found: the drive waking from its deepest sleep (`docs/backlog.md`, "Performance"). The user was asked whether a run with the drive kept awake may be the cell, if clean, with the bound unchanged, and said on 2026-12-26: "Sí, repite la medida de rendimiento".
+  **How the drive was kept awake,** to do it again: a small program beside the run made one direct read of 4 KB (`O_DIRECT`, past the page cache) every 0.5 s, at a random place of Chrome's own program file, until the run ended. It made 1,629 reads; the middle one took 7.6 ms, the longest 8.8 ms. Asleep, the drive takes about 153 ms.
+- **The other Chrome parts needed no help:** the bench with 4 workers (L4, 18:41), the flight (L5, 19:01: 14,398 frames, none over 33 ms) and entering a world (L6, 19:11: a saved world takes 1.033 times a new one, of 1.10 allowed).
+- **The undo of the largest paste,** three readings for each size, from the cell of 21:49:
+
+  | ms | SP7d | Published version | SP7e | §6.2's limit |
+  |---|---|---|---|---|
+  | 9 columns, the edit in the sim (`editMs`) | 102.3-107.9 | 178.9-196.8 | 101.6-104.6 | 108 |
+  | 22 columns, the same | 186.4-195.6 | 273.8-289.0 | 177.3-181.1 | 196 |
+  | 9 columns, the whole reply (`replyMs`) | 104.0-114.4 | 181.0-200.8 | 105.3-109.3 | |
+  | 22 columns, the same | 188.2-198.3 | 277.1-293.9 | 180.0-184.8 | |
+
+  §6.2 took its limits from the first two rows, and there the undo is within them. Held against the same limits, the whole reply passes 108 in two of three readings, by 0.8 and 1.3 ms; SP7d's own reply passed it too. So the undo is back at SP7d's time, and the backlog's entry is closed. What costs most in it now, by the profiles of Task 4 with the waking left out, is the light (`enter`, in the relight): in this cell 40 to 43 ms of the 9-column edit and 115 to 119 of the 22-column one. The early readings of 2026-12-25 (part LA, three runs) were 88.3 to 109.3 and 169.8 to 190.0 ms by the whole reply.
+- **The review links (L7, 19:29):** all 125 checks pass. While `lavaSmall`'s pool drains, 30 s: 5.28 column meshes a second and frames of 50.0 ms at p50, 66.7 at p95, 100 at the longest; in the 30 s before, at rest: none, and 50.0, 83.3 and 100. Headless Chrome draws by software, so this says that the draining adds nothing seen there, and nothing about a real GPU.
+- **The older build (L8, 19:55):** the published version (6f64dcac) lists both new worlds, one opened here and one imported, offers only Delete, and leaves its whole database as it was (`older-bundle.json`, `equal` true).
+- **The ghost's cold slice over a box of water** was not read in Chrome. In Node, the first build in a fresh process, 64 × 64 × 64 of full water passed 4 ms in 2 of 20 (4.45 at most; Task 62). The bench's slices, 1.91 ms at most, are of its own clipboards. It is in the backlog.
+
+**`sim.tick` during the build** (part L1): between 1.296 and 1.427 ms at p95 in seven runs from Task 8 to Task 47.
+
+**CI (Task 58): two cold full passes on cb0e87ff, both green, 20 jobs that test each, no lever used.** The wall runs from the run's creation to its end, against 6:00.
+
+| Run | Wall | Longest test jobs, in seconds | EPYC 7763, the slow machine |
+|---|---|---|---|
+| 52008953758 | 5:20 | 268 `waterfalls-caves-slice-1` (7763), 268 `terrain-surface-default` (9V74), 266 fast `caves-clipboard-dt1` (7763) | 4 of 20 |
+| 52009622984 | 5:19 | 280 `terrain-surface-default` (7763), 277 fast `rest` (9V74), 257 `heavy-b` (7763) | 2 of 20 |
+| 51971196990 | 6:04 | 277 `heavy-a`, 274 `check`, 273 `liveness` and `waterfalls-caves-slice-1` (all 7763) | 7 of 20 |
+
+- `caves-presets-params`, with the lava files, took 214 and 204 s in the pair, both on an EPYC 9V74.
+- **The 6:04** is an earlier cold pass, on 4949c2f9, green and four seconds over. Seven of its jobs drew the slow machine, one of them the last that `metrics-merge` waits for, and the waits and the merge after it took 60 s. None of §16.1's levers touches that; what might is in the backlog.
+- Before it, 51969190822 on 4949c2f9, cold: 5:16, with `persist-render` at 279 s on an EPYC 7763.
 
 ### 24.7 What is open
 
-Each line says what is missing and which task reads it. Nobody has accepted any of these.
+Each line says what is missing and who reads it.
 
-- **The Chrome and Node measurements on the final code, to be read by Task 55:** `sim.tick` and its new baseline, the bench with 6 and 4 workers, the flight, entering a world, the largest paste, the first load, GPU memory and the heap.
-- **The undo over 9 and 22 columns, to be read by Task 55,** against §6.2's 108 and 196 ms.
-- **The lava links on the final code, to be read by Task 55** (part L7): the frames and the column meshes a second while the `lavaSmall` pool drains. In Node it asks for 17.5 meshes a second, 6.7 before its step was spread.
-- **The older build's refusal on the measured commit, to be read by Task 55** (part L8); Task 54's run was on eb0d3a5d.
-- **The full pass, to be read by Task 57:** one row for each part of its ledger, and the goldens in Node, Bun, Chrome and Firefox.
-- **CI's cold pair, to be read by Task 58:** two full passes at or under 6:00, and `caves-presets-params` at 300 s or less on an EPYC 7763.
-- **The pool's 4.41 ms against 4 (§9.6), to be read: the user's answer,** written here by Task 56.
-- **Lava's wait of 89 ticks against 60 (§9.7), to be read: the user's answer,** written here by Task 56.
+- **The full pass, to be read by Task 57:** it is running on cb0e87ff since 22:05 on 2026-12-26. One row for each part of its ledger, and the goldens in Node, Bun, Chrome and Firefox. Its `npm test`, started with no limit of workers, was killed for memory after 33 s; that part runs again with 6.
+- **Lava's frames on a real GPU, to be read: the user's answer** in Task 59's check, at the link `lavaSmall`.
 - **The push of a current, to be read: the user's answer** in Task 59's check. It is 0.014 blocks per tick each tick, and may move between 0.007 and 0.020.
 - **The film's feel at a shore, to be read: the user's answer** in Task 59's check. The wait over 60 s is accepted; whether what is left still annoys is not known.
 
