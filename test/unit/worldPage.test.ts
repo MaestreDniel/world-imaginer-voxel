@@ -2660,7 +2660,7 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(r.session.undo).not.toHaveBeenCalled();
     r.dispose();
     // The page's clicks post through it, by the bucket's post (SP7e spec §7.7).
-    expect(src()).toContain('post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),');
+    expect(src()).toContain('post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.up(2, nowS()) }),');
   });
 
   test.each([

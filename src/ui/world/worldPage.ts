@@ -6336,9 +6336,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     };
     // A mouse button only queues its action; the frame's aim runs it (SP5a spec §4.1). A refusal does nothing but show
     // `regenerating` (`createClickPost`); an accepted click is one block-history step (§4.5). A take may fill the
-    // bucket and a pour empty it (SP7e spec §7.7).
+    // bucket and a pour empty it (SP7e spec §7.7), which ends the repeat of RMB as its release would: an LMB held by
+    // then goes on.
     const clicks = createClickQueue({
-      post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),
+      post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.up(2, nowS()) }),
       hotbar,
       fly,
       walk,
