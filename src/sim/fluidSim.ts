@@ -150,6 +150,11 @@
  *   then the place, those never put off last: so in a flood that never ends the voxels last in the order of places run
  *   too (SP7e spec §9.7). `TickReport.deferred` counts all that waits: the due entries the cap left, and those put in a
  *   later step than they asked for once that one has come (`lateN`).
+ * - **Lava's steps** (SP7e spec §9.2): every sixth water step (`isLavaTick`, `lavaStepDelay`). A pending voxel has a
+ *   **turn** (`lavaTurn`): `'any'`, or `'lava'` when only a step of lava's serves it. A `'lava'` one waits for the first
+ *   of lava's steps with room, also when it is left over at a step's end and the next water step has room, and orders in
+ *   it as any other. A voxel asked for with both turns is `'any'`, so a check for water is never delayed. The stepper
+ *   asks for no turn yet.
  * - **The step** (§4.2; rulings R59, the user's O2): a **step** opens at a tick when none is open, normally a grid
  *   tick, and lasts while the cap defers its due entries: its later ticks (the **spillover**, before the next grid
  *   tick) continue it, reading its start view (the before-values kept since it opened, the stepper begun once) and
@@ -236,12 +241,14 @@
  *   and of lava's, SP7e spec §9.2), so a deferred one reads simTick + 1 − that tick, and a parked entry's its frozen
  *   delay, sorted by `packedPos`, the first 65,535 (`trailerOver` counts the rest). A pending entry put off holds its
  *   age in `packedPos` (`tickAge`; SP7e spec §9.7): the step it runs in less the step it asked for; one that parks
- *   loses it. The heap's per-column index is rebuilt by one walk when the heap changed. The `markDirty` option
- *   receives, once per tick and once per `setDisc`, the columns whose tick set changed (ascending), so the handler's
- *   flush re-encodes them; `timedColumns` names the columns whose offsets move with the ticks. With the ticks come the
- *   drying timers (SP7e spec §7.4), as records with `TICK_TIMER` in `packedPos`: a running one's `dueOffset` its end
- *   less the last multiple of 30, one outside the disc its ticks left, an ended one 0 (its voxel's tick is a record of
- *   its own); past 65,535 records the timers are the ones left out. `loadTicks(cx, cz, ticks)` (a load, §8.1) restores
+ *   loses it. One whose turn is lava's holds `TICK_LAVA_TURN` too, else a reload would send what an over-full step of
+ *   lava's left to a water step; one that parks loses that too. The heap's per-column index is rebuilt by one walk when
+ *   the heap changed. The `markDirty` option receives, once per tick and once per `setDisc`, the columns whose tick set
+ *   changed (ascending), so the handler's flush re-encodes them; `timedColumns` names the columns whose offsets move
+ *   with the ticks. With the ticks come the drying timers (SP7e spec §7.4), as records with `TICK_TIMER` in
+ *   `packedPos`: a running one's `dueOffset` its end less the last multiple of 30, one outside the disc its ticks left,
+ *   an ended one 0 (its voxel's tick is a record of its own); past 65,535 records the timers are the ones left out.
+ *   `loadTicks(cx, cz, ticks)` (a load, §8.1) restores
  *   a saved column's ticks on the save's phase: inside a disc set already, an offset ≥ 1 pending at the engine's last
  *   multiple of 30 + `dueOffset` (it was pending, so it runs down as it would have, whether or not the column may
  *   tick), an offset 0 parked (it was parked at its pop); outside the disc, and before the first `setDisc` (a load
@@ -267,7 +274,7 @@
  */
 import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_SEARCH_VISITS, SIM_TPS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
-import { TICK_AGE_MAX, TICK_AGE_SHIFT, TICK_INDEX_MASK, TICK_TIMER, tickAge, type FluidTick } from '../persist/diffCodec';
+import { TICK_AGE_MAX, TICK_AGE_SHIFT, TICK_INDEX_MASK, TICK_LAVA_TURN, TICK_TIMER, tickAge, type FluidTick } from '../persist/diffCodec';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, nearestRoomDirs, shareEighths, withFluid, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
@@ -325,6 +332,16 @@ const DRY_EIGHTHS = EVAPORATE_MAX_EIGHTHS;
  */
 export function waterStepDelay(t: number): number {
   return WATER_TICKS - (t % WATER_TICKS);
+}
+
+/** Whether tick `t` lies in one of lava's steps (SP7e spec §9.2): every sixth water step, ticks 0-4, 30-34, 60-64, … */
+export function isLavaTick(t: number): boolean {
+  return t % CLOCK_BASE_TICKS < WATER_TICKS;
+}
+
+/** The delay from tick `t` to the start of lava's next step, 1 … 30: from a tick of one of its steps, the step after it. */
+export function lavaStepDelay(t: number): number {
+  return CLOCK_BASE_TICKS - (t % CLOCK_BASE_TICKS);
 }
 
 /** 2^32: a pre-pass group key is (tick − dueTick) · 2^32 + the column's (cz, cx) key (below 2^32). */
@@ -1194,8 +1211,11 @@ export interface FluidSim {
    * grid, §3.4 step 5, or the first after it with room, the module comment's "The queue"); a pending voxel keeps the
    * earlier dueTick. A parked voxel keeps the least remaining delay; a
    * voxel of a column outside the disc parks with `delay`.
+   * `turn` `'lava'` (default `'any'`): it waits for a step of lava's (`isLavaTick`; SP7e spec §9.2), without a `delay`
+   * the next one (`lavaStepDelay(simTick)`) or the first after it with room, as does one whose `delay` ends in no such
+   * step. A pending voxel asked for with both turns is `'any'`, and one that parks is.
    */
-  schedule(x: number, y: number, z: number, delay?: number): void;
+  schedule(x: number, y: number, z: number, delay?: number, turn?: 'any' | 'lava'): void;
   /**
    * Runs one tick (§4.2): it opens a step or continues the open one, and commits the step when it closes (the module
    * comment); `reserved` false (default true) is the store-full deferral: nothing evaluated or written, an open step
@@ -1290,8 +1310,9 @@ export interface FluidSim {
    * the next tick, reads `simTick` mod 30 + 1), and its parked entries with their frozen delay, then its drying timers
    * (SP7e spec §7.4), each with `TICK_TIMER` in its `packedPos` and as `dueOffset` its end less the last multiple of 30
    * (running), its ticks left (outside the disc) or 0 (ended). A pending entry put off holds its age there (`tickAge`,
-   * SP7e spec §9.7), as does one just loaded that waits for the first `setDisc`. Sorted by `packedPos` (the ticks never
-   * put off by column-local index, the timers, then the ticks by age); at most 65,535, every tick before any timer.
+   * SP7e spec §9.7), and one that waits for lava's step `TICK_LAVA_TURN`, as does one just loaded that waits for the
+   * first `setDisc`. Sorted by `packedPos` (the ticks never put off by column-local index, the timers, the ticks by age,
+   * then lava's); at most 65,535, every tick before any timer.
    */
   ticksOf(cx: number, cz: number): FluidTick[];
   /** Column (cx, cz)'s ticks past the trailer's 65,535 (`ticksOf` drops them; F2's `trailerDropped`); timers not counted. */
@@ -1310,8 +1331,9 @@ export interface FluidSim {
    * disc, or before the first `setDisc` (a fresh engine: its last multiple of 30 is its simTick 0), parked with its
    * `dueOffset`, so that `setDisc` parks, re-queues or runs it down as it does any parked entry. A voxel parked already
    * keeps the least delay, a pending one the earlier dueTick. A `packedPos` whose index names no voxel of the column (≥
-   * 98,304) is ignored. A tick's age (`tickAge`) gives back the step it asked for, also when that `setDisc` queues it;
-   * a tick that stays parked then has none. The loaded set is the saved one, so no column is marked for `markDirty`.
+   * 98,304) is ignored. A tick's age (`tickAge`) gives back the step it asked for, and `TICK_LAVA_TURN` its turn,
+   * also when that `setDisc` queues it; a tick that stays parked then has neither. One of lava's turn whose step has
+   * passed waits for lava's next. The loaded set is the saved one, so no column is marked for `markDirty`.
    * A record with `TICK_TIMER` is a drying timer (SP7e spec §7.4): inside the disc, or before the first `setDisc`
    * (which sorts it), it runs and ends at the first grid tick at or after the last multiple of 30 + `dueOffset`;
    * outside, it stands still with `dueOffset` ticks left; 0 is ended either way. A voxel that has a timer keeps it. No
@@ -1354,6 +1376,9 @@ const NO_ASK = 0x7FFFFFFF;
 
 /** The asked step of an entry due at tick `due` with the saved age `age` (`tickAge`). */
 const askedOf = (due: number, age: number): number => (age === 0 ? NO_ASK : Math.floor(due / WATER_TICKS) - age);
+
+/** `packedPos` >>> `TICK_AGE_SHIFT` (`Engine.loadedBits`): the age, plus this for lava's turn. */
+const LAVA_BIT = TICK_AGE_MAX + 1;
 
 /**
  * The timers of drying (SP7e spec §7.1), one a voxel at most, by the engine's voxel key (`colKey · INDEX_SPAN + index`).
@@ -1570,11 +1595,13 @@ class Engine implements FluidSim {
   lateN = 0;
   readonly lateIn = new Map<number, number>();
   lateMet = 0;
+  /** Handle → 1 for an entry whose turn is `'lava'` (the module comment's "Lava's steps"), 0 for `'any'` and a freed handle. */
+  lavaTurn = new Uint8Array(1024);
   /**
-   * Voxel key → the age of a tick loaded before the first `setDisc`, which parks until then; `requeue` and
-   * `runDownInside` give it back. Empty after a `setDisc`: a tick that parks has no age.
+   * Voxel key → the age and the turn (`LAVA_BIT`) of a tick loaded before the first `setDisc`, which parks until then;
+   * `requeue` and `runDownInside` give them back. Empty after a `setDisc`: a tick that parks has neither.
    */
-  readonly loadedAge = new Map<number, number>();
+  readonly loadedBits = new Map<number, number>();
   /**
    * Handle → the step (`stepAt`) in which a change's wake-up for a later tick met the entry still due, −1 for none:
    * evaluated in that step it reads the start, before that change (`tick`).
@@ -1619,11 +1646,12 @@ class Engine implements FluidSim {
   driedKeys = new Float64Array(64);
   driedValues = new Int32Array(64);
   driedN = 0;
-  /** The scratch of the entries held with the store full, in the order they were popped: cz, cx, index and asked step. */
+  /** The scratch of the entries held with the store full, in the order they were popped: cz, cx, index, asked step and turn. */
   dcz = new Int32Array(256);
   dcx = new Int32Array(256);
   didx = new Int32Array(256);
   dask = new Int32Array(256);
+  dlava = new Uint8Array(256);
   readonly start: StartView;
   readonly scheduleNext: (x: number, y: number, z: number) => void;
   /** The disc (§7): none set yet (every column inside), else its column and radius. */
@@ -1669,8 +1697,13 @@ class Engine implements FluidSim {
   /** Bumped by every heap change; `ticksOf`'s per-column index of the heap is rebuilt when it moved. */
   heapVer = 0;
   indexVer = -1;
-  /** colKey → its pending entries as triples (index, dueTick, asked step), slot order: `ticksOf`'s index of the heap. */
+  /**
+   * colKey → its pending entries as triples (index, with `TICK_LAVA_TURN` added for lava's turn; dueTick; asked step),
+   * slot order: `ticksOf`'s index of the heap.
+   */
   readonly heapIndex = new Map<number, number[]>();
+  /** `o.onEvaluate`. */
+  readonly onEvaluate: ((tick: number, x: number, y: number, z: number) => void) | null;
 
   constructor(o: FluidSimOptions) {
     const w = o.world;
@@ -1678,6 +1711,7 @@ class Engine implements FluidSim {
     this.cap = o.maxUpdates ?? MAX_UPDATES;
     this.stepRoom = WATER_TICKS * this.cap;
     this.log = o.log ?? null;
+    this.onEvaluate = o.onEvaluate ?? null;
     this.drain = o.drain;
     this.classReady = o.classReady ?? (() => true);
     this.decorated = o.decorated;
@@ -1837,6 +1871,7 @@ class Engine implements FluidSim {
       const s2 = new Int32Array(2 * this.nextHandle); s2.set(this.slotOf); this.slotOf = s2;
       const w2 = new Float64Array(2 * this.nextHandle); w2.set(this.wokenAt); this.wokenAt = w2;
       const a2 = new Int32Array(2 * this.nextHandle).fill(NO_ASK); a2.set(this.asked); this.asked = a2;
+      const l2 = new Uint8Array(2 * this.nextHandle); l2.set(this.lavaTurn); this.lavaTurn = l2;
     }
     return this.nextHandle++;
   }
@@ -1846,6 +1881,7 @@ class Engine implements FluidSim {
     if (this.nFree === this.freeHandles.length) { const f2 = new Int32Array(2 * this.nFree); f2.set(this.freeHandles); this.freeHandles = f2; }
     this.freeHandles[this.nFree++] = h;
     if (this.asked[h] !== NO_ASK) this.setAsked(h, NO_ASK);
+    this.lavaTurn[h] = 0;
   }
 
   /** Handle `h`'s entry was put off, `step` the step it first asked for; `NO_ASK`: never. The caller sifts it. */
@@ -1881,10 +1917,19 @@ class Engine implements FluidSim {
     if (n < 0 && step < this.roomFrom) this.roomFrom = step;
   }
 
-  /** The grid tick of the first water step with room from the one of tick `due` on, a step after `simTick`'s. */
-  placeDue(due: number): number {
+  /**
+   * The grid tick of the first water step with room from the one of tick `due` on, a step after `simTick`'s; with `lava`
+   * the first of lava's, which passes steps with room, so `roomFrom` stays.
+   */
+  placeDue(due: number, lava = false): number {
     let step = Math.floor(due / WATER_TICKS);
     if (this.roomFrom > step) step = this.roomFrom;
+    if (lava) {
+      let at = step * WATER_TICKS;
+      if (!isLavaTick(at)) at += lavaStepDelay(at);
+      while ((this.dueIn.get(at / WATER_TICKS) ?? 0) >= this.stepRoom) at += lavaStepDelay(at);
+      return at;
+    }
     while ((this.dueIn.get(step) ?? 0) >= this.stepRoom) step++;
     this.roomFrom = step;
     return step * WATER_TICKS;
@@ -1949,8 +1994,8 @@ class Engine implements FluidSim {
     this.slotOf[h] = at;
   }
 
-  /** Pushes a voxel not pending (its dedup key `key`), `asked` the step it first asked for when it was put off. */
-  push(dueTick: number, cz: number, cx: number, idx: number, key: number, asked: number): void {
+  /** Pushes a voxel not pending (its dedup key `key`), `asked` the step it first asked for when it was put off, `lava` its turn. */
+  push(dueTick: number, cz: number, cx: number, idx: number, key: number, asked: number, lava: boolean): void {
     if (this.size === this.due.length) {
       const n = 2 * this.size;
       const due = new Float64Array(n); due.set(this.due); this.due = due;
@@ -1971,6 +2016,7 @@ class Engine implements FluidSim {
     this.hh[at] = h;
     this.slotOf[h] = at;
     if (asked !== NO_ASK) this.setAsked(h, asked);
+    if (lava) this.lavaTurn[h] = 1;
     this.wokenAt[h] = this.wokenOut.size > 0 && this.wokenOut.delete(key) ? this.stepAt : -1;
     this.countDue(dueTick, 1);
     this.siftUp(at);
@@ -1997,17 +2043,31 @@ class Engine implements FluidSim {
   /**
    * Pushes the voxel, or keeps the earlier dueTick when it is pending, noting a change's later one (`wokenAt`). With
    * `queued`, `dueTick` is the next grid tick and the entry takes the first step with room from there (`placeDue`); one
-   * pending keeps its place unless that is earlier. `asked` is a loaded tick's asked step.
+   * pending keeps its place unless that is earlier. `asked` is a loaded tick's asked step. With `lava` the turn is
+   * `'lava'`, unless the voxel is pending as `'any'`, and a `dueTick` that would run in no step of lava's becomes the
+   * next one's, `queued`; without it a voxel pending as `'lava'` becomes `'any'`.
    */
-  enqueue(dueTick: number, cz: number, cx: number, idx: number, key: number, queued = false, asked = NO_ASK): void {
+  enqueue(dueTick: number, cz: number, cx: number, idx: number, key: number, queued = false, asked = NO_ASK, lava = false): void {
+    if (lava) {
+      const runs = Math.max(dueTick, this.tickN + 1);
+      if (!isLavaTick(runs)) {
+        dueTick = runs + lavaStepDelay(runs);
+        queued = true;
+      }
+    }
     const h = this.pos.get(key);
     if (h < 0) {
-      const due = queued ? this.placeDue(dueTick) : dueTick;
-      this.push(due, cz, cx, idx, key, due > dueTick ? dueTick / WATER_TICKS : asked);
+      const due = queued ? this.placeDue(dueTick, lava) : dueTick;
+      this.push(due, cz, cx, idx, key, due > dueTick && asked === NO_ASK ? dueTick / WATER_TICKS : asked, lava);
       return;
     }
     const at = this.slotOf[h]!;
-    const due = queued && dueTick < this.due[at]! ? this.placeDue(dueTick) : dueTick;
+    if (!lava && this.lavaTurn[h] === 1) {
+      this.lavaTurn[h] = 0;
+      this.heapVer++;
+      if (this.markDirty !== null) this.mark(KEY(cx, cz));
+    }
+    const due = queued && dueTick < this.due[at]! ? this.placeDue(dueTick, lava) : dueTick;
     if (due < this.due[at]!) {
       this.countDue(this.due[at]!, -1);
       this.countDue(due, 1);
@@ -2164,11 +2224,11 @@ class Engine implements FluidSim {
     this.onColumnGone?.(cx, cz);
   }
 
-  /** `enqueue` for a parked entry due at `due`, with the age it was loaded with, if any (`loadedAge`). */
+  /** `enqueue` for a parked entry due at `due`, with the age and the turn it was loaded with, if any (`loadedBits`). */
   requeueAt(due: number, cz: number, cx: number, idx: number, key: number): void {
-    const age = this.loadedAge.size > 0 ? this.loadedAge.get(key) : undefined;
-    if (age !== undefined) this.loadedAge.delete(key);
-    this.enqueue(due, cz, cx, idx, key, false, askedOf(due, age ?? 0));
+    const bits = this.bitsOf(key);
+    if (bits !== 0) this.loadedBits.delete(key);
+    this.enqueue(due, cz, cx, idx, key, false, askedOf(due, bits & TICK_AGE_MAX), bits >= LAVA_BIT);
   }
 
   /** Re-queues every entry of parked column `key` but the sleeping ones at `simTick` + its remaining delay, in index order. */
@@ -2263,7 +2323,7 @@ class Engine implements FluidSim {
     for (const key of this.parked.keys()) if (this.inDisc(KEY_CX(key), KEY_CZ(key))) this.inside.add(key);
     this.resumeInside();
     this.runDownInside();
-    this.loadedAge.clear();
+    this.loadedBits.clear();
     this.timers.setDisc(this.tickN, (col) => this.inDisc(KEY_CX(col), KEY_CZ(col)), (col) => {
       if (this.markDirty !== null) this.mark(col);
     });
@@ -2308,7 +2368,8 @@ class Engine implements FluidSim {
       const key = KEY(this.hcx[i]!, this.hcz[i]!);
       let list = index.get(key);
       if (list === undefined) index.set(key, (list = []));
-      list.push(this.hidx[i]!, this.due[i]!, this.asked[this.hh[i]!]!);
+      const h = this.hh[i]!;
+      list.push(this.hidx[i]! + (this.lavaTurn[h] === 1 ? TICK_LAVA_TURN : 0), this.due[i]!, this.asked[h]!);
     }
     this.indexVer = this.heapVer;
     return index;
@@ -2328,7 +2389,7 @@ class Engine implements FluidSim {
     const ticks = this.tickCount(key);
     const n = ticks + this.timers.countOf(key);
     if (n === 0) return [];
-    // Each record as packedPos · 2^16 + offset (packedPos < 2^31, offset < 2^16: exact in a double), sorted, so by
+    // Each record as packedPos · 2^16 + offset (packedPos < 2^32, offset < 2^16: exact in a double), sorted, so by
     // packedPos. A pending entry's offset is the tick it runs at (its dueTick; the next tick for one re-queued since
     // the last) less the last multiple of 30 (R-b), so a reload resumes on the save's phase; its age counts from that
     // tick's step.
@@ -2341,14 +2402,13 @@ class Engine implements FluidSim {
         const due = Math.max(list[i + 1]!, next);
         const asked = list[i + 2]!;
         const age = asked === NO_ASK ? 0 : Math.min(Math.floor(due / WATER_TICKS) - asked, TICK_AGE_MAX);
-        packed[k++] = (list[i]! | (age << TICK_AGE_SHIFT)) * 65536 + Math.min(due - base, OFFSET_MAX);
+        packed[k++] = (list[i]! + (age << TICK_AGE_SHIFT)) * 65536 + Math.min(due - base, OFFSET_MAX);
       }
     }
     if (m !== undefined) {
-      const ages = this.loadedAge;
       for (const [idx, left] of m) {
-        const age = ages.size > 0 ? ages.get(key * INDEX_SPAN + idx) ?? 0 : 0;
-        packed[k++] = (idx | (age << TICK_AGE_SHIFT)) * 65536 + Math.min(left, OFFSET_MAX);
+        const packedPos = idx + this.bitsOf(key * INDEX_SPAN + idx) * 2 ** TICK_AGE_SHIFT;
+        packed[k++] = packedPos * 65536 + Math.min(left, OFFSET_MAX);
       }
     }
     const running = this.timers.inside.get(key);
@@ -2356,7 +2416,7 @@ class Engine implements FluidSim {
     const still = this.timers.outside.get(key);
     if (still !== undefined) for (const [idx, left] of still) packed[k++] = (idx | TICK_TIMER) * 65536 + (left === ENDED ? 0 : Math.min(left, OFFSET_MAX));
     const kept = Math.min(n, TRAILER_MAX);
-    // Past the trailer's room the timers go first, though they sort before the ticks with an age.
+    // Past the trailer's room the timers go first, though they sort before the ticks with an age and lava's.
     if (n > kept) {
       packed.subarray(0, ticks).sort();
       packed.subarray(ticks).sort();
@@ -2413,15 +2473,12 @@ class Engine implements FluidSim {
       const idx = t.packedPos & TICK_INDEX_MASK;
       if (idx >= INDEX_SPAN) continue;
       if (!this.discSet) this.loadedEarly = true;
-      const age = tickAge(t.packedPos);
+      const bits = t.packedPos >>> TICK_AGE_SHIFT;
       // A voxel is never pending and parked at once: one parked already keeps the least delay, one pending already
       // (scheduled before the load) the earlier dueTick.
       const had = m === undefined ? undefined : m.get(idx);
       if (had !== undefined) {
-        if (t.dueOffset < had) {
-          m!.set(idx, t.dueOffset);
-          this.keepAge(kbase + idx, age);
-        }
+        this.meetParked(m!, idx, kbase + idx, t.dueOffset, bits);
         continue;
       }
       // Inside a disc set already, an offset ≥ 1 was pending at the save (an entry parked inside the disc holds 0,
@@ -2431,7 +2488,8 @@ class Engine implements FluidSim {
       // Before the first `setDisc` (a load precedes the first `view`) every tick parks, and that `setDisc` sorts them:
       // parked outside it, re-queued or running down inside it (at simTick + offset, simTick 0 being a multiple of 30).
       if (this.pos.get(kbase + idx) >= 0 || (runsDown && t.dueOffset > 0)) {
-        this.enqueue(base + t.dueOffset, cz, cx, idx, kbase + idx, false, askedOf(base + t.dueOffset, age));
+        const due = base + t.dueOffset;
+        this.enqueue(due, cz, cx, idx, kbase + idx, false, askedOf(due, tickAge(t.packedPos)), t.packedPos >= TICK_LAVA_TURN);
         continue;
       }
       if (m === undefined) {
@@ -2440,15 +2498,35 @@ class Engine implements FluidSim {
         if (inside) this.inside.add(key);
       }
       m.set(idx, t.dueOffset);
-      this.keepAge(kbase + idx, age);
+      this.keepBits(kbase + idx, bits);
     }
     if (!wasMarked && this.marked.delete(key)) this.lastMarked = Number.NaN;
   }
 
-  /** The voxel `key` parks with a loaded tick of age `age`: kept for the first `setDisc`, nothing after it. */
-  keepAge(key: number, age: number): void {
-    if (age > 0 && !this.discSet) this.loadedAge.set(key, age);
-    else if (this.loadedAge.size > 0) this.loadedAge.delete(key);
+  /** The age and the turn of the parked tick of voxel `key` (`loadedBits`), 0 for neither. */
+  bitsOf(key: number): number {
+    return this.loadedBits.size > 0 ? this.loadedBits.get(key) ?? 0 : 0;
+  }
+
+  /** The voxel `key` parks with a loaded tick of age and turn `bits`: kept for the first `setDisc`, nothing after it. */
+  keepBits(key: number, bits: number): void {
+    if (bits > 0 && !this.discSet) this.loadedBits.set(key, bits);
+    else if (this.loadedBits.size > 0) this.loadedBits.delete(key);
+  }
+
+  /**
+   * A tick with `delay` left, of age and turn `bits`, meets entry `idx` of the parked column `m` (voxel key `key`): the
+   * least delay stays with its age, and the turn is `'lava'` only when both have it. Whether the entry changed.
+   */
+  meetParked(m: Map<number, number>, idx: number, key: number, delay: number, bits: number): boolean {
+    const had = this.bitsOf(key);
+    const sooner = delay < m.get(idx)!;
+    let kept = sooner ? bits : had;
+    if (had < LAVA_BIT || bits < LAVA_BIT) kept &= TICK_AGE_MAX;
+    if (!sooner && kept === had) return false;
+    if (sooner) m.set(idx, delay);
+    this.keepBits(key, kept);
+    return true;
   }
 
   dropAllTicks(): Float64Array {
@@ -2462,9 +2540,10 @@ class Engine implements FluidSim {
     this.dueIn.clear();
     this.roomFrom = 0;
     this.asked.fill(NO_ASK);
+    this.lavaTurn.fill(0);
     this.lateN = 0;
     this.lateIn.clear();
-    this.loadedAge.clear();
+    this.loadedBits.clear();
     this.loadedEarly = false;
     this.heapVer++;
     this.parked.clear();
@@ -2483,9 +2562,10 @@ class Engine implements FluidSim {
     return keys;
   }
 
-  schedule(x: number, y: number, z: number, asked?: number): void {
+  schedule(x: number, y: number, z: number, asked?: number, turn: 'any' | 'lava' = 'any'): void {
     if (y < Y_MIN || y >= Y_END) return;
-    const delay = asked ?? waterStepDelay(this.tickN);
+    const lava = turn === 'lava';
+    const delay = asked ?? (lava ? lavaStepDelay(this.tickN) : waterStepDelay(this.tickN));
     const cx = x >> 4;
     const cz = z >> 4;
     const idx = ((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15);
@@ -2495,11 +2575,8 @@ class Engine implements FluidSim {
         this.wakeEntry(KEY(cx, cz), idx);
         // It may come back within this step, and read its start (`wokenAt`).
         if (this.wrote) this.wokenOut.add(KEY(cx, cz) * INDEX_SPAN + idx);
-        if (delay < m.get(idx)!) {
-          m.set(idx, delay);
-          this.keepAge(KEY(cx, cz) * INDEX_SPAN + idx, 0);
-          if (this.markDirty !== null) this.mark(KEY(cx, cz));
-        }
+        const changed = this.meetParked(m, idx, KEY(cx, cz) * INDEX_SPAN + idx, delay, lava ? LAVA_BIT : 0);
+        if (changed && this.markDirty !== null) this.mark(KEY(cx, cz));
         return;
       }
     }
@@ -2507,7 +2584,7 @@ class Engine implements FluidSim {
       this.park(cx, cz, idx, delay);
       return;
     }
-    this.enqueue(this.tickN + delay, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx, asked === undefined);
+    this.enqueue(this.tickN + delay, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx, asked === undefined, NO_ASK, lava);
   }
 
   /**
@@ -2516,7 +2593,8 @@ class Engine implements FluidSim {
    * sequence is its keys' order, whatever its layout), their columns marked as those pops and pushes mark them. At a
    * step's last tick, t + 1 being the next step's grid tick, each that has no asked step gets the step that ends (also
    * when all fit in the next one: SP7e spec §9.7), and the next step takes them while it has room, the rest, by asked
-   * step, then by place, the first later steps with room (`placeDue`).
+   * step, then by place, the first later steps with room (`placeDue`); those of lava's turn the first of lava's steps
+   * with room, whatever the next one has.
    * The due entries form a subtree holding the root (a parent orders before its children), so they are re-keyed in
    * place and only their slots are sifted down, deepest first (Floyd's heap construction: each sifted slot's child
    * subtrees are heaps by then, a child outside the subtree never having moved). Returns how many it deferred, and in
@@ -2530,6 +2608,7 @@ class Engine implements FluidSim {
     const ends = (t + 1) % WATER_TICKS === 0;
     const step = Math.floor(t / WATER_TICKS);
     let n = 0;
+    let lava = 0;
     for (let i = 0; i < this.size; i++) {
       if (this.due[i]! > t) continue;
       slots[n++] = i;
@@ -2537,17 +2616,18 @@ class Engine implements FluidSim {
       const h = this.hh[i]!;
       if (ends && this.asked[h] === NO_ASK) this.setAsked(h, step);
       if (this.asked[h] !== NO_ASK) this.lateMet++;
+      lava += this.lavaTurn[h]!;
       if (this.markDirty !== null) this.mark(KEY(this.hcx[i]!, this.hcz[i]!));
     }
     if (ends) {
       const room = this.stepRoom - (this.dueIn.get(step + 1) ?? 0);
-      if (n <= room) this.countDue(t + 1, n);
+      if (lava === 0 && n <= room) this.countDue(t + 1, n);
       else {
         // Sorted, so that who goes first does not depend on the heap's layout (all are due at t + 1 now: `less` is the
         // order of the asked steps, then of the voxels).
         const order = Array.from(slots.subarray(0, n)).sort((a, b) => (this.less(a, b) ? -1 : 1));
         for (const i of order) {
-          const due = this.placeDue(t + 1);
+          const due = this.placeDue(t + 1, this.lavaTurn[this.hh[i]!] === 1);
           this.countDue(due, 1);
           this.due[i] = due;
         }
@@ -2558,19 +2638,41 @@ class Engine implements FluidSim {
     return n;
   }
 
-  /** Holds an unevaluated due entry, with its asked step, for the re-push at the next tick (the store full). */
-  hold(n: number, cz: number, cx: number, idx: number, asked: number): void {
+  /** Holds an unevaluated due entry, with its asked step and its turn, for the re-push at the next tick (the store full). */
+  hold(n: number, cz: number, cx: number, idx: number, asked: number, lava: number): void {
     if (n === this.dcz.length) {
       const m = 2 * n;
       const dcz = new Int32Array(m); dcz.set(this.dcz); this.dcz = dcz;
       const dcx = new Int32Array(m); dcx.set(this.dcx); this.dcx = dcx;
       const didx = new Int32Array(m); didx.set(this.didx); this.didx = didx;
       const dask = new Int32Array(m); dask.set(this.dask); this.dask = dask;
+      const dlava = new Uint8Array(m); dlava.set(this.dlava); this.dlava = dlava;
     }
     this.dcz[n] = cz;
     this.dcx[n] = cx;
     this.didx[n] = idx;
     this.dask[n] = asked;
+    this.dlava[n] = lava;
+  }
+
+  /**
+   * Pushes the first `n` held entries of turn `lava` again, after tick `t`: due at the next tick or, at a step's last tick,
+   * those of lava's turn at its next step with room. There each without an asked step gets the step that ends. How many.
+   */
+  pushHeld(n: number, t: number, lava: 0 | 1): number {
+    const ends = (t + 1) % WATER_TICKS === 0;
+    let pushed = 0;
+    for (let i = 0; i < n; i++) {
+      if (this.dlava[i] !== lava) continue;
+      const cz = this.dcz[i]!;
+      const cx = this.dcx[i]!;
+      const idx = this.didx[i]!;
+      const asked = this.dask[i]!;
+      const due = lava === 1 && ends ? this.placeDue(t + 1, true) : t + 1;
+      this.push(due, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx, asked === NO_ASK && ends ? Math.floor(t / WATER_TICKS) : asked, lava === 1);
+      pushed++;
+    }
+    return pushed;
   }
 
   /**
@@ -2703,6 +2805,7 @@ class Engine implements FluidSim {
       const key = this.hkey[0]!;
       const woken = this.wokenAt[this.hh[0]!] === this.stepAt;
       const asked = this.asked[this.hh[0]!]!;
+      const lava = this.lavaTurn[this.hh[0]!]!;
       this.popTop();
       const c = this.check(cx, cz);
       // Not evaluated now, it keeps the wake-up it took in, as it may come back within this step.
@@ -2714,7 +2817,7 @@ class Engine implements FluidSim {
         continue;
       }
       if (!reserved) {
-        this.hold(held++, cz, cx, idx, asked);
+        this.hold(held++, cz, cx, idx, asked, lava);
         storeFull++;
         continue;
       }
@@ -2722,6 +2825,7 @@ class Engine implements FluidSim {
       const x = 16 * cx + (idx & 15);
       const y = (idx >> 8) + Y_MIN;
       const z = 16 * cz + ((idx >> 4) & 15);
+      if (this.onEvaluate !== null) this.onEvaluate(t, x, y, z);
       const moved = this.stepper.step(x, y, z, this.scheduleNext);
       this.wrote = false;
       updates++;
@@ -2745,17 +2849,16 @@ class Engine implements FluidSim {
         this.classifyParkedN++;
       } else if (this.drying !== null && this.pos.get(key) < 0) this.rests(key, x, y, z, this.drying);
     }
+    // Those held with the store full are due at the next tick; at a step's last tick they get its asked step, as those
+    // `deferDue` puts off. Lava's then look for room before what the cap left, as they were popped first; they count as
+    // store-full deferrals, not as waiting.
+    const late = this.lateN;
+    if (held > 0) this.pushHeld(held, t, 1);
+    const heldLate = this.lateN - late;
     // The cap reached: every due entry left goes to the next tick, re-keyed in place (`deferDue`).
     const deferred = this.deferDue(t);
-    const waiting = deferred + this.lateN - this.lateMet;
-    // Those held with the store full are due at the next tick; at a step's last tick they get its asked step, as there.
-    for (let i = 0; i < held; i++) {
-      const cz = this.dcz[i]!;
-      const cx = this.dcx[i]!;
-      const idx = this.didx[i]!;
-      const asked = this.dask[i]!;
-      this.push(t + 1, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx, asked === NO_ASK && (t + 1) % WATER_TICKS === 0 ? (t + 1) / WATER_TICKS - 1 : asked);
-    }
+    const waiting = deferred + this.lateN - heldLate - this.lateMet;
+    if (held > 0) this.pushHeld(held, t, 0);
     // The step closes when none of its due entries is left deferred, or at its last tick before the next grid tick (its
     // rest then joins the next steps with room): the commit (§4.2 step 4), refused (the store filled after `reserve`),
     // every voxel the step wrote and its 6 neighbours due at the next tick, each a store-full deferral. Else it stays open, its
@@ -3009,6 +3112,8 @@ export interface FluidSimOptions {
   readonly strict?: boolean;
   /** Called after every tick write. */
   log?: TickLog;
+  /** Called just before each evaluation, with its tick; for tests. */
+  onEvaluate?: (tick: number, x: number, y: number, z: number) => void;
   /** Whether the classifier's data for a tick of column (cx, cz) is present (`Permanence.tickReady`); default always. */
   classReady?: (cx: number, cz: number) => boolean;
   /**

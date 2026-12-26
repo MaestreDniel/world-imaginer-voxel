@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { MIN_Y } from '../../src/core/constants';
-import { TICK_AGE_SHIFT, TICK_TIMER } from '../../src/persist/diffCodec';
+import { colKeyCx, colKeyCz } from '../../src/core/coords';
+import {
+  decodeColumnDiff, encodeColumnSections, TICK_AGE_SHIFT, TICK_INDEX_MASK, TICK_LAVA_TURN, TICK_TIMER, tickAge, type FluidTick,
+} from '../../src/persist/diffCodec';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, type FluidSim, type FluidSimOptions, type TickLog } from '../../src/sim/fluidSim';
-import { FLUID_WATER, packFluid } from '../../src/world/blocks/fluid';
+import { createFluidSim, isLavaTick, lavaStepDelay, type FluidSim, type FluidSimOptions, type TickLog } from '../../src/sim/fluidSim';
+import { FLUID_WATER, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { engineWorld } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
@@ -164,5 +167,247 @@ describe('the clock\'s base of 30 (SP7e spec §9.2)', () => {
     expect(skipped.log).toHaveLength(60);
     expect(skipped.log).toEqual(ticked.log);
     expect(skipped.rows).toEqual(ticked.rows);
+  });
+});
+
+/** One evaluation (`FluidSimOptions.onEvaluate`), its voxel as "x,y,z". */
+interface Seen { readonly tick: number; readonly key: string }
+
+/** 48 × 16 × 48 of stone with a layer of lava sources at y 1. */
+function lavaLayer(): SimWorld {
+  const w = createSimWorld({ x0: 0, y0: 0, z0: 0, w: 48, h: 16, d: 48 }, () => STONE);
+  for (let z = 0; z < 48; z++) for (let x = 0; x < 48; x++) w.setFluid(x, 1, z, LAVA_SOURCE);
+  return w;
+}
+/** The first `n` lava voxels of `lavaLayer`, row by row from the north. */
+const lava = (n: number): Pos[] => Array.from({ length: n }, (_, i): Pos => [i % 48, 1, Math.floor(i / 48)]);
+/** `n` stone voxels of it, from y 2 up. */
+const stone = (n: number): Pos[] => Array.from({ length: n }, (_, i): Pos => [i % 48, 2 + Math.floor(i / 2304), Math.floor(i / 48) % 48]);
+const keyOf = (p: Pos): string => p.join(',');
+const isLavaKey = (key: string): boolean => key.split(',')[1] === '1';
+
+/** The engine over a fresh `lavaLayer`, every column inside its disc, and its evaluations in order. */
+function lavaSim(o: Partial<FluidSimOptions> = {}): { sim: FluidSim; seen: Seen[] } {
+  const seen: Seen[] = [];
+  const sim = simOf(lavaLayer(), [], { onEvaluate: (tick, x, y, z) => { seen.push({ tick, key: keyOf([x, y, z]) }); }, ...o });
+  sim.setDisc(1, 1, 4);
+  return { sim, seen };
+}
+
+/** [tick, evaluations] of each tick with one, in order. */
+function perTick(seen: readonly Seen[]): [number, number][] {
+  const n = new Map<number, number>();
+  for (const e of seen) n.set(e.tick, (n.get(e.tick) ?? 0) + 1);
+  return [...n].sort((a, b) => a[0] - b[0]);
+}
+
+const hasTurn = (t: FluidTick): boolean => t.packedPos >= TICK_LAVA_TURN;
+
+describe('lava\'s steps (SP7e spec §9.2)', () => {
+  test('the two clock functions', () => {
+    expect([0, 4, 5, 29, 30, 34, 35, 60].map(isLavaTick)).toEqual([true, true, false, false, true, true, false, true]);
+    expect([0, 1, 29, 30, 31, 59].map(lavaStepDelay)).toEqual([30, 29, 1, 30, 29, 1]);
+  });
+
+  test('1,500 lava voxels alone: 1,280 in one lava step, 220 in the next', () => {
+    const { sim, seen } = lavaSim();
+    for (const [x, y, z] of lava(1500)) sim.schedule(x, y, z, 30, 'lava');
+    for (let t = 0; t < 100; t++) sim.tick();
+    expect(perTick(seen)).toEqual([[30, 256], [31, 256], [32, 256], [33, 256], [34, 256], [60, 220]]);
+    expect(new Set(seen.map((e) => e.key)).size).toBe(1500);
+  });
+
+  test('what waited longest goes first', () => {
+    // The 100 asked later are the first by place.
+    const all = lava(1500);
+    const first = new Set(all.slice(100).map(keyOf));
+    const { sim, seen } = lavaSim();
+    for (const [x, y, z] of all.slice(100)) sim.schedule(x, y, z, undefined, 'lava');
+    for (let t = 0; t < 31; t++) sim.tick();
+    for (const [x, y, z] of all.slice(0, 100)) sim.schedule(x, y, z, undefined, 'lava');
+    for (let t = 31; t < 100; t++) sim.tick();
+    expect(perTick(seen)).toEqual([[30, 256], [31, 256], [32, 256], [33, 256], [34, 256], [60, 220]]);
+    expect(seen.filter((e) => e.tick === 60).slice(0, 120).every((e) => first.has(e.key))).toBe(true);
+  });
+
+  test('beside a flood that holds the cap', () => {
+    const { sim, seen } = lavaSim();
+    for (const [x, y, z] of stone(10_000)) sim.schedule(x, y, z);
+    for (const [x, y, z] of lava(1500)) sim.schedule(x, y, z, 30, 'lava');
+    for (let t = 0; t < 130; t++) sim.tick();
+    const L = seen.filter((e) => isLavaKey(e.key));
+    expect(L).toHaveLength(1500);
+    expect(L.every((e) => isLavaTick(e.tick))).toBe(true);
+    expect(Math.max(...perTick(seen).map(([, n]) => n))).toBe(256);
+    expect(seen).toHaveLength(11_500);
+    expect(Math.max(...L.map((e) => e.tick))).toBeLessThanOrEqual(94);
+  });
+
+  test('looking for lava\'s room leaves water\'s alone: a stone voxel asked after 1,500 of lava runs at the next water step', () => {
+    const { sim, seen } = lavaSim();
+    for (const [x, y, z] of lava(1500)) sim.schedule(x, y, z, undefined, 'lava');
+    const [x, y, z] = stone(1)[0]!;
+    sim.schedule(x, y, z);
+    for (let t = 0; t < 10; t++) sim.tick();
+    expect(seen).toEqual([{ tick: 5, key: keyOf([x, y, z]) }]);
+  });
+
+  test('an \'any\' request takes a waiting lava voxel to the water step; a \'lava\' one never delays an \'any\'', () => {
+    const [x, y, z] = lava(1)[0]!;
+    for (const order of [['lava', 'any'], ['any', 'lava']] as const) {
+      const { sim, seen } = lavaSim();
+      for (const turn of order) sim.schedule(x, y, z, undefined, turn);
+      expect(sim.ticksOf(0, 0), order.join()).toEqual([{ packedPos: idxOf([x, y, z]), dueOffset: 5 }]);
+      for (let t = 0; t < 70; t++) sim.tick();
+      expect(seen, order.join()).toEqual([{ tick: 5, key: keyOf([x, y, z]) }]);
+    }
+  });
+
+  test('a turn that changes where the tick\'s place does not is saved: its column is marked', () => {
+    const marked: number[][] = [];
+    const { sim } = lavaSim({ markDirty: (keys) => { marked.push([...keys]); } });
+    const [x, y, z] = lava(1)[0]!;
+    sim.schedule(x, y, z, undefined, 'lava');
+    sim.tick();
+    expect(sim.ticksOf(0, 0).map(hasTurn)).toEqual([true]);
+    marked.length = 0;
+    sim.schedule(x, y, z, 40);
+    sim.tick();
+    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: idxOf([x, y, z]), dueOffset: 30 }]);
+    expect(marked).toHaveLength(1);
+  });
+
+  test('a lava voxel saved at tick 31 reads offset 30 and bit 31, and is evaluated at tick 30 of the reloaded engine', () => {
+    const p = lava(1)[0]!;
+    const { sim } = lavaSim();
+    for (let t = 0; t < 31; t++) sim.tick();
+    sim.schedule(...p, undefined, 'lava');
+    const saved = sim.ticksOf(0, 0);
+    expect(saved).toEqual([{ packedPos: idxOf(p) + TICK_LAVA_TURN, dueOffset: 30 }]);
+    const seen: Seen[] = [];
+    const r = simOf(lavaLayer(), [], { onEvaluate: (tick, x, y, z) => { seen.push({ tick, key: keyOf([x, y, z]) }); } });
+    r.loadTicks(0, 0, saved);
+    expect(r.ticksOf(0, 0), 'saved again before the first setDisc').toEqual(saved);
+    r.setDisc(1, 1, 4);
+    expect(r.ticksOf(0, 0), 'and after it, from tick 25').toEqual(saved);
+    runToRest(r);
+    expect(seen).toEqual([{ tick: 30, key: keyOf(p) }]);
+  });
+
+  test('a tick that parks drops its turn: its record has bit 31 clear', () => {
+    const p = lava(1)[0]!;
+    const plain = [{ packedPos: idxOf(p), dueOffset: 30 }];
+    // Parked by a `setDisc`, asked for outside the disc, and loaded and parked by the first `setDisc`.
+    const { sim } = lavaSim();
+    sim.schedule(...p, undefined, 'lava');
+    expect(sim.ticksOf(0, 0).map(hasTurn)).toEqual([true]);
+    sim.setDisc(40, 40, 2);
+    expect(sim.ticksOf(0, 0)).toEqual(plain);
+    sim.setDisc(1, 1, 4);
+    expect(sim.ticksOf(0, 0), 'back inside').toEqual(plain);
+    const { sim: far } = lavaSim();
+    far.setDisc(40, 40, 2);
+    far.schedule(...p, undefined, 'lava');
+    expect(far.ticksOf(0, 0)).toEqual(plain);
+    const loaded = simOf(lavaLayer(), []);
+    loaded.loadTicks(0, 0, [{ packedPos: idxOf(p) + TICK_LAVA_TURN, dueOffset: 30 }]);
+    loaded.setDisc(40, 40, 2);
+    expect(loaded.ticksOf(0, 0)).toEqual(plain);
+  });
+
+  test('an \'any\' request on a loaded lava tick that waits for the first `setDisc` takes its turn, a \'lava\' one leaves it', () => {
+    const p = lava(1)[0]!;
+    const load = (delay: number | undefined, turn: 'any' | 'lava'): FluidTick[] => {
+      const r = simOf(lavaLayer(), []);
+      r.loadTicks(0, 0, [{ packedPos: idxOf(p) + TICK_LAVA_TURN, dueOffset: 30 }]);
+      r.schedule(...p, delay, turn);
+      return r.ticksOf(0, 0);
+    };
+    expect(load(40, 'any')).toEqual([{ packedPos: idxOf(p), dueOffset: 30 }]);
+    expect(load(undefined, 'any')).toEqual([{ packedPos: idxOf(p), dueOffset: 5 }]);
+    expect(load(undefined, 'lava')).toEqual([{ packedPos: idxOf(p) + TICK_LAVA_TURN, dueOffset: 30 }]);
+  });
+
+  test('a lava tick loaded into a running sim after its step waits for the next one', () => {
+    const p = lava(1)[0]!;
+    const { sim, seen } = lavaSim();
+    for (let t = 0; t < 47; t++) sim.tick();
+    sim.loadTicks(0, 0, [{ packedPos: idxOf(p) + TICK_LAVA_TURN, dueOffset: 2 }]);
+    runToRest(sim);
+    expect(seen).toEqual([{ tick: 60, key: keyOf(p) }]);
+  });
+
+  test('held with the store full at the last tick of lava\'s step, lava waits for the next one, before what the cap left', () => {
+    // The cap 4, so 20 places a step: of 30 due at tick 34, 4 are held and 26 left.
+    const all = lava(30);
+    const { sim, seen } = lavaSim({ maxUpdates: 4 });
+    for (const [x, y, z] of all) sim.schedule(x, y, z, 34, 'lava');
+    for (let t = 0; t < 33; t++) sim.tick();
+    const r = sim.tick(false);
+    expect([r.updates, r.storeFullDefers, r.deferred]).toEqual([0, 4, 26]);
+    const saved = [0, 1, 2].flatMap((cx) => sim.ticksOf(cx, 0));
+    expect(saved).toHaveLength(30);
+    // Each keeps the step it asked for, 6: steps 12 and 18 are 6 and 12 later.
+    expect(saved.every((t) => hasTurn(t) && tickAge(t.packedPos) === (t.dueOffset === 30 ? 6 : 12))).toBe(true);
+    for (let t = 34; t < 100; t++) sim.tick();
+    expect(perTick(seen)).toEqual([[60, 4], [61, 4], [62, 4], [63, 4], [64, 4], [90, 4], [91, 4], [92, 2]]);
+    expect(new Set(seen.slice(0, 4).map((e) => e.key)), 'the held ones').toEqual(new Set(all.slice(0, 4).map(keyOf)));
+  });
+
+  /** Lava's first evaluation after an over-full step, with a save and a reload at tick `save` (−1: none). */
+  const seenWith = (save: number): [number, string][] => {
+    const seen: [number, string][] = [];
+    const again: Pos[] = [];
+    let base = 0;
+    const engine = (): FluidSim => simOf(lavaLayer(), [], {
+      onEvaluate: (tick, x, y, z) => {
+        seen.push([base + tick, keyOf([x, y, z])]);
+        if (y !== 1) again.push([x, y, z]);
+      },
+    });
+    let sim = engine();
+    sim.setDisc(1, 1, 4);
+    for (const [x, y, z] of lava(1500)) sim.schedule(x, y, z, 60, 'lava');
+    for (const [x, y, z] of stone(1000)) sim.schedule(x, y, z);
+    while (base + sim.simTick < 130) {
+      sim.tick();
+      for (const [x, y, z] of again.splice(0)) sim.schedule(x, y, z);
+      if (base + sim.simTick !== save || base > 0) continue;
+      sim.closeStep();
+      const columns = Array.from(sim.columnsWithTicks(), (key): [number, number, readonly FluidTick[]] => {
+        const [cx, cz] = [colKeyCx(key), colKeyCz(key)];
+        return [cx, cz, decodeColumnDiff(encodeColumnSections(null, [1, 2], sim.ticksOf(cx, cz)), 65536).ticks];
+      });
+      base = save - (save % 30);
+      sim = engine();
+      for (const [cx, cz, ticks] of columns) sim.loadTicks(cx, cz, ticks);
+      sim.setDisc(1, 1, 4);
+      while (base + sim.simTick < save) sim.tick();
+    }
+    return seen;
+  };
+
+  test.each([45, 62])('a save at tick %i: left-over lava waits for lava\'s step as without a reload', (save) => {
+    const whole = seenWith(-1);
+    expect(seenWith(save)).toEqual(whole);
+    const L = whole.filter(([, key]) => isLavaKey(key));
+    expect(L).toHaveLength(1500);
+    expect(L.every(([tick]) => isLavaTick(tick))).toBe(true);
+    expect(L.filter(([tick]) => tick >= 90).length, 'left over by the full step').toBeGreaterThan(0);
+  });
+
+  test('40,000 lava ticks and 40,000 timers in one column: every tick kept, though every timer sorts before it (SP7e spec §7.4, §9.7)', () => {
+    const N = 40_000;
+    const ticks: FluidTick[] = [];
+    for (let i = 0; i < N; i++) ticks.push({ packedPos: i + TICK_LAVA_TURN, dueOffset: 30 }, { packedPos: i | TICK_TIMER, dueOffset: 600 });
+    const sim = simOf(cellsWorld([A]), [], { drying: { restTicks: 600, stepTicks: 200 } });
+    sim.setDisc(0, 0, 2);
+    sim.loadTicks(0, 0, ticks);
+    const saved = sim.ticksOf(0, 0);
+    expect(saved).toHaveLength(65_535);
+    const kept = saved.filter(hasTurn);
+    expect(kept).toHaveLength(N);
+    expect(kept.every((t, i) => (t.packedPos & TICK_INDEX_MASK) === i)).toBe(true);
+    expect(sim.trailerOver(0, 0)).toBe(0);
   });
 });
