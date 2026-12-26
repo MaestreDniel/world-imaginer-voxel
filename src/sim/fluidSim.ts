@@ -228,6 +228,11 @@
  *   unless re-queued since the last tick (the trailer's reload rests on it, below). A parked remaining delay does not run
  *   down: parked ticks cost nothing. `nextDue()` is the heap top, else simTick + 1 while a parked column lies inside the
  *   disc (§4.4: re-checked each tick, as the sim worker sees no Publish), else −1.
+ * - **Notes on columns left behind** (SP7e spec §9.7; `dropNotes`): with `notes`, the ticks after a `setDisc` drop the
+ *   caches of columns more than `NOTES_KEEP_RINGS` outside the disc that hold no tick and no timer, at most
+ *   `NOTES_DROPS_PER_TICK` a tick, never one the classifier's work in progress may read. Every note is a pure function of
+ *   what it was read from, so no result depends on what is dropped. No tick is run for this alone, and `skipTo` drops
+ *   nothing.
  * - **Store limits** (§4.2): `tick(false)` takes the due entries as a tick does, up to the cap, parking as above, and
  *   re-keys the rest of them to simTick + 1 unevaluated (`storeFullDefers`). A reserved tick that closes its step ends
  *   with the world's `endTick`: over the store, `createStoreSimAccess`'s (`simAccess.ts`), whose `endTick` is the commit
@@ -282,7 +287,14 @@ import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap
 import { codeOf } from './flowWalk';
 import { createLocalFlow, wakeSet, type LocalFlow } from './localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, type Permanence } from './permanence';
-import { CLOCK_BASE_TICKS, EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from './simLimits';
+import {
+  CLOCK_BASE_TICKS,
+  EVAPORATE_MAX_EIGHTHS,
+  EVAPORATE_REST_TICKS,
+  EVAPORATE_STEP_TICKS,
+  NOTES_DROPS_PER_TICK,
+  NOTES_KEEP_RINGS,
+} from './simLimits';
 import { standingProto, type SimAccess, type StartView } from './simReader';
 import { wakeBatch, type EditedVoxels } from './wake';
 
@@ -324,6 +336,8 @@ const WATER_TICKS = REVEAL_TICKS_WATER;
 const MAX_UPDATES = SIM_MAX_UPDATES;
 const SEARCH_VISITS = SIM_SEARCH_VISITS;
 const DRY_EIGHTHS = EVAPORATE_MAX_EIGHTHS;
+const KEEP_RINGS = NOTES_KEEP_RINGS;
+const DROPS_PER_TICK = NOTES_DROPS_PER_TICK;
 /**
  * The delay from tick `t` to the next water step (§3.4 step 5, §4.2; rulings R55, R59): the smallest tick after `t` on
  * the fixed 5-tick grid (a multiple of `REVEAL_TICKS_WATER`), so 5 from a grid tick and 1 … 4 from a tick between two.
@@ -1545,6 +1559,9 @@ class Engine implements FluidSim {
   readonly classReady: (cx: number, cz: number) => boolean;
   readonly decorated: (cx: number, cz: number) => boolean;
   readonly onColumnGone: ((cx: number, cz: number) => void) | null;
+  /** `o.notes` (null without: no notes are dropped), and whether a column left behind may still hold some (`dropNotes`). */
+  readonly notes: Pick<Permanence, 'columns' | 'searching'> | null;
+  notesLeft = false;
   readonly keepDrain: boolean;
   /** `o.openWater` (null without), the drain view's: `write` compares a write's `drainCell` bits with it. */
   readonly openWater: ((x: number, y: number, z: number) => boolean) | null;
@@ -1716,6 +1733,7 @@ class Engine implements FluidSim {
     this.classReady = o.classReady ?? (() => true);
     this.decorated = o.decorated;
     this.onColumnGone = o.onColumnGone ?? null;
+    this.notes = o.notes ?? null;
     this.keepDrain = o.keepDrain !== false;
     this.openWater = o.openWater !== undefined ? o.openWater.bind(o) : null;
     this.classes = o.classes ?? null;
@@ -2224,6 +2242,32 @@ class Engine implements FluidSim {
     this.onColumnGone?.(cx, cz);
   }
 
+  /**
+   * Drops the notes of columns left behind (the module comment), ascending, up to the tick's most. `notesLeft` goes off
+   * once none is left to drop, one that the classifier's work may read counting as left.
+   */
+  dropNotes(): void {
+    const notes = this.notes;
+    if (!this.notesLeft || notes === null) return;
+    this.notesLeft = false;
+    let left = DROPS_PER_TICK;
+    for (const key of notes.columns()) {
+      const cx = KEY_CX(key);
+      const cz = KEY_CZ(key);
+      if (IN_DISC(cx - this.discCx, cz - this.discCz, this.discR + KEEP_RINGS)) continue;
+      // `columnsWithTicks` for one column: outside the disc a tick is parked, never in the heap, so the heap is not walked.
+      if (this.parked.has(key) || this.timers.countOf(key) > 0) continue;
+      if (left === 0 || notes.searching(cx, cz)) {
+        this.notesLeft = true;
+        if (left === 0) return;
+        continue;
+      }
+      this.stepper.dropColumn(cx, cz);
+      this.onColumnGone?.(cx, cz);
+      left--;
+    }
+  }
+
   /** `enqueue` for a parked entry due at `due`, with the age and the turn it was loaded with, if any (`loadedBits`). */
   requeueAt(due: number, cz: number, cx: number, idx: number, key: number): void {
     const bits = this.bitsOf(key);
@@ -2298,6 +2342,7 @@ class Engine implements FluidSim {
     this.discCx = cx;
     this.discCz = cz;
     this.discR = simDistance;
+    this.notesLeft = true;
     this.checked.clear();
     this.checkedVer++;
     // Every heap entry outside the new disc parks with max(0, due − simTick); the rest are compacted and re-heaped.
@@ -2761,6 +2806,7 @@ class Engine implements FluidSim {
     this.checked.clear();
     this.checkedVer++;
     this.resumeInside();
+    this.dropNotes();
     this.endTimers(this.tickN + 1);
     // The held tick (§2.3): decided before anything is popped or written, so nothing is rolled back (an open step stays
     // open).
@@ -3127,6 +3173,11 @@ export interface FluidSimOptions {
   keepDrain?: boolean;
   /** Called (with the stepper's `dropColumn`) when a parking check finds a column without its proto (`Permanence.drop`). */
   onColumnGone?: (cx: number, cz: number) => void;
+  /**
+   * The classifier's notes (`Permanence.columns` and `searching`), of which the ticks drop those on columns left behind,
+   * through `onColumnGone` and the stepper's `dropColumn` (SP7e spec §9.7); none: nothing is dropped.
+   */
+  notes?: Pick<Permanence, 'columns' | 'searching'>;
   /**
    * Called once per tick, and once by `setDisc`, with the colKeys whose tick set changed since the last call (a push, a
    * pop, a park, a resume, a deferral; a `schedule` between ticks counts with the next call), ascending; not

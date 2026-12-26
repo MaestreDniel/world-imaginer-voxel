@@ -1675,6 +1675,18 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     restore(p);
   });
 
+  test('the ticks after a `view` far away forget the classifier\'s notes on the columns left behind (SP7e spec §9.7)', () => {
+    const t = fresh();
+    t.send(resume);
+    t.perm.prepare(...C, Infinity);
+    expect(t.perm.columns().length, 'the notes of C and its neighbours').toBeGreaterThanOrEqual(9);
+    t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+    // At most 4 columns a tick, and a walk's reach is the 9 × 9.
+    for (let n = 0; n < 21; n++) t.sim.tick();
+    expect(Array.from(t.perm.columns())).toEqual([]);
+    t.handler.stop();
+  });
+
   test('view answers viewed with its seq', () => {
     const t = fresh();
     t.send({ type: 'view', seq: 7, cx: C[0], cz: C[1], simDistance: 4 });

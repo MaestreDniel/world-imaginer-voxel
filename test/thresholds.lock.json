@@ -1,5 +1,5 @@
 {
-  "sha256": "52f166476451d4bb02f011ed5701403784b81d4ad92ae0f3357f15a3e50bb14e",
+  "sha256": "8522aa729d2364a70c1cda62ff029d997a6061727b2d914295b28043abc16584",
   "canonical": {
     "seamPins": {
       "full": {
@@ -807,6 +807,14 @@
         "convergeTicks": {
           "activeFrom": "SP7c",
           "max": 40
+        },
+        "dryRest": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         },
         "restState": {
           "activeFrom": "SP7f",

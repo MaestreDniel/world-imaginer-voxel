@@ -75,7 +75,7 @@ How to read the labels:
 | U3 | 2026-12-24 | **Dry rooms.** Permanent water comes back only where the hole touches permanent water, or at a spring's own voxel. | option 2a |
 | U4 | 2026-12-24 | **Flowing water takes torches out**, as in Minecraft (the master's `displace` rule). | option 3a |
 | U5 | 2026-12-24 | **Undo of paste, cut and move:** the cells the tool changed go back to what they were, whatever the water did there. Water that ran elsewhere stays. Single clicks keep today's rule. | "Me parece bien hacer 1a, 2a y 3a de estas tres últimas decisiones" (1a) |
-| U6 | 2026-12-24 | **Evaporation:** resting layers of 1/8 and 2/8 dry, starting after about 30 s at rest. The user knows that shallow walled ponds dry too. | same message (2a) |
+| U6 | 2026-12-24 | **Evaporation:** resting layers of 1/8 and 2/8 dry, starting after about 30 s at rest. The user knows that shallow walled ponds dry too. On 2026-12-26, asked again with §7.2's figures, the user kept the rule. | same message (2a); "Puedes dejarla como está" |
 | U7 | 2026-12-24 | **Push:** falls, streams and draining water. Not the sea, not the rivers. | same message (3a) |
 | U8 | 2026-12-24 | **Thick lava.** One block each 1.5 s. Huge pools never run out (R-A' on lava bodies, by size and footprint). Small pools drain, but small lava only falls and shares with its neighbours: no drain map, an uneven crust stays and glows, it does not dry. Bucket lava is a finite amount. This knowingly amends S7b's "same model as water, slower". | "El b" |
 | U9 | 2026-12-25 | **Design approved** with the recommended options (A a, B a). **The empty bucket fills at an endless pool** of water or lava without draining it. | "Apruebo con las opciones recomendadas y que en el efecto de que el cubo vacío no recoge agua ni lava, quiero que no vacíe la piscina de agua o lava, pero que la «recoja», pasando a ser un cubo lleno" |
@@ -324,18 +324,22 @@ This also fixes a case nobody had named: breaking a torch or a ladder in a room 
 
 ### 7.2 What stays and what goes
 
-By hand, sharing only, without the drain map (`recon-check.md` 3.2). Not the project's code:
+As the engine reads it. In a walled basin the buckets are poured in one step on its first cells, x first, then z; on open ground, in a square:
 
 | Walled basin | Water | What is left |
 |---|---|---|
 | 3 cells in a row | 1 bucket | nothing |
 | 3 × 3 | 3 buckets | nothing |
-| 3 × 3 | 4 buckets | all of it |
+| 3 × 3 | 4 buckets | nothing |
+| 3 × 3 | 5 buckets | all of it |
 | 5 × 5 | 8 buckets | nothing |
-| 5 × 5 | 12 buckets | all of it |
+| 5 × 5 | 12 buckets | nothing |
+| 5 × 5 | 15 buckets | all of it |
 | open ground | 1, 4 or 16 buckets | nothing |
 
 A full bucket stays in a hole of 1 or 2 cells.
+
+Water at rest keeps a slope of up to 1/8 a block, so a pool holds only when every cell rests at 3/8 or more. That depends on where the buckets go, not only on how many they are. In a 3 × 3 with 4 buckets, 88 of the 126 placements hold; in a 5 × 5, 16 of 40 random ones with 12 buckets, and 39 of 40 with 15.
 
 *Worked example.* 3 cells in a row, one bucket: 3, 3, 2 eighths. After 30 s the third cell goes to 1; its neighbour now has 2 more, so it gives one: 3, 2, 2. The thin cells go on, the thick one keeps feeding them, and all three end dry.
 
@@ -346,7 +350,7 @@ A full bucket stays in a hole of 1 or 2 cells.
 - A new counter, `evaporated`. The volume check becomes: volume at the start = volume now + absorbed + evaporated + turned to rock (§10.5). `F1.volumeDrift` stays at 0.
 - `pendingCount()` and `nextDue()` keep their meaning: ordinary ticks only. Timers have their own `nextTimer()`. So "at rest" still means "nothing moves", and the HUD's figures do not count films that wait.
 - **The loop** (`createSimLoop`) stops today when `nextDue()` is −1, so a lone film would never dry. New: with only timers left it sleeps until the next one, then moves the clock forward by the whole ticks that passed. An edit in between wakes it the same way. A drying film costs no tick while it waits.
-- `F1`'s existing rest fixtures keep their inputs and bounds, with drying switched off by an engine option that only tests set. Without this, `F1.restTicks` would read a different thing: drying `lakeRimWide` takes about 60,000 ticks (by hand) against its 8,235 to rest and the bound of 20,000. **`F2` and the bench's `sim.tick` run with drying on, as shipped,** so the speed gates read the engine the player gets.
+- `F1`'s existing rest fixtures keep their inputs and bounds, with drying switched off by an engine option that only tests set. Without this, `F1.restTicks` would read a different thing: drying `lakeRimWide` takes 93,130 ticks (read) against its 8,235 to rest and the bound of 20,000. **`F2` and the bench's `sim.tick` run with drying on, as shipped,** so the speed gates read the engine the player gets.
 - **Drying must end.** By arithmetic an eighth waits at most 620 ticks after the last write (600, the spread, one step). So a fixture must be finished within 620 ticks for each eighth it starts with, plus its ticks to rest; past that `F1.dryRest` reads a failure. CI runs small basins (§7.2's table); `lakeRimWide` with drying on is on the full tier only.
 
 ### 7.4 Saving the timers
@@ -801,7 +805,7 @@ The user's Firefox check of the water-order fix is still open. It joins this SP'
 | Lava on the shared cap slows water, or the reverse. | §9.7's rule; `F2` unchanged. |
 | Relighting many lava voxels at once makes a long tick. | §9.6's rule; a contact group in the bench row. |
 | Dry rooms break springs that must return. | The spring test of §6.4, with two springs side by side, and `springFall`. |
-| Drying removes water a player wants. | Only up to 2/8; four worked basins as tests; the user knows about shallow ponds. |
+| Drying removes water a player wants. | Only up to 2/8; §7.2's basins as tests; the user knows about shallow ponds. |
 | Reload changes the order of the two fluids, or of what waits. | §9.2 and §9.7's saved age, proved by `DT1` and the flood with a reload. |
 | A hole in an endless lava pool never closes, or a dry room in one fills. | §6.4's rule (b), found from the outside in; tests with the box open, walled, and holding the whole pool. |
 | A small pool drains for minutes, one in the model for 2.3 hours: relights, and a save of its columns every 2 s meanwhile. | §9.4's proof that it ends; the shared cap; §9.6's reading of the ticks that commit lava. |
@@ -905,3 +909,5 @@ Said so that nobody reads it as known:
 
 - 2026-12-25 — SP7e Task 1: `STARTED_SPS` gains 'SP7e' in `test/thresholds.lock.json`. No row changes; `CURRENT_SP` moves to 'SP7f' by its own rule.
 - 2026-12-25 — SP7e Task 33: A2.permanenceLava is new, max 0, quick (the biomes group) and full.
+- 2026-12-26 — SP7e Task 20: `F1.dryRest` is new, at its final bound, max 0, quick and full. It reads 0 on both: the ten basins of `DRY_BASINS` on quick, with `lakeRimWide` on full (at rest at tick 7,230, its last timer over at tick 93,130).
+- 2026-12-26 — SP7e Task 71: `F1.dryRest` gains two basins, `pool3x3of5` and `pool5x5of15`, which hold; its bound does not change. It reads 0 on quick and full.

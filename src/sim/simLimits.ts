@@ -9,8 +9,12 @@
  */
 export const PERMANENT_BODY_VOXELS = 1000;
 
-/** The bucket's gather-take (SP7d spec §9.3, D5, D23): the largest Manhattan distance from the aimed voxel it gathers from. */
-export const GATHER_RADIUS = 2;
+/**
+ * The bucket's gather-take (SP7d spec §9.3, D5, D23): the largest Manhattan distance from the aimed voxel it gathers
+ * from. 2 until SP7e (its spec §7.5, Task 21): with drying on, a film was still on a lake's bank a minute after the take.
+ * 4 shortens the film's stay and does not end it by itself: 1 of 63 and 1 of 122 takes were still wet at 60 s.
+ */
+export const GATHER_RADIUS = 4;
 
 /** The bucket's gather-take (SP7d spec §9.3, D23): the most voxels one take changes, the aimed one included. */
 export const GATHER_MAX_VOXELS = 8;
@@ -25,3 +29,7 @@ export const EVAPORATE_STEP_TICKS = 200;
  * six water steps, so a reload keeps the phase of water's steps and of lava's, every sixth of them.
  */
 export const CLOCK_BASE_TICKS = 30;
+
+/** Notes on columns left behind (SP7e spec §9.7): the rings kept around the simulated area, and the most dropped in a tick. */
+export const NOTES_KEEP_RINGS = 2;
+export const NOTES_DROPS_PER_TICK = 4;

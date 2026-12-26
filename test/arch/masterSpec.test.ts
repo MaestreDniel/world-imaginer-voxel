@@ -4176,8 +4176,8 @@ describe('master spec amendments (SP7a §16)', () => {
     for (const id of ['F2', 'F3']) expect(row(id), `${id}'s parenthesis`).toContain(`${SP7C}, SP7d) | `);
     // Parked at 'SP7e' by SP7c's first commit (the SP7c spec §15.1, approval III), each back to 'SP7c' with its metric
     // (switch-ons S1 and S2).
-    // SP7f's one F1 part, `restState` (its spec §8.2), is its own.
-    const max = (id: 'F1' | 'F2' | 'F3'): Record<string, number | undefined> => Object.fromEntries(Object.entries(THRESHOLDS[id] ?? {}).filter(([k]) => k !== 'restState').map(([k, t]) => {
+    // SP7f's one F1 part, `restState` (its spec §8.2), is its own; so is SP7e's `dryRest` (its spec §7.3).
+    const max = (id: 'F1' | 'F2' | 'F3'): Record<string, number | undefined> => Object.fromEntries(Object.entries(THRESHOLDS[id] ?? {}).filter(([k]) => k !== 'restState' && k !== 'dryRest').map(([k, t]) => {
       expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
       return [k, t.max];
     }));
@@ -4667,7 +4667,7 @@ describe('master spec amendments (SP7b §16)', () => {
     // SP7c's first commit parked the F1-F3 parts at 'SP7e' (the SP7c spec §15.1, approval III); each returned to 'SP7c'
     // with its metric (switch-ons S1 and S2).
     for (const id of ['F1', 'F2', 'F3'] as const) {
-      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) if (k !== 'restState') expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) if (k !== 'restState' && k !== 'dryRest') expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
     }
     // SP7c and SP7d have started (SP7d's first commit, the SP7d spec §13). SP7f joined in its block 2 push (the SP7f
     // spec §14), SP7e in its first commit (the SP7e spec §15).
@@ -5561,12 +5561,12 @@ describe('master spec amendments (SP7c §16)', () => {
   test('F1-F3 parked at \'SP7e\' by the first commit, switched on at \'SP7c\' by S1 and S2 (SP7c spec §15.1, approval III)', () => {
     expect(STARTED_SPS).toContain('SP7c');
     for (const id of ['F1', 'F2', 'F3'] as const) {
-      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) if (k !== 'restState') expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) if (k !== 'restState' && k !== 'dryRest') expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
     }
     // F1 gained approval I's stricter checks, parked until F1's metric landed (S1 switched them on with F3's).
-    // SP7f adds `restState` (its spec §8.2), the one part not 'SP7c'.
-    expect(Object.keys(THRESHOLDS.F1 ?? {})).toEqual(['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks', 'restState']);
-    expect(Object.values(THRESHOLDS.F1 ?? {}).map((t) => t.max)).toEqual([40, 0, 0, 0, 20000, 0]);
+    // SP7f adds `restState` (its spec §8.2) and SP7e `dryRest` (its spec §7.3), the two parts not 'SP7c'.
+    expect(Object.keys(THRESHOLDS.F1 ?? {})).toEqual(['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks', 'restState', 'dryRest']);
+    expect(Object.values(THRESHOLDS.F1 ?? {}).map((t) => t.max)).toEqual([40, 0, 0, 0, 20000, 0, 0]);
     // S2: F2's flood parts on quick and full (the spec §12.1's tier cell "quick"), its tick p95 on every tier.
     expect(THRESHOLDS.F2).toEqual({
       updatesOverCap: { max: 0, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
@@ -5588,11 +5588,13 @@ describe('master spec amendments (SP7c §16)', () => {
     // Item 9's words (the spec's F1 and F3 clauses).
     expect(spec).toContain('- **F1** (M:1591): "a lone permanent source converges to a radius-7 diamond, and a spring to its half diamond / tick log over 2 runs / finite volume / a cut and uncut spring fall / every scenario comes to rest" with bounds "≤ 40 ticks / identical / 0 drift / 0 mismatches / finite" (approval I);');
     expect(spec).toContain('- **F3** (M:1593): "a region with no pending ticks";');
-    // Cross-checked against THRESHOLDS: the bounds in the row's order, gated from SP7c.
+    // Cross-checked against THRESHOLDS: the bounds in the row's order, gated from SP7c. SP7e's `dryRest` (its spec §7.3)
+    // joins the row's text with SP7e's other parts, at its exit.
     expect(THRESHOLDS.F1).toEqual({
       convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' }, volumeDrift: { max: 0, activeFrom: 'SP7c' },
       returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
       restState: { max: 0, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
+      dryRest: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
     });
     expect(THRESHOLDS.F3).toEqual({
       idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },

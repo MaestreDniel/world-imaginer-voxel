@@ -65,10 +65,11 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP7e Task 6 (its spec §16.1): U2 in three parts, 0/3 (the old 0/2) in `region-params`, 1/3 in `caves-presets-params`
     // and 2/3 in `terrain-surface-large-slice-0`. The longest is 0/3: alone on the laptop 80.0 s, 1/3 75.2 and 2/3 49.8
     // (1/2 105.4). So `params` is the median of 0/2's two CI reads above, 135.8 and 172.6 s (was 172.2, 1/2's).
+    // SP7e Task 20: `lavaSim` 20, an estimate until CI reads it.
     caves: 216.2, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
     region: 264.9, apply: 199.4,
     waterfalls: 187.5, surface: 12.5, params: 154.2, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 112.1,
-    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2,
+    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, lavaSim: 20, g1: 0.2,
     blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
@@ -87,7 +88,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     caves: 273.1, terrain: 268.7, persistCopies: 173.6, persist: 117.3, edit: 94.4, clipboard: 92.3,
     region: 81.1, dt1Sim: 63, render: 64.3, fluidSim: 16.8, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
     noise: 17.9, biomes: 15,
-    water: 8.9, relief: 6.4, surface: 2.8, params: 0.3, g1: 0.2, fluidSimF2: 0, blocks: 0,
+    water: 8.9, relief: 6.4, surface: 2.8, params: 0.3, g1: 0.2, fluidSimF2: 0, lavaSim: 0, blocks: 0,
   }),
   ...costs('unit', 'test/unit', '.test.ts', {
     // SP7d Task 11 (its spec §7.1, trial D adopted; controller's rulings R14): every unit entry re-read as the mean of

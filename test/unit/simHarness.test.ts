@@ -1,13 +1,15 @@
 /**
  * The simulation's test harness itself (SP7f Task 23f): `storeSimRunOf` (`simScenarios.ts`) reads which columns are
  * decorated from its store, as the sim worker's `buildEngine` does; the array world (`simWorld.ts`) keeps the section
- * arrays its column views answer, until a writer changes what they were built from.
+ * arrays its column views answer, until a writer changes what they were built from. And the drying basins
+ * (`dryScenarios.ts`, SP7e Task 20), the small ones here, all of them in `lavaSim.metric.ts`.
  */
 import { describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
 import { CLASS_MISSING } from '../../src/sim/permanence';
 import { FLUID_FINITE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
+import { DRY_BASINS, runDry } from '../harness/dryScenarios';
 import { assertDecoratedReads, bigLakeRim, fourColumnCave, lakeRim, scenarioHash, storeSimRunOf } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 
@@ -149,4 +151,18 @@ describe("the array world's section arrays (SP7f spec §10)", () => {
   test('the scenarios hash as without the kept sections: every value and class the same', () => {
     expect([fourColumnCave, bigLakeRim, lakeRim].map((make) => scenarioHash(make()))).toEqual([2030233390, 1517105624, 3789465191]);
   });
+});
+
+test('the drying basins (SP7e spec §7.2): what is left, and nothing thin stays', () => {
+  expect(DRY_BASINS.map((b) => [b.make().name, b.startEighths, b.left])).toEqual([
+    ['row3', 8, 'none'], ['pool3x3of3', 24, 'none'], ['pool3x3of4', 32, 'none'], ['pool3x3of5', 40, 'all'],
+    ['pool5x5of8', 64, 'none'], ['pool5x5of12', 96, 'none'], ['pool5x5of15', 120, 'all'],
+    ['open1', 8, 'none'], ['open4', 32, 'none'], ['open16', 128, 'none'], ['hole1', 8, 'all'], ['hole2', 8, 'all'],
+  ]);
+  for (const b of DRY_BASINS.filter((x) => x.startEighths <= 40)) {
+    const s = b.make();
+    const r = runDry(s, b.startEighths);
+    expect(r.done, `${s.name}: in time`).toBe(true);
+    expect([r.left, r.evaporated, r.thin], s.name).toEqual(b.left === 'all' ? [b.startEighths, 0, 0] : [0, b.startEighths, 0]);
+  }
 });

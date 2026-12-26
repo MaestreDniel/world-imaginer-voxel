@@ -63,8 +63,10 @@ export interface FlowWalk {
   readonly reach: number;
   /** The orphans the last call met (lava's included). */
   readonly orphans: number;
-  /** Forgets the answers of column (cx, cz), and the walk in progress. */
-  drop(cx: number, cz: number): void;
+  /** The columns (`colKey`) holding kept answers, in no order. */
+  columnKeys(): Iterable<number>;
+  /** Forgets the answers of column (cx, cz), and with `restart` the walk in progress, which then starts again when asked. */
+  drop(cx: number, cz: number, restart: boolean): void;
   /** Forgets every answer. */
   clear(): void;
 }
@@ -459,9 +461,11 @@ class Walk implements FlowWalk {
     return answer;
   }
 
-  drop(cx: number, cz: number): void {
+  columnKeys(): Iterable<number> { return this.columns.keys(); }
+
+  drop(cx: number, cz: number, restart: boolean): void {
     this.columns.delete(KEY(cx, cz));
-    this.stack = [];
+    if (restart) this.stack = [];
   }
 
   clear(): void {

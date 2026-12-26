@@ -9,7 +9,7 @@
  * reveal table's fast path agrees with it. Lava's flows take the same rule over the generated lava (SP7e spec §9.1).
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { CAVE_KIND } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import { DEFAULTS } from '../../src/core/params/defaults';
@@ -18,6 +18,7 @@ import {
   buildColumnSample, LEVEL_FIELDS, latticeIndex, newColumnSample, SAMPLE_FIELDS, type ColumnSample,
 } from '../../src/gen/column/columnStage';
 import { createGenContext } from '../../src/gen/context';
+import { createFlowWalk, type FlowWalk } from '../../src/sim/flowWalk';
 import {
   bodyPermanent, CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, createSimSampler, footprintFitsAxis,
   type PermanenceInputs, type ProtoColumn,
@@ -475,6 +476,73 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
     expect(q.stats).toMatchObject({ searches: 1, classified: 7 });
   });
 
+  test('`columns` lists the columns with notes; `drop` forgets its own alone (SP7e spec §9.7)', () => {
+    const w = fakeWorld().row(4, 10, 40, 8, true).row(164, 170, 40, 8, true);
+    const p = createPermanence(w.inputs);
+    expect(Array.from(p.columns())).toEqual([]);
+    p.classOf(4, 40, 8);
+    p.classOf(164, 40, 8);
+    // Each search took its 3 × 3's samples and views.
+    const around = (cx: number): number[] => {
+      const keys: number[] = [];
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) keys.push(colKey(cx + dx, dz));
+      return keys;
+    };
+    const sorted = (keys: number[]): number[] => [...keys].sort((a, b) => a - b);
+    expect(Array.from(p.columns())).toEqual(sorted([...around(0), ...around(10)]));
+    p.drop(0, 0);
+    expect(Array.from(p.columns())).toEqual(sorted([...around(0).filter((k) => k !== colKey(0, 0)), ...around(10)]));
+    p.dropAll();
+    expect(Array.from(p.columns())).toEqual([]);
+    // A column with nothing but what it lacks (no proto in its 3 × 3: no view, no entry) is listed too.
+    w.protosIn(-2, 2, -2, 2);
+    p.prepare(20, 0, Infinity);
+    expect(p.stats.columns, 'no entry').toBe(0);
+    expect(Array.from(p.columns())).toEqual([colKey(20, 0)]);
+    p.drop(20, 0);
+    expect(Array.from(p.columns())).toEqual([]);
+    // And one with nothing but a walk's answers, water's or lava's. A column a walk reads takes a held view as well, so
+    // no world shows these alone: the two walks' lists are given, in the order `columns` asks for them.
+    const walk = Object.getPrototypeOf(createFlowWalk({ generated: () => -1, protoFluid: () => -1, sourceClass: () => CLASS_MISSING }, FLUID_WATER)) as FlowWalk;
+    const keys = vi.spyOn(walk, 'columnKeys').mockReturnValueOnce([colKey(30, 0)]).mockReturnValueOnce([colKey(31, 0)]);
+    try {
+      expect(Array.from(p.columns())).toEqual(sorted([colKey(30, 0), colKey(31, 0)]));
+    } finally {
+      keys.mockRestore();
+    }
+  });
+
+  test('a search half-way: dropping a column over 4 away lets it go on, dropping its own starts it again (SP7e spec §9.7)', () => {
+    // The cave joined to the sea of the first case.
+    const w = fakeWorld().row(4, 20, 40, 8, true);
+    for (let y = 39; y <= 41; y++) for (let z = 7; z <= 9; z++) w.row(21, 24, y, z, false);
+    let starts = 0;
+    const p = createPermanence(w.inputs, { onSearch: (phase) => { if (phase === 'start') starts++; } });
+    /** `prepare`s column (0, 0) one visit at a time until `done`. */
+    const until = (done: () => boolean): void => {
+      for (let calls = 0; !done(); calls++) {
+        p.prepare(0, 0, 1);
+        if (calls > 5_000) throw new Error('prepare makes no progress');
+      }
+    };
+    expect(p.searching(0, 0), 'nothing in progress').toBe(false);
+    until(() => starts === 1);
+    expect(p.stats.searches, 'half-way').toBe(0);
+    for (const [cx, cz, want] of [[0, 0, true], [4, 0, true], [-4, 4, true], [5, 0, false], [0, -5, false]] as const) {
+      expect(p.searching(cx, cz), `${cx},${cz}`).toBe(want);
+    }
+    p.drop(5, 0);
+    expect(p.searching(0, 0)).toBe(true);
+    p.drop(0, 0);
+    expect(p.searching(0, 0)).toBe(false);
+    until(() => starts === 2);
+    p.drop(5, 0);
+    until(() => p.ready(0, 0));
+    expect([starts, p.stats.searches], 'the far drop started nothing again').toEqual([2, 1]);
+    expect(p.searching(0, 0), 'ended').toBe(false);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_PERMANENT);
+  });
+
   test('onSearch brackets each search with its visit count', () => {
     const events: Array<[string, number]> = [];
     const w = fakeWorld().row(4, 10, 40, 8, true).pool(4, 60, 8).row(50, 54, 40, 8, true);
@@ -499,7 +567,7 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
  */
 describe('rule R-A′ (SP7d spec §9.1, D11)', () => {
   test('simLimits holds SP7d\'s constants and imports nothing (D13)', () => {
-    expect([PERMANENT_BODY_VOXELS, GATHER_RADIUS, GATHER_MAX_VOXELS]).toEqual([1000, 2, 8]);
+    expect([PERMANENT_BODY_VOXELS, GATHER_RADIUS, GATHER_MAX_VOXELS]).toEqual([1000, 4, 8]);
     expect(readFileSync(new URL('../../src/sim/simLimits.ts', import.meta.url), 'utf8')).not.toMatch(/^import /m);
   });
 
@@ -1232,6 +1300,42 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
     }
     return calls;
   };
+
+  test('dropping a column over 4 away between any two calls of `prepare` costs its walks nothing (SP7e spec §9.7)', () => {
+    const w = lakeStream();
+    const run = (far: number | null) => {
+      const { p } = withHoles(w);
+      let calls = 0;
+      let between = 0;
+      for (; !p.ready(0, 0); calls++) {
+        p.prepare(0, 0, 12);
+        if (far !== null) p.drop(far, 0);
+        if (p.searching(0, 0)) between++;
+        if (calls > 20_000) throw new Error('prepare does not end');
+      }
+      return { calls, between, stats: p.stats };
+    };
+    const alone = run(null);
+    expect(alone.stats.walks).toBeGreaterThan(0);
+    expect(alone.between, 'work in progress between calls').toBeGreaterThan(0);
+    expect(run(-5)).toEqual(alone);
+  });
+
+  test('coming back: every water voxel of a dropped column takes its class again (SP7e spec §9.7)', () => {
+    for (const make of [straightFall, () => farStream(true), () => farStream(false), lakeStream]) {
+      const w = make();
+      w.generate();
+      const p = classify(w, LAKE);
+      const cells = [...waterOfC(w)];
+      const classes = (): number[] => cells.map(([x, y, z]) => p.classOf(x, y, z));
+      const before = classes();
+      expect(cells.length).toBeGreaterThan(0);
+      expect(before).not.toContain(CLASS_MISSING);
+      p.drop(0, 0);
+      expect(Array.from(p.columns())).not.toContain(colKey(0, 0));
+      expect(classes()).toEqual(before);
+    }
+  });
 
   test('a column that lacked another is prepared again once that one is decorated: its search runs within the budget, none in `classOf` (Task 23d)', () => {
     const { p, undecorated } = withHoles(lakeStream());
