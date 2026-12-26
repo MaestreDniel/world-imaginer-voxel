@@ -667,7 +667,7 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
   - a **dry** paste with no fluid near schedules **0** ticks. If not, the wake test is wrong and is fixed before anything is built on it;
   - the bench's sealed paste is 32,768 voxels of *water* in rock, so it does tick (§6.1). It must write nothing and be at 0 pending within its 30 s wait; 8.4 s by arithmetic.
 - **The bench's wait must read the pending count.** Today it takes "no message from the sim" as quiet, and the sim sends none when nothing changed. The rim would be broken with the queue still full, and L15 would measure something else.
-- A new recorded Node row for a lava front (§9.6). It joins no gate and does not lengthen the gated Chrome script.
+- A new recorded Node row for a lava front (§9.6). It joins no gate and does not lengthen the gated Chrome script. **Read on 2026-12-26** (`LAVA_BENCH=1`, `test/metrics/.out/lava.bench.json`; two reads, p95 in ms over every busy tick / over the ticks that commit lava): `sim.lavaFront` 0.71 / 0.82 and 0.71 / 0.86, at most 31 voxels a commit; `sim.lavaContact` 1.86 / 2.29 and 2.00 / 2.43. Both are under 4, so nothing is changed for them. A bigger pool reads over it: the bank of the review link `lavaSmall` broken (§20; a scratch probe, not in the row) gives 2.9 / 9.2 and 3.0 / 9.3, with up to 1,246 voxels a commit and a relight p95 of 7.6-7.9.
 - New memory: timers (§7.4), lava classes (as water's, freed by §9.7), one texture layer.
 
 ## 15. Gates, metrics and goldens

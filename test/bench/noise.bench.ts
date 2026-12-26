@@ -39,10 +39,12 @@ import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
 import type { StateRecord } from '../../src/persist/saves';
 import { flushSyncPart } from '../../src/workers/simHandler';
 import { applyEdits, createEditScratch, type Edit, type EditResult } from '../../src/sim/edits';
-import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, NO_FLUID } from '../../src/world/blocks/fluid';
-import { CLASS_MISSING, createPermanence, createSimSampler, type PermanenceInputs } from '../../src/sim/permanence';
+import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, NO_FLUID } from '../../src/world/blocks/fluid';
+import { isLavaTick } from '../../src/sim/fluidSim';
+import { CLOCK_BASE_TICKS } from '../../src/sim/simLimits';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, createSimSampler, type PermanenceInputs } from '../../src/sim/permanence';
 import { isPassable } from '../../src/world/blocks/fluidRules';
-import { AIR, FLUID_MODE, OPACITY, STONE, TORCH } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, FLUID_MODE, OBSIDIAN, OPACITY, STONE, TORCH } from '../../src/world/blocks/index';
 import { createTaskHandler } from '../../src/workers/taskHandler';
 import { fillColumnL } from '../../src/workers/worldJobs';
 import { MEDIUM } from '../../src/core/params/graphicsPresets';
@@ -53,7 +55,7 @@ import { createRevealQuadList, fluidDepths, meshFluid, type RevealSection } from
 import { DEFAULT_MESH_TABLES, meshSolid, type MeshOptions } from '../../src/mesh/greedy';
 import type { NeighborhoodReader } from '../../src/world/store/api';
 import { copyLightRegion, copyPaddedSection, PAD_VOXELS, padIndex } from '../../src/world/store/padded';
-import { CAVE_KIND, caveKindOf, MIN_Y, PART_BUDGET, REQUEST_BUDGET, REVEAL_ALWAYS, REVEAL_HEADER_WORDS, REVEAL_NEVER, SETTLE_RADIUS, SIM_MAX_UPDATES } from '../../src/core/constants';
+import { CAVE_KIND, caveKindOf, HEIGHT, MIN_Y, PART_BUDGET, REQUEST_BUDGET, REVEAL_ALWAYS, REVEAL_HEADER_WORDS, REVEAL_NEVER, SETTLE_RADIUS, SIM_MAX_UPDATES } from '../../src/core/constants';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
 import { caveReadersOf, nearestCave, tagColumn } from '../../src/gen/caves/tags';
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
@@ -74,7 +76,8 @@ import { cellProvenance, type CellProvenance } from '../harness/browserMap';
 import { capDensityTree, capSurfaceRules } from '../harness/capTrees';
 import { caveSites } from '../harness/caveSites';
 import { persistFlushFixture } from '../harness/persistFixture';
-import { drainKept, isTimer, worstFlood, type FloodRun } from '../harness/simScenarios';
+import { generatedOf, LAVA_WINDOW, naturalContact, touchesWater, voxels } from '../harness/lavaScenarios';
+import { drainKept, DT1_LAVA_REGION, isTimer, storeSimRunOf, voxelKey, worstFlood, type FloodRun, type StoreSimRun } from '../harness/simScenarios';
 import { buildImpactMap } from '../harness/impactMap';
 import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
@@ -153,6 +156,15 @@ const valueAt = (s: VoxelStore, x: number, y: number, z: number): number => val(
 const setEdit = (x: number, y: number, z: number, value: number, expectV: number): Edit => ({ x, y, z, op: 'set', value, expect: expectV });
 /** Opaque (opacity 15) and dry. */
 const solidAt = (s: VoxelStore, x: number, y: number, z: number): boolean => OPACITY[s.blockAt(x, y, z)]! === 15 && s.fluidAt(x, y, z) === NO_FLUID;
+
+/** The linear-interpolated `p` quantile of `a`; NaN for none. */
+const lin = (a: readonly number[], p: number): number => {
+  if (a.length === 0) return Number.NaN;
+  const s = Float64Array.from(a).sort();
+  const n = (s.length - 1) * p, r = Math.floor(n);
+  return r === n ? s[r]! : s[r]! + (s[r + 1]! - s[r]!) * (n - r);
+};
+const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6a and SP7c kernels', async ({ bench }) => {
   // SP7d §6.1: `BENCH_ONLY=<row>,…` or `SIM_BENCH_ONLY=1` (`parseBenchOnly`; a bad set throws here, before measuring)
@@ -419,13 +431,6 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     if (!runs('sim.classify') || !runs('sim.tick') || !runs('persist.flush.flood')) return null;
 
     // The recorded figures.
-    const lin = (a: readonly number[], p: number): number => {
-      if (a.length === 0) return Number.NaN;
-      const s = Float64Array.from(a).sort();
-      const n = (s.length - 1) * p, r = Math.floor(n);
-      return r === n ? s[r]! : s[r]! + (s[r + 1]! - s[r]!) * (n - r);
-    };
-    const r3 = (v: number): number => Math.round(v * 1000) / 1000;
     const searchesFlat = cls.searchMs.slice(2).flat();
     const visitsFlat = cls.searchVisits.slice(2).flat();
     // Two quantile methods (rulings R37): `p95Ms` is the linear-interpolated p95 (`lin`) over the timed busy ticks, the
@@ -1930,7 +1935,6 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // tinybench keeps no samples by default; p99 bounds p95 from above, so gating p99 is the stricter check.
   const columnP95 = columnRun.latency.p99;
   const killRatio = Math.round(Math.max(ns['lattice3.slice']! / ns['perm512.slice']!, ns['lattice3.random']! / ns['perm512.random']!) * 1000) / 1000;
-  const r3 = (v: number): number => Math.round(v * 1000) / 1000;
   console.table(Object.fromEntries(Object.entries(kernels).map(([name, k]) => {
     const b = bracket[name]!;
     return [name, { ...k, calibBefore: r3(b.before), calibAfter: r3(b.after), runs: b.runs }];
@@ -2139,4 +2143,201 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   expect(gateFailures(baseline, kernels, killRatio, exempt)).toEqual([]);
   // SP7c §12.3: the sim.tick record under `SIM_TICK_OUT=1`, once every gate passed (rulings R37).
   if (process.env.SIM_TICK_OUT === '1') writeSimTick(sim.record, benchProvenance());
+}, 600_000);
+
+type Pos = readonly [x: number, y: number, z: number];
+
+/** The dark room that `sim.lavaFront` digs, 12 × 4 × 12, and the most ticks that a lava case is read for. */
+const ROOM_SIDE = 12;
+const ROOM_HEIGHT = 4;
+const LAVA_TICKS_MAX = 1_200;
+
+/** The busy ticks (at least one update) of a lava case, pooled over its runs. */
+interface LavaTicks {
+  readonly ms: number[];
+  readonly relightMs: number[];
+  readonly groups: number[];
+  /** The voxels that each tick committed. */
+  readonly writes: number[];
+  /** Whether each tick committed a write of lava: a voxel that held lava before it or holds it after. */
+  readonly lava: boolean[];
+  /** The held ticks' times: they search classes and evaluate nothing, so they are printed and in no row. */
+  readonly held: number[];
+}
+
+/** A lava case's figures in `.out/lava.bench.json` (ms), `lava` over the ticks that commit a write of lava. */
+const lavaRow = (t: LavaTicks) => {
+  const of = (ms: readonly number[]) => ({ ticks: ms.length, p50: r3(lin(ms, 0.5)), p95: r3(lin(ms, 0.95)), p99: r3(lin(ms, 0.99)) });
+  return {
+    ...of(t.ms), max: r3(lin(t.ms, 1)), relightP95: r3(lin(t.relightMs, 0.95)), groupsMax: lin(t.groups, 1), writesMax: lin(t.writes, 1),
+    lava: of(t.ms.filter((_, i) => t.lava[i])),
+  };
+};
+
+/**
+ * `run` with its writes watched: `edit` applies a batch, `tick` times one tick as the sim loop runs it
+ * (`sim.tick(access.reserve())`) and says what it committed. Only noting a write down is inside the time.
+ */
+function lavaWatch(run: StoreSimRun) {
+  const { sim, access } = run;
+  const generated = generatedOf(run);
+  /** Each voxel changed since the region was generated, by its last value. */
+  const now = new Map<number, number>();
+  /** The open step's writes: x, y, z, value. */
+  let staged: number[] = [];
+  const write = access.write;
+  access.write = (x, y, z, value) => {
+    staged.push(x, y, z, value);
+    write(x, y, z, value);
+  };
+  const isLava = (v: number): boolean => fluidType(v & 0xFF) === FLUID_LAVA;
+  return {
+    edit(edits: readonly Edit[]): void {
+      run.edit(edits);
+      for (const e of edits) now.set(voxelKey(e.x, e.y, e.z), e.value);
+    },
+    tick() {
+      const t0 = performance.now();
+      const r = sim.tick(access.reserve());
+      const ms = performance.now() - t0;
+      const { relightMs, groups } = access.takeCommitted();
+      if (r.storeFullDefers > 0) throw new Error('a lava case: the store is full');
+      let lava = false;
+      let lavaIn = false;
+      let rock = 0;
+      if (r.changed > 0) {
+        run.view.store.enterRead();
+        try {
+          for (let i = 0; i < staged.length; i += 4) {
+            const [x, y, z, value] = [staged[i]!, staged[i + 1]!, staged[i + 2]!, staged[i + 3]!];
+            const key = voxelKey(x, y, z);
+            const before = now.get(key) ?? generated(x, y, z);
+            now.set(key, value);
+            if (isLava(value)) lavaIn = true;
+            if (isLava(value) || isLava(before)) lava = true;
+            if ([OBSIDIAN, COBBLESTONE, STONE].includes(value >> 8)) rock++;
+          }
+        } finally {
+          run.view.store.exitRead();
+        }
+        staged = [];
+      }
+      return { ms, r, relightMs, groups, lava, lavaIn, rock };
+    },
+  };
+}
+
+/** Ticks `watch` until nothing is pending, at most `LAVA_TICKS_MAX` ticks, its busy ticks into `into`; the lava steps that wrote lava, and the rock made. */
+function readLava(run: StoreSimRun, watch: ReturnType<typeof lavaWatch>, into: LavaTicks): { lavaSteps: number; rock: number } {
+  const steps = new Set<number>();
+  let rock = 0;
+  for (let i = 0; i < LAVA_TICKS_MAX && run.sim.pendingCount() > 0; i++) {
+    const t = watch.tick();
+    if (t.r.held) into.held.push(t.ms);
+    // A commit in a tick without an update would be left out of the row.
+    if (t.r.updates === 0 && t.r.changed > 0) throw new Error(`a lava case: tick ${run.sim.simTick} commits and evaluates nothing`);
+    if (t.r.updates === 0) continue;
+    into.ms.push(t.ms);
+    into.relightMs.push(t.relightMs);
+    into.groups.push(t.groups);
+    into.writes.push(t.r.changed);
+    into.lava.push(t.lava);
+    rock += t.rock;
+    if (t.lavaIn && isLavaTick(run.sim.simTick)) steps.add(Math.floor(run.sim.simTick / CLOCK_BASE_TICKS));
+  }
+  return { lavaSteps: steps.size, rock };
+}
+
+/** The break of block (x, y, z), a click. */
+const breakEdit = (s: VoxelStore, [x, y, z]: Pos): Edit => ({ ...setEdit(x, y, z, AIR << 8, valueAt(s, x, y, z)), looseFluid: true });
+
+/**
+ * The place of `sim.lavaFront` for lava of class `cls` (small `CLASS_FINITE`, endless `CLASS_PERMANENT`): the first
+ * standing lava voxel of `LAVA_WINDOW`, by cz, cx and the index in its column, with a block of rock beside it and a room
+ * in solid rock right behind that block, the lava level with the room's top layer, so that it falls and then spreads.
+ */
+function darkRoom(run: StoreSimRun, cls: number): { readonly wall: Pos; readonly room: readonly Pos[] } {
+  const { store } = run.view;
+  const { cx0, cz0, cx1, cz1 } = LAVA_WINDOW;
+  for (let cz = cz0; cz < cz1; cz++) for (let cx = cx0; cx < cx1; cx++) {
+    for (const [x, y, z] of voxels([16 * cx, MIN_Y + ROOM_HEIGHT, 16 * cz, 16 * cx + 16, MIN_Y + HEIGHT, 16 * cz + 16])) {
+      if (valueAt(store, x, y, z) !== val(AIR, LAVA_SOURCE) || run.perm.classOf(x, y, z) !== cls) continue;
+      for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const from = (c: number, d: number): number => (d === 1 ? c + 2 : d === -1 ? c - 1 - ROOM_SIDE : c - ROOM_SIDE / 2);
+        const [x0, y0, z0] = [from(x, dx), y + 1 - ROOM_HEIGHT, from(z, dz)];
+        // The wall lies in the room's own shell, one voxel thick on every side.
+        const rock = [...voxels([x0 - 1, y0 - 1, z0 - 1, x0 + ROOM_SIDE + 1, y0 + ROOM_HEIGHT + 1, z0 + ROOM_SIDE + 1])];
+        if (!rock.every((p) => solidAt(store, ...p))) continue;
+        return { wall: [x + dx, y, z + dz], room: [...voxels([x0, y0, z0, x0 + ROOM_SIDE, y0 + ROOM_HEIGHT, z0 + ROOM_SIDE])] };
+      }
+    }
+  }
+  throw new Error(`sim.lavaFront: no standing lava of class ${cls} in the window has solid rock for a room beside it`);
+}
+
+/**
+ * The block that `sim.lavaContact` breaks: the first beside `naturalContact`'s voxel, or, since that one has fluid or air
+ * on all six sides, beside the nearest lava of its group (lava that touches water, joined face to face) that has one.
+ */
+function blockBesideContact(run: StoreSimRun): Pos {
+  const { store } = run.view;
+  const value = generatedOf(run);
+  const group: Pos[] = [naturalContact(run)];
+  const seen = new Set(group.map((p) => voxelKey(...p)));
+  store.enterRead();
+  try {
+    for (const [x, y, z] of group) {
+      const sides: readonly Pos[] = [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]];
+      const block = sides.find((p) => !isPassable(store.blockAt(...p)));
+      if (block !== undefined) return block;
+      for (const p of sides) {
+        if (seen.has(voxelKey(...p)) || !touchesWater(value, ...p)) continue;
+        seen.add(voxelKey(...p));
+        group.push(p);
+      }
+    }
+  } finally {
+    store.exitRead();
+  }
+  throw new Error('sim.lavaContact: no block beside the contact\'s group');
+}
+
+/**
+ * SP7e spec §9.6: what a tick with its relight costs while lava runs, on `DT1_LAVA_REGION`; recorded in
+ * `test/metrics/.out/lava.bench.json` and gated by nothing. Only with `LAVA_BENCH=1`, so a full bench run does not grow.
+ * - `front`: a dark room dug beside small lava and one beside endless lava (`darkRoom`), at rest; then both walls broken.
+ * - `contact`: a block beside the generated lava that touches water broken (`blockBesideContact`), so that both react.
+ * Three fresh runs of each, their busy ticks pooled (ten for the contact where three give fewer than 50).
+ */
+test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront and sim.lavaContact: a tick with its relight (recorded, SP7e S §9.6)', async () => {
+  const fresh = (): Promise<StoreSimRun> => storeSimRunOf({ ...DT1_LAVA_REGION, workerDir: 'lavaBenchWorker', disc: 4 });
+  const ticksOf = (): LavaTicks => ({ ms: [], relightMs: [], groups: [], writes: [], lava: [], held: [] });
+  const [front, contact] = [ticksOf(), ticksOf()];
+  for (let k = 0; k < 3; k++) {
+    const run = await fresh();
+    const { store } = run.view;
+    const watch = lavaWatch(run);
+    const rooms = [darkRoom(run, CLASS_FINITE), darkRoom(run, CLASS_PERMANENT)];
+    watch.edit(rooms.flatMap(({ room }) => room).map((p) => ({ ...setEdit(...p, AIR << 8, valueAt(store, ...p)), still: true, tool: true })));
+    while (run.sim.pendingCount() > 0) watch.tick();
+    expect(rooms.every(({ room }) => room.every((p) => store.lightAt(...p) === 0)), 'sim.lavaFront: both rooms are dark').toBe(true);
+    watch.edit(rooms.map(({ wall }) => breakEdit(store, wall)));
+    expect(readLava(run, watch, front).lavaSteps, 'sim.lavaFront: the lava steps that write lava').toBeGreaterThanOrEqual(5);
+  }
+  expect(front.ms.length, 'sim.lavaFront: busy ticks').toBeGreaterThanOrEqual(50);
+  let runs = 0;
+  for (; runs < 3 || (runs < 10 && contact.ms.length < 50); runs++) {
+    const run = await fresh();
+    const { store } = run.view;
+    const watch = lavaWatch(run);
+    watch.edit([breakEdit(store, blockBesideContact(run))]);
+    expect(readLava(run, watch, contact).rock, 'sim.lavaContact: the rock made').toBeGreaterThan(0);
+  }
+  const rows = { front: lavaRow(front), contact: lavaRow(contact) };
+  for (const [name, t] of [['sim.lavaFront', front], ['sim.lavaContact', contact]] as const) {
+    console.log(`${name}: ${JSON.stringify(lavaRow(t))}; held ticks ${t.held.length}, max ${r3(Math.max(0, ...t.held))} ms`);
+  }
+  if (contact.ms.length < 50) console.log(`sim.lavaContact: only ${contact.ms.length} busy ticks in ${runs} runs`);
+  mkdirSync(SIM_BENCH_OUT, { recursive: true });
+  writeFileSync(`${SIM_BENCH_OUT}lava.bench.json`, `${JSON.stringify(rows, null, 2)}\n`);
 }, 600_000);
