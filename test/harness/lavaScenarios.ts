@@ -1,19 +1,70 @@
 /**
  * SP7e's lava fixtures over `simWorld.ts` (spec §6.4, §9): `lavaPool`, a pool of endless lava in rock with a box inside it
- * to cut, and `cutBoxOf`, the page's Cut of that box by the sim's rules between two ticks (`returnReadOf` its read).
+ * to cut, and `cutBoxOf`, the page's Cut of that box by the sim's rules between two ticks (`returnReadOf` its read); and
+ * lava that flows (§9.3): `lavaHill`, whose bank `lavaBreakAndPlug` opens and closes, and `endlessPlane`.
  */
 import { editedValue, returnRules } from '../../src/sim/edits';
 import { fluidReturns, springOwnVoxel, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
 import { cutBatch } from '../../src/ui/world/pasteBatch';
-import { LAVA_SOURCE } from '../../src/world/blocks/fluid';
-import { GLASS, STONE } from '../../src/world/blocks/index';
-import { voxelKey, type ScenarioBox } from './simScenarios';
+import { FLUID_LAVA, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
+import { AIR, GLASS, STONE } from '../../src/world/blocks/index';
+import { bandOf, voxelKey, type ScenarioBox, type SimScenario } from './simScenarios';
 import { createSimWorld, type SimWorld } from './simWorld';
 
 /** The voxels of `box`, y ascending, then z, then x (a `copy` reply's order). */
 export function* voxels([x0, y0, z0, x1, y1, z1]: ScenarioBox): Generator<readonly [x: number, y: number, z: number]> {
   for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) yield [x, y, z];
+}
+
+/** The voxels of `w`'s whole band, in `voxels`' order. */
+export const band = (w: SimWorld): Generator<readonly [x: number, y: number, z: number]> => voxels(bandOf(w));
+
+/** Ticks `sim` until nothing is pending; throws past `max` ticks. */
+export function rest(sim: FluidSim, max = 2000): void {
+  for (let n = 0; sim.pendingCount() > 0; n++) {
+    if (n === max) throw new Error(`rest: ${sim.pendingCount()} still pending after ${max} ticks`);
+    sim.tick();
+  }
+}
+
+/** Lava's byte at `level`; `small`, with bit 7. */
+export const lavaByte = (level: number, falling = false, small = false): number => packFluid(FLUID_LAVA, level, falling, false, small);
+
+/**
+ * A stone floor (y ≤ 0); a hill x ≤ −1, y 1 … 4; a bank block column at x 0, y 3 … 4, with nothing under it; an endless
+ * pool of 9 sources at y 3.
+ */
+export function lavaHill(): SimWorld {
+  const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+  for (let z = -16; z < 16; z++) {
+    for (let y = 1; y <= 4; y++) for (let x = -16; x <= -1; x++) w.setBlock(x, y, z, STONE);
+    for (let y = 3; y <= 4; y++) w.setBlock(0, y, z, STONE);
+  }
+  for (let z = -1; z <= 1; z++) for (let x = -3; x <= -1; x++) w.setBlock(x, 3, z, AIR).setFluid(x, 3, z, LAVA_SOURCE);
+  w.generate();
+  return w;
+}
+
+/** `lavaHill`, its bank block (0, 3, 0) broken by a click; at rest, the stone put back. */
+export function lavaBreakAndPlug(): SimScenario {
+  const world = lavaHill();
+  const at = { x: 0, y: 3, z: 0, op: 'set', looseFluid: true } as const;
+  return {
+    name: 'lavaBreakAndPlug', world, seeds: [], meta: { box: bandOf(world) },
+    edits: [
+      [{ ...at, value: AIR << 8, expect: STONE << 8 }],
+      [{ ...at, value: STONE << 8, expect: (AIR << 8) | lavaByte(2) }],
+    ],
+  };
+}
+
+/** `lavaHill`'s bare floor with one endless source at (0, 1, 0): generated its radius-3 diamond, current the source alone. */
+export function endlessPlane(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR)).setFluid(0, 1, 0, LAVA_SOURCE);
+  world.generate();
+  world.clearFlows();
+  return { name: 'endlessPlane', world, edits: [], seeds: [[0, 1, 0]], meta: { box: bandOf(world) } };
 }
 
 /**

@@ -259,7 +259,8 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
       for (const turn of order) sim.schedule(x, y, z, undefined, turn);
       expect(sim.ticksOf(0, 0), order.join()).toEqual([{ packedPos: idxOf([x, y, z]), dueOffset: 5 }]);
       for (let t = 0; t < 70; t++) sim.tick();
-      expect(seen, order.join()).toEqual([{ tick: 5, key: keyOf([x, y, z]) }]);
+      // The check for water at tick 5; lava, it asks again for lava's step (`lavaStep.ts`).
+      expect(seen, order.join()).toEqual([5, 30].map((tick) => ({ tick, key: keyOf([x, y, z]) })));
     }
   });
 
@@ -335,6 +336,39 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     sim.loadTicks(0, 0, [{ packedPos: idxOf(p) + TICK_LAVA_TURN, dueOffset: 2 }]);
     runToRest(sim);
     expect(seen).toEqual([{ tick: 60, key: keyOf(p) }]);
+  });
+
+  test('loaded after its step onto a voxel that waits for a later one, with no room in lava\'s next: it keeps the step it asked for', () => {
+    // The cap 4, so 20 places a step, all of tick 60's taken; the voxel waits for tick 120.
+    const p = lava(1)[0]!;
+    const { sim } = lavaSim({ maxUpdates: 4 });
+    for (let t = 0; t < 47; t++) sim.tick();
+    for (const [x, y, z] of lava(21).slice(1)) sim.schedule(x, y, z, undefined, 'lava');
+    sim.schedule(...p, 73, 'lava');
+    // Saved for tick 32, step 6, two steps after the one it asked for.
+    sim.loadTicks(0, 0, [{ packedPos: idxOf(p) + (2 << TICK_AGE_SHIFT) + TICK_LAVA_TURN, dueOffset: 2 }]);
+    const t = sim.ticksOf(0, 0).find((e) => (e.packedPos & TICK_INDEX_MASK) === idxOf(p))!;
+    // Now tick 90, step 18: 14 after step 4.
+    expect([t.dueOffset, tickAge(t.packedPos), hasTurn(t)]).toEqual([60, 14, true]);
+  });
+
+  test('lava\'s room: a request past the first full steps does not hide a nearer one\'s, nor does room given back stay hidden', () => {
+    // The cap 4: 20 places a step.
+    const all = lava(63);
+    const due = (sim: FluidSim, p: Pos): number => {
+      const t = sim.ticksOf(p[0] >> 4, p[2] >> 4).find((e) => (e.packedPos & TICK_INDEX_MASK) === idxOf(p))!;
+      return t.dueOffset;
+    };
+    const { sim } = lavaSim({ maxUpdates: 4 });
+    // One asked with a delay in no step of lava's: placed at tick 120, the steps before it empty.
+    sim.schedule(...all[0]!, 100, 'lava');
+    for (const p of all.slice(1, 42)) sim.schedule(...p, undefined, 'lava');
+    expect(all.slice(0, 42).map((p) => due(sim, p))).toEqual([120, ...Array<number>(20).fill(30), ...Array<number>(20).fill(60), 90]);
+    // Asked for with any turn, one of tick 30's leaves its place.
+    sim.schedule(...all[1]!);
+    sim.schedule(...all[42]!, undefined, 'lava');
+    sim.schedule(...all[43]!, undefined, 'lava');
+    expect([1, 42, 43].map((i) => due(sim, all[i]!))).toEqual([5, 30, 90]);
   });
 
   test('held with the store full at the last tick of lava\'s step, lava waits for the next one, before what the cap left', () => {

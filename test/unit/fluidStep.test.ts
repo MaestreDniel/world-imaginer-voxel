@@ -1026,7 +1026,7 @@ describe('the stepper: where permanent and finite water meet; lava never written
     expect(w.finiteEighths()).toBe(5);
     for (const e of r.log) if (fluidFinite(e.after & 0xFF)) expect(e.y).toBe(1);
     // A popped lava voxel changes nothing and schedules nothing.
-    s.beginTick(w.snapshot());
+    s.beginTick(w.snapshot(), true);
     expect(s.step(3, 0, 0, () => { throw new Error('scheduled'); })).toBe(false);
     expect(s.step(-9, 0, -9, () => { throw new Error('scheduled'); })).toBe(false);
   });

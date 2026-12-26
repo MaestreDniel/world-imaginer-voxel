@@ -144,8 +144,8 @@ const DIR = 'test/unit';
  * liveness 666 s and rest 592 s, so those two go to `rest`, the least. Projected on a 7763 (four workers in the
  * sequencer's order, fitted to that run): heavy-a 4:28, heavy-b 4:17, heavy-c 4:35,
  * liveness 4:30, rest 4:40.
- * SP7e Tasks 3, 48, 8, 13, 17, 29, 23 and 34: laptopParts, current, wake, fluidReturn, evaporation, goldens.sp7e,
- * bucketSlot and lavaClock join `liveness`, where SP7e's new unit files go first (its spec §16.1: read at 155-159 s).
+ * SP7e Tasks 3, 48, 8, 13, 17, 29, 23, 34 and 36: laptopParts, current, wake, fluidReturn, evaporation, goldens.sp7e,
+ * bucketSlot, lavaClock and lavaStep join `liveness`, where SP7e's new unit files go first (its spec §16.1: read at 155-159 s).
  * SP7e Task 67: on a push whose quick matrix lacks their shard, `heavy-a` also runs `caveSavedWorld.test.ts` (about 64 s
  * alone) and `heavy-b` `loadRun.test.ts` (about 54 s), each as a step of its own: leave them that room.
  */
@@ -163,7 +163,7 @@ export const SHARDS = {
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
     'terrainScatter', 'laptopParts', 'current', 'wake', 'fluidReturn', 'evaporation',
-    'goldens.sp7e', 'bucketSlot', 'lavaClock'),
+    'goldens.sp7e', 'bucketSlot', 'lavaClock', 'lavaStep'),
   rest: null,
 };
 

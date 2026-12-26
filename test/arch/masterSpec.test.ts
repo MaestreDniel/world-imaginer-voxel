@@ -5657,12 +5657,12 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(spec).toContain('- **G1** (M:1606): L15\'s flood parts, `floodEditVisibleP95` ≤ 50 ms among them;');
   });
 
-  test('§1\'s sim entry lists every module in src/sim/: SP7c\'s six and SP5a\'s two (SP7c spec §16 item 16); SP7d\'s leaves (SP7d D13, D18); SP7f\'s walk and rule; SP7e\'s wake and returns', () => {
+  test('§1\'s sim entry lists every module in src/sim/: SP7c\'s six and SP5a\'s two (SP7c spec §16 item 16); SP7d\'s leaves (SP7d D13, D18); SP7f\'s walk and rule; SP7e\'s wake, returns and lava', () => {
     const entry = layoutEntry(/^\s+sim\/fluidSim\.ts /).trim();
-    expect(entry).toBe('sim/fluidSim.ts permanence.ts simReader.ts drainMap.ts simAccess.ts (SP7c) edits.ts diffStore.ts (SP5a) simLimits.ts editLimits.ts (SP7d) flowWalk.ts localFlow.ts (SP7f) wake.ts fluidReturn.ts (SP7e)   L2');
+    expect(entry).toBe('sim/fluidSim.ts permanence.ts simReader.ts drainMap.ts simAccess.ts (SP7c) edits.ts diffStore.ts (SP5a) simLimits.ts editLimits.ts (SP7d) flowWalk.ts localFlow.ts (SP7f) wake.ts fluidReturn.ts lavaStep.ts (SP7e)   L2');
     const listed = entry.split(/\s+/).filter((t) => t.endsWith('.ts')).map((t) => t.replace(/^sim\//, '')).sort();
     const files = readdirSync(`${ROOT_DIR}src/sim`).filter((f) => f.endsWith('.ts')).sort();
-    expect(files).toEqual(['diffStore.ts', 'drainMap.ts', 'editLimits.ts', 'edits.ts', 'flowWalk.ts', 'fluidReturn.ts', 'fluidSim.ts', 'localFlow.ts', 'permanence.ts', 'simAccess.ts', 'simLimits.ts', 'simReader.ts', 'wake.ts']);
+    expect(files).toEqual(['diffStore.ts', 'drainMap.ts', 'editLimits.ts', 'edits.ts', 'flowWalk.ts', 'fluidReturn.ts', 'fluidSim.ts', 'lavaStep.ts', 'localFlow.ts', 'permanence.ts', 'simAccess.ts', 'simLimits.ts', 'simReader.ts', 'wake.ts']);
     expect(listed).toEqual(files);
   });
 
@@ -6041,7 +6041,7 @@ describe('master spec amendments (SP7d §14)', () => {
   const ITEM6_MASK = 'shares in eighths toward the nearest voxel with room below (the room mask applies only when a room side is a candidate; a wait whose search passed permanent water searches again never through it, SP7d), then follows the drain map';
   const ITEM6_BUCKET = '**The bucket (SP7d).** The empty bucket\'s take on finite water holding less than 8/8 gathers up to 8 eighths of connected finite water within 2 blocks, from at most 8 voxels, in the same undo step; on permanent water it is refused and changes nothing.';
   /** Item 9's sim line (as Tasks 2 and 13 left it, with SP7f's and SP7e's modules since) and the test entry's SP7d line. */
-  const ITEM9_SIM = '    sim/fluidSim.ts permanence.ts simReader.ts drainMap.ts simAccess.ts (SP7c) edits.ts diffStore.ts (SP5a) simLimits.ts editLimits.ts (SP7d) flowWalk.ts localFlow.ts (SP7f) wake.ts fluidReturn.ts (SP7e)   L2';
+  const ITEM9_SIM = '    sim/fluidSim.ts permanence.ts simReader.ts drainMap.ts simAccess.ts (SP7c) edits.ts diffStore.ts (SP5a) simLimits.ts editLimits.ts (SP7d) flowWalk.ts localFlow.ts (SP7f) wake.ts fluidReturn.ts lavaStep.ts (SP7e)   L2';
   const ITEM9_TEST = '        (SP7d: the impact map in harness/impactMap.ts, harness/browserMap.ts and harness/sentinels.ts; the selector in tools/select.ts)';
 
   test('§4.11\'s classification, the share\'s room mask and the bucket\'s take as built (SP7d spec §14 item 6)', () => {
@@ -6081,7 +6081,7 @@ describe('master spec amendments (SP7d §14)', () => {
   test('§1\'s sim entry and test entry name SP7d\'s modules, which exist (SP7d spec §14 item 9)', () => {
     expect(layoutEntry(/^\s+sim\/fluidSim\.ts /).trim()).toBe(ITEM9_SIM.trim());
     const tokens = ITEM9_SIM.trim().split(/\s+/).filter((t) => t.endsWith('.ts')).map((t) => t.replace(/^sim\//, ''));
-    expect(tokens).toHaveLength(13);
+    expect(tokens).toHaveLength(14);
     expect(readdirSync(`${ROOT_DIR}src/sim`).filter((f) => f.endsWith('.ts')).sort()).toEqual([...tokens].sort());
     const entry = layoutEntry(/^\s+test\/ unit\/ metrics\//);
     expect(entry).toContain(ITEM9_TEST.trim());

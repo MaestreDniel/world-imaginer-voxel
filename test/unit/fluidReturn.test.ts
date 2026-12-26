@@ -484,15 +484,22 @@ describe('endless lava comes back in the edit (SP7e spec §6.4)', () => {
     for (const p of voxels(box)) expect([world.value(...p), world.entry(...p)]).toEqual([LAVA, NO_ENTRY]);
   });
 
-  // Until lava flows (Task 36) this pins what is true with no motion: the lava run in through the wall is that task's.
-  test('the same box with walls round it is left dry; a wall broken gives that voxel its lava in its own edit', () => {
+  test('the same box with walls round it stays dry; a wall broken gives that voxel its lava and 3 blocks of flow; put back, the lava recedes', () => {
     const { world, box } = lavaPool(true);
     const sim = createScenarioSim({ name: 'cut', world, edits: [], seeds: [], meta: { box } });
     expect(cutBoxOf(world, sim, box)).toBe(2048);
+    toRest(sim);
     for (const [x, y, z] of voxels(box)) expect(world.value(x, y, z)).toBe(AIR << 8);
     // The wall voxel (−9, −10, 0), at the room's floor.
     applyScenarioEdit(world, sim, { x: -9, y: -10, z: 0, op: 'set', value: AIR << 8, expect: GLASS << 8, looseFluid: true });
     expect([world.value(-9, -10, 0), world.entry(-9, -10, 0)]).toEqual([LAVA_SOURCE, NO_ENTRY]);
+    toRest(sim);
+    const lit = [...voxels(box)].filter(([x, y, z]) => (world.value(x, y, z) & 0xFF) !== 0);
+    expect(lit).toHaveLength(9); // half a diamond of radius 3 in front of the hole: 5 + 3 + 1
+    expect(Math.max(...lit.map(([x, , z]) => x + 9 + Math.abs(z)))).toBe(3);
+    applyScenarioEdit(world, sim, { x: -9, y: -10, z: 0, op: 'set', value: GLASS << 8, expect: LAVA_SOURCE, looseFluid: true });
+    toRest(sim);
+    for (const [x, y, z] of voxels(box)) expect(world.value(x, y, z)).toBe(AIR << 8);
   });
 
   test('a move\'s source cell generated as standing lava: lava again in an open pool, dry in a walled room', () => {

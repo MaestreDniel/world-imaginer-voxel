@@ -29,7 +29,7 @@
  */
 import { HEIGHT, MIN_Y } from '../core/constants';
 import { colKey } from '../core/coords';
-import { FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, fluidUnsettled, NO_FLUID } from '../world/blocks/fluid';
+import { FLUID_WATER, fluidFalling, fluidLevel, fluidType, isContact, NO_FLUID, volumeOf } from '../world/blocks/fluid';
 import {
   FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, nextLevel, OFFER_STRIDE, OFFERS_COUNT, ruleOffers, stepOf,
   type FluidRuleReader,
@@ -75,10 +75,10 @@ export interface FlowWalk {
 const Y_MIN = MIN_Y;
 const Y_END = MIN_Y + HEIGHT;
 const WATER = FLUID_WATER;
-const LAVA = FLUID_LAVA;
 const DRY = NO_FLUID;
 const TYPE_OF = fluidType;
-const IS_CONTACT = fluidUnsettled;
+const IS_CONTACT = isContact;
+const VOLUME_OF = volumeOf;
 const PASSABLE = isPassable;
 const MODES = FLUID_MODE;
 const KEY = colKey;
@@ -94,6 +94,15 @@ const SIDE_DZ = [-1, 0, 1, 0] as const;
 
 /** The settle's value code of fluid byte `b`: source 0, falling 1, flowing level k as 1 + k. */
 export const codeOf = (b: number): number => (fluidFalling(b) ? FALLING : fluidLevel(b) === 0 ? SOURCE : 1 + fluidLevel(b));
+/**
+ * The settle's value code of small fluid byte `b` (SP7c spec §3.5; SP7e spec §9.3): 0 for 8/8 standing, 1 falling, else
+ * 1 + (8 − n) for n eighths, so an endless offer of code ≤ it is at least as full.
+ */
+export function finiteCode(b: number): number {
+  if ((b & 8) !== 0) return FALLING;
+  const n = VOLUME_OF(b & 0xFF);
+  return n === 8 ? SOURCE : 1 + (8 - n);
+}
 /** What fluid at `code` counts as before its side steps: a source spreads as a fall does. */
 const entryOf = (code: number): number => (code < FALLING ? FALLING : code);
 
@@ -209,19 +218,14 @@ class Walk implements FlowWalk {
   }
 
   /**
-   * Whether a voxel that could feed the water at (x, y, z) is a water/lava contact, or (x, y, z) itself is marked as one;
-   * false for lava, which is what stays at a contact.
+   * Whether a voxel that could feed the water at (x, y, z) is a water/lava contact; false for lava, which is what stays
+   * at one.
    */
   private besideContact(x: number, y: number, z: number): boolean {
     if (this.type !== WATER) return false;
-    if (IS_CONTACT(this.byte(x, y, z))) return true;
-    if (this.contact(x, y + 1, z)) return true;
-    for (let f = 0; f < 4; f++) if (this.contact(x + SIDE_DX[f]!, y, z + SIDE_DZ[f]!)) return true;
+    if (IS_CONTACT(this.byte(x, y + 1, z))) return true;
+    for (let f = 0; f < 4; f++) if (IS_CONTACT(this.byte(x + SIDE_DX[f]!, y, z + SIDE_DZ[f]!))) return true;
     return false;
-  }
-  private contact(x: number, y: number, z: number): boolean {
-    const b = this.byte(x, y, z);
-    return TYPE_OF(b) === LAVA && IS_CONTACT(b);
   }
 
   private index(x: number, y: number, z: number): number { return ((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15); }
