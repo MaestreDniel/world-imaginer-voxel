@@ -1,5 +1,5 @@
 {
-  "sha256": "8522aa729d2364a70c1cda62ff029d997a6061727b2d914295b28043abc16584",
+  "sha256": "768dd2c1a735110a9eb0a9503e4fe0839df29ed6f39e614c8e4bfaf336868dc6",
   "canonical": {
     "seamPins": {
       "full": {
@@ -804,11 +804,59 @@
         }
       },
       "F1": {
+        "contactsLeft": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
         "convergeTicks": {
           "activeFrom": "SP7c",
           "max": 40
         },
         "dryRest": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "lavaRestState": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "lavaRestTicks": {
+          "activeFrom": "SP7e",
+          "max": 20000,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "lavaReturnMismatch": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "lavaTickLogDiffs": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "lavaVolumeDrift": {
           "activeFrom": "SP7e",
           "max": 0,
           "tiers": [
@@ -883,6 +931,30 @@
         "idleUnsettledChanged": {
           "activeFrom": "SP7c",
           "max": 0
+        },
+        "lavaIdleDiffEntries": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "lavaIdleTicks": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "lavaTicksOutsideFront": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         },
         "ticksOutsideFront": {
           "activeFrom": "SP7c",

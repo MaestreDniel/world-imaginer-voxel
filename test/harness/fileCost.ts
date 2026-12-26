@@ -65,11 +65,11 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP7e Task 6 (its spec §16.1): U2 in three parts, 0/3 (the old 0/2) in `region-params`, 1/3 in `caves-presets-params`
     // and 2/3 in `terrain-surface-large-slice-0`. The longest is 0/3: alone on the laptop 80.0 s, 1/3 75.2 and 2/3 49.8
     // (1/2 105.4). So `params` is the median of 0/2's two CI reads above, 135.8 and 172.6 s (was 172.2, 1/2's).
-    // SP7e Task 20: `lavaSim` 20, an estimate until CI reads it.
+    // SP7e Task 44: `lavaSim` 12.4, read on the laptop with its regions not cached (was 20, estimated at Task 20).
     caves: 216.2, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
     region: 264.9, apply: 199.4,
     waterfalls: 187.5, surface: 12.5, params: 154.2, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 112.1,
-    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, lavaSim: 20, g1: 0.2,
+    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, lavaSim: 12.4, g1: 0.2,
     blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
@@ -151,8 +151,9 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     sessionValidation: 0.1, settingsPanel: 0.1, simClient: 0.1, simReader: 0.1, sliceView: 0.1, sp6aTrees: 0.1,
     spikeBench: 0.1, splineEdit: 0.1, stage: 0.1, surfaceConditions: 0.1, surfaceRules: 0.1, surfaceSource: 0.1,
     // SP7e Task 3: laptopParts, read locally; so Task 8's wake, with Task 12's sealed paste, Task 13's fluidReturn and
-    // Task 17's evaporation, with the tests of Tasks 18, 19 and 70, and Task 36's lavaStep.
-    laptopParts: 0.1, wake: 1.3, fluidReturn: 0.1, evaporation: 1.1, lavaStep: 0.3,
+    // Task 17's evaporation, with the tests of Tasks 18, 19 and 70. Task 36's lavaStep, with the tests of Tasks 39 and 40:
+    // 1.3-1.6 s in three runs at Task 44 (was 0.3).
+    laptopParts: 0.1, wake: 1.3, fluidReturn: 0.1, evaporation: 1.1, lavaStep: 1.5,
     toolbar: 0.1, aux: 0, base64url: 0, biomeSize: 0, blockDefs: 0, blockTags: 0, boxTable: 0, buildHud: 0,
     capabilityRules: 0, capacity: 0, clickAction: 0, columnSlices: 0, connectivity: 0, constants: 0, context: 0,
     cull: 0, diffStore: 0, disposers: 0, editLatency: 0, effOpacity: 0, epochs: 0, fallback: 0, firstView: 0,

@@ -6,16 +6,22 @@
  * beside water (§10): `bucketPair`, `bucketOnPool`, `streamIntoLake` and `contactGroup`, with `contactsLeft`, the lava
  * that could still react; lava over water, `lavaIntoSea`; and a dry voxel that both reach, `lavaBesideStream` and
  * `gapBetween`.
+ *
+ * `LAVA_FIXTURES` are the ones F1 reads (§15; `lavaSim.metric.ts`), each run by `runLava`, and `naturalContact` and
+ * `naturalBank` are the lava beside water and the endless pool's bank of the generated world, on `DT1_LAVA_REGION`, that
+ * F1 cuts, copies and breaks at.
  */
-import { editedValue, returnRules } from '../../src/sim/edits';
+import { MIN_Y } from '../../src/core/constants';
+import { editedValue, generatedAt, returnRules } from '../../src/sim/edits';
 import { fluidReturns, springOwnVoxel, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { cutBatch } from '../../src/ui/world/pasteBatch';
 import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { isPassable } from '../../src/world/blocks/fluidRules';
 import { AIR, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_DISPLACE } from '../../src/world/blocks/kinds';
-import { bandOf, voxelKey, type ScenarioBox, type SimScenario } from './simScenarios';
+import { bandOf, runScenario, voxelKey, type ScenarioBox, type ScenarioRun, type SimScenario, type StoreSimRun } from './simScenarios';
 import { createSimWorld, type SimWorld } from './simWorld';
 
 /** The voxels of `box`, y ascending, then z, then x (a `copy` reply's order). */
@@ -291,4 +297,130 @@ export function cutBoxOf(world: SimWorld, sim: FluidSim, box: ScenarioBox): numb
     });
   }
   return changed.length;
+}
+
+/** `lavaPool`, its box cut; `walled`, one block of its glass then broken, and put back. */
+function lavaCut(name: string, walled: boolean): SimScenario {
+  const { world, box } = lavaPool(walled);
+  const at = { x: -9, y: -10, z: 0, op: 'set', looseFluid: true } as const;
+  const wall: SimScenario['edits'] = [
+    [{ ...at, value: AIR << 8, expect: GLASS << 8 }],
+    // The voxel lies in the pool's own lava, which comes back with the break.
+    [{ ...at, value: GLASS << 8, expect: (AIR << 8) | LAVA_SOURCE }],
+  ];
+  return { name, world, seeds: [], meta: { box: bandOf(world) }, edits: [[], ...(walled ? wall : [])], cuts: new Map([[0, box]]) };
+}
+
+/** A box cut from open endless lava: it is lava again in the same edit. */
+export const lavaCutOpen = (): SimScenario => lavaCut('lavaCutOpen', false);
+
+/** A box cut from endless lava behind glass: a dry room, which lava enters while one block of the glass is gone. */
+export const lavaCutWalled = (): SimScenario => lavaCut('lavaCutWalled', true);
+
+/** A generated small pool of 5 × 5 × 2 (y 4 … 5) in a stone bank, the floor 3 lower; its side at x −1 broken at the lower layer. */
+export function smallPoolOpened(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+  for (const p of voxels([-16, 1, -16, 0, 6, 16])) world.setBlock(...p, STONE);
+  for (const p of voxels([-6, 4, -2, -1, 6, 3])) world.setFluid(...p, LAVA_SOURCE);
+  world.generate();
+  world.classOf = () => CLASS_FINITE;
+  return stoneBroken('smallPoolOpened', world, -1, 4, 0);
+}
+
+/** A bucket of small lava beside a step one block down. */
+export const lavaBucket = (): SimScenario => ({ ...smallLavaOnStep(), name: 'lavaBucket' });
+
+/** A slab of 3 × 1 × 3 lava sources pasted at the top of a slope of 8 steps, each 2 long and one block down, toward +x. */
+export function lavaPaste(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+  for (let x = -16; x < 11; x++) {
+    const top = x < -4 ? 8 : 7 - ((x + 4) >> 1);
+    if (top > 0) for (const p of voxels([x, 1, -16, x + 1, top + 1, 16])) world.setBlock(...p, STONE);
+  }
+  return {
+    name: 'lavaPaste', world, seeds: [], meta: { box: bandOf(world) },
+    edits: [[...voxels([-7, 9, -1, -4, 10, 2])].map(([x, y, z]) => ({ x, y, z, op: 'set', value: LAVA_SOURCE, expect: 0, still: true, tool: true }))],
+  };
+}
+
+/** A bucket of small lava and, 6 blocks from it, one of small water, on a plane; run with drying on, the water goes. */
+export function lavaAndDrying(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+  const pour = (x: number, value: number): SimScenario['edits'][number][number] => ({ x, y: 1, z: 0, op: 'set', value, expect: 0, still: true });
+  return { name: 'lavaAndDrying', world, seeds: [], meta: { box: bandOf(world) }, edits: [[pour(-3, WATER_SOURCE), pour(3, LAVA_SOURCE)]] };
+}
+
+/** F1's lava fixtures (SP7e spec §15), each from a fresh world. */
+export const LAVA_FIXTURES: readonly (() => SimScenario)[] = [
+  lavaBreakAndPlug, lavaCutOpen, lavaCutWalled, smallPoolOpened, lavaBucket, lavaPaste, lavaAndDrying, lavaBesideStream, contactGroup,
+];
+
+/** `runScenario` for one of `LAVA_FIXTURES`: its cuts the page's, and `lavaAndDrying`'s water drying, at short waits. */
+export const runLava = (s: SimScenario, maxTicks: number): ScenarioRun =>
+  runScenario(s, maxTicks, { cut: cutBoxOf, ...(s.name === 'lavaAndDrying' ? { drying: { restTicks: 60, stepTicks: 20 } } : {}) });
+
+/** The columns of `DT1_LAVA_REGION` that its contacts are looked for in: x 96 … 191, z 0 … 95. */
+export const LAVA_WINDOW = { cx0: 6, cz0: 0, cx1: 12, cz1: 6 } as const;
+
+/** Whether generated lava in air at (x, y, z) has generated water beside it or above it. */
+export function touchesWater(value: (x: number, y: number, z: number) => number, x: number, y: number, z: number): boolean {
+  const v = value(x, y, z);
+  if (v >> 8 !== AIR || fluidType(v & 0xFF) !== FLUID_LAVA) return false;
+  return ([[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z]] as const).some((p) => fluidType(value(...p) & 0xFF) === FLUID_WATER);
+}
+
+/** The generated value of voxel (x, y, z) of `run`'s region, inside a read section. */
+export function generatedOf(run: StoreSimRun): (x: number, y: number, z: number) => number {
+  return (x, y, z) => {
+    const g = run.view.store.generated(x >> 4, z >> 4);
+    if (g === null) throw new Error(`generatedOf: column (${x >> 4}, ${z >> 4}) is not in the region`);
+    return generatedAt(g, x, y, z);
+  };
+}
+
+/** The first voxel of `LAVA_WINDOW`, by cz, cx and the index in its column, with generated lava in it, for which `is` holds; null when none. */
+function firstLava(run: StoreSimRun, is: (value: ReturnType<typeof generatedOf>, x: number, y: number, z: number) => boolean): readonly [number, number, number] | null {
+  const { store } = run.view;
+  const { cx0, cz0, cx1, cz1 } = LAVA_WINDOW;
+  const value = generatedOf(run);
+  store.enterRead();
+  try {
+    for (let cz = cz0; cz < cz1; cz++) for (let cx = cx0; cx < cx1; cx++) {
+      const g = store.generated(cx, cz)!;
+      for (let sy = 0; sy < 24; sy++) {
+        const f = g.sectionFluid(sy);
+        if (typeof f === 'number' && fluidType(f) !== FLUID_LAVA) continue;
+        for (const p of voxels([16 * cx, MIN_Y + 16 * sy, 16 * cz, 16 * cx + 16, MIN_Y + 16 * sy + 16, 16 * cz + 16])) {
+          if (fluidType(value(...p) & 0xFF) === FLUID_LAVA && is(value, ...p)) return p;
+        }
+      }
+    }
+    return null;
+  } finally {
+    store.exitRead();
+  }
+}
+
+/** The first voxel of `LAVA_WINDOW`, in `firstLava`'s order, where generated lava in air has generated water beside it or above it. */
+export function naturalContact(run: StoreSimRun): readonly [number, number, number] {
+  const p = firstLava(run, touchesWater);
+  if (p === null) throw new Error('naturalContact: no generated lava in air of the window touches water');
+  return p;
+}
+
+/** The bank of the first endless pool of the window, in the same order: a block with a standing source on one side and dry air, two high, on the other. */
+export function naturalBank(run: StoreSimRun): readonly [number, number, number] {
+  let bank: readonly [number, number, number] | null = null;
+  firstLava(run, (value, x, y, z) => {
+    if (value(x, y, z) !== ((AIR << 8) | LAVA_SOURCE) || run.perm.classOf(x, y, z) !== CLASS_PERMANENT) return false;
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const past = [x + 2 * dx, z + 2 * dz] as const;
+      if (isPassable(value(x + dx, y, z + dz) >> 8) || value(past[0], y, past[1]) !== AIR << 8 || value(past[0], y - 1, past[1]) !== AIR << 8) continue;
+      bank = [x + dx, y, z + dz];
+      return true;
+    }
+    return false;
+  });
+  if (bank === null) throw new Error('naturalBank: no endless pool of the window has a bank to dry air');
+  return bank;
 }

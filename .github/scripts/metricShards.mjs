@@ -89,9 +89,11 @@ export const SHARDS = {
   // (`reachOverflow`, `endTaper`), with U2's leaf range 1/3 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in
   // src/metrics/liveness.ts: the island leaves among its 89; not `METRICS_SLICE`, so no merge). It read 5:27 with 1/2, over
   // the budget of 5:00, so SP7e's Task 6 (its spec §16.1) moved twenty of that range's 109 leaves, the costliest among
-  // them, to `terrain-surface-large-slice-0`. The job then read 2:33-3:45 in the four runs named there.
+  // them, to `terrain-surface-large-slice-0`. The job then read 2:33-3:45 in the four runs named there. SP7e's sim
+  // cases (lavaSim.metric.ts, which reads neither variable) came here from `persist-render` with its Task 44: 3:37 and
+  // 3:41 read on a 7763, projected 4:16 with them, the budget 5:00.
   'caves-presets-params': {
-    files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },
+    files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`, `${DIR}/lavaSim.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },
   },
   // The biomes group (SP6b spec §12.2-§12.3, Task 27): `cave_heavy`'s two regions, the biome region and B5's lake windows
   // (SP7a Task 55b), with L3 and E5's session part (edit.metric.ts, one thread). It read 4:01-4:14 on four full
@@ -99,9 +101,9 @@ export const SHARDS = {
   'caves-biomes-edit': { files: [`${DIR}/caves.metric.ts`, `${DIR}/edit.metric.ts`], env: { METRICS_CAVE_GROUPS: 'biomes' } },
   // E1-E4 and E5's flush part (persist.metric.ts, one thread), E6 and E7 (persistCopies.metric.ts, one thread; split off
   // it by SP7f §10, so the job is as long as `render`, not as E1-E7 in a row), the renderer's metrics (render.metric.ts:
-  // R1, R2, R4, R5), G1's static cells (g1.metric.ts, a JSON read; SP4a ruling P53) and SP7e's sim cases
-  // (lavaSim.metric.ts, its Task 20). The budget 5:00.
-  'persist-render': [`${DIR}/persist.metric.ts`, `${DIR}/persistCopies.metric.ts`, `${DIR}/render.metric.ts`, `${DIR}/g1.metric.ts`, `${DIR}/lavaSim.metric.ts`],
+  // R1, R2, R4, R5) and G1's static cells (g1.metric.ts, a JSON read; SP4a ruling P53). It read 4:34 on a 7763 (SP7e's
+  // Task 20), so lavaSim.metric.ts, 5:09 with it, left for `caves-presets-params` in its Task 44. The budget 5:00.
+  'persist-render': [`${DIR}/persist.metric.ts`, `${DIR}/persistCopies.metric.ts`, `${DIR}/render.metric.ts`, `${DIR}/g1.metric.ts`],
   // DT1 and the region parts (region.metric.ts) with U2's leaf range 0/3 (104 leaves) and U4 (SP7b spec §2 item 1, SP7c
   // spec §1 lever 1). Projected 4:20, the budget 5:00.
   'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/3' } },

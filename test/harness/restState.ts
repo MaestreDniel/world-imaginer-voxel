@@ -17,7 +17,7 @@ import type { ProfileId } from '../../src/core/params/profiles';
 import type { Edit } from '../../src/sim/edits';
 import { voxelClass } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
-import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { isPassable, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
@@ -202,19 +202,19 @@ function reading<T>(run: Pick<StoreSimRun, 'view' | 'perm'>, f: (w: StandingWorl
   }
 }
 
-/** Visits each water voxel of `box`, a box of whole columns, with its fluid byte, in the column set `of` picks. */
-function eachWater(
-  w: StandingWorld, box: WaterBox, of: 'final' | 'generated', visit: (x: number, y: number, z: number, byte: number) => void,
+/** Visits each voxel of fluid `type` of `box`, a box of whole columns, with its fluid byte, in the column set `of` picks. */
+function eachFluid(
+  w: StandingWorld, box: WaterBox, of: 'final' | 'generated', type: number, visit: (x: number, y: number, z: number, byte: number) => void,
 ): void {
   for (let cz = box.z0 >> 4; 16 * cz < box.z1; cz++) {
     for (let cx = box.x0 >> 4; 16 * cx < box.x1; cx++) {
       const col = w.column(cx, cz)[of];
       for (let sy = 0; sy < 24; sy++) {
         const f = col.sectionFluid(sy);
-        if (typeof f === 'number' && fluidType(f) !== FLUID_WATER) continue;
+        if (typeof f === 'number' && fluidType(f) !== type) continue;
         for (let i = 0; i < 4096; i++) {
           const b = typeof f === 'number' ? f : f[i]!;
-          if (fluidType(b) === FLUID_WATER) visit(16 * cx + (i & 15), 16 * sy - 64 + (i >> 8), 16 * cz + ((i >> 4) & 15), b);
+          if (fluidType(b) === type) visit(16 * cx + (i & 15), 16 * sy - 64 + (i >> 8), 16 * cz + ((i >> 4) & 15), b);
         }
       }
     }
@@ -232,7 +232,7 @@ const inBox = (b: WaterBox, x: number, z: number): boolean => x >= b.x0 && x < b
 export function wakePermanent(run: StoreSimRun, box: WaterBox): number {
   const wake = new Set<number>();
   reading(run, (w) => {
-    eachWater(w, box, 'final', (x, y, z) => {
+    eachFluid(w, box, 'final', FLUID_WATER, (x, y, z) => {
       if (w.classAt(x, y, z) !== CLASS_PERMANENT) return;
       wake.add(referenceSettleKey(run.view, x, y, z));
       for (const [nx, ny, nz] of [[x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]] as const) {
@@ -246,32 +246,36 @@ export function wakePermanent(run: StoreSimRun, box: WaterBox): number {
   return wake.size;
 }
 
-/** The audit of `interior` against its reference (the module comment; `RestAudit` says what each count holds). */
-export function auditRest(run: Pick<StoreSimRun, 'view' | 'perm'>, interior: WaterBox): RestAudit {
+/**
+ * The audit of `interior` against its reference (the module comment; `RestAudit` says what each count holds). With `type`
+ * lava it reads lava as the comment says of water, and water stops the reference (SP7e spec §15).
+ */
+export function auditRest(run: Pick<StoreSimRun, 'view' | 'perm'>, interior: WaterBox, type: number = FLUID_WATER): RestAudit {
   const { view } = run;
   const at = (k: number): [number, number, number] => regionVoxelOf(view, k);
   const keyOf = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
   return reading(run, (w) => {
-    const isSource = (x: number, y: number, z: number): boolean => fluidType(w.rules.protoFluid(x, y, z)) === FLUID_WATER;
+    const isSource = (x: number, y: number, z: number): boolean => fluidType(w.rules.protoFluid(x, y, z)) === type;
+    const holds = (v: number): boolean => v >= 0 && fluidType(v & 0xFF) === type;
     const seeds = openSources(view, w.rules, (k) => {
       const [x, y, z] = at(k);
       return !isSource(x, y, z) || w.classAt(x, y, z) !== CLASS_PERMANENT;
-    }, w.column).water;
-    const settle = (shut: ReadonlySet<number>): Map<number, number> => sparseSettle(FLUID_WATER, w.rules, seeds, at, keyOf, {
+    }, w.column)[type === FLUID_LAVA ? 'lava' : 'water'];
+    const settle = (shut: ReadonlySet<number>): Map<number, number> => sparseSettle(type, w.rules, seeds, at, keyOf, {
       through: (k) => {
         if (shut.has(k)) return false;
         const b = w.value(...at(k)) & 0xFF;
-        return !hasFluid(b) || fluidType(b) === FLUID_WATER;
+        return !hasFluid(b) || fluidType(b) === type;
       },
     });
-    /** Whether small water stands at the voxel, fuller than code `c`. */
+    /** Whether small fluid stands at the voxel, fuller than code `c`. */
     const fullerSmall = (x: number, y: number, z: number, c: number): boolean => {
       const v = w.value(x, y, z);
-      return isWater(v) && codeOf(v & 0xFF) < c && w.classAt(x, y, z) === CLASS_FINITE;
+      return holds(v) && codeOf(v & 0xFF) < c && w.classAt(x, y, z) === CLASS_FINITE;
     };
     const ref = settle(new Set());
-    // What permanent water reaches without passing fuller small water: those voxels shut, and settled again, until no
-    // other is found (a detour can arrive thinner, at small water that is then the fuller one).
+    // What permanent fluid reaches without passing fuller small fluid: those voxels shut, and settled again, until no
+    // other is found (a detour can arrive thinner, at small fluid that is then the fuller one).
     const shut = new Set<number>();
     let open = ref;
     for (;;) {
@@ -286,7 +290,7 @@ export function auditRest(run: Pick<StoreSimRun, 'view' | 'perm'>, interior: Wat
       if (!inBox(interior, x, z)) continue;
       a.refVoxels++;
       const v = w.value(x, y, z);
-      if (!isWater(v)) {
+      if (!holds(v)) {
         if (open.has(k)) a.stoppedShort++;
         else a.behindSmall++;
       } else if (codeOf(v & 0xFF) > c) {
@@ -295,7 +299,7 @@ export function auditRest(run: Pick<StoreSimRun, 'view' | 'perm'>, interior: Wat
         else a.weaker++;
       }
     }
-    eachWater(w, interior, 'final', (x, y, z, b) => {
+    eachFluid(w, interior, 'final', type, (x, y, z, b) => {
       if (ref.has(keyOf(x, y, z)) || isSource(x, y, z) || b === (w.generated(x, y, z) & 0xFF)) return;
       if (w.classAt(x, y, z) === CLASS_PERMANENT) a.sourceless++;
     });
@@ -348,7 +352,7 @@ function tickOnce(run: StoreSimRun, sum: Work): void {
 /** The generated permanent flows of `box` (water, no proto source), by key ascending. */
 function permanentFlows(run: StoreSimRun, box: WaterBox): number[] {
   const out: number[] = [];
-  reading(run, (w) => eachWater(w, box, 'generated', (x, y, z) => {
+  reading(run, (w) => eachFluid(w, box, 'generated', FLUID_WATER, (x, y, z) => {
     if (hasFluid(run.view.store.proto(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15)) || run.perm.classOf(x, y, z) !== CLASS_PERMANENT) return;
     out.push(referenceSettleKey(run.view, x, y, z));
   }));
@@ -361,7 +365,7 @@ function permanentFlows(run: StoreSimRun, box: WaterBox): number[] {
  * `EDITS_GAP` − 1 ticks. Every draw comes from one xorshift, so two runs make the same edits.
  */
 function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
-  // `eachWater` walks whole columns: the inset, 24 blocks, is cut from the columns' voxels.
+  // `eachFluid` walks whole columns: the inset, 24 blocks, is cut from the columns' voxels.
   const inset = { x0: interior.x0 + EDITS_INSET, z0: interior.z0 + EDITS_INSET, x1: interior.x1 - EDITS_INSET, z1: interior.z1 - EDITS_INSET };
   const flows = permanentFlows(run, interior).filter((k) => {
     const [x, , z] = regionVoxelOf(run.view, k);

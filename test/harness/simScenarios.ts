@@ -60,6 +60,11 @@ export interface SimScenario {
   readonly world: SimWorld;
   /** The edit steps, each applied (`applyScenarioEdit`) once the one before is at rest; the first at tick 0. */
   readonly edits: readonly (readonly Edit[])[];
+  /**
+   * The edit steps, by number, that are a cut of a box (SP7e spec §15): `runScenario`'s `cut` runs in place of the step's
+   * edits, which are none.
+   */
+  readonly cuts?: ReadonlyMap<number, ScenarioBox>;
   /** The voxels scheduled with their 6 neighbours at tick 0 (delay 5), before the first edit step. */
   readonly seeds: readonly (readonly [number, number, number])[];
   readonly meta: {
@@ -537,6 +542,8 @@ export interface ScenarioRun {
   readonly lavaHardened: number;
   /** The eighths of small water that turned to stone under lava (SP7e spec §10.5). */
   readonly waterPetrified: number;
+  /** The eighths of small water that dried (SP7e spec §7.3); 0 without `drying`. */
+  readonly evaporated: number;
   /** The eighths of small lava the edits added, as `editEighths`. */
   readonly lavaEditEighths: number;
   /** Per voxel (`voxelKey`), the tick of its first write that left it holding water. */
@@ -551,14 +558,25 @@ export const SCENARIO_REST_MAX = 20_000;
 /** Whether value `v` (`block << 8 | fluid`, −1 for none) holds water. */
 export const isWater = (v: number): boolean => v >= 0 && fluidType(v & 0xFF) === FLUID_WATER;
 
+/** `runScenario`'s options. */
+export interface ScenarioOptions {
+  /** Small water dries, with these waits (SP7e spec §7.3); a step is then at rest once no timer is left either. */
+  readonly drying?: Drying;
+  /**
+   * Cuts a box between two ticks, for a scenario with `cuts`: `lavaScenarios.ts`' `cutBoxOf`, handed in, as it takes the
+   * page's `cutBatch`, which the water's metrics that import this module do not hang on.
+   */
+  readonly cut?: (world: SimWorld, sim: FluidSim, box: ScenarioBox) => unknown;
+}
+
 /**
  * Runs `s` on the tick engine (`createFluidSim` over `s.world`: its class function, drain maps and
  * `openWater`): the seeds and their 6 neighbours at tick 0 (delay 5), then each edit step
- * (`applyScenarioEdit`), the first at tick 0, each next once nothing is pending; ticks until nothing is pending, at
- * most `maxTicks` in all. Parked entries (none in these worlds, whose edge columns read as Published) leave it not at
- * rest.
+ * (`applyScenarioEdit`, or `o.cut` for one of `s.cuts`), the first at tick 0, each next once nothing is pending; ticks
+ * until nothing is pending (nor, with `o.drying`, any timer left), at most `maxTicks` in all. Parked entries (none in
+ * these worlds, whose edge columns read as Published) leave it not at rest.
  */
-export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
+export function runScenario(s: SimScenario, maxTicks: number, o: ScenarioOptions = {}): ScenarioRun {
   const world = s.world;
   const log: TickLogEntry[] = [];
   const firstArrival = new Map<number, number>();
@@ -566,7 +584,8 @@ export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
     log.push({ tick, x, y, z, before, after });
     const k = voxelKey(x, y, z);
     if (fluidType(after & 0xFF) === FLUID_WATER && !firstArrival.has(k)) firstArrival.set(k, tick);
-  });
+  }, o.drying === undefined ? {} : { drying: o.drying });
+  const moving = (): boolean => sim.pendingCount() > 0 || sim.nextTimer() !== -1;
   for (const [x, y, z] of s.seeds) scheduleAround(sim, x, y, z);
   let ticks = 0;
   let editEighths = 0;
@@ -575,20 +594,23 @@ export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
     if (step < s.edits.length) {
       const before = finiteEighths(world, s.meta.box);
       const lavaBefore = finiteEighths(world, s.meta.box, FLUID_LAVA);
-      for (const e of s.edits[step]!) applyScenarioEdit(world, sim, e);
+      const box = s.cuts?.get(step);
+      if (box === undefined) for (const e of s.edits[step]!) applyScenarioEdit(world, sim, e);
+      else if (o.cut === undefined) throw new Error(`runScenario: ${s.name} cuts a box; hand in \`cut\``);
+      else o.cut(world, sim, box);
       editEighths += finiteEighths(world, s.meta.box) - before;
       lavaEditEighths += finiteEighths(world, s.meta.box, FLUID_LAVA) - lavaBefore;
     }
-    while (sim.pendingCount() > 0 && ticks < maxTicks) {
+    while (moving() && ticks < maxTicks) {
       sim.tick();
       ticks++;
     }
-    if (sim.pendingCount() > 0 || step + 1 >= s.edits.length) break;
+    if (moving() || step + 1 >= s.edits.length) break;
   }
   return {
-    ticks, atRest: sim.pendingCount() === 0 && sim.parkedCount() === 0, log, absorbed: sim.absorbed, editEighths,
-    absorbedLava: sim.absorbedLava, lavaHardened: sim.lavaHardened, waterPetrified: sim.waterPetrified, lavaEditEighths, firstArrival,
-    missing: sim.missing,
+    ticks, atRest: !moving() && sim.parkedCount() === 0, log, absorbed: sim.absorbed, editEighths,
+    absorbedLava: sim.absorbedLava, lavaHardened: sim.lavaHardened, waterPetrified: sim.waterPetrified, evaporated: sim.evaporated,
+    lavaEditEighths, firstArrival, missing: sim.missing,
   };
 }
 
@@ -763,21 +785,23 @@ export const standingChanged = (w: SimWorld, x: number, y: number, z: number, be
 
 /**
  * What a change at (x, y, z) wakes beyond its 6 neighbours, from the sentence of SP7f spec §7.4 (not the sim's
- * `wakeSet`, which F3 checks with it): for each water voxel without bit 7 within 4 blocks (Manhattan, horizontal) on
- * layers y and y + 1, its sides that fluid passes, leaving out lava and standing sources. `w` read after the change.
+ * `wakeSet`, which F3 checks with it): for each voxel of fluid `type` without bit 7 within 4 blocks (Manhattan,
+ * horizontal; lava's drop search reaches 2, SP7e spec §9.3) on layers y and y + 1, its sides that fluid passes, leaving
+ * out the other fluid and standing sources. `w` read after the change.
  */
-export function wokenBy(w: SimWorld, x: number, y: number, z: number): Set<number> {
+export function wokenBy(w: SimWorld, x: number, y: number, z: number, type: number = FLUID_WATER): Set<number> {
   const out = new Set<number>();
+  const reach = type === FLUID_LAVA ? 2 : 4;
   for (const layer of [y, y + 1]) {
-    for (let wx = x - 4; wx <= x + 4; wx++) {
-      for (let wz = z - 4; wz <= z + 4; wz++) {
-        if (Math.abs(wx - x) + Math.abs(wz - z) > 4) continue;
+    for (let wx = x - reach; wx <= x + reach; wx++) {
+      for (let wz = z - reach; wz <= z + reach; wz++) {
+        if (Math.abs(wx - x) + Math.abs(wz - z) > reach) continue;
         const v = w.value(wx, layer, wz);
-        if (!isWater(v) || (v & FLUID_FINITE) !== 0) continue;
+        if (v < 0 || fluidType(v & 0xFF) !== type || (v & FLUID_FINITE) !== 0) continue;
         for (const [sx, sz] of [[wx - 1, wz], [wx + 1, wz], [wx, wz - 1], [wx, wz + 1]] as const) {
           const side = w.value(sx, layer, sz);
           if (side < 0 || !isPassable(side >> 8)) continue;
-          if (fluidType(side & 0xFF) === FLUID_LAVA || standsAt(w, sx, layer, sz, side)) continue;
+          if ((hasFluid(side & 0xFF) && fluidType(side & 0xFF) !== type) || standsAt(w, sx, layer, sz, side)) continue;
           out.add(voxelKey(sx, layer, sz));
         }
       }
@@ -1624,6 +1648,13 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readon
  * whatever the generation; the region's outer ring is outside it.
  */
 export const DT1_SIM_REGION = { seed: '42', profile: 'default', cx0: 110, cz0: -184, w: 17, h: 17 } as const;
+
+/**
+ * The region of SP7e's lava cases on real terrain (its spec §15; the plan's Tasks 44, 45): the engine's disc, simulation
+ * distance 4 round column (8, 2), which holds the window's 36 columns 6 … 11 × 0 … 5 (x 96-191, z 0-95, 71 generated lava
+ * voxels that touch water), and the 4 rings around it that its columns' classifier reads.
+ */
+export const DT1_LAVA_REGION = { seed: '42', profile: 'default', cx0: 0, cz0: -6, w: 17, h: 17 } as const;
 
 /** DT1's per-tick update cap (plan): low, so the edits' flows defer updates by tick 200 and the reload carries them. */
 export const DT1_SIM_MAX_UPDATES = 64;
