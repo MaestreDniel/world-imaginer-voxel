@@ -9,8 +9,11 @@
  */
 export const PERMANENT_BODY_VOXELS = 1000;
 
-/** The bucket's gather-take (SP7d spec §9.3, D5, D23): the largest Manhattan distance from the aimed voxel it gathers from. */
-export const GATHER_RADIUS = 2;
+/**
+ * The bucket's gather-take (SP7d spec §9.3, D5, D23): the largest Manhattan distance from the aimed voxel it gathers
+ * from. 2 until SP7e (its spec §7.5, Task 21): with drying on, a film was still on a lake's bank a minute after the take.
+ */
+export const GATHER_RADIUS = 4;
 
 /** The bucket's gather-take (SP7d spec §9.3, D23): the most voxels one take changes, the aimed one included. */
 export const GATHER_MAX_VOXELS = 8;

@@ -88,7 +88,15 @@ Found in the second look at SP7 (2026-12-22); to read before its brainstorm.
 
 - **Rewrite its entry in the master first.** It says three times that a maximum paste must fit "the 8k cap", but the code's cap is 256 updates a tick (`SIM_MAX_UPDATES`), so 32,768 voxels need at least 6.4 s. Evaporation, which the user decided, and the bucket's leftover film stand only in "Received from" lines, not in the scope or the exit; delivered work is listed unmarked; one line gives lava a cap of 14 that a later one takes away. Seven pins in `masterSpec.test.ts` hold the old text.
 - **Ask the user whether to split it:** for example the tools, evaporation and the bucket first, and lava with its reactions second.
-- **Evaporation before the bucket's film.** Evaporating water that rests at 1/8 or 2/8 may take the film away too (not shown); judge the film's fixes again after it.
+- **Evaporation before the bucket's film: read (SP7e, Task 21); one question is open.** 75 pours on the bank of the big lake that SP7d measured (`READ_FILM=1`, `test/metrics/lavaSim.metric.ts`), read 1,200 ticks (60 s) after the water first came to rest. Every film dries in the end, but not all within the 60 s:
+
+  | Still wet at 60 s | drying off, reach 2 | drying on, reach 2 | drying off, reach 4 | drying on, reach 4 |
+  |---|---|---|---|---|
+  | a pour, no take | 75 of 75 | 38 of 75 | 75 of 75 | 38 of 75 |
+  | a take on the poured voxel | 5 of 63 | 1 of 63 | 2 of 63 | 1 of 63 |
+  | a take on another wet voxel | 42 of 122 | 2 of 122 | 12 of 122 | 1 of 122 |
+
+  On 12 banks the poured voxel was dry by the take, so it had none. SP7d's own choice of places, which was not recorded, read 4 of 75 and 51 of 122 with drying off and reach 2, and 0 and 0 with reach 4. By the spec's rule (§7.5) `GATHER_RADIUS` is now 4. A pour without a take does not depend on it: its last film goes 1,835 ticks (92 s) after the rest at the latest; after a take, 1,205 ticks. Nothing else is tried in SP7e: whether that wait is acceptable is the user's to say.
 - **Remove what nothing uses any more in `src/sim/`** with its first change there: `FluidSim.resume`, `LocalFlow.feeds`, `SimAccess.entry` and the `start` parameter of `createSimReader`; `prepareColumns` is still a guard and needs a replacement.
 - **Still pasted water over air changes colour until it flows (the water-motion batch, 2026-12-23).** Pasted, cut or moved water that hangs over air is drawn with the colour of a fall: 12 deep it is paler over air, with a straight edge where its floor ends; 1-4 deep a little darker. The ticks for paste, cut and move should end it; hanging water in a save from before SP7c would still need a touch. The test "pasted water hanging over air reads FALLING_DEPTH though it stays still …" (`test/unit/meshFluid.test.ts`) writes edits that wake nothing, so it stays green then, but its title will be false: change it with that work.
 - **Water's open entries above** that touch the same code: the flood that never ends and the cut cave stream under load (both left by the water-motion batch, 2026-12-23), the slower undo, the frozen water after an Apply, and the two questions (dry rooms, torches) if the user wants them soon.

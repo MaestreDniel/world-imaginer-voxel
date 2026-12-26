@@ -1990,12 +1990,12 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
     expect(p.eighths).toBe(3);
   });
 
-  test('radius 2', () => {
+  test('radius 4 (SP7e spec §7.5): a voxel 4 away is taken, one 5 away is not', () => {
     const cells: Record<string, number> = {};
     for (let x = 0; x <= 5; x++) cells[`${x},70,0`] = 1;
     const p = gatherPlan(films(cells), 0, 70, 0);
-    expect([...p.pos]).toEqual(pos([1, 70, 0], [2, 70, 0]));
-    expect(p.eighths).toBe(3);
+    expect([...p.pos]).toEqual(pos([1, 70, 0], [2, 70, 0], [3, 70, 0], [4, 70, 0]));
+    expect(p.eighths).toBe(5);
   });
 
   test('at most 8 voxels changed: the aimed one and `GATHER_MAX_VOXELS − 1` gathered', () => {

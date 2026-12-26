@@ -499,7 +499,7 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
  */
 describe('rule R-A′ (SP7d spec §9.1, D11)', () => {
   test('simLimits holds SP7d\'s constants and imports nothing (D13)', () => {
-    expect([PERMANENT_BODY_VOXELS, GATHER_RADIUS, GATHER_MAX_VOXELS]).toEqual([1000, 2, 8]);
+    expect([PERMANENT_BODY_VOXELS, GATHER_RADIUS, GATHER_MAX_VOXELS]).toEqual([1000, 4, 8]);
     expect(readFileSync(new URL('../../src/sim/simLimits.ts', import.meta.url), 'utf8')).not.toMatch(/^import /m);
   });
 
