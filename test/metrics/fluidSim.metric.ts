@@ -69,11 +69,11 @@ import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness
 import { regionView } from '../harness/region';
 import { mixedPoolScenario, pumpScenario, REST_SITES, restFixture, restState, stallScenario, type RestPhase } from '../harness/restState';
 import {
-  applyScenarioEdit, createScenarioSim, finiteEighths, fluidComponent, idleCoastWorld, idleStoreWorld, isWater, lakeRim,
+  createScenarioSim, finiteEighths, fluidComponent, frontRun, idleCoastWorld, idleStoreWorld, isWater, lakeRim, logDiffs,
   loneSourcePlane, longSpringStair, pendingVoxels, pluggedLakeSpill, REST_FIXTURES, REST_LAKE_EDIT, roundsReplay,
   runScenario, SCENARIO_REST_MAX, scenarioHash, SEAM_FRONT, seamStair, shellOf, smallVoxelDrained, spillRederive,
-  springPlane, STAIR_FRONT, standingChanged, voxelKey, voxelOfKey, wokenBy,
-  type ScenarioRun, type SimScenario, type StoreSimRun,
+  springPlane, STAIR_FRONT, voxelKey,
+  type FrontRun, type ScenarioRun, type SimScenario, type StoreSimRun,
 } from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
@@ -136,17 +136,6 @@ function convergeTick(make: () => SimScenario): number {
   for (const [x, y, z] of voxels(s.meta.box)) if (wet(s.world.value(x, y, z))) water++;
   const ok = r.atRest && changed(s) === 0 && water === s.meta.expected && r.log.length > 0;
   return ok ? r.log.at(-1)!.tick : CONVERGE_MAX + 1;
-}
-
-/** The entries of two tick logs that differ, position by position, plus the longer log's excess. */
-function logDiffs(a: ScenarioRun['log'], b: ScenarioRun['log']): number {
-  let n = Math.abs(a.length - b.length);
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    const p = a[i]!;
-    const q = b[i]!;
-    if (p.tick !== q.tick || p.x !== q.x || p.y !== q.y || p.z !== q.z || p.before !== q.before || p.after !== q.after) n++;
-  }
-  return n;
 }
 
 /**
@@ -406,55 +395,6 @@ function idleFigures(run: StoreSimRun): IdleFigures {
     region: { cx0: view.cx0, cz0: view.cz0, w: view.w, h: view.h }, pendingAtLoad, idleTicks, idleDiffEntries, idleUnsettledChanged, idleChangedAll,
     unsettledVoxels, waterVoxels,
   };
-}
-
-/** One woken front's run (approval II): its length, whether it ended with nothing pending, and the pending voxels outside. */
-interface FrontRun {
-  readonly ticks: number;
-  readonly atRest: boolean;
-  /** The size of the allowed set (`frontRun`). */
-  readonly allowed: number;
-  /** The distinct voxels pending after some tick outside the allowed set, as (x, y, z), ascending by `voxelKey`. */
-  readonly outside: ReadonlyArray<readonly [number, number, number]>;
-}
-
-/** The keys of `keys` as voxels, ascending. */
-const asVoxels = (keys: Iterable<number>): Array<readonly [number, number, number]> => [...keys].sort((a, b) => a - b).map(voxelOfKey);
-
-/**
- * The front of `s` at `front` woken (approval II, the exact rule; rulings R22, R23; SP7f spec §7.4): each edit step
- * applied, `extra` (a test's mutation hook) after the first, then run until nothing is pending. Every voxel pending after
- * some tick, against the allowed set: the water connected to `front` (`fluidComponent`) right after each step; the edited
- * voxel with its 6 neighbours, and what it wakes (`wokenBy`); each voxel the run changes with its 6 neighbours (§3.3 rule
- * 4 schedules them), and what it wakes where a standing source changed.
- */
-function frontRun(s: SimScenario, front: readonly [number, number, number], extra?: (sim: FluidSim) => void): FrontRun {
-  const changed = new Set<number>();
-  const allowed = new Set<number>();
-  const allow = (keys: Iterable<number>): void => { for (const k of keys) allowed.add(k); };
-  const sim = createScenarioSim(s, (_tick, x, y, z, before, after) => {
-    if (before === after) return;
-    changed.add(voxelKey(x, y, z));
-    if (standingChanged(s.world, x, y, z, before)) allow(wokenBy(s.world, x, y, z));
-  });
-  const ever = new Set<number>();
-  let ticks = 0;
-  for (const [i, step] of s.edits.entries()) {
-    for (const e of step) {
-      applyScenarioEdit(s.world, sim, e);
-      allow(shellOf(new Set([voxelKey(e.x, e.y, e.z)])));
-      allow(wokenBy(s.world, e.x, e.y, e.z));
-    }
-    if (i === 0) extra?.(sim);
-    allow(fluidComponent(s.world, ...front));
-    while (sim.pendingCount() > 0 && ticks < REST_MAX) {
-      sim.tick();
-      ticks++;
-      for (const k of pendingVoxels(sim)) ever.add(k);
-    }
-  }
-  allow(shellOf(changed));
-  return { ticks, atRest: sim.pendingCount() === 0, allowed: allowed.size, outside: asVoxels([...ever].filter((k) => !allowed.has(k))) };
 }
 
 /** F3's two fronts (`ticksOutsideFront`), each from a fresh world. */

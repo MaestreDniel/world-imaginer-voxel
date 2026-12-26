@@ -2,7 +2,8 @@
  * The simulation's test harness itself (SP7f Task 23f): `storeSimRunOf` (`simScenarios.ts`) reads which columns are
  * decorated from its store, as the sim worker's `buildEngine` does; the array world (`simWorld.ts`) keeps the section
  * arrays its column views answer, until a writer changes what they were built from. And the drying basins
- * (`dryScenarios.ts`, SP7e Task 20), the small ones here, all of them in `lavaSim.metric.ts`.
+ * (`dryScenarios.ts`, SP7e Task 20), the small ones here, all of them in `lavaSim.metric.ts`. And `runScenario`'s cut
+ * steps and drying (SP7e Task 44).
  */
 import { describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
@@ -10,7 +11,8 @@ import { CLASS_MISSING } from '../../src/sim/permanence';
 import { FLUID_FINITE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { DRY_BASINS, runDry } from '../harness/dryScenarios';
-import { assertDecoratedReads, bigLakeRim, fourColumnCave, lakeRim, scenarioHash, storeSimRunOf } from '../harness/simScenarios';
+import { cutBoxOf, LAVA_FIXTURES, lavaAndDrying, lavaCutWalled } from '../harness/lavaScenarios';
+import { assertDecoratedReads, bigLakeRim, fourColumnCave, lakeRim, runScenario, scenarioHash, storeSimRunOf } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 
 test('storeSimRunOf reads a column with a proto and no final as missing (SP7f spec §7.2), as the sim worker does', async () => {
@@ -165,4 +167,33 @@ test('the drying basins (SP7e spec §7.2): what is left, and nothing thin stays'
     expect(r.done, `${s.name}: in time`).toBe(true);
     expect([r.left, r.evaporated, r.thin], s.name).toEqual(b.left === 'all' ? [b.startEighths, 0, 0] : [0, b.startEighths, 0]);
   }
+});
+
+describe("runScenario's cuts and drying (SP7e spec §15)", () => {
+  test('a cut step cuts its box through `cut`, in place of its edits; without one it throws', () => {
+    const s = lavaCutWalled();
+    const only = { ...s, edits: s.edits.slice(0, 1) };
+    expect(s.edits[0]).toEqual([]);
+    expect(() => runScenario(only, 10)).toThrow('lavaCutWalled cuts a box');
+    const r = runScenario(only, 2_000, { cut: cutBoxOf });
+    expect([r.atRest, r.log.length], 'what it wakes moves nothing').toEqual([true, 0]);
+    const [x0, y0, z0, x1, y1, z1] = s.cuts!.get(0)!;
+    expect([x1 - x0, y1 - y0, z1 - z0]).toEqual([16, 8, 16]);
+    expect([s.world.value(x0, y0, z0), s.world.value(x1 - 1, y1 - 1, z1 - 1)], 'a dry room').toEqual([AIR << 8, AIR << 8]);
+  });
+
+  test('with drying a step rests when no timer is left, and what dried is counted; without it nothing dries', () => {
+    const wet = runScenario(lavaAndDrying(), 2_000);
+    expect([wet.atRest, wet.evaporated]).toEqual([true, 0]);
+    const dried = runScenario(lavaAndDrying(), 2_000, { drying: { restTicks: 60, stepTicks: 20 } });
+    expect([dried.atRest, dried.evaporated]).toEqual([true, 8]);
+    expect(dried.ticks).toBeGreaterThan(wet.ticks);
+  });
+
+  test("F1's lava fixtures are named by their builders, two builds alike", () => {
+    expect(LAVA_FIXTURES.map((make) => make().name)).toEqual([
+      'lavaBreakAndPlug', 'lavaCutOpen', 'lavaCutWalled', 'smallPoolOpened', 'lavaBucket', 'lavaPaste', 'lavaAndDrying', 'lavaBesideStream', 'contactGroup',
+    ]);
+    for (const make of LAVA_FIXTURES) expect(scenarioHash(make()), make.name).toBe(scenarioHash(make()));
+  });
 });

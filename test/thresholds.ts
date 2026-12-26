@@ -327,11 +327,17 @@ export const THRESHOLDS: ThresholdTable = {
   // SP7e spec §7.3 (Task 20): F1 gains `dryRest`, the resting water of 1/8 or 2/8 that could dry and did not, when no timer
   // is left or 620 ticks per starting eighth and the ticks to rest have passed, summed over the drying basins
   // (`lavaSim.metric.ts`, `.out/F1.dryRest.json`), on quick and full; full adds the wide lake's rim.
+  // SP7e spec §15 (Task 44): F1 with lava, on quick and full (`lavaSim.metric.ts`, `.out/F1.lava.json`): the logs, the
+  // volume, the return and the ticks to rest over `LAVA_FIXTURES`; the endless lava at rest round a contact of the real
+  // terrain, cut, pasted and broken (`lavaRestState`); and the lava at rest that could still react (`contactsLeft`).
   F1: {
     convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' },
     volumeDrift: { max: 0, activeFrom: 'SP7c' }, returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
     restState: { max: 0, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
     dryRest: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
+    lavaTickLogDiffs: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] }, lavaVolumeDrift: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
+    lavaReturnMismatch: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] }, lavaRestTicks: { max: 20_000, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
+    lavaRestState: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] }, contactsLeft: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
   },
   // SP7d approval II ("Sí, la más pesada (Recomendado)"; Task 21): F2 re-posed on SP7d's worst flood, the heavier by updates to rest of a 32,768-voxel water paste released into a ≥ 100k-voxel dry cave net and a big permanent body breached into one; quick: the heaviest whose quick `rest` job fits 5:20 on an EPYC 7763 draw (the user's choice 2026-12-17, 'Más ligera solo en CI'; Task 21b); F2's tests in `fluidSimF2.metric.ts` (Task 21c); bounds unchanged.
   F2: {
@@ -339,9 +345,14 @@ export const THRESHOLDS: ThresholdTable = {
     remeshHz: { max: 10, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, tickP95Ms: { max: 4, activeFrom: 'SP7c' },
   },
   // SP7d spec §10.1 (Task 20): F3 gains `spillRederive`, recorded on quick (`.out/F3.spillRederive.json`), not gated: a big lake's spills run to rest after every water voxel is scheduled, and after one edit inside the lake.
+  // SP7e spec §15 (Task 44): F3 with lava, on quick and full (`lavaSim.metric.ts`, `.out/F3.lava.json`): the ticks with an
+  // update and the entries written while nobody touches the generated lava, a dry paste or an older save's thin water and
+  // lava, and the voxels scheduled outside two lava fronts.
   F3: {
     idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
     ticksOutsideFront: { max: 0, activeFrom: 'SP7c' },
+    lavaIdleTicks: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] }, lavaIdleDiffEntries: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
+    lavaTicksOutsideFront: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
   },
   // SP7b spec §13.1 (D23; Task 13): F4, the natural reveal, its caves parts (`caves.metric.ts`, `.out/F4.caves.json`) over
   // the caves regions' interiors, D's reveal tables against the replay reference (`refs.ts`' `referenceReveal`): the

@@ -157,10 +157,11 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       'waterfalls-caves-slice-1': { files: [W, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
       caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
       // SP7c spec §1 (lever 1), SP7e Task 6: U2's leaf range 1/3 (`METRICS_U2_PART`); 0/3, with U4, in `region-params`.
-      'caves-presets-params': { files: [C, PARAMS], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' } },
+      // SP7e Task 44: its sim cases (lavaSim), over the budget in `persist-render`.
+      'caves-presets-params': { files: [C, PARAMS, m('lavaSim')], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' } },
       'caves-biomes-edit': { files: [C, m('edit')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
       // SP7f §10 (lever 2): E6 and E7 in a file of their own, so no worker is held by the whole of E1-E7.
-      'persist-render': [m('persist'), m('persistCopies'), m('render'), m('g1'), m('lavaSim')],
+      'persist-render': [m('persist'), m('persistCopies'), m('render'), m('g1')],
       'region-params': { files: [m('region'), PARAMS], env: { METRICS_U2_PART: '0/3' } },
       rest: null,
     });
@@ -247,9 +248,9 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^waterfalls-light-slice-0: test\/metrics\/light\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/lavaSim\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/lavaSim\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/persistCopies\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/persistCopies\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
     expect(r.stdout).not.toMatch(/^rest: .*params\.metric\.ts/m);
     expect(r.stdout).toMatch(/shards cover the \d+ metrics-quick files exactly once/);
