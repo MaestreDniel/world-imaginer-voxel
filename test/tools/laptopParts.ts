@@ -113,7 +113,7 @@ export const PARTS: readonly LaptopPart[] = [
   chrome('L6', 'entering a world in Chrome', '--route enter --gpu iris', 'enter-iris-chrome.json'),
   // The script adds the sentinel unit L0-L6 by itself, so the file names both.
   chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
-  { id: 'L7', what: 'the review links and shots', commands: [`${SMOKE} --links sp7e`], needs: ['memory'], artifacts: [] },
+  { id: 'L7', what: 'the review links\' readings', commands: [`${SMOKE} --links sp7e`], needs: ['memory'], artifacts: [] },
   {
     id: 'L8', what: 'the older bundle\'s check', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
     artifacts: ['docs/superpowers/specs/assets/sp7e/older-bundle.json'],

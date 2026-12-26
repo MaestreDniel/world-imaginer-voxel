@@ -84,6 +84,8 @@ describe('the table', () => {
 
   test('L7 runs SP7e\'s review links alone, each with its readings; FP7 keeps the whole smoke', () => {
     expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual(['node test/tools/uiSmoke.ts --links sp7e']);
+    // It takes no shots, so its text does not say so.
+    expect(PARTS.find((p) => p.id === 'L7')!.what).toBe('the review links\' readings');
     expect(PARTS.find((p) => p.id === 'FP7')!.commands).toContain('node test/tools/uiSmoke.ts');
   });
 

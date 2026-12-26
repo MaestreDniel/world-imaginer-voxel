@@ -36,7 +36,6 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 ## Measurement tools
 
 - **The RTX enter cell leaves fullscreen near the end of the run (SP5b final review GOV-3).** Both RTX 3060 runs of `measure:chrome --route enter` (13 page loads under ANGLE's Vulkan backend on PRIME offload) started fullscreen and ended with the window `normal` at 0,16 1919 × 1079 and a 1875 × 948 viewport; the one-load RTX bench and every Iris Xe enter run did not. `measureChrome.ts` reads the window only at the start and the end, so when it left is unknown. Fix: record the window state and viewport with each load's telemetry in `runEnter`, and stop the run or mark the pair invalid at the first load outside fullscreen 1920 × 1080 (a `measureChrome.test.ts` case with a fake window going `normal` at load 5).
-- **The full `uiSmoke --shots` run no longer fits in 6 GB (SP7f, 2026-12-21).** Under the scope heavy commands run in on the reference laptop (`MemoryMax=6G`) it is killed for memory at `GENERATOR_VERSION` 11, at the reveal shots of `approach1` at RD 12; SP7d's run fitted (915 of 915 checks). SP7f's shots came from a scratch copy that runs its links alone; the plain smoke fits. The page itself shows no such growth in Chrome on the Iris Xe: streaming at RD 12, JS heap 355.5 MB against SP7d's 369.2, shared memory 130.8 against 118.8 and GPU 138.8 against 140.9. Two ways out: a flag that shoots one SP's links, or a fresh browser per set of links.
 
 ## Code
 

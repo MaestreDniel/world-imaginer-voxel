@@ -858,8 +858,8 @@ export function toolDisposeClean(diff: { readonly added: readonly string[]; read
 export const BUILD_QUERY = `?rd=${WORLD_RD}&renderer=batch&wiTest=1&pitch=-60`;
 /** The `walk` page: RD 4 on batch with the test hook, facing −z (yaw 0, ruling R30), so W walks the corridor. */
 export const WALK_QUERY = `?rd=${WORLD_RD}&renderer=batch&wiTest=1&yaw=0`;
-/** The states the steps edit with (`test/stateIds.lock.json`; a unit test keeps them the registry's). */
-export const SMOKE_STATE = { air: 0, stone: 1, torch: 32 } as const;
+/** The states the steps edit with, and the rocks lava turns to (`test/stateIds.lock.json`; a unit test keeps them the registry's). */
+export const SMOKE_STATE = { air: 0, stone: 1, cobblestone: 29, torch: 32, obsidian: 65 } as const;
 /** A still water source's fluid byte (`WATER_SOURCE` in `src/world/blocks/fluid.ts`; a unit test keeps them equal). */
 export const SMOKE_WATER_SOURCE = 16;
 /** A full bucket's fluid byte (SP7c spec §6.4, D6): `WATER_SOURCE | FLUID_FINITE` (a unit test keeps them equal). */
@@ -2265,12 +2265,18 @@ export const SP7F_SHOTS: readonly string[] = SP7F_POSE_IDS.flatMap((id) => (SP7F
  * - `seaCut`: a 6 × 6 × 6 box of an arm of the sea 7 deep, with a block to mark on at each end (over the open sea the
  *   selection's ray, which passes through water, finds none within its reach);
  * - `seaRoom`: the same water, the eye inside the room that the action builds on its bed;
- * - `torchCorridor`: near `wallFront5`, a corridor dug beside a permanent stream; its rule finds nothing that floods
- *   within 24 blocks of that pose, so this is the nearest stream voxel that does;
+ * - `torchCorridor`: 39 blocks from `wallFront5`, a corridor dug beside a permanent stream; its rule finds nothing that
+ *   floods within 24 blocks of that pose, so this is the nearest stream voxel that does;
  * - `bucketShore`: the nearest bank to the big rim (−1408, 33, 1526) at a lake over 1,000 voxels: the rim's own lake fills
  *   its cave to the roof and has no shore;
  * - `bucketFill`: Task 7's shore, the eye 3 blocks further back so that the sea and the land are both in view;
- * - `currentStream`, `currentFall`, `currentRiver`: the eye 1.62 above the feet, which F puts under it.
+ * - `currentStream`, `currentFall`, `currentRiver`: the eye 1.62 above the feet, which F puts under it;
+ * - `lavaEndless`: a bank of Task 7's endless pool with a fall of 6 blocks outside it (out of Task 7's own bank the lava
+ *   falls 13, and some of it is still there at 35 s); the box cut at 40 s lies in the pool, out of view;
+ * - `lavaSmall`, `lavaBucket`: Task 7's small pool, and its other one seen from above;
+ * - `contacts`: the 65 lava voxels under a stream that `naturalContact`'s voxel belongs to, seen from above;
+ * - `lavaFall`: a spring's fall onto a floor 2 blocks wide, where the action brings the water: no lava spring that its
+ *   scan read falls on any.
  */
 export const SP7E_POSES = {
   slopePaste: { x: -632, y: 99.5, z: -100, yaw: 291, pitch: -14.1, profile: 'amplified' },
@@ -2282,6 +2288,11 @@ export const SP7E_POSES = {
   currentStream: { x: -654, y: 65.62, z: -113, yaw: 215, pitch: -25, profile: 'amplified' },
   currentFall: { x: -652.5, y: 103.62, z: -112.5, yaw: 60, pitch: -50, profile: 'amplified' },
   currentRiver: { x: 61, y: 63.62, z: 464, yaw: 85.6, pitch: 5, profile: 'default' },
+  lavaEndless: { x: -1257, y: -38.5, z: -13960, yaw: 53, pitch: -20.2, profile: 'default' },
+  lavaSmall: { x: -1365, y: -5.38, z: 1581, yaw: 141.2, pitch: -68.4, profile: 'default' },
+  lavaBucket: { x: -1334, y: -20.38, z: 1558, yaw: 355.6, pitch: -14, profile: 'default' },
+  contacts: { x: 150, y: -43.5, z: 12, yaw: 147.2, pitch: -36.5, profile: 'default' },
+  lavaFall: { x: -536, y: 10.5, z: -392, yaw: 34.7, pitch: -19.5, profile: 'default' },
 } as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
 export type Sp7ePoseId = keyof typeof SP7E_POSES;
 /** The SP7e poses in the file's order. */
@@ -2294,12 +2305,17 @@ export const SP7E_POSE_IDS = Object.keys(SP7E_POSES) as readonly Sp7ePoseId[];
  */
 export interface Sp7eAction extends Sp7dAction { readonly tool?: 'cut' | 'paste'; readonly to?: readonly [number, number, number]; readonly undo?: true }
 
-/** What must hold at a link, `atS` simulated seconds after its first action (spec §20). `smallWater` and `smallLava` carry bit 7. */
+/**
+ * What must hold at a link, `atS` simulated seconds after its first action (spec §20). `smallWater` and `smallLava` carry
+ * bit 7; `lavaEighths` adds up the lava's eighths, and `contacts` counts the box's lava that has water beside, above or
+ * below it, also water just outside the box.
+ */
 export type Sp7eReading = { readonly atS: number } & (
   | { readonly kind: 'voxel'; readonly at: readonly [number, number, number]; readonly is: 'dry' | 'water' | 'lava' | { readonly state: number } }
   | {
     readonly kind: 'count'; readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number];
-    readonly of: 'water' | 'smallWater' | 'lava' | 'smallLava' | { readonly state: number }; readonly min: number; readonly max: number;
+    readonly of: 'water' | 'smallWater' | 'lava' | 'smallLava' | 'lavaEighths' | 'contacts' | { readonly state: number };
+    readonly min: number; readonly max: number;
   }
   /** Equal to the values read before the first action. */
   | { readonly kind: 'asBefore'; readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number] }
@@ -2344,6 +2360,22 @@ export const SP7E_ACTIONS: Readonly<Record<Sp7ePoseId, readonly Sp7eAction[]>> =
   currentStream: [],
   currentFall: [],
   currentRiver: [],
+  lavaEndless: [
+    { at: [-1252, -39, -13964], state: SMOKE_STATE.air, fluid: 0, afterS: 0 },
+    { at: [-1252, -39, -13964], state: SMOKE_STATE.stone, fluid: 0, afterS: 10 },
+    { at: [-1237, -24, -13964], state: SMOKE_STATE.air, fluid: 0, afterS: 40, tool: 'cut', to: [-1235, -23, -13962] },
+  ],
+  lavaSmall: [{ at: [-1363, -14, 1583], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  lavaBucket: [{ at: [-1335, -22, 1551], state: SMOKE_STATE.air, fluid: SMOKE_FULL_BUCKET, afterS: 0 }],
+  contacts: [
+    { at: [156, -50, 26], state: SMOKE_STATE.stone, fluid: 0, afterS: 0 },
+    { at: [156, -50, 26], state: SMOKE_STATE.air, fluid: 0, afterS: 1 },
+  ],
+  lavaFall: [
+    { at: [-536, 11, -399], state: SMOKE_STATE.stone, fluid: 0, afterS: 0 },
+    { at: [-532, 2, -403], state: SMOKE_STATE.air, fluid: SMOKE_WATER_SOURCE, afterS: 0, tool: 'paste', to: [-531, 3, -398] },
+    { at: [-536, 11, -399], state: SMOKE_STATE.air, fluid: 0, afterS: 2 },
+  ],
 };
 
 /** What must hold at each link (spec §20). A red one is a bug or a wrong place: it is never edited to match. */
@@ -2375,6 +2407,30 @@ export const SP7E_READINGS: Readonly<Record<Sp7ePoseId, readonly Sp7eReading[]>>
   currentStream: [{ atS: 0, kind: 'feet', moves: 'sideways' }],
   currentFall: [{ atS: 0, kind: 'feet', moves: 'down' }],
   currentRiver: [{ atS: 0, kind: 'feet', moves: 'no' }],
+  lavaEndless: [
+    { atS: 9, kind: 'count', from: [-1262, -47, -13970], to: [-1253, -39, -13956], of: 'lava', min: 1, max: 1350 },
+    { atS: 35, kind: 'count', from: [-1262, -47, -13970], to: [-1253, -39, -13956], of: 'lava', min: 0, max: 0 },
+    { atS: 41, kind: 'count', from: [-1237, -24, -13964], to: [-1235, -23, -13962], of: 'lava', min: 18, max: 18 },
+    { atS: 41, kind: 'asBefore', from: [-1237, -24, -13964], to: [-1235, -23, -13962] },
+  ],
+  lavaSmall: [
+    { atS: 60, kind: 'count', from: [-1364, -14, 1580], to: [-1352, -11, 1598], of: 'lavaEighths', min: 1, max: 3103 },
+    { atS: 60, kind: 'count', from: [-1364, -14, 1580], to: [-1352, -11, 1598], of: 'smallLava', min: 1, max: 988 },
+  ],
+  lavaBucket: [
+    { atS: 5, kind: 'voxel', at: [-1335, -23, 1551], is: { state: SMOKE_STATE.obsidian } },
+    { atS: 5, kind: 'voxel', at: [-1335, -22, 1551], is: 'water' },
+  ],
+  contacts: [
+    { atS: 30, kind: 'count', from: [149, -51, 10], to: [157, -51, 26], of: { state: SMOKE_STATE.obsidian }, min: 1, max: 153 },
+    { atS: 30, kind: 'count', from: [149, -51, 10], to: [157, -51, 26], of: 'contacts', min: 0, max: 0 },
+  ],
+  lavaFall: [
+    { atS: 30, kind: 'voxel', at: [-532, 3, -399], is: { state: SMOKE_STATE.stone } },
+    { atS: 30, kind: 'voxel', at: [-532, 4, -399], is: 'lava' },
+    { atS: 30, kind: 'voxel', at: [-532, 2, -399], is: 'water' },
+    { atS: 30, kind: 'count', from: [-532, 3, -397], to: [-531, 3, -397], of: { state: SMOKE_STATE.cobblestone }, min: 1, max: 2 },
+  ],
 };
 
 /**
@@ -2391,6 +2447,11 @@ export const SP7E_AT = {
   currentStream: [-654, -113],
   currentFall: [-653, -112],
   currentRiver: [61, 464],
+  lavaEndless: [-1257, -13960],
+  lavaSmall: [-1365, 1581],
+  lavaBucket: [-1334, 1558],
+  contacts: [150, 12],
+  lavaFall: [-536, -392],
 } as const satisfies Record<Sp7ePoseId, readonly [number, number]>;
 
 /**
@@ -2404,10 +2465,17 @@ export const SP7E_SEQUENCES: Readonly<Partial<Record<Sp7ePoseId, readonly number
   torchCorridor: [4, 5.5, 6, 7, 15],
   bucketShore: [0, 45],
   bucketFill: [0, 3, 5],
+  lavaEndless: [0, 9, 35, 41],
+  lavaSmall: [0, 60],
+  lavaBucket: [0, 5],
+  contacts: [0, 30],
+  lavaFall: [0, 30],
 };
 
 /** The links shot with night vision: those under rock or inside the room. */
-export const SP7E_NIGHT_VISION: readonly Sp7ePoseId[] = ['seaRoom', 'torchCorridor', 'bucketShore', 'currentStream'];
+export const SP7E_NIGHT_VISION: readonly Sp7ePoseId[] = [
+  'seaRoom', 'torchCorridor', 'bucketShore', 'currentStream', 'lavaEndless', 'lavaSmall', 'lavaBucket', 'contacts', 'lavaFall',
+];
 
 /** An SP7e review pose as its link opens it: its eye at its corner (`SP7E_AT`), its profile. */
 export function sp7ePose(id: Sp7ePoseId): CaveExamplePose & { readonly profile: Sp7aProfile } {
@@ -2434,12 +2502,13 @@ export function sp7eShotFile(pose: Sp7ePoseId, t: number | null): string {
 /** SP7e's review shots (spec §20, 1400 × 900, committed in `assets/sp7e/`), per link in order: its sequence, else one. */
 export const SP7E_SHOTS: readonly string[] = SP7E_POSE_IDS.flatMap((id) => (SP7E_SEQUENCES[id] ?? [null]).map((t) => sp7eShotFile(id, t)));
 
-/** The voxels a reading reads: its one, or its box's, y ascending, then z, then x; none for `feet`. */
+/** The voxels a reading reads: its one, or its box's (`contacts`: and one more on every side), y ascending, then z, then x; none for `feet`. */
 export function readingVoxels(r: Sp7eReading): Array<[number, number, number]> {
   if (r.kind === 'feet') return [];
   const [from, to] = r.kind === 'voxel' ? [r.at, r.at] : [r.from, r.to];
+  const m = r.kind === 'count' && r.of === 'contacts' ? 1 : 0;
   const out: Array<[number, number, number]> = [];
-  for (let y = from[1]; y <= to[1]; y++) for (let z = from[2]; z <= to[2]; z++) for (let x = from[0]; x <= to[0]; x++) out.push([x, y, z]);
+  for (let y = from[1] - m; y <= to[1] + m; y++) for (let z = from[2] - m; z <= to[2] + m; z++) for (let x = from[0] - m; x <= to[0] + m; x++) out.push([x, y, z]);
   return out;
 }
 
@@ -2455,6 +2524,19 @@ function valueIs(v: number, what: 'dry' | 'water' | 'smallWater' | 'lava' | 'sma
     case 'lava': return type === 2;
     case 'smallLava': return type === 2 && (v & 128) !== 0;
   }
+}
+
+/** The eighths of lava in value `v`, as the sim counts them: 8 for a falling voxel, else 8 less its level. */
+const lavaEighths = (v: number): number => (!valueIs(v, 'lava') ? 0 : (v & 8) !== 0 ? 8 : 8 - (v & 7));
+
+/** The indices of the lava voxels of `r`'s box that have water beside, above or below them, in the box or just outside it. */
+function contactsAt(r: { readonly from: readonly number[]; readonly to: readonly number[] }, voxels: ReadonlyArray<readonly [number, number, number]>, values: readonly number[]): number[] {
+  const wet = new Set(voxels.filter((_, i) => valueIs(values[i]!, 'water')).map((p) => p.join(',')));
+  return voxels.flatMap((p, i) => {
+    const [x, y, z] = p;
+    const near = [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]];
+    return p.every((v, k) => v >= r.from[k]! && v <= r.to[k]!) && valueIs(values[i]!, 'lava') && near.some((q) => wet.has(q.join(','))) ? [i] : [];
+  });
 }
 
 const voxelText = (v: readonly number[]): string => `(${v.join(', ')})`;
@@ -2482,7 +2564,12 @@ export function readingHolds(r: Exclude<Sp7eReading, { readonly kind: 'feet' }>,
   const list = (at: readonly number[]): string => (at.length === 0 ? '' : `: ${at.slice(0, 6).map((i) => `${voxelText(voxels[i]!)} ${valueText(values[i]!)}`).join('; ')}${at.length > 6 ? '; …' : ''}`);
   if (r.kind === 'voxel') return { ok: valueIs(values[0]!, r.is), read: valueText(values[0]!) };
   if (r.kind === 'count') {
-    const at = values.flatMap((v, i) => (valueIs(v, r.of) ? [i] : []));
+    const { of } = r;
+    if (of === 'lavaEighths') {
+      const sum = values.reduce((n, v) => n + lavaEighths(v), 0);
+      return { ok: sum >= r.min && sum <= r.max, read: `${sum} eighths` };
+    }
+    const at = of === 'contacts' ? contactsAt(r, voxels, values) : values.flatMap((v, i) => (valueIs(v, of) ? [i] : []));
     const ok = at.length >= r.min && at.length <= r.max;
     return { ok, read: `${at.length} of ${values.length}${ok ? '' : list(at)}` };
   }
@@ -8188,7 +8275,9 @@ async function undoLinkStep(p: Page): Promise<string> {
 async function linkActions(p: Page, actions: readonly Sp7eAction[], sim: SimClockState, from: number, to: number): Promise<string[]> {
   const out: string[] = [];
   for (const a of actions.filter((x) => x.afterS >= from && x.afterS < to)) {
-    if ((await simSecondsAt(simTicksOf(p), sim, a.afterS)) === null) out.push('the sim too slow');
+    const at = await simSecondsAt(simTicksOf(p), sim, a.afterS);
+    if (at?.rest === true) await tellSkipped(p, sim.skipped);
+    if (at === null) out.push('the sim too slow');
     else if (a.tool !== undefined) out.push(await p.eval<string>(`__wiTest.tool('${a.tool}', ${JSON.stringify(a.at)}, ${JSON.stringify(a.to ?? a.at)}, ${(a.state << 8) | a.fluid})`));
     else if (a.undo === true) out.push(await undoLinkStep(p));
     else if (a.take === true) out.push((await p.eval<{ reply: string }>(`__wiTest.take(${a.at.join(', ')})`)).reply);
@@ -8254,24 +8343,38 @@ const SP7E_LINK_SET: LinkShotSet<Sp7ePoseId> = {
 const readVoxels = (p: Page, reading: Sp7eReading): Promise<number[]> =>
   p.eval<number[]>(`${JSON.stringify(readingVoxels(reading))}.map(([x, y, z]) => __wiTest.valueAt(x, y, z))`);
 
-/** What the page read by itself when a reading's second came: the ticks since the link's first action, and the values. */
-interface TakenReading { readonly ticks: number; readonly values: readonly number[] }
+/**
+ * What the page read by itself when a reading's second came: the ticks since the link's first action, the seconds
+ * skipped at rest, and the values.
+ */
+interface TakenReading { readonly ticks: number; readonly skipped: number; readonly values: readonly number[] }
+
+/** How long after a jump at rest the page has to take the readings now due (ms; it looks every 10 ms), before the shot. */
+const READING_TAKE_MS = 100;
+
+/** Tells the page the seconds the link's clock has skipped at rest (`SimClockState.skipped`), which its readings' clock adds. */
+export async function tellSkipped(p: Pick<Page, 'eval'>, skipped: number): Promise<void> {
+  await p.eval(`(() => { window.__wiSkipped = ${skipped}; return true; })()`);
+}
 
 /**
- * Has the page take each reading's values by itself once the sim's posts have carried its ticks since `base`: a shot
- * between the clock and the reading costs about a second here, and a cut in the sea is full again 1.25 s after it. A
- * reading the clock reaches by a rest is not taken so (its ticks never come) and is read when the clock gets there.
+ * Has the page take each reading's values by itself once the link's clock reads its second: the ticks the sim's posts
+ * have carried since `base`, plus the seconds skipped at rest as the smoke tells them (`tellSkipped`, 0 at the start). A
+ * shot between the clock and the reading costs about a second here, and a cut in the sea is full again 1.25 s after it.
  */
 export async function watchReadings(p: Pick<Page, 'eval'>, readings: readonly Sp7eReading[], base: number): Promise<void> {
-  const due = readings.map((r) => ({ ticks: r.atS * SHOT_TPS, voxels: r.kind === 'feet' ? null : readingVoxels(r) }));
+  const due = readings.map((r) => ({ atS: r.atS, voxels: r.kind === 'feet' ? null : readingVoxels(r) }));
   await p.eval(`(() => {
     const due = ${JSON.stringify(due)};
     const taken = due.map(() => null);
     window.__wiReadings = taken;
+    window.__wiSkipped = 0;
     const timer = setInterval(() => {
       const ticks = __wiTest.simTicks() - ${base};
+      const skipped = window.__wiSkipped;
       due.forEach((d, i) => {
-        if (taken[i] === null && d.voxels !== null && ticks >= d.ticks) taken[i] = { ticks, values: d.voxels.map(([x, y, z]) => __wiTest.valueAt(x, y, z)) };
+        // A millionth of a second of slack: the skipped seconds are a difference of the same sum.
+        if (taken[i] === null && d.voxels !== null && ticks / ${SHOT_TPS} + skipped >= d.atS - 1e-6) taken[i] = { ticks, skipped, values: d.voxels.map(([x, y, z]) => __wiTest.valueAt(x, y, z)) };
       });
       if (due.every((d, i) => d.voxels === null || taken[i] !== null)) clearInterval(timer);
     }, 10);
@@ -8340,7 +8443,9 @@ async function checkReading(t: Smoke, what: string, reading: Sp7eReading, i: num
   }
   const taken = await t.page.eval<TakenReading | null>(`window.__wiReadings[${i}]`);
   const r = readingHolds(reading, taken?.values ?? await readVoxels(t.page, reading), before);
-  t.check(r.ok, `${what}: at ${reading.atS} s ${readingText(reading)}: read ${r.read} (${taken === null ? 'at rest' : `at tick ${taken.ticks}`})`);
+  const when = taken === null ? 'after the frame: the page never reached its second'
+    : `at tick ${taken.ticks}${taken.skipped === 0 ? '' : ` and ${taken.skipped.toFixed(2)} s skipped at rest`}`;
+  t.check(r.ok, `${what}: at ${reading.atS} s ${readingText(reading)}: read ${r.read} (${when})`);
 }
 
 /**
@@ -8387,7 +8492,11 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
         from = s + 1e-9;
         const skipped0 = sim.skipped;
         const at = await simSecondsAt(simTicksOf(p), sim, s);
-        if (set.readings !== undefined && at !== null && at.rest) await waitOutRest(simTicksOf(p), sim, s, skipped0);
+        if (set.readings !== undefined && at !== null && at.rest) {
+          await waitOutRest(simTicksOf(p), sim, s, skipped0);
+          await tellSkipped(p, sim.skipped);
+          await sleep(READING_TAKE_MS);
+        }
         await dismissSlow(p);
         const due = readings.filter((x) => x.atS === s);
         if (t.shots === null || !shotTimes.includes(s)) {

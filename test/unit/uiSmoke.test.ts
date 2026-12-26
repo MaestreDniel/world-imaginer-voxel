@@ -136,7 +136,7 @@ import {
   SP7F_ACTIONS, SP7F_AT, SP7F_NIGHT_VISION, SP7F_POSE_IDS, SP7F_POSES, SP7F_REVEALS_IDLE_MS, SP7F_SEQUENCES, SP7F_SHOTS, sp7fLink, sp7fPose, sp7fShotFile,
   sp7fShotQuery, type Sp7fPoseId,
   feetReading, readingHolds, readingVoxels, SP7E_ACTIONS, SP7E_AT, SP7E_NIGHT_VISION, SP7E_POSE_IDS, SP7E_POSES, SP7E_READINGS, SP7E_SEQUENCES, SP7E_SHOTS,
-  sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, waitOutRest, watchReadings, type Sp7ePoseId, type Sp7eReading,
+  sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchReadings, type Sp7ePoseId, type Sp7eReading,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
 import { SIM_TPS } from '../../src/core/constants';
@@ -1272,8 +1272,9 @@ describe('UI smoke test: the build and walk steps (SP5a spec §6.4)', () => {
   });
 
   test('the state and fluid literals are the registry\'s (air, stone, torch, a water source)', () => {
-    expect(SMOKE_STATE).toEqual({ air: AIR, stone: STONE, torch: REGISTRY.stateOf(REGISTRY.typeId('torch')) });
-    expect(SMOKE_STATE).toEqual({ air: 0, stone: 1, torch: 32 });
+    const stateOf = (id: string) => REGISTRY.stateOf(REGISTRY.typeId(id));
+    expect(SMOKE_STATE).toEqual({ air: AIR, stone: STONE, cobblestone: stateOf('cobblestone'), torch: stateOf('torch'), obsidian: stateOf('obsidian') });
+    expect(SMOKE_STATE).toEqual({ air: 0, stone: 1, cobblestone: 29, torch: 32, obsidian: 65 });
     expect(SMOKE_WATER_SOURCE).toBe(WATER_SOURCE);
     // The voxel beside a torch reads one step of falloff below its emission (14 → 13; final review GOV-7).
     expect(TORCH_MIN_LIGHT).toBe(EMIT[REGISTRY.stateOf(REGISTRY.typeId('torch'))]! - 1);
@@ -3679,8 +3680,11 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect(start, name).toBeGreaterThan(-1);
     return src.slice(start, src.indexOf('\n}\n', start));
   };
-  /** The plan's water links in order (Task 72; Task 53 adds the lava's). */
-  const LINKS: readonly Sp7ePoseId[] = ['slopePaste', 'seaCut', 'seaRoom', 'torchCorridor', 'bucketShore', 'bucketFill', 'currentStream', 'currentFall', 'currentRiver'];
+  /** The plan's links in order: the water's (Task 72), then the lava's (Task 53). */
+  const LINKS: readonly Sp7ePoseId[] = [
+    'slopePaste', 'seaCut', 'seaRoom', 'torchCorridor', 'bucketShore', 'bucketFill', 'currentStream', 'currentFall', 'currentRiver',
+    'lavaEndless', 'lavaSmall', 'lavaBucket', 'contacts', 'lavaFall',
+  ];
   const poseOf = (e: Sp7eFilePose) => ({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: e.pitch, profile: e.profile });
 
   test('the SP7E constants mirror the committed poses; each names its shots and says what to do by hand', () => {
@@ -3735,6 +3739,60 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect(SP7E_ACTIONS.torchCorridor.filter((a) => a.state === SMOKE_STATE.torch).length).toBe(5);
     expect(SP7E_READINGS.seaCut.map((r) => [r.atS, r.kind === 'count' ? [r.min, r.max] : null])).toEqual([[1, [0, 215]], [60, [216, 216]]]);
     expect(SP7E_READINGS.bucketShore.map((r) => r.atS)).toEqual([45]);
+  });
+
+  test('the lava links do and read what the plan\'s table says (Task 53)', () => {
+    /** An action without its place: the block, the fluid, the second, and a tool's kind and size. */
+    const what = (id: Sp7ePoseId) => SP7E_ACTIONS[id].map((a) => [
+      a.tool ?? (a.fluid !== 0 ? 'pour' : a.state === SMOKE_STATE.air ? 'break' : 'place'), a.afterS,
+      ...(a.to === undefined ? [] : [a.at.map((v, i) => Math.abs(a.to![i]! - v) + 1)]),
+    ]);
+    const reads = (id: Sp7ePoseId) => SP7E_READINGS[id].map((r) => [r.atS, r.kind === 'voxel' ? r.is : r.kind === 'count' ? r.of : r.kind]);
+    // An endless pool's bank opened at 0 and closed at 10, then a 3 × 2 × 3 box cut out of the pool, which is full again.
+    expect(what('lavaEndless')).toEqual([['break', 0], ['place', 10], ['cut', 40, [3, 2, 3]]]);
+    expect(SP7E_ACTIONS.lavaEndless[1]!.at).toEqual(SP7E_ACTIONS.lavaEndless[0]!.at);
+    expect(reads('lavaEndless')).toEqual([[9, 'lava'], [35, 'lava'], [41, 'lava'], [41, 'asBefore']]);
+    expect(SP7E_READINGS.lavaEndless.slice(0, 3).map((r) => (r.kind === 'count' ? [r.min > 0, r.max] : null))).toEqual([[true, 1350], [false, 0], [true, 18]]);
+    // A small pool: 60 s after its bank is opened fewer eighths are left in it, some of them small lava.
+    expect(what('lavaSmall')).toEqual([['break', 0]]);
+    expect(reads('lavaSmall')).toEqual([[60, 'lavaEighths'], [60, 'smallLava']]);
+    // A full bucket on the pool: obsidian where the lava's top was, the water above it.
+    expect(what('lavaBucket')).toEqual([['pour', 0]]);
+    expect(SP7E_ACTIONS.lavaBucket[0]!.fluid).toBe(SMOKE_FULL_BUCKET);
+    const [top, over] = SP7E_READINGS.lavaBucket as ReadonlyArray<Extract<Sp7eReading, { kind: 'voxel' }>>;
+    expect([top!.is, over!.is, top!.atS, over!.atS]).toEqual([{ state: SMOKE_STATE.obsidian }, 'water', 5, 5]);
+    expect(over!.at).toEqual(SP7E_ACTIONS.lavaBucket[0]!.at);
+    expect(over!.at.map((v, i) => v - top!.at[i]!)).toEqual([0, 1, 0]);
+    // One stone put beside a natural contact's group and broken again: rock in the group, and no contact left.
+    expect(what('contacts')).toEqual([['place', 0], ['break', 1]]);
+    expect(SP7E_ACTIONS.contacts[1]!.at).toEqual(SP7E_ACTIONS.contacts[0]!.at);
+    expect(reads('contacts')).toEqual([[30, { state: SMOKE_STATE.obsidian }], [30, 'contacts']]);
+    // A fall closed at 0 and opened at 2 onto water: stone under the lava, the water still below it, cobblestone at its side.
+    expect(what('lavaFall')).toEqual([['place', 0], ['paste', 0, [2, 2, 6]], ['break', 2]]);
+    expect(SP7E_ACTIONS.lavaFall[2]!.at).toEqual(SP7E_ACTIONS.lavaFall[0]!.at);
+    expect(reads('lavaFall')).toEqual([[30, { state: SMOKE_STATE.stone }], [30, 'lava'], [30, 'water'], [30, { state: SMOKE_STATE.cobblestone }]]);
+    const column = SP7E_READINGS.lavaFall.slice(0, 3) as ReadonlyArray<Extract<Sp7eReading, { kind: 'voxel' }>>;
+    expect(column.map((r) => r.at.map((v, i) => v - column[0]!.at[i]!))).toEqual([[0, 0, 0], [0, 1, 0], [0, -1, 0]]);
+  });
+
+  test('`contacts`\' group is the generated one of `naturalContact`\'s voxel: 65 lava voxels with water beside or above them, joined face to face', () => {
+    const r = SP7E_READINGS.contacts.find((q) => q.kind === 'count' && q.of === 'contacts')!;
+    const voxels = readingVoxels(r);
+    const world = new Map(generatedAt('default', voxels).map((v, i) => [voxels[i]!.join(','), (v.fluid >> 4) & 3]));
+    const near = ([x, y, z]: readonly number[]) => [[x! - 1, y!, z!], [x! + 1, y!, z!], [x!, y!, z! - 1], [x!, y!, z! + 1], [x!, y! + 1, z!]] as P3[];
+    const contact = (p: P3) => world.get(p.join(',')) === 2 && near(p).some((q) => world.get(q.join(',')) === 1);
+    const group = new Map<string, P3>();
+    const queue: P3[] = [[151, -51, 10]];
+    for (let p = queue.pop(); p !== undefined; p = queue.pop()) {
+      if (group.has(p.join(',')) || !contact(p)) continue;
+      group.set(p.join(','), p);
+      const [x, y, z] = p;
+      queue.push(...near(p), [x, y - 1, z]);
+    }
+    expect(group.size).toBe(65);
+    // The box holds the group and touches it on each side: a contact beyond it (148, −51, 13) is of no face of the group's.
+    if (r.kind !== 'count') throw new Error('a count');
+    for (const k of [0, 1, 2]) expect([Math.min(...[...group.values()].map((p) => p[k]!)), Math.max(...[...group.values()].map((p) => p[k]!))], `axis ${k}`).toEqual([r.from[k], r.to[k]]);
   });
 
   /** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T. */
@@ -3837,11 +3895,21 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect([[0], [small], [32]].map((v) => readingHolds(voxel('water'), v).ok)).toEqual([false, true, false]);
     expect([[SMOKE_STATE.torch << 8], [STONE << 8]].map((v) => readingHolds(voxel({ state: SMOKE_STATE.torch }), v).ok)).toEqual([true, false]);
     const box = { from: [0, 5, 0], to: [1, 6, 0] } as const;
-    const count = (of: 'water' | 'smallWater' | 'smallLava', min: number, max: number) => ({ atS: 1, kind: 'count', ...box, of, min, max }) as const;
+    const count = (of: 'water' | 'smallWater' | 'smallLava' | 'lavaEighths', min: number, max: number) => ({ atS: 1, kind: 'count', ...box, of, min, max }) as const;
     expect(readingVoxels(count('water', 0, 0))).toEqual([[0, 5, 0], [1, 5, 0], [0, 6, 0], [1, 6, 0]]);
     expect(readingHolds(count('water', 2, 2), [water, small, 0, 32])).toEqual({ ok: true, read: '2 of 4' });
     expect(readingHolds(count('smallWater', 0, 0), [water, small, 0, 32])).toEqual({ ok: false, read: '1 of 4: (1, 5, 0) state 0 fluid 147' });
     expect(readingHolds(count('smallLava', 1, 4), [water, small, 0, 32]).ok).toBe(false);
+    // Lava's eighths: a source is 8, a level 3 is 5, a falling voxel 8 whatever its level, water none.
+    expect(readingHolds(count('lavaEighths', 21, 21), [32, 0xA3, 0x2B, water])).toEqual({ ok: true, read: '21 eighths' });
+    expect(readingHolds(count('lavaEighths', 1, 20), [32, 0xA3, 0x2B, water])).toEqual({ ok: false, read: '21 eighths' });
+    // A contact: lava of the box with water on any of its six sides, also just outside the box, never at a corner.
+    const contacts = { atS: 1, kind: 'count', from: [0, 5, 0], to: [1, 5, 0], of: 'contacts', min: 0, max: 0 } as const;
+    const cells = readingVoxels(contacts);
+    expect(cells.length).toBe(4 * 3 * 3);
+    const withWaterAt = (p: readonly number[]) => readingHolds(contacts, cells.map((c) => (c[1] === 5 && c[2] === 0 ? 32 : c.join() === p.join() ? water : 0)));
+    for (const p of [[0, 6, 0], [0, 4, 0], [0, 5, 1], [0, 5, -1]]) expect(withWaterAt(p), p.join()).toEqual({ ok: false, read: '1 of 36: (0, 5, 0) state 0 fluid 32' });
+    for (const p of [[0, 6, 1], [2, 6, 0]]) expect(withWaterAt(p), p.join()).toEqual({ ok: true, read: '0 of 36' });
     // A voxel off the loaded area is no reading, whatever the bounds.
     expect(readingHolds(count('water', 0, 4), [water, -1, 0, 0])).toEqual({ ok: false, read: '1 of 4 voxels not loaded' });
     const same = { atS: 1, kind: 'asBefore', ...box } as const;
@@ -3881,7 +3949,7 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     ];
     let ticks = 100;
     let value = 16;
-    const win: { __wiReadings?: Array<{ ticks: number; values: number[] } | null> } = {};
+    const win: { __wiReadings?: Array<{ ticks: number; skipped: number; values: number[] } | null> } = {};
     const hook = { simTicks: () => ticks, valueAt: () => value };
     vi.useFakeTimers();
     try {
@@ -3892,14 +3960,51 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
       expect(win.__wiReadings).toEqual([null, null, null]);
       ticks = 121;
       vi.advanceTimersByTime(10);
-      expect(win.__wiReadings).toEqual([{ ticks: 21, values: [16] }, null, null]);
+      expect(win.__wiReadings).toEqual([{ ticks: 21, skipped: 0, values: [16] }, null, null]);
       ticks = 160;
       value = 0;
       vi.advanceTimersByTime(10);
-      expect(win.__wiReadings).toEqual([{ ticks: 21, values: [16] }, null, { ticks: 60, values: [0] }]);
+      expect(win.__wiReadings).toEqual([{ ticks: 21, skipped: 0, values: [16] }, null, { ticks: 60, skipped: 0, values: [0] }]);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('a reading after a jump of the clock at rest is taken when the clock reads its second, before the shot (`tellSkipped`)', async () => {
+    const readings: Sp7eReading[] = [{ kind: 'voxel', atS: 45, at: [1, 2, 3], is: 'dry' }, { kind: 'voxel', atS: 47, at: [1, 2, 3], is: 'dry' }];
+    let ticks = 100;
+    const win: { __wiReadings?: unknown[] } = {};
+    const hook = { simTicks: () => ticks, valueAt: () => 0 };
+    vi.useFakeTimers();
+    try {
+      const page = { eval: async (js: string) => new Function('window', '__wiTest', `return ${js}`)(win, hook) as never };
+      await watchReadings(page, readings, 100);
+      // At rest after 40 ticks (2 s): no tick comes any more, and the clock jumped the 43 s to 45.
+      ticks = 140;
+      vi.advanceTimersByTime(50);
+      expect(win.__wiReadings).toEqual([null, null]);
+      await tellSkipped(page, 43);
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings).toEqual([{ ticks: 40, skipped: 43, values: [0] }, null]);
+      // An action then wakes the sim: the ticks go on from the jumped second.
+      ticks = 179;
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings![1]).toBeNull();
+      ticks = 180;
+      vi.advanceTimersByTime(10);
+      expect(win.__wiReadings![1]).toEqual({ ticks: 80, skipped: 43, values: [0] });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    // The smoke tells the page after each jump: before a second's shot, and before an action the clock jumped to.
+    const start = src.indexOf('async function linkShots<');
+    expect(start).toBeGreaterThan(-1);
+    const links = src.slice(start, src.indexOf('\n}\n', start));
+    expect(links.indexOf('await waitOutRest(')).toBeGreaterThan(-1);
+    expect(links.indexOf('await tellSkipped(p, sim.skipped);')).toBeGreaterThan(links.indexOf('await waitOutRest('));
+    expect(links.indexOf('await dismissSlow(p);', links.indexOf('await waitOutRest('))).toBeGreaterThan(links.indexOf('await tellSkipped(p, sim.skipped);'));
+    expect(body('linkActions')).toContain('await tellSkipped(p, sim.skipped);');
   });
 });

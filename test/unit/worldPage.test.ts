@@ -74,6 +74,7 @@ import { PLACE_SAVED_NOTICE, PLACES_FULL_NOTICE, createPlaces } from '../../src/
 import { mountPlaceDialog } from '../../src/ui/world/placeDialog';
 import { BACKUP_NOTICE_MS, backupFailureReason, createModifyMode, createModifySwitch } from '../../src/ui/world/modifyMode';
 import { TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE } from '../../src/ui/world/teleport';
+import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { editedValue } from '../../src/sim/edits';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg, TickedMsg } from '../../src/workers/protocol';
@@ -2843,6 +2844,9 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     // A box over a column that is not loaded, or a batch over the cap, posts nothing.
     values = null;
     expect(await tool('cut', [5, 60, -4], [6, 60, -3], 0)).toBe('unloaded');
+    const big = MAX_STEP_EDITS + 1;
+    values = new Uint32Array(big);
+    expect(await tool('paste', [0, 60, 0], [big - 1, 60, 0], STONE << 8)).toBe('tooMany');
     expect(posts.length).toBe(2);
     // The page's hook copies through the sim client and posts through the recording post.
     expect(src()).toContain('tool: createHookTool((b, generated) => simClient!.copy(b, generated), actionPost),');

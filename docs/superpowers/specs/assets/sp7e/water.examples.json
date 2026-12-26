@@ -2,7 +2,7 @@
   "id": "sp7e.water.examples",
   "seed": "42",
   "head": "04c34eb6dca31903f46c0ba6b594ee03d47d8aff",
-  "source": "SP7e Task 72 (spec §20): scratch scans at 04c34eb6dca31903f46c0ba6b594ee03d47d8aff (GENERATOR_VERSION 11), never committed, over regions generated and decorated in Node, each candidate then played in the real sim there; the places of links 5b and 6 are Task 7's (places.md). Each was opened in headless Chrome with software rendering before it went in. The rows for the lava links are Task 53's. seen: the generated world at each action's voxel (block state, fluid byte), a tool's at its first corner.",
+  "source": "SP7e Task 72 (spec §20): scratch scans at 04c34eb6dca31903f46c0ba6b594ee03d47d8aff (GENERATOR_VERSION 11), never committed, over regions generated and decorated in Node, each candidate then played in the real sim there; the places of links 5b and 6 are Task 7's (places.md). Each was opened in headless Chrome with software rendering before it went in. The rows from lavaEndless on are Task 53's, found the same way at 3b67d5e49d0aac405eb56bff7d22cd505d6a22b2 (the same GENERATOR_VERSION): lavaSmall's and lavaBucket's places are Task 7's (links 8 and 9). seen: the generated world at each action's voxel (block state, fluid byte), a tool's at its first corner.",
   "scans": {
     "seaCut": {
       "rule": "default, chunks x -68 … -45, z -76 … -53: the boxes 6 × 6 × 6 all of water whose top is at y 62 or lower and whose bottom is on the bed or one block above it, with a solid block to mark at each of two opposite corners, at most 1 block past the box at the lower corner and 2 at the higher, both seen through the water from an eye 8 to 24 blocks away in open air. beyondTheBox: how far the two marks lie past the box, in blocks. dryAt1s: cells still dry 20 ticks after the cut in the sim in Node; all 216 are water again at tick 25 in every one. Chosen: the one nearest the surface among those with beyondTheBox 3 and 12 cells dry at 1 s or more. Task 7's open sea (-800, 63, -1112) is 23 to 41 deep and has no block to mark within reach",
@@ -1262,6 +1262,491 @@
           "along": 0
         }
       ]
+    },
+    "lavaEndless": {
+      "rule": "Task 7's endless pool (3,811 voxels, link 7), default: the solid voxels with a source of the pool on one side and dry air on the opposite one, that air with 1 to 9 blocks of air under it down to rock. Each was broken at 0 s and a stone put back at 10 s in the sim in Node; lavaAt9s, lavaAt35s, lavaAt40s: the lava outside the bank then. Out of Task 7's own bank (-1253, -33, -13960) the lava falls 13 blocks, and 3 voxels of it are still there at 35 s. Chosen: the longest fall among those with none left at 35 s",
+      "candidates": [
+        {
+          "bank": [
+            -1246,
+            -40,
+            -13974
+          ],
+          "outside": [
+            -1246,
+            -40,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1245,
+            -40,
+            -13974
+          ],
+          "outside": [
+            -1245,
+            -40,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -40,
+            -13967
+          ],
+          "outside": [
+            -1253,
+            -40,
+            -13967
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1247,
+            -39,
+            -13974
+          ],
+          "outside": [
+            -1247,
+            -39,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1246,
+            -39,
+            -13974
+          ],
+          "outside": [
+            -1246,
+            -39,
+            -13975
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13967
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13967
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 1,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13966
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13966
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13965
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13965
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -39,
+            -13964
+          ],
+          "outside": [
+            -1253,
+            -39,
+            -13964
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1248,
+            -38,
+            -13975
+          ],
+          "outside": [
+            -1248,
+            -38,
+            -13976
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 1,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13967
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13967
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 12,
+          "lavaAt40s": 4
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13966
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13966
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13965
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13965
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 1,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13962
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13962
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 2,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13961
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13961
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -34,
+            -13960
+          ],
+          "outside": [
+            -1254,
+            -34,
+            -13960
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -33,
+            -13966
+          ],
+          "outside": [
+            -1254,
+            -33,
+            -13966
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -33,
+            -13961
+          ],
+          "outside": [
+            -1254,
+            -33,
+            -13961
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1253,
+            -33,
+            -13960
+          ],
+          "outside": [
+            -1254,
+            -33,
+            -13960
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 3,
+          "lavaAt40s": 2
+        },
+        {
+          "bank": [
+            -1233,
+            -31,
+            -13962
+          ],
+          "outside": [
+            -1232,
+            -31,
+            -13962
+          ],
+          "lavaAt9s": 4,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1233,
+            -29,
+            -13962
+          ],
+          "outside": [
+            -1232,
+            -29,
+            -13962
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1233,
+            -28,
+            -13962
+          ],
+          "outside": [
+            -1232,
+            -28,
+            -13962
+          ],
+          "lavaAt9s": 5,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        },
+        {
+          "bank": [
+            -1252,
+            -24,
+            -13961
+          ],
+          "outside": [
+            -1252,
+            -24,
+            -13960
+          ],
+          "lavaAt9s": 2,
+          "lavaAt35s": 0,
+          "lavaAt40s": 0
+        }
+      ]
+    },
+    "contacts": {
+      "rule": "the group: default, chunks x 6 … 11, z 0 … 5, the first voxel in the order cz, cx, index in the column that holds generated lava in air with generated water beside or above it (naturalContact's rule, Task 44), then every such voxel joined to it face to face. The stone: in the water on top of a voxel of the group, against rock that is seen from open air within reach; broken at 1 s in the sim in Node, it leaves none of the group. dry: a stone in the dry air beside the water, which wakes no lava",
+      "candidates": [
+        {
+          "voxel": [
+            151,
+            -51,
+            10
+          ],
+          "group": 65,
+          "box": [
+            [
+              149,
+              -51,
+              10
+            ],
+            [
+              157,
+              -51,
+              26
+            ]
+          ],
+          "stone": [
+            156,
+            -50,
+            26
+          ],
+          "dry": [
+            151,
+            -50,
+            9
+          ],
+          "ownGroup": [
+            148,
+            -51,
+            13
+          ]
+        }
+      ]
+    },
+    "lavaFall": {
+      "rule": "default, 49 windows of 20 × 20 chunks (x -1920 … 3199, z -1920 … 2879), 145 lava springs: the ones with generated water at most 18 lava steps from the spring, under its fall or under a side of it, with at most 5 blocks to break on the way. There is none. The six springs at x -640 … -321, z -640 … 319, listed, were closed at 0 s and opened at 2 s in the sim in Node: no stone and no cobblestone. So the water is brought to a spring's fall. lavaCells: its settled lava, lowestY: how deep it goes. Chosen: a short fall onto a floor 2 blocks wide between rock, which keeps the water where it is put",
+      "candidates": [
+        {
+          "spring": [
+            -537,
+            11,
+            -399
+          ],
+          "outlet": [
+            -536,
+            11,
+            -399
+          ],
+          "lavaCells": 25,
+          "lowestY": 3,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -490,
+            27,
+            23
+          ],
+          "outlet": [
+            -490,
+            27,
+            24
+          ],
+          "lavaCells": 86,
+          "lowestY": 10,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -396,
+            -44,
+            -86
+          ],
+          "outlet": [
+            -396,
+            -44,
+            -85
+          ],
+          "lavaCells": 13,
+          "lowestY": -50,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -456,
+            -28,
+            87
+          ],
+          "outlet": [
+            -455,
+            -28,
+            87
+          ],
+          "lavaCells": 63,
+          "lowestY": -50,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -446,
+            -28,
+            94
+          ],
+          "outlet": [
+            -447,
+            -28,
+            94
+          ],
+          "lavaCells": 110,
+          "lowestY": -50,
+          "touchesWater": false
+        },
+        {
+          "spring": [
+            -370,
+            -19,
+            54
+          ],
+          "outlet": [
+            -370,
+            -19,
+            53
+          ],
+          "lavaCells": 35,
+          "lowestY": -40,
+          "touchesWater": false
+        }
+      ]
     }
   },
   "poses": {
@@ -2036,6 +2521,495 @@
         "review-current-river.png"
       ],
       "note": "F here stands you on the bed of a river 2 deep, the water up to your eyes: with no key held you stay where you are. T7's own pose on the bank is ?at=55,465&y=65.62&yaw=85.6&pitch=-14"
+    },
+    "lavaEndless": {
+      "x": -1257,
+      "y": -38.5,
+      "z": -13960,
+      "yaw": 53,
+      "pitch": -20.2,
+      "profile": "default",
+      "from": "Task 7's endless pool (link 7), another of its banks",
+      "action": [
+        {
+          "at": [
+            -1252,
+            -39,
+            -13964
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -1252,
+            -39,
+            -13964
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 10
+        },
+        {
+          "at": [
+            -1237,
+            -24,
+            -13964
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 40,
+          "tool": "cut",
+          "to": [
+            -1235,
+            -23,
+            -13962
+          ]
+        }
+      ],
+      "seen": [
+        {
+          "state": 61,
+          "fluid": 0
+        },
+        {
+          "state": 61,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 32
+        }
+      ],
+      "readings": [
+        {
+          "atS": 9,
+          "kind": "count",
+          "from": [
+            -1262,
+            -47,
+            -13970
+          ],
+          "to": [
+            -1253,
+            -39,
+            -13956
+          ],
+          "of": "lava",
+          "min": 1,
+          "max": 1350
+        },
+        {
+          "atS": 35,
+          "kind": "count",
+          "from": [
+            -1262,
+            -47,
+            -13970
+          ],
+          "to": [
+            -1253,
+            -39,
+            -13956
+          ],
+          "of": "lava",
+          "min": 0,
+          "max": 0
+        },
+        {
+          "atS": 41,
+          "kind": "count",
+          "from": [
+            -1237,
+            -24,
+            -13964
+          ],
+          "to": [
+            -1235,
+            -23,
+            -13962
+          ],
+          "of": "lava",
+          "min": 18,
+          "max": 18
+        },
+        {
+          "atS": 41,
+          "kind": "asBefore",
+          "from": [
+            -1237,
+            -24,
+            -13964
+          ],
+          "to": [
+            -1235,
+            -23,
+            -13962
+          ]
+        }
+      ],
+      "sequence": [
+        0,
+        9,
+        35,
+        41
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-endless-0s.png",
+        "review-lava-endless-9s.png",
+        "review-lava-endless-35s.png",
+        "review-lava-endless-41s.png"
+      ],
+      "note": "the bank (-1252, -39, -13964) is one rock between an endless pool and a cave: without it lava runs out and falls 6 blocks. At 10 s the rock is put back, what ran out draws back, and none of it is left by 30 s. By hand: break it, wait 10 s, put a stone in the same place. The box cut at 40 s lies in the pool and is out of this view: fly to ?at=-1238,-13964&y=-20.38&yaw=36.6&pitch=-51.1, put a stone against (-1237, -24, -13967), turn to yaw 131, pitch -11.9 and put one against (-1234, -22, -13961), mark the two stones and cut the 3 × 3 × 6 box between them; the lava is full again at once"
+    },
+    "lavaSmall": {
+      "x": -1365,
+      "y": -5.38,
+      "z": 1581,
+      "yaw": 141.2,
+      "pitch": -68.4,
+      "profile": "default",
+      "from": "Task 7's small pool (link 8)",
+      "action": [
+        {
+          "at": [
+            -1363,
+            -14,
+            1583
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "seen": [
+        {
+          "state": 62,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 60,
+          "kind": "count",
+          "from": [
+            -1364,
+            -14,
+            1580
+          ],
+          "to": [
+            -1352,
+            -11,
+            1598
+          ],
+          "of": "lavaEighths",
+          "min": 1,
+          "max": 3103
+        },
+        {
+          "atS": 60,
+          "kind": "count",
+          "from": [
+            -1364,
+            -14,
+            1580
+          ],
+          "to": [
+            -1352,
+            -11,
+            1598
+          ],
+          "of": "smallLava",
+          "min": 1,
+          "max": 988
+        }
+      ],
+      "sequence": [
+        0,
+        60
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-small-0s.png",
+        "review-lava-small-60s.png"
+      ],
+      "note": "a pool of 357 lava voxels with one bank rock broken: it runs out and does not come back. It wakes a voxel per step, so at 60 s 83 % of the lava of its box is still there; 58 % at 3 min, 43 % at 5 and 29 % at 10. By hand: break (-1363, -14, 1583) and stay; the rock is in the middle of the view, 9 blocks away"
+    },
+    "lavaBucket": {
+      "x": -1334,
+      "y": -20.38,
+      "z": 1558,
+      "yaw": 355.6,
+      "pitch": -14,
+      "profile": "default",
+      "from": "Task 7's pool seen from above (link 9)",
+      "action": [
+        {
+          "at": [
+            -1335,
+            -22,
+            1551
+          ],
+          "state": 0,
+          "fluid": 144,
+          "afterS": 0
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 0
+        }
+      ],
+      "readings": [
+        {
+          "atS": 5,
+          "kind": "voxel",
+          "at": [
+            -1335,
+            -23,
+            1551
+          ],
+          "is": {
+            "state": 65
+          }
+        },
+        {
+          "atS": 5,
+          "kind": "voxel",
+          "at": [
+            -1335,
+            -22,
+            1551
+          ],
+          "is": "water"
+        }
+      ],
+      "sequence": [
+        0,
+        5
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-bucket-0s.png",
+        "review-lava-bucket-5s.png"
+      ],
+      "note": "a full bucket poured on the pool at (-1335, -22, 1551): the lava under it is obsidian from the first half second, its sides next to the water that runs off are cobblestone, and the water still lies on top at 10 s and is gone by 60 s. By hand: fly (the place is 7 blocks away, past walking reach) and pour on the lava at the middle of the view"
+    },
+    "contacts": {
+      "x": 150,
+      "y": -43.5,
+      "z": 12,
+      "yaw": 147.2,
+      "pitch": -36.5,
+      "profile": "default",
+      "from": "naturalContact's voxel (151, -51, 10)",
+      "action": [
+        {
+          "at": [
+            156,
+            -50,
+            26
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            156,
+            -50,
+            26
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 1
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 22
+        },
+        {
+          "state": 0,
+          "fluid": 22
+        }
+      ],
+      "readings": [
+        {
+          "atS": 30,
+          "kind": "count",
+          "from": [
+            149,
+            -51,
+            10
+          ],
+          "to": [
+            157,
+            -51,
+            26
+          ],
+          "of": {
+            "state": 65
+          },
+          "min": 1,
+          "max": 153
+        },
+        {
+          "atS": 30,
+          "kind": "count",
+          "from": [
+            149,
+            -51,
+            10
+          ],
+          "to": [
+            157,
+            -51,
+            26
+          ],
+          "of": "contacts",
+          "min": 0,
+          "max": 0
+        }
+      ],
+      "sequence": [
+        0,
+        30
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-contacts-0s.png",
+        "review-contacts-30s.png"
+      ],
+      "note": "a stream over a lava lake that stands as generated: 65 lava voxels under the water, still until something touches them. The stone goes in the water at (156, -50, 26), on top of one of them, and is broken at 1 s; by 10 s all 65 are obsidian. By hand: fly to ?at=154,26&y=-48.5&yaw=99.5&pitch=-18.2 (3 blocks), put a stone against the rock (157, -50, 26) and break it. A stone beside the water in dry air, (151, -50, 9), wakes nothing. The contact (148, -51, 13) stays: it meets the group only at a corner, so it is a group of its own"
+    },
+    "lavaFall": {
+      "x": -536,
+      "y": 10.5,
+      "z": -392,
+      "yaw": 34.7,
+      "pitch": -19.5,
+      "profile": "default",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -536,
+            11,
+            -399
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -532,
+            2,
+            -403
+          ],
+          "state": 0,
+          "fluid": 16,
+          "afterS": 0,
+          "tool": "paste",
+          "to": [
+            -531,
+            3,
+            -398
+          ]
+        },
+        {
+          "at": [
+            -536,
+            11,
+            -399
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 2
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 34
+        },
+        {
+          "state": 64,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 34
+        }
+      ],
+      "readings": [
+        {
+          "atS": 30,
+          "kind": "voxel",
+          "at": [
+            -532,
+            3,
+            -399
+          ],
+          "is": {
+            "state": 1
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "voxel",
+          "at": [
+            -532,
+            4,
+            -399
+          ],
+          "is": "lava"
+        },
+        {
+          "atS": 30,
+          "kind": "voxel",
+          "at": [
+            -532,
+            2,
+            -399
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 30,
+          "kind": "count",
+          "from": [
+            -532,
+            3,
+            -397
+          ],
+          "to": [
+            -531,
+            3,
+            -397
+          ],
+          "of": {
+            "state": 29
+          },
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "sequence": [
+        0,
+        30
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-lava-fall-0s.png",
+        "review-lava-fall-30s.png"
+      ],
+      "note": "no lava spring of seed 42 found falls on water (scans.lavaFall), so the water is brought: while the outlet (-536, 11, -399) is closed, 2 × 2 × 6 of water is pasted into the floor and one block over it. Opened, the lava falls 8 blocks: stone (1) where it lands on the water, the lava lying on that stone, water still under it, and cobblestone beside it at z -397. By hand it is enough to leave the outlet alone, copy a 2 × 2 × 6 box from any sea and paste it on that floor, at (-532, 3, -403) … (-531, 4, -398), under the running fall: stone with lava on it, cobblestone and water side by side within half a minute"
     }
   }
 }
