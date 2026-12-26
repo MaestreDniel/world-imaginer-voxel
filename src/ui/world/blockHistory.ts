@@ -1,10 +1,11 @@
 /**
  * The block history (SP5a spec §4.5, D13): the last `BLOCK_HISTORY_STEPS` actions of the session, each one step, and a
- * redo side that a new step clears. The page records a step after each accepted action post (`createActionPost`: a
- * click, a bucket, a hold-repeat, the smoke's hook), with each voxel's DiffStore entry before and after it from the
- * reply's `prev` and `next` (`NO_ENTRY` for none; rulings R27: the entry after, not the posted value, since a set equal
- * to the generated value leaves none), and after them each voxel the bucket's take gathered, from the reply's
- * `gatheredPrev` and `gatheredNext` (SP7d spec §9.3, D23), so its undo restores every voxel exactly.
+ * redo side that a new step clears. The page records a step after each accepted action post that changed something
+ * (`createActionPost`: a click, a bucket, a hold-repeat, the smoke's hook, a tool's action), with the DiffStore entry
+ * before and after it of each voxel whose entry changed, from the reply's `prev` and `next` (`NO_ENTRY` for none;
+ * rulings R27: the entry after, not the posted value, since a set equal to the generated value leaves none), and after
+ * them each voxel the bucket's take gathered, from the reply's `gatheredPrev` and `gatheredNext` (SP7d spec §9.3, D23),
+ * so its undo restores every voxel exactly.
  *
  * - **Undo** posts the step's before-entries (`set` with the value, `revert` for `NO_ENTRY`), redo its after-entries,
  *   through the edit path's gate (§2.1); each `expect` is the other side's entry, or, when that side has no entry, the
@@ -47,8 +48,7 @@
  *   and through `restore`; a click's step has no such key. Its undo and redo post every edit with `tool`, so the sim
  *   accepts fluid that came, went or changed level, a torch washed away and fluid turned to rock (`toolAccepts`), and
  *   writes the entries as they are. Where a side has no entry the edit says so (`generatedExpect`) and the sim compares
- *   the voxel with its generated value: nothing is read here. Its refusal always says "the blocks changed". It holds the
- *   edits that changed something, and an action that changed nothing is no step (`createActionPost`, SP7e spec §6.4).
+ *   the voxel with its generated value: nothing is read here. Its refusal always says "the blocks changed".
  */
 import type { ToolKind } from '../../persist/saves';
 import { NO_ENTRY } from '../../sim/diffStore';

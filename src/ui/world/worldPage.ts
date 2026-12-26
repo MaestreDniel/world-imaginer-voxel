@@ -137,11 +137,12 @@
  * the moving water (SP7c spec §8.3, D40): each apply hook posts `simPause` before `coordinator.apply`, at which the sim
  * drops every tick and marks their columns to be rewritten (SP7e spec §12.4), and each frame step's counts post
  * `simResume` with the applied seed text and params once the refill is done (`createSimApplyGate`). The streaming route's
- * actions (the clicks, the smoke's hook) post through `createActionPost`, which records each accepted one in the block
- * history (`blockHistory.ts`, §4.5), and Ctrl+Z / Ctrl+Y undo and redo blocks while the world owns the controls, the
- * map's settings while the map does. A mouse button goes through the hold repeat (`holdRepeat.ts`, §4.1, D6): a press
- * queues once, and with the setting on a held LMB or RMB is queued again by the frame's aim, until its release, the
- * lock's release, a paused frame (the palette, the map, the help, the Settings screen) or F.
+ * actions (the clicks, the smoke's hook) post through `createActionPost`, which records each accepted one that changed
+ * something in the block history (`blockHistory.ts`, §4.5), and Ctrl+Z / Ctrl+Y undo and redo blocks while the world
+ * owns the controls, the map's settings while the map does. A mouse button goes through the hold repeat
+ * (`holdRepeat.ts`, §4.1, D6): a press queues once, and with the setting on a held LMB or RMB is queued again by the
+ * frame's aim, until its release, the lock's release, a paused frame (the palette, the map, the help, the Settings
+ * screen) or F.
  *
  * The selection tool (SP5c spec §1-§2): Q turns it on and off (`selectTool.ts`); with it on, the aim casts 32 blocks,
  * LMB and RMB are the tool's (`toolClicks` in the click queue; a press skips the hold repeat, `routeButton`), and the
@@ -1340,7 +1341,8 @@ export interface WiTest {
   lastLanding(): { readonly surface: number; readonly water: number | null; readonly y: number } | null;
   /**
    * Sets block (x, y, z) to `state` with fluid byte `fluid` through the page's edit path (SP5a spec §6.4), its `expect`
-   * the voxel's value now: 'ok', or the refusal (`EditOutcome`'s `why`); an accepted edit is a block-history step.
+   * the voxel's value now: 'ok', or the refusal (`EditOutcome`'s `why`); an accepted edit that changed the voxel's entry
+   * is a block-history step.
    */
   edit(x: number, y: number, z: number, state: number, fluid: number): Promise<string>;
   /**
@@ -1521,8 +1523,8 @@ export function countTileCalls<P extends { tile(...args: never[]): unknown }>(po
 
 /**
  * The hook's `edit` (SP5a spec §6.4): sets block (x, y, z) to `state` with fluid byte `fluid` through the page's action
- * post (`createActionPost`, so an accepted edit is a block-history step like a click), its `expect` the voxel's value
- * now (`read`); 'ok', or the refusal's `why`.
+ * post (`createActionPost`, so an accepted edit that changed something is a block-history step like a click), its
+ * `expect` the voxel's value now (`read`); 'ok', or the refusal's `why`.
  */
 export function createHookEdit(
   post: (edits: readonly Edit[]) => Promise<EditOutcome>,
@@ -6335,9 +6337,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       }
     };
     // A mouse button only queues its action; the frame's aim runs it (SP5a spec §4.1). A refusal does nothing but show
-    // `regenerating` (`createClickPost`); an accepted click is one block-history step (§4.5). A take may fill the
-    // bucket and a pour empty it (SP7e spec §7.7), which ends the repeat of RMB as its release would: an LMB held by
-    // then goes on.
+    // `regenerating` (`createClickPost`); an accepted click that changed something is one block-history step (§4.5). A
+    // take may fill the bucket and a pour empty it (SP7e spec §7.7), which ends the repeat of RMB as its release would:
+    // an LMB held by then goes on.
     const clicks = createClickQueue({
       post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.up(2, nowS()) }),
       hotbar,

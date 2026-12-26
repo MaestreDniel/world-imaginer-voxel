@@ -370,9 +370,10 @@
  * after SP7d's, so its Exit, Cut line and MVP line sit one line lower.
  * SP7e (its spec §22): the first commit (Task 1) rewrites its entry (header, contents, deliverable, Exit and Cut line; the
  * cap reads 256, also in SP7c's "Received from SP7a" line, and the runtime cap 14 leaves its "Received from SP7c" line),
- * so the earlier describes' pins of those lines are rewritten in place; the pins on "schedule none until SP7e" wait for its exit. Obsidian (Task 29) lands
- * §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs", which must equal `DET_FILES`), pinned
- * in 'master spec amendments (SP7e §11)'; the SP7a describe's pins of that list's end moved here.
+ * so the earlier describes' pins of those lines are rewritten in place; the pins on "schedule none until SP7e" wait for
+ * its exit. Obsidian (Task 29) lands §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs",
+ * which must equal `DET_FILES`), pinned in 'master spec amendments (SP7e §11)'; the SP7a describe's pins of that list's
+ * end moved here.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
