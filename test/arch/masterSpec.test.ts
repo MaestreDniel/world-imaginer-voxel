@@ -371,8 +371,8 @@
  * SP7e (its spec §22): the first commit (Task 1) rewrites its entry (header, contents, deliverable, Exit and Cut line; the
  * cap reads 256, also in SP7c's "Received from SP7a" line, and the runtime cap 14 leaves its "Received from SP7c" line),
  * so the earlier describes' pins of those lines are rewritten in place; its documents as built (Task 77) are pinned
- * in the last describe, and what they added to lines that earlier describes pin whole stands in `SP7E_ADDS` and
- * `SP7E_OUTCOME`. Obsidian (Task 29) lands §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs",
+ * in the last describe (its own spec's §24, README, CLAUDE.md and the backlog at Task 80), and what they added to lines
+ * that earlier describes pin whole stands in `SP7E_ADDS` and `SP7E_OUTCOME`. Obsidian (Task 29) lands §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs",
  * which must equal `DET_FILES`), pinned in 'master spec amendments (SP7e §11)'; the SP7a describe's pins of that list's
  * end moved here.
  */
@@ -391,7 +391,8 @@ import * as presetTrees from '../../src/core/params/presetTrees';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { SCHEMA } from '../../src/core/params/schema';
 import { MAX_STEP_EDITS, SUB_BATCH } from '../../src/sim/edits';
-import { EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS, GATHER_RADIUS, LAVA_STEP_PLACES, LAVA_TICK_MIN } from '../../src/sim/simLimits';
+import { EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS, GATHER_RADIUS, LAVA_SHARE_EIGHTHS, LAVA_STEP_PLACES, LAVA_TICK_MIN } from '../../src/sim/simLimits';
+import { CURRENT_PUSH } from '../../src/player/walk';
 import { SCHEMA_VERSION } from '../../src/core/params/migrate';
 import { TICK_AGE_MAX, TICK_AGE_SHIFT, TICK_LAVA_TURN, TICK_TIMER } from '../../src/persist/diffCodec';
 import { WIWORLD_VERSION } from '../../src/persist/wiworld';
@@ -6582,5 +6583,104 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     const backlog = readFileSync(`${ROOT_DIR}docs/backlog.md`, 'utf8');
     expect(backlog).not.toContain('## For SP7e\'s design');
     expect(backlog).toContain('**Small water at rest that still moves when something near it is touched');
+  });
+
+  const SP7E = '2026-12-24-sp7e-lava-and-tools-design.md';
+  const root = (file: string): string => readFileSync(`${ROOT_DIR}${file}`, 'utf8');
+  /** SP7e's own spec from the heading `head` up to the heading `next`. */
+  const own = (head: string, next: string): string => {
+    const s = other(SP7E);
+    const at = s.indexOf(`\n${head}`);
+    const end = s.indexOf(`\n${next}`, at + 1);
+    expect(at, `no ${head} in SP7e's spec`).toBeGreaterThan(-1);
+    expect(end, `no ${next} after ${head}`).toBeGreaterThan(at);
+    return s.slice(at, end);
+  };
+  const STATUS = 'implemented, being measured; not merged';
+
+  test('§4.17: the push of a current, one line of the walk', () => {
+    const push = section('### 4.17 ', '\n## ').split('\n').filter((l) => l.startsWith('  - the push of a current (SP7e'));
+    expect(push).toHaveLength(1);
+    expect(push[0]).toContain(`times ${CURRENT_PUSH} blocks per tick each tick (\`CURRENT_PUSH\`)`);
+    for (const t of ['falling or not at level 0', 'the sea, rivers and lakes never push', 'under 2 eighths', 'ankle-deep']) expect(push[0], t).toContain(t);
+  });
+
+  test('SP7e\'s spec: its status, the kept places and the fewest evaluations, and what Task 80 corrected', () => {
+    const s = other(SP7E);
+    const status = s.split('\n').find((l) => l.startsWith('Status: '))!;
+    expect(status).toContain('**Approved by the user on 2026-12-25**');
+    expect(status).toContain(`SP7e ${STATUS}`);
+    expect(status).not.toContain('Nothing is built yet');
+    expect(own('### 9.2 ', '### 9.3 ')).toContain(`up to ${LAVA_STEP_PLACES} entries of lava's turn (\`LAVA_STEP_PLACES\``);
+    expect(own('### 9.6 ', '### 9.7 ')).toContain(`not under ${LAVA_TICK_MIN} evaluations (\`LAVA_TICK_MIN\`)`);
+    expect(own('### 9.7 ', '## 10. ')).toContain(`the ${LAVA_STEP_PLACES} places are kept (\`LAVA_STEP_PLACES\`)`);
+    expect(own('### 12.1 ', '### 12.2 '), 'R57').toContain('A file whose world has a newer schema number is refused with the same words');
+    expect(own('### 16.1 ', '### 16.2 '), 'R50').toContain('285 at most');
+    const links = own('## 20. ', '## 21. ');
+    expect(links).toContain('within about 92 s, half of them within 60 s of the rest (§7.5)');
+    expect(links).toContain('83 % is left at 1 min, 58 % at 3, 43 % at 5, 29 % at 10');
+    expect(own('## 22. ', '## 23. '), 'line numbers of before SP7e').not.toContain('2126, 3606');
+  });
+
+  test('SP7e\'s spec §24: each decision rule with its figure and its task, the answers to §23, and one list of what is open', () => {
+    const built = own('## 24. As built', '## Threshold log');
+    const rows = built.split('\n').filter((l) => l.startsWith('| §'));
+    const rules: ReadonlyArray<readonly [rule: string, task: string, phrases: readonly string[]]> = [
+      ['§6.2 ', 'Tasks 4, 61, 8', ['0.363', '0.340', '0.14']],
+      ['§14, a dry paste', 'Task 12', ['0 ticks']],
+      ['§14, the sealed paste', 'Task 12', ['176 ticks']],
+      ['§6.4, the sea', 'Task 14', ['219 ticks']],
+      ['§6.4, lava', 'Task 38', ['101.1 ms']],
+      ['§7.2 ', 'Tasks 20, 71', ['93,130']],
+      ['§7.5 ', 'Task 21', [`\`GATHER_RADIUS\` ${GATHER_RADIUS}`]],
+      ['§9.4 ', 'Tasks 7, 37', ['95.0', '68.3', `\`LAVA_SHARE_EIGHTHS\` ${LAVA_SHARE_EIGHTHS}`]],
+      ['§9.6 ', 'Task 46', ['4.41', `\`LAVA_TICK_MIN\` ${LAVA_TICK_MIN}`]],
+      ['§9.7, lava', 'Task 47', ['150', '89', `\`LAVA_STEP_PLACES\` ${LAVA_STEP_PLACES}`]],
+      ['§9.7, the cut', 'Task 25', ['14,739', '27,601']],
+      ['§12.1 ', 'Tasks 27, 28, 54', ['no golden']],
+      ['§16.1 ', 'Tasks 44, 45', ['309', '`caves-presets-params`']],
+    ];
+    for (const [rule, task, phrases] of rules) {
+      const mine = rows.filter((l) => l.startsWith(`| ${rule}`));
+      expect(mine, `one row "${rule}"`).toHaveLength(1);
+      for (const p of [task, ...phrases]) expect(mine[0], `${rule}: ${p}`).toContain(p);
+    }
+    // Task 21's films, still wet 1,200 ticks after the first rest: reach 2 and reach 4, without drying and with it.
+    for (const row of [
+      '| no take | 75 of 75 | 38 of 75 | 75 of 75 | 38 of 75 | 1,835 | 1,835 |',
+      '| a take on the poured voxel | 5 of 63 | 1 of 63 | 2 of 63 | 1 of 63 | 1,205 | 1,205 |',
+      '| a take on another wet voxel | 42 of 122 | 2 of 122 | 12 of 122 | 1 of 122 | 1,235 | 1,205 |',
+    ]) expect(built).toContain(row);
+    // Every point of §23 has its answer, in §23's order.
+    const points = own('## 23. ', '## 24. ').split('\n').filter((l) => l.startsWith('- '));
+    const answers = built.slice(built.indexOf('### 24.5 '), built.indexOf('### 24.6 ')).split('\n').filter((l) => /^\d+\. /.test(l));
+    expect(points).toHaveLength(10);
+    expect(answers).toHaveLength(points.length);
+    // What is open stands in one list at the end, each line with who reads it.
+    const gaps = built.slice(built.indexOf('### 24.7 '));
+    expect(built.slice(0, built.indexOf('### 24.7 ')).toLowerCase(), 'a gap outside the list').not.toContain('to be read');
+    const open = gaps.split('\n').filter((l) => l.startsWith('- '));
+    expect(open.length).toBeGreaterThanOrEqual(7);
+    for (const l of open) expect(l).toMatch(/to be read(: | by |, )/);
+    for (const t of ['Task 55', 'Task 57', 'Task 58', 'Task 59', '4.41 ms against 4', '89 ticks against 60', String(CURRENT_PUSH), 'film', 'undo']) expect(gaps, t).toContain(t);
+  });
+
+  test('README.md, CLAUDE.md and the backlog say what SP7e built and that it is not merged', () => {
+    const readme = root('README.md');
+    const claude = root('CLAUDE.md');
+    for (const [file, s] of [['README.md', readme], ['CLAUDE.md', claude]] as const) {
+      const at = s.indexOf('not yet seen in Firefox); SP7e (lava and the tools meet the water');
+      expect(at, `${file}: SP7f's words stay, then SP7e`).toBeGreaterThan(-1);
+      expect(s.slice(at, s.indexOf('\n', at)), file).toContain(STATUS);
+    }
+    const para = readme.split('\n').find((l) => l.startsWith('SP7e '))!;
+    expect(para, 'README\'s SP7e paragraph').toBeDefined();
+    for (const t of ['slow and thick', 'obsidian', 'dries', 'undo', 'stays dry', 'the empty bucket fills', 'an older version', 'cannot open']) expect(para, t).toContain(t);
+    expect(claude).toContain('`node test/tools/laptopParts.ts <id> | --list | --check <id>`');
+    expect(claude).toContain('--links sp7e');
+    const backlog = root('docs/backlog.md');
+    const relight = backlog.split('\n').find((l) => l.startsWith('- **A lava step\'s light costs'))!;
+    expect(relight, 'the relight entry').toBeDefined();
+    for (const t of ['Task 46', 'one relight for neighbouring sections', '17.5', '6.7', 'not read in Chrome yet']) expect(relight, t).toContain(t);
   });
 });

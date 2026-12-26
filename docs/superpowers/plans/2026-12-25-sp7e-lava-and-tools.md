@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-sp7e-lava-and-tools-design.md` (approved 2026-12-25, options A (a) and B (a), and the empty bucket that fills, its U9), cited as S or "the spec". Binding. Code lines are cited at b7516a46 (code equal to `main` 6f64dcac); earlier tasks move them, so follow the named symbol. **(plan)** marks a choice the spec leaves open.
 
+**Note (2026-12-26, Task 80):** the finished tasks (20, 44, 45, 47) still name quick `persist-render` as the shard of the lava files. Both, `lavaSim.metric.ts` and `dt1Lava.metric.ts`, run in `caves-presets-params` (S §16.1, §24.1).
+
 59 tasks in five blocks; at the ratio of the last three SPs, 77-90 real ones.
 
 | Block | Tasks | Ends with |
@@ -4229,7 +4231,7 @@ gh workflow run ci.yml --ref sp7e/lava-and-tools -f full=true
   - link 8: the small pool takes about 15 minutes to come to rest. While it drains, a cell at its lip can be lava on one step and dry on the next, every 1.5 s: ask whether that blinking annoys them;
   - a poured lava bucket covers seven cells; taken back from the middle one it fills the bucket, from another the bucket stays empty and that lava is gone, as with water (S §7.6). Leave this line out if `GATHER_RADIUS` is 4;
   - the check of the water-order fix (2026-12-24), still open: water seen through water while flying over a coast shows no dark patches that come and go;
-  - two values that only they can judge: the push of a current, 0.014 blocks per tick each tick (range 0.007-0.020; a computer with a keyboard is needed), and how the bucket's thin film feels: after a take it is gone in about 40 s, and after a pour left alone in about 60 to 92 s, a wait the user accepted on 2026-12-26 (S §7.5). If it still annoys them, the answer is the bucket's reach (Step 6), not another drying time;
+  - two values that only they can judge: the push of a current, 0.014 blocks per tick each tick (range 0.007-0.020; a computer with a keyboard is needed), and how the bucket's thin film feels: after a take it is gone in about 40 s, and after a pour left alone within about 92 s, half of them within 60 s of the rest, a wait the user accepted on 2026-12-26 (S §7.5). If it still annoys them, the answer is the bucket's reach (Step 6), not another drying time;
   - `?selftest=1`: 69/69.
 
   Their words go verbatim into the spec's as-built section, without their name.

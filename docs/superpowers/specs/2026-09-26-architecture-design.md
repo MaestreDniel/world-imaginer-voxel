@@ -1330,6 +1330,7 @@ Target: edit → visible ≤ 50 ms p95, measured in the HUD (SP5a: gated from th
 - **Walk:**
   - 0.6×1.8 swept AABB with per-axis substeps ≤ 0.35 blocks, terminal velocity 78, step-up 0.6;
   - swimming: fluids never collide, in-water gravity 0.005 per tick and drag 0.8 (SP5a, its Point 5; the alternative: a 0.005 lift while the eye is under water); lava: gravity 0.02, drag 0.5;
+  - the push of a current (SP7e, its spec §8): water that is falling or not at level 0 carries a body in it, by the mean push of the voxels it touches times 0.014 blocks per tick each tick (`CURRENT_PUSH`); the sea, rivers and lakes never push, small water only over a difference of 2 eighths or more (at the lip of a fall, not from under 2 eighths), and nothing pushes a body in lava, in ankle-deep water, or while the mouse is not captured;
   - an unloaded column freezes vertical motion instead of counting as solid;
   - unstuck scan at F, after a teleport and on any tick the body intersects a colliding block (SP5a): up at most 3 blocks, then at the same height its own cell and the four beside, then up with no limit but the top of the flight (SP7e); near plane 0.05;
   - the SP5a spec §3.2's per-tick values at a fixed 20 Hz; `SLIPPERY` blocks (ice, packed ice) slip 0.98.
