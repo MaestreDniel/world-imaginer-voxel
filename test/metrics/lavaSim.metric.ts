@@ -9,6 +9,11 @@
  * - **The bucket's film** (Task 21; SP7e spec §7.5), only with `READ_FILM=1` and only recorded (`.out/film.recorded.json`):
  *   buckets poured on a big lake's bank, left alone or taken back 3 s later, with drying off and on; how many cases still
  *   hold water a minute after they came to rest, and when the last film goes. It decided `GATHER_RADIUS`.
+ * - **The cut cave stream under load** and **F2 without drying** (Task 25; SP7e spec §9.7), only with `READ_STREAM=1` and
+ *   only recorded (`.out/cutStream.recorded.json`, `.out/F2.noDrying.recorded.json`): how long a cave stream cut by a stone
+ *   takes to pull back, alone and while 3,072 voxels of small water fall to its north (also in a region wide enough to
+ *   hold them all); and F2's quick flood with `drying` null beside the same flood as shipped, to its first rest and until
+ *   its last film has dried.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,10 +26,12 @@ import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { GATHER_RADIUS } from '../../src/sim/simLimits';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { isPassable } from '../../src/world/blocks/fluidRules';
-import { AIR } from '../../src/world/blocks/index';
+import { AIR, STONE } from '../../src/world/blocks/index';
 import { DRY_BASINS, runDry, type DryBasin, type DryRun } from '../harness/dryScenarios';
 import { currentTier, metricTest } from '../harness/metric';
-import { assertDecoratedReads, lakeRimWide, storeSimRunOf, type StoreSimRun } from '../harness/simScenarios';
+import {
+  assertDecoratedReads, F2_QUICK_FLOOD, floodRunOf, isWater, lakeRimWide, runFlood, storeSimRunOf, type FloodFigures, type StoreSimRun,
+} from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
 /** The eighths of `lakeRimWide`'s lake, 60 × 12 × 3 full voxels. */
@@ -214,6 +221,127 @@ function filmCases(run: StoreSimRun): {
   };
 }
 
+/** The region of the review link `wallFront5`, whose cave stream STREAM_CUT cuts. */
+const STREAM_REGION = { seed: '42', profile: 'cave_heavy', cx0: -16, cz0: -9, w: 17, h: 17, workerDir: 'streamRegionWorker', disc: null } as const;
+/** Six rings more: in STREAM_REGION the load runs to the edge, parks there and weighs less; here nothing parks. */
+const STREAM_REGION_WIDE = { ...STREAM_REGION, cx0: -22, cz0: -15, w: 29, h: 29 } as const;
+const STREAM_CUT = [-107, 62, -27] as const;
+/** The load's columns, its layers and how far its floor stands above their highest block: 16 × 12 × 16 voxels. */
+const STREAM_LOAD = { x0: -115, x1: -100, z0: -63, z1: -48, layers: 12, above: 8 } as const;
+const STREAM_LOAD_VOXELS = 3_072;
+/** Ticks between the pour and the stone, the most a run may take after the stone, and between two points of the curve. */
+const STREAM_LEAD_TICKS = 40;
+const STREAM_MAX_TICKS = 60_000;
+const STREAM_CURVE_TICKS = 1_000;
+
+/** A cut stream's run, its ticks counted from the stone; null: not within `STREAM_MAX_TICKS`. */
+interface StreamRun {
+  readonly ticks: number;
+  /** Nothing pending at the stop, the ticks parked there (their classes lack data past the region's edge), and the first tick with nothing pending. */
+  readonly atRest: boolean;
+  readonly parked: number;
+  readonly firstRest: number | null;
+  readonly halfDry: number | null;
+  readonly allDry: number | null;
+  /** Every `STREAM_CURVE_TICKS` and at the stop: the voxels of the stretch still wet, and the engine's pending ones. */
+  readonly curve: ReadonlyArray<{ readonly tick: number; readonly wet: number; readonly pending: number }>;
+  /** The stretch's wet voxels at the stop, of them those that hold small water. */
+  readonly wetAtEnd: number;
+  readonly smallAtEnd: number;
+  readonly updates: number;
+  readonly deferredMax: number;
+  readonly evaporated: number;
+  readonly seconds: number;
+}
+
+const streamValue = ({ view: { store } }: StoreSimRun, [x, y, z]: Pos): number => (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z);
+
+/** Puts the stone on the stream, as a click does. */
+function cutStream(run: StoreSimRun): void {
+  const [x, y, z] = STREAM_CUT;
+  const seen = streamValue(run, STREAM_CUT);
+  if (!isWater(seen)) throw new Error('the cut stream: no water where the stone goes');
+  run.edit([{ x, y, z, op: 'set', value: STONE << 8, expect: seen, looseFluid: true }]);
+}
+
+/** Pours the load, small full voxels that wake as a paste's; its floor's height. */
+function pourLoad(run: StoreSimRun): number {
+  const { x0, x1, z0, z1, layers, above } = STREAM_LOAD;
+  let top = -Infinity;
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) top = Math.max(top, run.view.store.heightAt('worldSurface', x, z)! - 1);
+  const floor = top + above;
+  const edits: Edit[] = [];
+  for (let y = floor; y < floor + layers; y++) {
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: AIR << 8, still: true });
+    }
+  }
+  expect(edits.length, 'the load\'s voxels').toBe(STREAM_LOAD_VOXELS);
+  run.edit(edits);
+  return floor;
+}
+
+/** The voxels generated wet that are dry now, the stone's left out: the stretch that pulled back. */
+function pulledBack(run: StoreSimRun): Pos[] {
+  const { diffs, view: { store } } = run;
+  const out: Pos[] = [];
+  store.enterRead();
+  try {
+    for (const key of diffs.columns()) {
+      const cx = colKeyCx(key);
+      const cz = colKeyCz(key);
+      const d = diffs.columnDiff(cx, cz)!;
+      const g = store.generated(cx, cz)!;
+      for (let i = 0; i < d.value.length; i++) {
+        const at: Pos = [16 * cx + (d.idx[i]! & 15), 16 * d.sy[i]! - 64 + (d.idx[i]! >> 8), 16 * cz + ((d.idx[i]! >> 4) & 15)];
+        if (at.every((c, k) => c === STREAM_CUT[k])) continue;
+        if (isWater(generatedAt(g, ...at)) && !hasFluid(d.value[i]! & 0xFF)) out.push(at);
+      }
+    }
+  } finally {
+    store.exitRead();
+  }
+  return out;
+}
+
+/** Runs on from the stone until nothing is pending and `stretch` is dry or no timer is left that could dry it. */
+function runStream(run: StoreSimRun, stretch: readonly Pos[]): StreamRun {
+  const { sim } = run;
+  const wetNow = (): Pos[] => stretch.filter((at) => isWater(streamValue(run, at)));
+  const curve: Array<{ tick: number; wet: number; pending: number }> = [];
+  let ticks = 0;
+  let firstRest: number | null = null;
+  let halfDry: number | null = null;
+  let allDry: number | null = null;
+  let updates = 0;
+  let deferredMax = 0;
+  const t0 = performance.now();
+  while (ticks < STREAM_MAX_TICKS) {
+    const r = run.tick();
+    ticks++;
+    updates += r.updates;
+    deferredMax = Math.max(deferredMax, r.deferred);
+    const wet = wetNow().length;
+    if (stretch.length > 0) {
+      if (2 * wet <= stretch.length) halfDry ??= ticks;
+      if (wet === 0) allDry ??= ticks;
+    }
+    if (ticks % STREAM_CURVE_TICKS === 0) curve.push({ tick: ticks, wet, pending: sim.pendingCount() });
+    if (sim.pendingCount() > 0) continue;
+    firstRest ??= ticks;
+    if (wet === 0 || sim.nextTimer() === -1) break;
+  }
+  const seconds = (performance.now() - t0) / 1000;
+  sim.closeStep();
+  assertDecoratedReads(run, 'the cut stream');
+  const left = wetNow();
+  curve.push({ tick: ticks, wet: left.length, pending: sim.pendingCount() });
+  return {
+    ticks, atRest: sim.pendingCount() === 0, parked: sim.parkedCount(), firstRest, halfDry, allDry, curve, wetAtEnd: left.length,
+    smallAtEnd: left.filter((at) => (streamValue(run, at) & FLUID_FINITE) !== 0).length, updates, deferredMax, evaporated: sim.evaporated, seconds,
+  };
+}
+
 const tier = currentTier();
 if (tier === 'fast') test.skip('SP7e\'s sim cases run on quick and full', () => {});
 else {
@@ -280,5 +408,46 @@ else {
     }, null, 2)}\n`);
     expect(without.reads.pours.length, 'some banks').toBeGreaterThan(0);
     for (const c of ['takeSame', 'takeOther'] as const) expect(dried.reads[c].length, `${c}: the same takes in both passes`).toBe(without.reads[c].length);
+  }, 1_800_000);
+
+  test.runIf(process.env.READ_STREAM === '1')('the cut cave stream under load, recorded', async () => {
+    const quiet = await storeSimRunOf(STREAM_REGION);
+    cutStream(quiet);
+    const alone = runStream(quiet, []);
+    const stretch = pulledBack(quiet);
+    const loadedOn = async (region: typeof STREAM_REGION | typeof STREAM_REGION_WIDE): Promise<StreamRun & { readonly floor: number }> => {
+      const run = await storeSimRunOf(region);
+      const floor = pourLoad(run);
+      for (let t = 0; t < STREAM_LEAD_TICKS; t++) run.tick();
+      cutStream(run);
+      return { floor, ...runStream(run, stretch) };
+    };
+    const underLoad = await loadedOn(STREAM_REGION);
+    const underLoadWide = await loadedOn(STREAM_REGION_WIDE);
+    mkdirSync(OUT_DIR, { recursive: true });
+    writeFileSync(join(OUT_DIR, 'cutStream.recorded.json'), `${JSON.stringify({
+      cut: STREAM_CUT, load: { ...STREAM_LOAD, voxels: STREAM_LOAD_VOXELS, leadTicks: STREAM_LEAD_TICKS }, limit: STREAM_MAX_TICKS,
+      stretch: stretch.length, alone, underLoad, underLoadWide, places: stretch,
+    }, null, 2)}\n`);
+    expect([alone.atRest, alone.parked], 'alone, at rest').toEqual([true, 0]);
+    expect(underLoadWide.parked, 'under load, the wide region holds it all').toBe(0);
+    expect(stretch.length, 'the stream pulls back').toBeGreaterThan(0);
+  }, 1_800_000);
+
+  test.runIf(process.env.READ_STREAM === '1')('F2\'s quick flood without drying, recorded', async () => {
+    const without = runFlood(await floodRunOf(F2_QUICK_FLOOD, { drying: null }));
+    const dried = runFlood(await floodRunOf(F2_QUICK_FLOOD), { toDry: true });
+    const atRest = (f: FloodFigures): Record<'ticks' | 'evaluations' | 'seconds' | 'bytesPerVoxel', number> => ({
+      ticks: f.ticksToRest, evaluations: f.updatesTotal, seconds: f.seconds, bytesPerVoxel: f.diffBytesPerVoxel,
+    });
+    mkdirSync(OUT_DIR, { recursive: true });
+    writeFileSync(join(OUT_DIR, 'F2.noDrying.recorded.json'), `${JSON.stringify({
+      flood: F2_QUICK_FLOOD, limit: dried.tickLimit, noDrying: atRest(without), drying: atRest(dried),
+      dry: { ticks: dried.ticksToDry, evaluations: dried.updatesTotalDry, seconds: dried.secondsDry, bytesPerVoxel: dried.diffBytesPerVoxelDry },
+      runs: { noDrying: without, drying: dried },
+    }, null, 2)}\n`);
+    expect.soft(without.atRest, 'at rest without drying').toBe(true);
+    expect.soft(dried.atRest, 'at rest with drying').toBe(true);
+    expect(dried.diffBytesPerVoxelDry, `dry within ${dried.tickLimit} ticks`).not.toBeNaN();
   }, 1_800_000);
 }

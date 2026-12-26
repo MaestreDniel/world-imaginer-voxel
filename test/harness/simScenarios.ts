@@ -1223,7 +1223,7 @@ function storeValue(store: RegionView['store'], x: number, y: number, z: number)
 
 /**
  * `flood`'s engine (`storeSimRunOf` over `flood.region`, seed and profile, worker bundle `fluidSimFloodWorker-<tier>`,
- * no disc: every column inside it; the cap `o.maxUpdates`); `breach()` breaks the breach voxel with a click (air
+ * no disc: every column inside it; the cap `o.maxUpdates`, the drying `o.drying`); `breach()` breaks the breach voxel with a click (air
  * where the player saw its value, `looseFluid`) through `edit`, whose hooks schedule its 7 voxels. The scan (Step 0)
  * runs its candidates through it. A `'pastedWater'` flood's paste (SP7d approval II) is written before it returns, all
  * untimed: one `edit` batch of the box's `MAX_STEP_EDITS` voxels, each a `set` to finite water (`(AIR << 8) |
@@ -1232,11 +1232,11 @@ function storeValue(store: RegionView['store'], x: number, y: number, z: number)
  * nothing is pending, at most `f2TickLimit` ticks (the box's 8/8 water sealed in rock has no room, so nothing is
  * written), so F2, `sim.tick` and `persist.flush.flood` all count from the release.
  */
-export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: number } = {}): Promise<FloodRun> {
+export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: number; readonly drying?: Drying | null } = {}): Promise<FloodRun> {
   const tier = process.env.METRICS_TIER ?? 'bench';
   const run = await storeSimRunOf({
     seed: flood.seed, profile: flood.profile as ProfileId, ...flood.region, workerDir: `fluidSimFloodWorker-${tier}`, disc: null,
-    ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
+    ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }), ...(o.drying === undefined ? {} : { drying: o.drying }),
   });
   if (flood.paste !== null) {
     const [x0, y0, z0, x1, y1, z1] = flood.paste.box;
@@ -1398,6 +1398,9 @@ export interface FloodFigures {
    */
   readonly diffBytesPerVoxelDry: number | null;
   readonly ticksToDry: number | null;
+  /** With `o.toDry`, `updatesTotal` and `seconds` to that same moment (Task 25), the first rest's reads left out of the time; null without. */
+  readonly updatesTotalDry: number | null;
+  readonly secondsDry: number | null;
   /** `remeshRing`'s `maxHz`, fed every `SIM_POST_MS` with the commits' dirty columns. */
   readonly remeshHz: number;
   /**
@@ -1510,7 +1513,7 @@ function changedVoxelsIn(
  * timers that wait there in their trailers: SP7e spec §7.4) and the voxels differing from generated over the columns the
  * commits dirtied, `diffBytesPerVoxel` their ratio when at rest (nothing pending or parked; timers are not movement,
  * SP7e spec §7.3), else NaN. With `o.toDry` the run then goes on, inside the same limit, until no timer runs either,
- * and reads `diffBytesPerVoxelDry` and `ticksToDry`; every other figure stays the first rest's.
+ * and reads `diffBytesPerVoxelDry`, `ticksToDry`, `updatesTotalDry` and `secondsDry`; every other figure stays the first rest's.
  */
 export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readonly toDry?: boolean } = {}): FloodFigures {
   const cap = run.maxUpdates;
@@ -1582,18 +1585,22 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readon
     atRest, ticksToRest: ticks, tickLimit: limit, updatesTotal, updatesOverCap, deferredMax, storeFullDefers, pendingTicksPeak, trailerBytesPeak, trailerDropped,
     groupsPeak, timersAtRest: sim.timerCount(), timersPeak,
     diffBytes, changedVoxels, diffEntries: diffs.size, diffBytesPerVoxel: atRest ? diffBytes / changedVoxels : Number.NaN,
-    diffBytesPerVoxelDry: null, ticksToDry: null, remeshHz: ring.maxHz,
+    diffBytesPerVoxelDry: null, ticksToDry: null, updatesTotalDry: null, secondsDry: null, remeshHz: ring.maxHz,
     busyTicks, busyP50Ms: quantile(busy, 0.5), busyP95Ms: quantile(busy, 0.95), busyMaxMs: quantile(busy, 1), seconds,
     touchedColumns: touched.size, touchedOutside, parkedEnd: sim.parkedCount(), drainKeptPeak, drainKeptEnd: drainKept(run.drain),
   };
   if (o.toDry !== true) return figures;
+  const t1 = performance.now();
   while ((sim.pendingCount() > 0 || sim.nextTimer() !== -1) && ticks < limit) {
-    for (const key of run.tick().commit.dirty) touched.add(key);
+    const r = run.tick();
+    for (const key of r.commit.dirty) touched.add(key);
+    updatesTotal += r.updates;
     ticks++;
   }
+  const secondsDry = seconds + (performance.now() - t1) / 1000;
   assertDecoratedReads(run, `runFlood ${run.flood.kind}, to dry`);
   const dry = sim.pendingCount() === 0 && sim.parkedCount() === 0 && sim.timerCount() === 0;
-  return { ...figures, diffBytesPerVoxelDry: dry ? recordBytes(run) / changedVoxelsIn(run, touched) : Number.NaN, ticksToDry: ticks };
+  return { ...figures, diffBytesPerVoxelDry: dry ? recordBytes(run) / changedVoxelsIn(run, touched) : Number.NaN, ticksToDry: ticks, updatesTotalDry: updatesTotal, secondsDry };
 }
 
 // ---------------------------------------------------------------- DT1's simDiffs (Task 41; §12.1, §10)
