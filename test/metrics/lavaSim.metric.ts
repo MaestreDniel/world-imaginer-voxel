@@ -4,8 +4,8 @@
  * - **`F1.dryRest`** (`.out/F1.dryRest.json`, max 0; SP7e spec §7.3, Task 20): the voxels of 1/8 or 2/8 at rest that could
  *   dry and did not, summed over `DRY_BASINS` (`dryScenarios.ts`), each run until no timer is left or its limit passes;
  *   full adds `lakeRimWide`, read for that sum alone. Beside it each basin's end is checked against the spec's table
- *   (§7.2): all its water left, or none. The two parked basins (rulings R36) are held to their volume only, and what they
- *   keep is recorded. Every run is in `.out/F1.dryRuns.json`, `expected` the table's word and `left` the eighths left.
+ *   (§7.2): all its water left, or none. Every run is in `.out/F1.dryRuns.json`, `expected` the table's word and `left`
+ *   the eighths left.
  * - **The bucket's film** (Task 21; SP7e spec §7.5), only with `READ_FILM=1` and only recorded (`.out/film.recorded.json`):
  *   buckets poured on a big lake's bank, left alone or taken back 3 s later, with drying off and on; how many cases still
  *   hold water a minute after they came to rest, and when the last film goes. It decided `GATHER_RADIUS`.
@@ -222,8 +222,7 @@ else {
     for (const { make, startEighths, left: expected } of DRY_BASINS) {
       const s = make();
       const r = runDry(s, startEighths);
-      if (expected === 'parked') expect.soft(r.left + r.evaporated, `${s.name}: its volume`).toBe(startEighths);
-      else expect.soft([r.left, r.evaporated], `${s.name}: left, evaporated`).toEqual(expected === 'all' ? [startEighths, 0] : [0, startEighths]);
+      expect.soft([r.left, r.evaporated], `${s.name}: left, evaporated`).toEqual(expected === 'all' ? [startEighths, 0] : [0, startEighths]);
       runs.push({ name: s.name, expected, startEighths, ...r });
     }
     if (tier === 'full') runs.push({ name: 'lakeRimWide', expected: null, startEighths: LAKE_RIM_WIDE_EIGHTHS, ...runDry(lakeRimWide(), LAKE_RIM_WIDE_EIGHTHS) });

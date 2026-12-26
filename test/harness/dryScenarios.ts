@@ -12,13 +12,8 @@ import { AIR, STONE } from '../../src/world/blocks/index';
 import { applyScenarioEdit, bandOf, createScenarioSim, finiteEighths, SCENARIO_REST_MAX, type SimScenario } from './simScenarios';
 import { createSimWorld } from './simWorld';
 
-/**
- * One basin: its fixture, the eighths its buckets hold, and what the spec says is left: nothing, or all of it. 'parked'
- * (rulings R36): the spec's table says all of it, the engine dries it whole with the buckets on the first n cells, and
- * the user has yet to say which holds. Such a basin runs, ends with nothing thin and loses no volume; what is left is
- * recorded, not asserted.
- */
-export interface DryBasin { readonly make: () => SimScenario; readonly startEighths: number; readonly left: 'none' | 'all' | 'parked' }
+/** One basin: its fixture, the eighths its buckets hold, and what the spec says is left: nothing, or all of it. */
+export interface DryBasin { readonly make: () => SimScenario; readonly startEighths: number; readonly left: 'none' | 'all' }
 
 /** The most ticks one eighth waits after the last write (SP7e spec §7.3): 600, the spread's 15 and one step. */
 const TICKS_PER_EIGHTH = 620;
@@ -56,13 +51,18 @@ function open(name: string, side: number): DryBasin {
   return { make, startEighths: BUCKET_EIGHTHS * side * side, left: 'none' };
 }
 
-/** The spec's nine rows (§7.2), its last one ("a hole of 1 or 2 cells") as two. */
+/**
+ * The spec's table (§7.2), its open ground as three basins, and its holes of 1 and 2 cells. Whether a walled pool holds
+ * depends on where its buckets go: these are for the first n cells (`pour`).
+ */
 export const DRY_BASINS: readonly DryBasin[] = [
   walled('row3', 3, 1, 1, 'none'),
   walled('pool3x3of3', 3, 3, 3, 'none'),
-  walled('pool3x3of4', 3, 3, 4, 'parked'),
+  walled('pool3x3of4', 3, 3, 4, 'none'),
+  walled('pool3x3of5', 3, 3, 5, 'all'),
   walled('pool5x5of8', 5, 5, 8, 'none'),
-  walled('pool5x5of12', 5, 5, 12, 'parked'),
+  walled('pool5x5of12', 5, 5, 12, 'none'),
+  walled('pool5x5of15', 5, 5, 15, 'all'),
   open('open1', 1),
   open('open4', 2),
   open('open16', 4),

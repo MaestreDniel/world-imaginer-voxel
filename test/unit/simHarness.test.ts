@@ -155,15 +155,14 @@ describe("the array world's section arrays (SP7f spec §10)", () => {
 
 test('the drying basins (SP7e spec §7.2): what is left, and nothing thin stays', () => {
   expect(DRY_BASINS.map((b) => [b.make().name, b.startEighths, b.left])).toEqual([
-    ['row3', 8, 'none'], ['pool3x3of3', 24, 'none'], ['pool3x3of4', 32, 'parked'], ['pool5x5of8', 64, 'none'], ['pool5x5of12', 96, 'parked'],
+    ['row3', 8, 'none'], ['pool3x3of3', 24, 'none'], ['pool3x3of4', 32, 'none'], ['pool3x3of5', 40, 'all'],
+    ['pool5x5of8', 64, 'none'], ['pool5x5of12', 96, 'none'], ['pool5x5of15', 120, 'all'],
     ['open1', 8, 'none'], ['open4', 32, 'none'], ['open16', 128, 'none'], ['hole1', 8, 'all'], ['hole2', 8, 'all'],
   ]);
-  for (const b of DRY_BASINS.filter((x) => x.startEighths <= 32)) {
+  for (const b of DRY_BASINS.filter((x) => x.startEighths <= 40)) {
     const s = b.make();
     const r = runDry(s, b.startEighths);
     expect(r.ticks, `${s.name}: in time`).toBeLessThanOrEqual(r.limit);
-    // A parked basin (rulings R36): what is left is the user's to settle, the volume and the thin water are not.
-    if (b.left === 'parked') expect([r.left + r.evaporated, r.thin], s.name).toEqual([b.startEighths, 0]);
-    else expect([r.left, r.evaporated, r.thin], s.name).toEqual(b.left === 'all' ? [b.startEighths, 0, 0] : [0, b.startEighths, 0]);
+    expect([r.left, r.evaporated, r.thin], s.name).toEqual(b.left === 'all' ? [b.startEighths, 0, 0] : [0, b.startEighths, 0]);
   }
 });

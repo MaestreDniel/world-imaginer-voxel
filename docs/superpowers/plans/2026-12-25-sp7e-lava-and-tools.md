@@ -1706,23 +1706,26 @@ export function runDry(s: SimScenario, startEighths: number): DryRun;
 |---|---|---|---|---|
 | `row3` | 3 cells in a row, walled | 1 | 8 | none |
 | `pool3x3of3` | 3 × 3, walled | 3 | 24 | none |
-| `pool3x3of4` | 3 × 3, walled | 4 | 32 | all |
+| `pool3x3of4` | 3 × 3, walled | 4 | 32 | none |
+| `pool3x3of5` | 3 × 3, walled | 5 | 40 | all |
 | `pool5x5of8` | 5 × 5, walled | 8 | 64 | none |
-| `pool5x5of12` | 5 × 5, walled | 12 | 96 | all |
+| `pool5x5of12` | 5 × 5, walled | 12 | 96 | none |
+| `pool5x5of15` | 5 × 5, walled | 15 | 120 | all |
 | `open1`, `open4`, `open16` | flat stone, x and z −16 … 15; the buckets in a square of side 1, 2, 4 at (0, 1, 0) | 1, 4, 16 | 8, 32, 128 | none |
 | `hole1`, `hole2` | 1 cell, 2 cells in a row, walled | 1 | 8 | all |
 
-  The spec's nine rows, its last one ("a full bucket stays in a hole of 1 or 2 cells") as two entries **(plan)**. A walled basin is rock with its cells open at y 1 … 4 (so three layers of air stand over the floor layer y 1), in a box of x and z −16 … 15, y −4 … 19, generated before the edits.
+  The spec's table (§7.2, as Task 71 corrected it), and its holes of 1 and 2 cells as two entries **(plan)**. A walled basin is rock with its cells open at y 1 … 4 (so three layers of air stand over the floor layer y 1), in a box of x and z −16 … 15, y −4 … 19, generated before the edits.
 
 - [ ] **Step 1: the failing test**, in `simHarness.test.ts`:
 
 ```ts
 test('the drying basins (SP7e spec §7.2): what is left, and nothing thin stays', () => {
   expect(DRY_BASINS.map((b) => [b.make().name, b.startEighths, b.left])).toEqual([
-    ['row3', 8, 'none'], ['pool3x3of3', 24, 'none'], ['pool3x3of4', 32, 'all'], ['pool5x5of8', 64, 'none'], ['pool5x5of12', 96, 'all'],
+    ['row3', 8, 'none'], ['pool3x3of3', 24, 'none'], ['pool3x3of4', 32, 'none'], ['pool3x3of5', 40, 'all'],
+    ['pool5x5of8', 64, 'none'], ['pool5x5of12', 96, 'none'], ['pool5x5of15', 120, 'all'],
     ['open1', 8, 'none'], ['open4', 32, 'none'], ['open16', 128, 'none'], ['hole1', 8, 'all'], ['hole2', 8, 'all'],
   ]);
-  for (const b of DRY_BASINS.filter((x) => x.startEighths <= 32)) {
+  for (const b of DRY_BASINS.filter((x) => x.startEighths <= 40)) {
     const s = b.make();
     const r = runDry(s, b.startEighths);
     expect(r.ticks, `${s.name}: in time`).toBeLessThanOrEqual(r.limit);
@@ -1733,7 +1736,7 @@ test('the drying basins (SP7e spec §7.2): what is left, and nothing thin stays'
 
 - [ ] **Step 2: run it.** `npx vitest run --project unit test/unit/simHarness.test.ts`. FAIL: `../harness/dryScenarios` does not exist.
 - [ ] **Step 3: `dryScenarios.ts`.** `runDry` makes the engine with `drying: { restTicks: EVAPORATE_REST_TICKS, stepTicks: EVAPORATE_STEP_TICKS }`, applies the scenario's edit steps (one step here; `lakeRimWide` has one too), ticks to the first rest, then: while a tick is pending or `nextTimer() !== -1`, and `simTick < limit`: with nothing pending `skipTo(nextTimer() - 1)`, then `tick()`.
-- [ ] **Step 4: run it.** PASS. The spec worked its table out by hand, not with the engine. If a basin leaves something else, do not change the table or the rule: report the final cells to the controller. That is a STOP.
+- [ ] **Step 4: run it.** PASS. The spec had worked its table out by hand, not with the engine (Task 71 made it the engine's). If a basin leaves something else, do not change the table or the rule: report the final cells to the controller. That is a STOP.
 - [ ] **Step 5: the metric.** `lavaSim.metric.ts` (module comment: SP7e's F1 and F3 cases; quick and full only, in `persist-render`):
 
 ```ts
@@ -4073,7 +4076,7 @@ The proof, in a real browser, that the build users have today does no harm to a 
 - [ ] **Step 1: the two builds.** Refuse to start when something that the build reads is changed or untracked: `git status --porcelain -- src public index.html package.json package-lock.json vite.config.ts tsconfig.json tsconfig.base.json tsconfig.worker.json` must print nothing. Changes elsewhere do not matter: Task 55 runs this part while its measurements lie uncommitted under `docs/` and `test/`. The new one: `npm run build` here. The older one: `git worktree add --detach <dir> 6f64dcac` with `<dir>` a fresh `mktemp -d` path, a link to this tree's `node_modules`, `npx vite build` there. `package-lock.json` must be equal in both commits; if it is not, run `npm ci` in the worktree instead of the link. The tool removes its worktree at the end, red or green.
 - [ ] **Step 2: the new build makes two worlds.** One Chrome profile (`mktemp -d`) and **one port for both builds**: the database belongs to the origin, so the older build must be served on the same `http://127.0.0.1:<port>`. Create a world from the start screen; open it with the hook; write obsidian (state 65), lava with bit 7 (`0xA0` in air), and water beside them; wait for at least one saved tick; `flushNow()`. Export it and import the file: the second world. Open the second once and close it.
 - [ ] **Step 3: read the database.** In a page of that origin that runs no app code (`/panoramas/coast.webp`, which both builds serve; a path that does not exist would answer with the app itself), read every record of the six stores `worlds`, `state`, `history`, `diffs`, `meta`, `historySteps` of `wi10` with its key, and hash each store over a canonical form in which every typed array and buffer is its bytes. Both `worlds` records hold `schemaVersion` 7.
-- [ ] **Step 4: the older build.** Stop the first preview, start the second on the same port, in the same profile with the cache cleared. Load world: both worlds are listed, each row's text contains `This world could not be opened` and `cannot migrate from version 7 (current 6)`, and its only button is Delete. Then open `/?world=<id>` directly for each: the page goes back to the start screen with the same reason. Nothing is clicked. Close the page.
+- [ ] **Step 4: the older build.** Stop the first preview, start the second on the same port, in the same profile with the cache cleared. Load world: both worlds are listed, each row's text contains `This world could not be opened` and `invalid params (<root> MIGRATION_FAILED)` (the row prints the issue's path and code only), and its only button is Delete. Then open `/?world=<id>` directly for each: the page goes back to the start screen with the same reason. Nothing is clicked. Close the page.
 - [ ] **Step 5: read the database again**, as Step 3. Every hash is equal and `equal` is true.
 - [ ] **Step 6: run** as part L8: `node test/tools/laptopParts.ts L8` (the tool runs it under H: a build and Chrome). **A red run is a STOP**: the guard does not work, and nothing of block C may reach production. First prove that the check can fail: `node test/tools/olderBundle.ts --prove-red` (under H) sets the first world's `worlds` record back to `schemaVersion` 6 after Step 3's reading, and must end red: the older build then opens the world and changes the database. This run writes no record file. The parts tool keeps its copy of the green run's record in `.superpowers/sp7e/runs/`; delete the file under `docs/`, so that no record of another commit stands there.
 - [ ] **Step 7: commit** `test(saves): the older bundle refuses a new world and leaves it as it was (SP7e §12.1)`: the tool, `cdp.ts`, and `laptopParts.ts` with its test if they changed.
