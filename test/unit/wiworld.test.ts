@@ -413,10 +413,23 @@ describe('.wiworld refusals and repairs (SP5b spec §2.4, D15, §2.1)', () => {
     new DataView(longHeader.buffer).setUint32(8, good.length, true);
     await refused(new Uint8Array(gzipSync(longHeader)), 'The file is damaged');
     await refused(new Uint8Array(gzipSync(content(1, '{"format":', []))), 'The file is damaged');
-    await refused(new Uint8Array(gzipSync(content(1, headerText(src, { world: { ...src.world, id: undefined, schemaVersion: 99 } }), []))), 'The file is damaged');
+    await refused(new Uint8Array(gzipSync(content(1, headerText(src, { world: { ...src.world, id: undefined, params: { surface: 7 } } }), []))), 'The file is damaged');
     // A gzip stream cut short.
     const gz = gzipSync(good);
     await refused(new Uint8Array(gz.subarray(0, gz.length - 20)), 'The file is damaged');
+  });
+
+  test('a world with a schema number above this build\'s → `Made by a newer version of world-imaginer-voxel`; the same world damaged at today\'s → `The file is damaged`; each writes nothing (SP7e §12.1)', async () => {
+    const src = sourceDump();
+    const file = (world: Record<string, unknown>): Uint8Array => new Uint8Array(gzipSync(
+      content(WIWORLD_VERSION, headerText(src, { world: { ...src.world, id: undefined, ...world } }), recordsOf(src)),
+    ));
+    await refused(file({ schemaVersion: SCHEMA_VERSION + 1 }), 'Made by a newer version of world-imaginer-voxel');
+    // A newer build's record may not be readable here (a profile this build does not know): the number still says why.
+    await refused(file({ schemaVersion: SCHEMA_VERSION + 1, profile: 'later' }), 'Made by a newer version of world-imaginer-voxel');
+    await refused(file({ profile: 'later' }), 'The file is damaged');
+    await refused(file({ params: { surface: 7 } }), 'The file is damaged');
+    await refused(file({ schemaVersion: String(SCHEMA_VERSION + 1) }), 'The file is damaged');
   });
 
   test('a record that fails to decode is skipped and counted; the rest import', async () => {
