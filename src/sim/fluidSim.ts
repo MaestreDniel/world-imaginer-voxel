@@ -40,8 +40,9 @@
  *   that came beside it only at lava's next step.
  * - **Waking** (SP7f spec §7.4; `localFlow.ts`' `wakeSet`). A drop search reads up to 4 blocks away, so what lets fluid
  *   through at a voxel, or a source that stands there, decides offers made far from it. Where one of the two changes, the
- *   write also schedules the sides of the water whose search reads the voxel: `put` when a proto source starts or stops
- *   standing, `FluidSim.editedBatch` for edits, which wake nothing where no fluid is near (`wake.ts`, SP7e spec §6.2).
+ *   write also schedules the sides of the fluid whose search reads the voxel, water and lava alike, as a source of one is
+ *   a wall to the other's search: `put` when a proto source starts or stops standing, `FluidSim.editedBatch` for edits,
+ *   which wake nothing where no fluid is near (`wake.ts`, SP7e spec §6.2).
  *   Straight into the heap, so a save holds it. `put` need not ask what the voxel lets through: the stepper changes no
  *   block but a torch, into air ("What gives way", below), and both let fluid through.
  * - **What gives way** (SP7e spec §6.5; `withFluid`). Every fluid written goes through `withFluid`: a `displace` state (a
@@ -969,14 +970,17 @@ class Step implements Stepper {
 
   /**
    * Writes `value` at (x, y, z) and schedules it and its 6 neighbours; where a proto source stops standing there, or
-   * stands again, the wake set of its fluid too (the module comment).
+   * stands again, the wake sets of water and of lava too (the module comment).
    */
   put(x: number, y: number, z: number, value: number, schedule: (x: number, y: number, z: number) => void): void {
     const w = this.w;
     const proto = w.protoFluid(x, y, z);
     const wakes = proto > 0 && STANDING(w, w.value(x, y, z), x, y, z) !== STANDING(w, value, x, y, z);
     this.writeTo(x, y, z, value);
-    if (wakes) WAKE_SET(w, x, y, z, schedule, TYPE_OF(proto));
+    if (wakes) {
+      WAKE_SET(w, x, y, z, schedule);
+      WAKE_SET(w, x, y, z, schedule, LAVA);
+    }
     schedule(x, y, z);
     schedule(x - 1, y, z);
     schedule(x + 1, y, z);

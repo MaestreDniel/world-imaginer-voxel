@@ -203,6 +203,33 @@ describe('what an evaluation that changes nothing wakes', () => {
   });
 });
 
+describe('what a source of water that leaves wakes', () => {
+  test('a water source that leaves by the sim\'s own write wakes the lava whose drop search it stood in (S §9.3)', () => {
+    // Lava runs along x to 4; (2, 1, 1) is a side cell, (4, 0, 0) a pit two blocks from (2, 1, 0), `wet` full of small water.
+    const pit = (wet: boolean): SimWorld => {
+      const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 1 ? STONE : AIR));
+      for (let x = 0; x <= 4; x++) w.setBlock(x, 1, 0, AIR);
+      w.setBlock(2, 1, 1, AIR).setBlock(4, 0, 0, AIR).setFluid(0, 1, 0, LAVA_SOURCE);
+      if (wet) w.setFluid(4, 0, 0, WATER_SOURCE);
+      else w.setBlock(4, -1, 0, AIR);
+      w.generate();
+      w.classOf = (_x, y) => (y === 0 ? CLASS_FINITE : CLASS_PERMANENT);
+      return w;
+    };
+    const w = pit(true);
+    const sim = createScenarioSim(seeded(w, []));
+    expect(byteAt(w, 2, 1, 1), 'the water is a wall: no drop, so the lava spreads').toBe(lavaByte(6));
+    // The block under the pit: the edit is out of the lava's reach, and the water falls by the sim's write.
+    applyScenarioEdit(w, sim, { x: 4, y: -1, z: 0, op: 'set', value: DRY, expect: STONE << 8, looseFluid: true });
+    rest(sim);
+    expect(byteAt(w, 4, 0, 0), 'the pit').toBe(NO_FLUID);
+    expect(byteAt(w, 2, 1, 1), 'the lava heads for the pit alone').toBe(NO_FLUID);
+    const ref = pit(false);
+    for (let x = 0; x <= 4; x++) expect(byteAt(w, x, 1, 0), `x ${x}`).toBe(ref.generated(x, 1, 0) & 0xFF);
+    expect(ref.generated(2, 1, 1) & 0xFF).toBe(NO_FLUID);
+  });
+});
+
 describe('what lava waits for', () => {
   test('a missing class leaves the lava asleep, and it goes on when the class is there', () => {
     const s = lavaBreakAndPlug();
