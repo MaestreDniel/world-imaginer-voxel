@@ -1693,6 +1693,7 @@ export interface DryRun {
   readonly restTicks: number;    // ticks until nothing was pending for the first time
   readonly ticks: number;        // simTick at the end
   readonly limit: number;        // restTicks + 620 · startEighths
+  readonly done: boolean;        // nothing pending and no timer left at the end; false when `limit` stopped it
   readonly left: number;         // eighths left in the box
   readonly evaporated: number;
   readonly thin: number;         // voxels of the box that `dries` holds for, at the end
@@ -1728,7 +1729,7 @@ test('the drying basins (SP7e spec §7.2): what is left, and nothing thin stays'
   for (const b of DRY_BASINS.filter((x) => x.startEighths <= 40)) {
     const s = b.make();
     const r = runDry(s, b.startEighths);
-    expect(r.ticks, `${s.name}: in time`).toBeLessThanOrEqual(r.limit);
+    expect(r.done, `${s.name}: in time`).toBe(true);
     expect([r.left, r.evaporated, r.thin], s.name).toEqual(b.left === 'all' ? [b.startEighths, 0, 0] : [0, b.startEighths, 0]);
   }
 });
@@ -1790,8 +1791,9 @@ SP7d found that a bucket poured on the bank of a big lake and taken back can lea
 - [ ] **Step 2: check the choice.** With `drying: null`, every pour alone must leave water. If one does not, the bank is not one: leave it out and take the next. Write the other two old counts beside 4 of 75 and 51 of 122.
 - [ ] **Step 3: run it.** `READ_FILM=1` before H: H `npx vitest run --project metrics-quick test/metrics/lavaSim.metric.ts -t "the bucket's film"`. If it passes 20 minutes, halve the banks into two runs.
 - [ ] **Step 4: what each outcome changes.**
-  - **None wet** with drying on, in all three cases: `GATHER_RADIUS` stays 2. The backlog's entry says so, with the figures, and that the user judges the 40 s in the final check.
+  - **None wet** with drying on, in all three cases: `GATHER_RADIUS` stays 2. The backlog's entry says so, with the figures, and that the user judges the wait in the final check.
   - **Some wet:** `GATHER_RADIUS` = 4; run the read again and write both. Test first: in `simEdits.test.ts` the tests that pin the reach of 2 move to 4 (a voxel 4 away is taken, one 5 away is not; still at most 8 voxels), seen failing before the constant moves. If films stay with 4 too, STOP: nothing else is tried in SP7e.
+  - *What was read:* the second outcome. With 4 some films last past the 60 s (38 of 75 pours left alone, the last dry at 92 s) and all dry in the end. The user accepted that on 2026-12-26 (S §7.5): `GATHER_RADIUS` is 4 and no code follows.
 - [ ] **Step 5: commit** `test/metrics/lavaSim.metric.ts`, `docs/backlog.md` (and the two files of the second outcome): `test(sp7e): the bucket's film after drying, read`. Then select.
 
 **Push:** with Task 22 or alone.
@@ -2899,7 +2901,7 @@ In `fluidStep.test.ts` :992 keep every assertion; only its last two lines need l
   6. Before a write and also when nothing changes, `h.flow.joint(x, y, z, visit, h.lacks)` runs as `Step.step` does it for water: `visit` probes the 6 neighbours; `true` (data missing) → asleep, nothing written.
   7. When nothing changes, the 6 neighbours are probed: each one that points 2 and 4 would change is woken with turn `'lava'`. A probe never wakes the voxel itself, and leaves `h.lacks` as it found it.
 
-- [ ] **Step 5: `Step`.** It builds one more `LocalFlow` with `type` `FLUID_LAVA` over the same start values, `beginTick` begins both, and it holds one `LavaStep`. In `step`: a lava voxel goes straight to the lava step; a dry one runs today's water code first and goes to the lava step only when that changed nothing and missed nothing, so **water wins**. `LAVA_AGAIN` → `schedule(x, y, z, 'lava')`. `LAVA_ASLEEP` → `missing++` and `next = −1`, so the engine parks it on `lacks`. It answers whether a value was written. `wake` with a `next` sets `probed` first, as `probe` does, so a sleeper with that same next value is not woken for nothing. `put`'s wake set is asked with the type of the generated source that stopped or began to stand.
+- [ ] **Step 5: `Step`.** It builds one more `LocalFlow` with `type` `FLUID_LAVA` over the same start values, `beginTick` begins both, and it holds one `LavaStep`. In `step`: a lava voxel goes straight to the lava step; a dry one runs today's water code first and goes to the lava step only when that changed nothing and missed nothing, so **water wins**. `LAVA_AGAIN` → `schedule(x, y, z, 'lava')`. `LAVA_ASLEEP` → `missing++` and `next = −1`, so the engine parks it on `lacks`. It answers whether a value was written. `wake` with a `next` sets `probed` first, as `probe` does, so a sleeper with that same next value is not woken for nothing. Where a write stops a generated source from standing, or lets it stand again, `put`'s wake set is asked for water and for lava both, not only for the source's own fluid: the source is a wall in the other fluid's drop search.
   `isFlow(x, y, z)` is also true for every voxel that holds lava **(plan)**: lava whose neighbour changed earlier in the same step is looked at again at the next water step. Without this, water that arrives beside lava could wait for 30 ticks instead of 5.
 
 - [ ] **Step 6: `Engine`.** `beginTick(this.start, isLavaTick(t))` where a step opens. `scheduleNext` passes `turn` on to `schedule`; `retryWrites` keeps `'any'`. `absorbedLava` is kept as `absorbed` is: its value when the step opened, and what refused commits gave back.
@@ -3126,7 +3128,7 @@ And, each on the engine with drying off (`drying: null`, which the scenarios hav
 - `'a refused commit gives lavaHardened back'`: `bucketPair()` over the staged world of Task 36's refused-commit test; right after the refusal 0, at rest 8.
 - `'hardened over a spring: its rock dug, the spring runs again'`: `(OBSIDIAN << 8)` over a generated spring's own voxel, broken by a click: `LAVA_SOURCE` again.
 
-`fluidStep.test.ts` :992 pins that nothing reacts. Rewrite it as `'water over a lava pool hardens its surface, and the pool\'s other voxels stay lava'`: the same world and run; the voxels of the first pool that had water above them are `OBSIDIAN`, the voxel under the finite water at (−9, 0, −9) too, all others `LAVA_SOURCE`; the finite water still adds up to 5; `s.absorbed` 0.
+`fluidStep.test.ts` :992 pins that nothing reacts. Rewrite it as `'water over a lava pool hardens its surface, and the pool\'s other voxels stay lava'`: the same world and run; the voxels of the first pool that had water above them are `OBSIDIAN`, in the second pool five voxels too, the one under the finite water at (−9, 0, −9) and its four sides, since that water, 5/8, spreads to them (S §10.1); all others `LAVA_SOURCE`; the finite water still adds up to 5; `s.absorbed` 0.
 
 - [ ] **Step 2: The paste and its undo (Review Focus 5)**, in `simHandler.test.ts`, describe `'the sim\'s tick loop …'`. At y 300 over column C a stone tray of 5 × 1 × 3 inside a rim is laid with `still` edits. Then:
   1. Paste (each edit `still: true, tool: true`) 3 voxels of `LAVA_SOURCE` at lx 5 beside 3 of `WATER_SOURCE` at lx 6. Keep the reply's `prev` and `next`. Advance until `pendingCount()` is 0, at most 2,000 ticks. `contactsLeft` over the tray is 0, and rock is there.
@@ -3236,7 +3238,7 @@ And:
 
 ### Task 41: A body inside new rock
 
-Spec: S §10.4, last point. Lava can now turn to rock around a player. Today a body inside a block is lifted to the first free height with no limit: from a cave, to the surface. The new order: up, at most 3 blocks; then the body's own cell and the 4 cells beside, at the same height; then, as the last resort, today's full lift, so that the player is never left inside rock.
+Spec: S §10.4, last point. Lava can now turn to rock around a player. Today a body inside a block is lifted to the first free height with no limit: from a cave, to the surface. The new order: up, at most 3 blocks; then, at the same height, the body's own cell first and then the 4 cells beside; then, as the last resort, today's full lift, so that the player is never left inside rock.
 
 **Files:**
 - Modify: `src/player/walk.ts`: `unstuck` (:157), its comment, the module comment (:29-31), a constant beside `UNSTUCK_MAX_Y` (:79)
@@ -4227,7 +4229,7 @@ gh workflow run ci.yml --ref sp7e/lava-and-tools -f full=true
   - link 8: the small pool takes about 15 minutes to come to rest. While it drains, a cell at its lip can be lava on one step and dry on the next, every 1.5 s: ask whether that blinking annoys them;
   - a poured lava bucket covers seven cells; taken back from the middle one it fills the bucket, from another the bucket stays empty and that lava is gone, as with water (S §7.6). Leave this line out if `GATHER_RADIUS` is 4;
   - the check of the water-order fix (2026-12-24), still open: water seen through water while flying over a coast shows no dark patches that come and go;
-  - two values that only they can judge: the push of a current, 0.014 blocks per tick each tick (range 0.007-0.020; a computer with a keyboard is needed), and how the bucket's thin film feels, which goes after about 40 s. If it still annoys them, the answer is the bucket's reach (Step 6), not another drying time;
+  - two values that only they can judge: the push of a current, 0.014 blocks per tick each tick (range 0.007-0.020; a computer with a keyboard is needed), and how the bucket's thin film feels: after a take it is gone in about 40 s, and after a pour left alone in about 60 to 92 s, a wait the user accepted on 2026-12-26 (S §7.5). If it still annoys them, the answer is the bucket's reach (Step 6), not another drying time;
   - `?selftest=1`: 69/69.
 
   Their words go verbatim into the spec's as-built section, without their name.
