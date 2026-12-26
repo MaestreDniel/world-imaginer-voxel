@@ -210,14 +210,10 @@ function moveOut(w: WalkState, r: VoxelReader): void {
     w.vy = 0;
     return;
   }
+  if (w.y >= UNSTUCK_MAX_Y) return;
   feet[0] = w.x;
   feet[2] = w.z;
-  let lifted = false;
-  while (feet[1]! < UNSTUCK_MAX_Y && feetIntersect(r, feet)) {
-    feet[1] = Math.min(feet[1]! + 1, UNSTUCK_MAX_Y);
-    lifted = true;
-  }
-  if (!lifted) return;
+  while (feet[1]! < UNSTUCK_MAX_Y && feetIntersect(r, feet)) feet[1] = Math.min(feet[1]! + 1, UNSTUCK_MAX_Y);
   w.y = feet[1]!;
   w.vy = 0;
 }

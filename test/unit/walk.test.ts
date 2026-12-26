@@ -686,6 +686,12 @@ describe('the unstuck scan (SP5a spec §3.1, §3.2, D29; Review Focus 3)', () =>
     const f = bodyAt(0.5, 70.25, 0.5, false);
     walkTick(f, r, 0, 0, false, false, false);
     expect(f.y).toBe(400);
+    // From there up a stuck body stays where it is.
+    for (const y of [400, 420.25]) {
+      const top = bodyAt(0.5, y, 0.5, false);
+      walkTick(top, r, 0, 0, false, false, false);
+      expect(top.y, `feet at ${y}`).toBe(y);
+    }
   });
 
   test('the scan allocates nothing over 10,000 ticks that lift the body', () => {
