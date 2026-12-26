@@ -38,8 +38,8 @@ import { createFluidSim, voxelClass, type FluidSim } from '../../src/sim/fluidSi
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { CLOCK_BASE_TICKS } from '../../src/sim/simLimits';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
-import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, FLUID_MODE, GLASS, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, COBBLESTONE, DIRT, FLUID_MODE, GLASS, OAK_PLANKS, OBSIDIAN, STONE, TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
 import { createMemorySimHandler, createSimHandler, flushSyncPart, SIM_DRAIN_MS, type SimHandler, type SimReply, type TickSource } from '../../src/workers/simHandler';
@@ -48,6 +48,7 @@ import type { ColumnDiff } from '../../src/world/store/api';
 import { attachStore, type VoxelStore } from '../../src/world/store/store';
 import { createFakeClock } from '../harness/fakeClock';
 import { inProcessSimWorker } from '../harness/inProcessSim';
+import { contactsLeft, voxels } from '../harness/lavaScenarios';
 import { freshLightMismatches } from '../harness/lightCheck';
 import { genRegion } from '../harness/region';
 
@@ -1992,6 +1993,89 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.handler.stop();
     lay(...cells.map((c, i) => set(...c, was[i]!, valueAt(store, ...c))));
     layer.drain();
+  });
+
+  test('water and lava pasted side by side turn to rock; the undo, the redo, and a cut with its undo are taken through the rock, and all of it comes to rest (SP7e spec §6.3, §10)', () => {
+    // High over C, at y 300: a stone tray of 5 × 1 × 3 (lx 4 … 8, lz 7 … 9) inside a rim, laid by the engine's own edits.
+    type Cell = readonly [x: number, y: number, z: number];
+    const [x0, z0] = [16 * C[0], 16 * C[1]];
+    const box = [x0 + 4, 300, z0 + 7, x0 + 9, 301, z0 + 10] as const;
+    const tray: Cell[] = [...voxels(box)];
+    const stone: Cell[] = [...voxels([x0 + 3, 299, z0 + 6, x0 + 10, 301, z0 + 11])].filter((c) => !tray.some((p) => p.join() === c.join()));
+    const lava = tray.filter(([x]) => x === x0 + 5);
+    const water = tray.filter(([x]) => x === x0 + 6);
+    const six = [...lava, ...water];
+    const read = (cells: readonly Cell[]): number[] => cells.map((c) => valueAt(store, ...c));
+    const contacts = (): number => contactsLeft({ value: (x, y, z) => valueAt(store, x, y, z) }, box);
+    const kinds = (): number[] => read(six).map((v) => fluidType(v & 0xFF));
+    const BOTH = [FLUID_LAVA, FLUID_LAVA, FLUID_LAVA, FLUID_WATER, FLUID_WATER, FLUID_WATER];
+    const t = fresh();
+    t.send(resume);
+    const send = (...es: unknown[]): EditedMsg => {
+      const n = t.got.length;
+      t.send(edits(...es));
+      const r = t.got.slice(n).find((m) => m.type === 'edited') as EditedMsg;
+      expect(r.refused).toBeNull();
+      return r;
+    };
+    /** Runs to rest, where nothing can react and rock is there; rock and water do not wake each other for ever. */
+    const settle = (rock: boolean): void => {
+      const from = t.sim.simTick;
+      while (t.sim.pendingCount() > 0 && t.sim.simTick - from < 2000) t.clock.advance(50);
+      expect(t.sim.simTick - from, 'ticks to rest').toBeLessThan(2000);
+      expect(t.sim.parkedCount()).toBe(0);
+      expect(contacts()).toBe(0);
+      expect(read(tray).some((v) => v >> 8 === OBSIDIAN || v >> 8 === COBBLESTONE)).toBe(rock);
+    };
+    /** A tool's step as the page keeps it, and the edits of its undo or redo (`blockHistory.ts`' `editsOf`). */
+    interface Step { readonly cells: readonly Cell[]; readonly prev: Uint32Array; readonly next: Uint32Array }
+    const back = (cells: readonly Cell[], from: Uint32Array, to: Uint32Array): unknown[] => cells.map(([x, y, z], k) => ({
+      x, y, z, ...(to[k] === NO_ENTRY ? { op: 'revert', value: 0 } : { op: 'set', value: to[k] }),
+      ...(from[k] === NO_ENTRY ? { expect: 0, generatedExpect: true } : { expect: from[k] }), tool: true,
+    }));
+    const undo = (s: Step): EditedMsg => send(...back(s.cells, s.next, s.prev).reverse());
+    const redo = (s: Step): EditedMsg => send(...back(s.cells, s.prev, s.next));
+    const tool = (cells: readonly Cell[], value: (k: number) => number): Step => {
+      const now = read(cells);
+      const r = send(...cells.map((c, k) => ({ ...set(...c, value(k), now[k]!), still: true, tool: true })));
+      return { cells, prev: r.prev, next: r.next };
+    };
+    const cut = (): Step => tool(tray, () => val(AIR));
+
+    send(...stone.map((c) => ({ ...set(...c, val(STONE), val(AIR)), still: true })));
+    const empty = read(six);
+    const paste = tool(six, (k) => val(AIR, k < 3 ? LAVA_SOURCE : WATER_SOURCE));
+    const pasted = read(six);
+    expect([kinds(), contacts()]).toEqual([BOTH, 3]);
+    settle(true);
+    undo(paste);
+    expect(read(six)).toEqual(empty);
+    redo(paste);
+    expect(read(six), 'the fluids are there again').toEqual(pasted);
+    settle(true);
+
+    // The tray cut at rest, its rock and the water left; then the cut undone.
+    const rested = read(tray);
+    const first = cut();
+    expect(read(tray)).toEqual(tray.map(() => val(AIR)));
+    settle(false);
+    undo(first);
+    expect(read(tray)).toEqual(rested);
+    settle(true);
+
+    // Cut with the two fluids side by side, before they react: the undo brings both back, and they turn again.
+    cut();
+    settle(false);
+    tool(six, (k) => val(AIR, k < 3 ? LAVA_SOURCE : WATER_SOURCE));
+    const second = cut();
+    settle(false);
+    undo(second);
+    expect([read(six), contacts()]).toEqual([pasted, 3]);
+    settle(true);
+    const problems: string[] = [];
+    expect(freshLightMismatches(store, [colKey(...C)], (m) => problems.push(m), 'rock'), problems.slice(0, 5).join('\n')).toBe(0);
+    t.handler.stop();
+    restore(...[...tray, ...stone].map(([x, y, z]): [number, number, number] => [x, y, z]));
   });
 
   test('an edit before the first `simResume` is scheduled at once and runs after it', () => {

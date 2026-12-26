@@ -100,7 +100,8 @@ describe('fluidRules: surface and corner heights (SP7a spec §6.1, §6.2)', () =
   test('surfaceHeight: (8 − level)/9, 1 when falling or with the same fluid above', () => {
     expect(surfaceHeight(WATER_SOURCE, false)).toBe(8 / 9);
     for (let k = 1; k <= 7; k++) expect(surfaceHeight(packFluid(FLUID_WATER, k), false)).toBe((8 - k) / 9);
-    expect([0, 2, 4, 6].map((k) => surfaceHeight(packFluid(FLUID_LAVA, k), false))).toEqual([8 / 9, 6 / 9, 4 / 9, 2 / 9]);
+    // Small lava stands at any of the eight levels (SP7e spec §9.4).
+    for (let k = 0; k <= 7; k++) expect(surfaceHeight(packFluid(FLUID_LAVA, k), false)).toBe((8 - k) / 9);
     expect(surfaceHeight(packFluid(FLUID_WATER, 0, true), false)).toBe(1);
     expect(surfaceHeight(packFluid(FLUID_LAVA, 0, true), false)).toBe(1);
     expect(surfaceHeight(WATER_SOURCE, true)).toBe(1);

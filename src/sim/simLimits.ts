@@ -24,6 +24,9 @@ export const EVAPORATE_MAX_EIGHTHS = 2;
 export const EVAPORATE_REST_TICKS = 600;
 export const EVAPORATE_STEP_TICKS = 200;
 
+/** Small lava's share (SP7e spec §9.4): the eighths of one, given while the side holds at least two shares less. */
+export const LAVA_SHARE_EIGHTHS = 1;
+
 /**
  * The clock's base (SP7e spec §9.2): a saved tick's or timer's offset counts from the last multiple of this many ticks,
  * six water steps, so a reload keeps the phase of water's steps and of lava's, every sixth of them.

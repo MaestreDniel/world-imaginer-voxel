@@ -19,7 +19,8 @@ import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { editedValue, gatherPlan, returnRules, type Edit, type GatherRead } from '../../src/sim/edits';
 import { fluidReturns, springOwnVoxel, type GeneratedRead } from '../../src/sim/fluidReturn';
-import { voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
+import { isLavaTick, voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
+import type { Turn } from '../../src/sim/lavaStep';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import type { StartView } from '../../src/sim/simReader';
 import { FLUID_FINITE, FLUID_WATER, fluidType, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -509,12 +510,13 @@ function heapOrder(a: readonly [number, number, number], b: readonly [number, nu
 }
 
 /**
- * Synchronous rounds of `stepper` over `world` (one round = one water step, 5 ticks): the seeds and their 6 neighbours
- * are pending for round 1; each round takes `snapshot()`, calls `beginTick`, steps each pending voxel once in heap
- * order (`heapOrder`), and what `schedule` names is pending for the next round. Stops when nothing is pending (`atRest`)
- * or after `maxRounds`. `rounds` counts the rounds run, `lastChange` the last round whose step changed a voxel (0:
- * none), and `log` every write that changed a value, its tick the round's · 5. Voxels outside the world's height are
- * never pending.
+ * Synchronous rounds of `stepper` over `world` (one round = one water step, round r at tick 5 · r): the seeds and their
+ * 6 neighbours are pending for round 1; each round takes `snapshot()`, calls `beginTick`, steps each voxel due once in
+ * heap order (`heapOrder`), and what `schedule` names is pending for the next round, or with the turn `'lava'` for the
+ * next of lava's (`isLavaTick`: every sixth); a voxel named twice keeps the earlier. Stops when nothing is pending
+ * (`atRest`) or after `maxRounds`. `rounds` counts the rounds run, one with nothing due but something waiting too,
+ * `lastChange` the last round whose step changed a voxel (0: none), and `log` every write that changed a value, its
+ * tick the round's · 5. Voxels outside the world's height are never pending.
  */
 export function runRounds(world: SimWorld, stepper: Stepper, seeds: readonly (readonly [number, number, number])[], maxRounds: number): {
   rounds: number;
@@ -523,11 +525,15 @@ export function runRounds(world: SimWorld, stepper: Stepper, seeds: readonly (re
   log: TickLogEntry[];
 } {
   const log: TickLogEntry[] = [];
-  let pending = new Map<number, [number, number, number]>();
-  const schedule = (x: number, y: number, z: number): void => {
+  const pending = new Map<number, { readonly at: readonly [number, number, number]; readonly round: number }>();
+  let rounds = 0;
+  const schedule = (x: number, y: number, z: number, turn: Turn = 'any'): void => {
     if (y < MIN_Y || y >= MIN_Y + HEIGHT) return;
     const key = colKey(x >> 4, z >> 4) * 98_304 + (((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15));
-    if (!pending.has(key)) pending.set(key, [x, y, z]);
+    let round = rounds + 1;
+    if (turn === 'lava') while (!isLavaTick(5 * round)) round++;
+    const had = pending.get(key);
+    if (had === undefined || round < had.round) pending.set(key, { at: [x, y, z], round });
   };
   for (const [x, y, z] of seeds) {
     schedule(x, y, z);
@@ -538,7 +544,6 @@ export function runRounds(world: SimWorld, stepper: Stepper, seeds: readonly (re
     schedule(x, y, z - 1);
     schedule(x, y, z + 1);
   }
-  let rounds = 0;
   let lastChange = 0;
   let atRest = false;
   const hook = world.writeHook;
@@ -551,9 +556,14 @@ export function runRounds(world: SimWorld, stepper: Stepper, seeds: readonly (re
       }
       if (rounds >= maxRounds) break;
       rounds++;
-      const due = [...pending.values()].sort(heapOrder);
-      pending = new Map();
-      stepper.beginTick(world.snapshot());
+      const due: Array<readonly [number, number, number]> = [];
+      for (const [key, { at, round }] of pending) {
+        if (round > rounds) continue;
+        due.push(at);
+        pending.delete(key);
+      }
+      due.sort(heapOrder);
+      stepper.beginTick(world.snapshot(), isLavaTick(5 * rounds));
       let changed = false;
       for (const [x, y, z] of due) if (stepper.step(x, y, z, schedule)) changed = true;
       if (changed) lastChange = rounds;

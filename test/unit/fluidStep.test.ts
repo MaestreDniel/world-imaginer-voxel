@@ -10,7 +10,7 @@ import { wakeSet } from '../../src/sim/localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { withFluid } from '../../src/world/blocks/fluidRules';
-import { AIR, FLUID_MODE, LADDER, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { AIR, FLUID_MODE, LADDER, OBSIDIAN, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import {
   bigLakeRim, bucketPlain, engineWorld, fourColumnCave, gatherPlane, lakeRimWide, longSpringStair, pluggedLakeSpill, runScenario, seamStair,
@@ -695,7 +695,7 @@ function seaWallCave(gap: boolean): SimWorld {
   return w;
 }
 
-describe('the stepper: where permanent and finite water meet; lava never written (SP7c §3.5, §3.7)', () => {
+describe('the stepper: where permanent and finite water meet, and water over lava (SP7c §3.5; SP7e §10)', () => {
   test('finite falling into permanent water is absorbed', () => {
     // An untouched sea of sources over the whole plane at y 1 (permanent, the default class); 5/8 placed above it.
     const w = plane();
@@ -999,7 +999,7 @@ describe('the stepper: where permanent and finite water meet; lava never written
     expect(w.finiteEighths() + s.absorbed, 'finiteEighths() + absorbed is constant').toBe(total);
   });
 
-  test('water against lava stops: no lava voxel written, no reaction', () => {
+  test('water over a lava pool hardens its surface, and the pool\'s other voxels stay lava', () => {
     // Lava pools sunk into the plane at y 0 (stone around and below, so they never flow): one under a permanent
     // source's diamond (x 2 … 4, z −1 … 1), one under 5/8 finite water at (−9, 1, −9) (x −10 … −8, z −10 … −8).
     const w = plane();
@@ -1014,21 +1014,28 @@ describe('the stepper: where permanent and finite water meet; lava never written
     const s = stepperOf(w);
     const r = runRounds(w, s, [[0, 1, 0], [-9, 1, -9], ...lava], 200);
     expect(r.atRest).toBe(true);
-    for (const [x, y, z] of lava) expect(w.value(x, y, z), `lava at ${x},${y},${z}`).toBe((AIR << 8) | LAVA_SOURCE);
-    for (const e of r.log) {
-      expect(fluidType(e.before & 0xFF), `${e.x},${e.y},${e.z}`).not.toBe(FLUID_LAVA);
-      expect(fluidType(e.after & 0xFF), `${e.x},${e.y},${e.z}`).not.toBe(FLUID_LAVA);
-      expect(e.after >> 8, 'no block written').toBe(AIR);
+    // The source's diamond covers the first pool; the finite water spreads over the middle of the second.
+    const wetted = new Set(r.log.filter((e) => fluidType(e.after & 0xFF) === FLUID_WATER).map((e) => `${e.x},${e.y},${e.z}`)).add('-9,1,-9');
+    for (const [x, y, z] of lava) {
+      const wet = wetted.has(`${x},${y + 1},${z}`);
+      if (x > 0) expect(wet, `water over ${x},${y},${z}`).toBe(true);
+      expect(w.value(x, y, z), `lava at ${x},${y},${z}`).toBe(wet ? OBSIDIAN << 8 : (AIR << 8) | LAVA_SOURCE);
     }
-    // The diamond runs over the first pool as over stone; the finite water stays on the second, never into it.
+    expect(w.value(-9, 0, -9)).toBe(OBSIDIAN << 8);
+    expect(lava.filter((p) => w.value(...p) === LAVA_SOURCE).length, 'the second pool\'s dry voxels').toBe(4);
+    for (const e of r.log) {
+      expect(fluidType(e.after & 0xFF), `${e.x},${e.y},${e.z}`).not.toBe(FLUID_LAVA);
+      if (e.y === 1) expect(e.after >> 8, 'no block written in the water').toBe(AIR);
+    }
+    // The diamond runs over the first pool as over stone; the finite water stays on the second.
     expect(fluidAt(w, 3, 1, 0)).toBe(water(3));
     expect(s.absorbed).toBe(0);
     expect(w.finiteEighths()).toBe(5);
     for (const e of r.log) if (fluidFinite(e.after & 0xFF)) expect(e.y).toBe(1);
-    // A popped lava voxel changes nothing and schedules nothing.
-    s.beginTick(w.snapshot());
-    expect(s.step(3, 0, 0, () => { throw new Error('scheduled'); })).toBe(false);
-    expect(s.step(-9, 0, -9, () => { throw new Error('scheduled'); })).toBe(false);
+    // A popped lava voxel with no water at it changes nothing and schedules nothing.
+    s.beginTick(w.snapshot(), true);
+    expect(w.value(-10, 0, -10)).toBe((AIR << 8) | LAVA_SOURCE);
+    expect(s.step(-10, 0, -10, () => { throw new Error('scheduled'); })).toBe(false);
   });
 });
 

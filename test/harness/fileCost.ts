@@ -151,8 +151,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     sessionValidation: 0.1, settingsPanel: 0.1, simClient: 0.1, simReader: 0.1, sliceView: 0.1, sp6aTrees: 0.1,
     spikeBench: 0.1, splineEdit: 0.1, stage: 0.1, surfaceConditions: 0.1, surfaceRules: 0.1, surfaceSource: 0.1,
     // SP7e Task 3: laptopParts, read locally; so Task 8's wake, with Task 12's sealed paste, Task 13's fluidReturn and
-    // Task 17's evaporation, with the tests of Tasks 18, 19 and 70.
-    laptopParts: 0.1, wake: 1.3, fluidReturn: 0.1, evaporation: 1.1,
+    // Task 17's evaporation, with the tests of Tasks 18, 19 and 70, and Task 36's lavaStep.
+    laptopParts: 0.1, wake: 1.3, fluidReturn: 0.1, evaporation: 1.1, lavaStep: 0.3,
     toolbar: 0.1, aux: 0, base64url: 0, biomeSize: 0, blockDefs: 0, blockTags: 0, boxTable: 0, buildHud: 0,
     capabilityRules: 0, capacity: 0, clickAction: 0, columnSlices: 0, connectivity: 0, constants: 0, context: 0,
     cull: 0, diffStore: 0, disposers: 0, editLatency: 0, effOpacity: 0, epochs: 0, fallback: 0, firstView: 0,
