@@ -111,7 +111,7 @@ export interface RestPhase {
   phase: string;
   /** Nothing pending or parked at its end. */
   atRest: boolean;
-  /** No water with no lava beside it pending `REST_STATE_TICKS` ticks after its last edit (`waterPending`). */
+  /** No water with no lava beside it pending from `REST_STATE_TICKS` ticks after its last edit on (`waterPending`). */
   waterAtRest: boolean;
   /**
    * The ticks from its last edit until nothing is pending, and until no such water is, looked at once a water step;
@@ -353,7 +353,7 @@ export function offSeamOf(run: Pick<StoreSimRun, 'view' | 'diffs' | 'perm'>, int
   });
 }
 
-/** Whether a pending voxel is water, or dry beside water, with no lava in itself or its 6 neighbours. */
+/** Whether a voxel with a tick, pending or parked, is water, or dry beside water, with no lava in itself or its 6 neighbours. */
 function waterPending(run: StoreSimRun): boolean {
   return reading(run, (w) => {
     for (const key of run.sim.columnsWithTicks()) {
@@ -440,7 +440,7 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
 /**
  * `site`'s phases in order: `'wake'` (`wakePermanent`), one per break, `'edits'`. Each starts where the one before
  * stopped, runs until nothing is pending or `SCENARIO_REST_MAX` ticks have passed (after the last edit, in `'edits'`),
- * and is audited as it then stands; at `REST_STATE_TICKS` its water is read (`waterPending`). `workerDir` is
+ * and is audited as it then stands; from `REST_STATE_TICKS` on none of its water may be pending (`waterPending`). `workerDir` is
  * `genRegion`'s worker bundle directory.
  */
 export async function restState(site: RestSite, workerDir: string): Promise<RestPhase[]> {
@@ -458,19 +458,15 @@ export async function restState(site: RestSite, workerDir: string): Promise<Rest
     start(sum);
     let restTicks = 0;
     let waterRestTicks = 0;
-    let waterAtRest = true;
     for (; run.sim.pendingCount() > 0 && restTicks < SCENARIO_REST_MAX; restTicks++) {
       // One look a water step sees all that is pending; a look at each tick took two fifths of quick's phases.
-      if (restTicks % REVEAL_TICKS_WATER === 0 && waterPending(run)) {
-        waterRestTicks = restTicks + REVEAL_TICKS_WATER;
-        if (restTicks === REST_STATE_TICKS) waterAtRest = false;
-      }
+      if (restTicks % REVEAL_TICKS_WATER === 0 && waterPending(run)) waterRestTicks = restTicks + REVEAL_TICKS_WATER;
       tickOnce(run, sum);
     }
     // The audit reads the store: a step still open at the limit is committed first.
     sum.changed += run.sim.closeStep();
     const atRest = run.sim.pendingCount() === 0 && run.sim.parkedCount() === 0;
-    phases.push({ phase: name, atRest, waterAtRest, restTicks, waterRestTicks: Math.min(waterRestTicks, restTicks), ...sum, offSeam: offSeam(), audit: auditRest(run, interior) });
+    phases.push({ phase: name, atRest, waterAtRest: waterRestTicks <= REST_STATE_TICKS, restTicks, waterRestTicks: Math.min(waterRestTicks, restTicks), ...sum, offSeam: offSeam(), audit: auditRest(run, interior) });
   };
   phase('wake', () => { wakePermanent(run, within(WAKE_MARGIN)); }, () => offSeamOf(run, interior, wholeSettle(run.view)));
   for (const p of site.breaks) phase(`break ${p.join(' ')}`, () => run.edit([click(p, AIR, reading(run, (w) => w.value(...p)))]));
