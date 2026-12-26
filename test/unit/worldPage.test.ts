@@ -6211,7 +6211,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
     const worldRead = { blockAt: (x: number, y: number, z: number) => valueAt(x, y, z) >>> 8, fluidAt: (x: number, y: number, z: number) => valueAt(x, y, z) & 0xff };
     const hotbar = createHotbar(null);
     const clicks = createClickQueue({
-      post: (edit, t) => { void actionPost([edit], t); }, hotbar, fly, walk: createWalkState(), editable: () => st.editState === 0,
+      post: (edit, t) => { void actionPost([edit], t); }, hotbar, fly, walk: createWalkState(), editable: placeEditable({ editState: () => st.editState }),
       tool: toolClicks(tool, actions),
     });
     let t = 0;
