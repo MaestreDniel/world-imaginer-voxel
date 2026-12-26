@@ -787,11 +787,12 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
   });
 
   test('a due entry older than the group key holds is counted, and throws when strict (SP7e spec §13)', () => {
+    const prepared = new Set<number>();
     const run = (strict: boolean) => {
       const w = plane();
       const sim = createFluidSim({
         world: engineWorld(w), classOf: () => CLASS_PERMANENT, lacked: () => NaN, drain: createDrainMaps(), decorated: () => true,
-        classes: { prepare: () => 0, ready: () => true }, strict,
+        classes: { prepare: (cx, cz) => { prepared.add(colKey(cx, cz)); return 0; }, ready: (cx, cz) => prepared.has(colKey(cx, cz)) }, strict,
       });
       sim.schedule(0, 1, 0, 1);
       // No public call can make an entry this late: the clock is moved by hand.
@@ -800,8 +801,10 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     };
     expect(() => run(true).tick()).toThrow(/^prepareClasses: an entry \d+ ticks late$/);
     const sim = run(false);
-    // Counted, and the late entry is still evaluated.
+    // Counted, and the late entry's column is still prepared and the entry evaluated.
+    expect(prepared.size).toBe(0);
     expect(sim.tick().updates).toBe(1);
+    expect(prepared.has(colKey(0, 0)), 'its column was prepared').toBe(true);
     expect(sim.prepareOverflows).toBe(1);
   });
 });

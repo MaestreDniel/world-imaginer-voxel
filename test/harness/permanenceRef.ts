@@ -35,8 +35,10 @@
  *   column they occupy (a body at that square's outermost blocks may go on past it), else endless; open water beside them
  *   changes nothing. Untagged lava is a spring's, endless. A generated flow of lava is endless when the settle of the
  *   endless sources alone gives it the value of its settled byte, else small: no lava flow is an orphan here, since a
- *   region's settle feeds every one and a contact stays lava. A body the region's edge cuts is judged by what is inside,
- *   as water's: one that reaches the interior from there is longer than the 3 × 3, so endless either way.
+ *   region's settle feeds every one and a contact stays lava. The runtime calls a lava flow that nothing generated feeds
+ *   endless, as it does water's, so a mismatch of one it took for an orphan reads endless there and small here. A body
+ *   the region's edge cuts is judged by what is inside, as water's: one that reaches the interior from there is longer
+ *   than the 3 × 3, so endless either way.
  * `permanenceRegionCounts` compares the runtime's classes against it over every interior voxel holding settled water or
  * lava.
  */
@@ -140,18 +142,14 @@ const cornerOf = (lx: number, lz: number): number => latticeIndex((lx + 1) >> 2,
 /**
  * Whether an extent lo … hi on one axis fits rule R-A′'s footprint (SP7d spec D11): within the 16-block column holding
  * lo, or reaching into the next column while starting at least 1 past the first's start and ending at most 30 past it.
+ * For a connected body that is the same as lying strictly inside the 3 columns round every one it occupies, off their
+ * outermost blocks, where it may go on past them: the lava's rule (SP7e spec §9.1).
  */
 const fitsFootprint = (lo: number, hi: number): boolean => {
   const a = Math.floor(lo / 16);
   if (hi < 16 * (a + 1)) return true;
   return lo >= 16 * a + 1 && hi <= 16 * a + 30;
 };
-
-/**
- * Whether blocks lo … hi on one axis lie strictly inside the 3 columns round column `c`: off the outermost blocks, where
- * a body may go on past them (SP7e spec §9.1).
- */
-const insideThree = (lo: number, hi: number, c: number): boolean => lo > 16 * (c - 1) && hi < 16 * (c + 2) - 1;
 
 /** The reference's group of untagged non-spring water at corner `k` of sample `s`, by `waterLevel`'s classes. */
 const cornerGroup = (s: ColumnSample, k: number): number => (s.f.lakeMask[k] === 1 ? GROUP_LAKE : riverWetAt(s, k) ? GROUP_RIVER : GROUP_SEA);
@@ -266,8 +264,6 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
     const pool = [k0];
     clearBit(lavaLeft, k0);
     let minX = W, maxX = -1, minZ = D, maxZ = -1;
-    const columnsX = new Set<number>();
-    const columnsZ = new Set<number>();
     for (let head = 0; head < pool.length; head++) {
       const k = pool[head]!;
       const x = k % W;
@@ -277,8 +273,6 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
       maxX = Math.max(maxX, x);
       minZ = Math.min(minZ, z);
       maxZ = Math.max(maxZ, z);
-      columnsX.add(x >> 4);
-      columnsZ.add(z >> 4);
       for (let d = 0; d < 6; d++) {
         const nx = x + STEP_X[d]!, ny = y + STEP_Y[d]!, nz = z + STEP_Z[d]!;
         if (nx < 0 || nx >= W || nz < 0 || nz >= D || ny < 0 || ny >= HEIGHT) continue;
@@ -288,8 +282,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
         pool.push(nk);
       }
     }
-    const small = pool.length <= PERMANENT_BODY_VOXELS
-      && [...columnsX].every((c) => insideThree(minX, maxX, c)) && [...columnsZ].every((c) => insideThree(minZ, maxZ, c));
+    const small = pool.length <= PERMANENT_BODY_VOXELS && fitsFootprint(minX, maxX) && fitsFootprint(minZ, maxZ);
     if (small) for (const k of pool) setBit(lavaSmall, k);
   }
 

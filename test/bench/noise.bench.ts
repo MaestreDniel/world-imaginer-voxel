@@ -393,7 +393,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     let entryCols = 0;
     for (const _ of flood.diffs.columns()) entryCols++;
     let trailerTicks = 0;
-    for (const key of flushKeys) for (const t of flood.sim.ticksOf(colKeyCx(key), colKeyCz(key))) if (!isTimer(t)) trailerTicks++;
+    for (const key of flushKeys) trailerTicks += flood.sim.ticksOf(colKeyCx(key), colKeyCz(key)).filter((t) => !isTimer(t)).length;
     const flushState: StateRecord = {
       worldId: 'bench', flushSeq: 1, updated: 1, player: null, time: { t: 0.25, speedIndex: 0 }, hotbar: { v: 1, active: 0, slots: [] }, places: [],
     };

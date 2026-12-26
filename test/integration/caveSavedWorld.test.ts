@@ -743,8 +743,12 @@ test('an older world with a lava bucket opens still, is migrated once, and once 
     expect([sim.pendingCount(), sim.parkedCount(), sim.nextDue()], 'no tick from the load').toEqual([0, 0, -1]);
     // The loop sleeps with nothing due, so the engine is ticked by hand.
     const from = sim.simTick;
-    for (let i = 0; i < 100; i++) sim.tick();
-    expect([sim.simTick - from, sim.pendingCount(), sim.failed]).toEqual([100, 0, false]);
+    let written = 0;
+    for (let i = 0; i < 100; i++) {
+      const r = sim.tick();
+      written += r.changed + r.staged;
+    }
+    expect([sim.simTick - from, written, sim.pendingCount(), sim.failed]).toEqual([100, 0, 0, false]);
     expect([valueNow(p), await entries(), p.ticked()], 'nothing written').toEqual([small, [small], 0]);
     return p;
   };

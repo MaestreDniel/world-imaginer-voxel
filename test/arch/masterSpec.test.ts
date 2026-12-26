@@ -369,8 +369,8 @@
  * ends with its outcome (`SP7F_OUTCOME`), so the earlier describes' pins of those lines add it. SP7e's entry gains a line
  * after SP7d's, so its Exit, Cut line and MVP line sit one line lower.
  * SP7e (its spec §22): the first commit (Task 1) rewrites its entry (header, contents, deliverable, Exit and Cut line; the
- * cap reads 256, and the runtime cap 14 leaves its "Received from SP7c" line), so the earlier describes' pins of those
- * lines are rewritten in place; the pins on "schedule none until SP7e" wait for its exit. Obsidian (Task 29) lands
+ * cap reads 256, also in SP7c's "Received from SP7a" line, and the runtime cap 14 leaves its "Received from SP7c" line),
+ * so the earlier describes' pins of those lines are rewritten in place; the pins on "schedule none until SP7e" wait for its exit. Obsidian (Task 29) lands
  * §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs", which must equal `DET_FILES`), pinned
  * in 'master spec amendments (SP7e §11)'; the SP7a describe's pins of that list's end moved here.
  */
@@ -6390,6 +6390,6 @@ describe('master spec amendments (SP7e §11)', () => {
     expect(para, 'no Terrain palette paragraph in §2.2').toBeDefined();
     expect(REGISTRY.stateKey(65)).toBe('obsidian');
     expect(para).toContain('SP7e appends `obsidian`, id 65, a property-less full cube, not carvable (the generator never places it)');
-    expect(para).toContain(`so the registry holds ${REGISTRY.typeCount} types and ${REGISTRY.stateCount} states; the \`sp7e.registry\` golden hashes state 65 (amended by SP7e).`);
+    expect(para).toContain(`so the registry holds 58 types and 66 states; the \`sp7e.registry\` golden hashes state 65 (amended by SP7e).`);
   });
 });

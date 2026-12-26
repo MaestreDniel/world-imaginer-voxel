@@ -825,6 +825,22 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
       expect(codes).toEqual(new Map([[at(0, 41, 9), 0], [at(1, 41, 9), 3], [at(2, 41, 9), 5], [at(3, 41, 9), 7]]));
     });
 
+    test('a flow is endless by its value, not by reach: what a small pool holds fuller than the spring\'s flow would is small', () => {
+      // One corridor in rock at y 41, x 1 … 3, a tagged source at its west end and a spring at its east one: levels 2, 4, 2.
+      const h = inRock();
+      fill(h, CHEESE, NO_FLUID, 1, 3, 41, 41, 0, 0);
+      h.cells.set(key(0, 41, 0), { cave: CHEESE, fluid: LAVA_SOURCE });
+      h.cells.set(key(4, 41, 0), { cave: 0, fluid: LAVA_SOURCE });
+      const { view, ref, at } = lavaOf(h);
+      const { fl } = settledBytes(view, referenceSettle(view, ALL));
+      expect([1, 2, 3].map((x) => fl[at(x, 41, 0)])).toEqual([2, 4, 2].map((l) => packFluid(FLUID_LAVA, l)));
+      const codes = permanentFlowCodes(view, ref, fl, FLUID_LAVA);
+      // The spring's flow reaches x 1 too, at level 6.
+      expect([1, 2, 3].map((x) => codes.get(at(x, 41, 0)))).toEqual([7, 5, 3]);
+      const counts = permanenceRegionCounts(view, ALL, ref, fl, (x) => (x >= 2 ? 1 : 0), new Map(), { searches: 0, searchVisitsMax: 0 }, codes);
+      expect(counts).toMatchObject({ lava: [5, 0], lavaMissing: 0, examples: [] });
+    });
+
     test('permanenceRegionCounts: every lava voxel once, a wrong class a mismatch, no class missing; the water\'s counts and the searches are the water\'s alone', () => {
       const { view, ref, fl, codes } = corridors();
       const stats = { searches: 0, searchVisitsMax: 0 };
