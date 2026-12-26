@@ -78,6 +78,8 @@ export interface DryRun {
   readonly ticks: number;
   /** `restTicks` + 620 a starting eighth (SP7e spec §7.3): drying has ended by then. */
   readonly limit: number;
+  /** Whether nothing was pending and no timer left at the end: false when `limit` stopped it. */
+  readonly done: boolean;
   /** The eighths left in the scenario's box. */
   readonly left: number;
   readonly evaporated: number;
@@ -110,5 +112,6 @@ export function runDry(s: SimScenario, startEighths: number): DryRun {
     if (sim.pendingCount() === 0) sim.skipTo(Math.min(sim.nextTimer() - 1, limit));
     if (sim.simTick < limit) sim.tick();
   }
-  return { restTicks, ticks: sim.simTick, limit, left: finiteEighths(s.world, s.meta.box), evaporated: sim.evaporated, thin: thinVoxels(s) };
+  const done = sim.pendingCount() === 0 && sim.nextTimer() === -1;
+  return { restTicks, ticks: sim.simTick, limit, done, left: finiteEighths(s.world, s.meta.box), evaporated: sim.evaporated, thin: thinVoxels(s) };
 }

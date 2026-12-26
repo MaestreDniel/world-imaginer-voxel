@@ -162,7 +162,7 @@ test('the drying basins (SP7e spec §7.2): what is left, and nothing thin stays'
   for (const b of DRY_BASINS.filter((x) => x.startEighths <= 40)) {
     const s = b.make();
     const r = runDry(s, b.startEighths);
-    expect(r.ticks, `${s.name}: in time`).toBeLessThanOrEqual(r.limit);
+    expect(r.done, `${s.name}: in time`).toBe(true);
     expect([r.left, r.evaporated, r.thin], s.name).toEqual(b.left === 'all' ? [b.startEighths, 0, 0] : [0, b.startEighths, 0]);
   }
 });

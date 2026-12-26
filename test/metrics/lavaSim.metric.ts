@@ -3,9 +3,9 @@
  *
  * - **`F1.dryRest`** (`.out/F1.dryRest.json`, max 0; SP7e spec §7.3, Task 20): the voxels of 1/8 or 2/8 at rest that could
  *   dry and did not, summed over `DRY_BASINS` (`dryScenarios.ts`), each run until no timer is left or its limit passes;
- *   full adds `lakeRimWide`, read for that sum alone. Beside it each basin's end is checked against the spec's table
- *   (§7.2): all its water left, or none. Every run is in `.out/F1.dryRuns.json`, `expected` the table's word and `left`
- *   the eighths left.
+ *   full adds `lakeRimWide`. Beside it every run must end within its limit, and each basin's end is checked against the
+ *   spec's table (§7.2): all its water left, or none. Every run is in `.out/F1.dryRuns.json`, `expected` the table's word
+ *   and `left` the eighths left.
  * - **The bucket's film** (Task 21; SP7e spec §7.5), only with `READ_FILM=1` and only recorded (`.out/film.recorded.json`):
  *   buckets poured on a big lake's bank, left alone or taken back 3 s later, with drying off and on; how many cases still
  *   hold water a minute after they came to rest, and when the last film goes. It decided `GATHER_RADIUS`.
@@ -226,6 +226,7 @@ else {
       runs.push({ name: s.name, expected, startEighths, ...r });
     }
     if (tier === 'full') runs.push({ name: 'lakeRimWide', expected: null, startEighths: LAKE_RIM_WIDE_EIGHTHS, ...runDry(lakeRimWide(), LAKE_RIM_WIDE_EIGHTHS) });
+    for (const r of runs) expect.soft(r.done, `${r.name}: in time`).toBe(true);
     mkdirSync(OUT_DIR, { recursive: true });
     writeFileSync(join(OUT_DIR, 'F1.dryRuns.json'), `${JSON.stringify({ id: 'F1', tier, runs }, null, 2)}\n`);
     return { dryRest: runs.reduce((n, r) => n + r.thin, 0) };
@@ -278,6 +279,6 @@ else {
       places: without.banks, reads: { drying: dried.reads, noDrying: without.reads },
     }, null, 2)}\n`);
     expect(without.reads.pours.length, 'some banks').toBeGreaterThan(0);
-    expect(dried.reads.takeOther.length, 'the same takes in both passes').toBe(without.reads.takeOther.length);
+    for (const c of ['takeSame', 'takeOther'] as const) expect(dried.reads[c].length, `${c}: the same takes in both passes`).toBe(without.reads[c].length);
   }, 1_800_000);
 }

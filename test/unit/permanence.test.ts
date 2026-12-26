@@ -9,7 +9,7 @@
  * reveal table's fast path agrees with it. Lava's flows take the same rule over the generated lava (SP7e spec §9.1).
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { CAVE_KIND } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import { DEFAULTS } from '../../src/core/params/defaults';
@@ -18,6 +18,7 @@ import {
   buildColumnSample, LEVEL_FIELDS, latticeIndex, newColumnSample, SAMPLE_FIELDS, type ColumnSample,
 } from '../../src/gen/column/columnStage';
 import { createGenContext } from '../../src/gen/context';
+import { createFlowWalk, type FlowWalk } from '../../src/sim/flowWalk';
 import {
   bodyPermanent, CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, createSimSampler, footprintFitsAxis,
   type PermanenceInputs, type ProtoColumn,
@@ -493,6 +494,22 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
     expect(Array.from(p.columns())).toEqual(sorted([...around(0).filter((k) => k !== colKey(0, 0)), ...around(10)]));
     p.dropAll();
     expect(Array.from(p.columns())).toEqual([]);
+    // A column with nothing but what it lacks (no proto in its 3 × 3: no view, no entry) is listed too.
+    w.protosIn(-2, 2, -2, 2);
+    p.prepare(20, 0, Infinity);
+    expect(p.stats.columns, 'no entry').toBe(0);
+    expect(Array.from(p.columns())).toEqual([colKey(20, 0)]);
+    p.drop(20, 0);
+    expect(Array.from(p.columns())).toEqual([]);
+    // And one with nothing but a walk's answers, water's or lava's. A column a walk reads takes a held view as well, so
+    // no world shows these alone: the two walks' lists are given, in the order `columns` asks for them.
+    const walk = Object.getPrototypeOf(createFlowWalk({ generated: () => -1, protoFluid: () => -1, sourceClass: () => CLASS_MISSING }, FLUID_WATER)) as FlowWalk;
+    const keys = vi.spyOn(walk, 'columnKeys').mockReturnValueOnce([colKey(30, 0)]).mockReturnValueOnce([colKey(31, 0)]);
+    try {
+      expect(Array.from(p.columns())).toEqual(sorted([colKey(30, 0), colKey(31, 0)]));
+    } finally {
+      keys.mockRestore();
+    }
   });
 
   test('a search half-way: dropping a column over 4 away lets it go on, dropping its own starts it again (SP7e spec §9.7)', () => {
