@@ -717,7 +717,7 @@ const SP7E_ADDS = {
   bit7: '; since SP7e set on small lava too, and read by the walk for the push of a current (amended by SP7e, its spec §8, §9.5)',
   move: ' A source cell whose generated value holds a fluid is left dry instead, but for a spring\'s own voxel, and for standing lava that touches an endless pool, whose source comes back in the same edit; a cut and a paste of air follow the same rule (amended by SP7e, its spec §6.4). The undo or redo of a tool\'s step accepts what the fluids did in its cells since (a fluid that came, went or changed level, a torch washed away, rock made by a reaction) and writes the stored values back; a block changed by hand refuses the whole step (but for stone, cobblestone or obsidian put by hand where the step left air or fluid, which reads as a reaction\'s). A click\'s step keeps the exact comparison (amended by SP7e, its spec §6.3).',
   step2: '(SP7c; paste, cut and move too since SP7e, and only where fluid is near, §4.11)',
-  exit: ' On 2026-12-26: built and measured; the full pass, the merge and the user\'s look in Firefox remain.',
+  exit: ' On 2026-12-26: built, measured and tested; the merge and the user\'s look in Firefox remain.',
   cutLine: ' None was taken: all three shipped.',
   a2: '; SP7e (its spec §9.1, §15): `permanenceLava`, the generated lava voxels, standing and flowing, whose runtime class is not the reference\'s by R-A′ or is missing, gated 0 on quick in the biomes group and on full in every group; `contacts` stays recorded, its bound SP8b\'s',
   f1: '; SP7e (its spec §7.3, §15; `lavaSim.metric.ts`, drying off in every part above): `dryRest`, the resting water of 1/8 or 2/8 that could dry and did not, over twelve small basins, with the wide lake\'s rim on full; and over the fixtures with lava (`LAVA_FIXTURES`) `lavaTickLogDiffs`, the write logs of two runs, `lavaVolumeDrift`, the volume of small water and small lava with all that left it counted, `lavaReturnMismatch`, what a break and its plug, a cut, and a wall opened and closed leave changed (bit 6 aside), `lavaRestState`, endless lava stopped short or with no source, `lavaRestTicks`, the most ticks to rest, and `contactsLeft`, the lava at rest in a touched group that could still react with water',
@@ -6604,7 +6604,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(end, `no ${next} after ${head}`).toBeGreaterThan(at);
     return s.slice(at, end);
   };
-  const STATUS = 'built and measured; the full pass, the merge and the user\'s look in Firefox remain';
+  const STATUS = 'built, measured and tested; the merge and the user\'s look in Firefox remain';
 
   test('§4.17: the push of a current, one line of the walk', () => {
     const push = section('### 4.17 ', '\n## ').split('\n').filter((l) => l.startsWith('  - the push of a current (SP7e'));
@@ -6714,10 +6714,10 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     const gaps = built.slice(built.indexOf('### 24.7 '));
     expect(built.slice(0, built.indexOf('### 24.7 ')).toLowerCase(), 'a gap outside the list').not.toContain('to be read');
     const open = gaps.split('\n').filter((l) => l.startsWith('- '));
-    expect(open, 'the full pass, the lava on a real GPU, the push and the film').toHaveLength(4);
+    expect(open, 'the lava on a real GPU, the push and the film').toHaveLength(3);
     for (const l of open) expect(l).toMatch(/to be read(: | by |, )/);
-    for (const t of ['Task 57', 'Task 59', 'cb0e87ff', '`lavaSmall`', String(CURRENT_PUSH), 'film']) expect(gaps, t).toContain(t);
-    for (const t of ['Task 55', 'Task 58']) expect(gaps, `${t} is read`).not.toContain(t);
+    for (const t of ['Task 59', '`lavaSmall`', String(CURRENT_PUSH), 'film']) expect(gaps, t).toContain(t);
+    for (const t of ['Task 55', 'Task 57', 'Task 58']) expect(gaps, `${t} is read`).not.toContain(t);
   });
 
   test('README.md, CLAUDE.md and the backlog say what SP7e built and measured, and what remains', () => {
