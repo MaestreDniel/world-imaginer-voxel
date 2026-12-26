@@ -91,9 +91,12 @@ export const SHARDS = {
   // the budget of 5:00, so SP7e's Task 6 (its spec §16.1) moved twenty of that range's 109 leaves, the costliest among
   // them, to `terrain-surface-large-slice-0`. The job then read 2:33-3:45 in the four runs named there. SP7e's sim
   // cases (lavaSim.metric.ts, which reads neither variable) came here from `persist-render` with its Task 44: 3:37 and
-  // 3:41 read on a 7763, projected 4:16 with them, the budget 5:00.
+  // 3:41 read on a 7763, projected 4:16 with them, the budget 5:00. DT1's lava case (dt1Lava.metric.ts, neither variable
+  // too) joined it from `rest` (rulings R52): the files' times added up pass the budget there, 5:13, but one of the job's
+  // three workers is idle, and a model of vitest's sequencer gives 3:21 of files. It has to read 5:00 at most on a 7763.
   'caves-presets-params': {
-    files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`, `${DIR}/lavaSim.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },
+    files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`, `${DIR}/lavaSim.metric.ts`, `${DIR}/dt1Lava.metric.ts`],
+    env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },
   },
   // The biomes group (SP6b spec §12.2-§12.3, Task 27): `cave_heavy`'s two regions, the biome region and B5's lake windows
   // (SP7a Task 55b), with L3 and E5's session part (edit.metric.ts, one thread). It read 4:01-4:14 on four full

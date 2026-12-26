@@ -11,6 +11,9 @@
  * first share their generation and their ticks up to the reload (`runDt1SimReloaded`). A nonzero reading is a determinism
  * bug, mended in its module, never a tuning.
  *
+ * It does not see lava's turn (`TICK_LAVA_TURN`, bit 31 of a saved tick) lost at the load: the few ticks of lava's that
+ * wait at the reload are due in lava's next step with it or without it. `lavaClock.test.ts` guards it.
+ *
  * Recorded (`.out/DT1.simLava.recorded.json`): each run's hash, seconds and figures.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
