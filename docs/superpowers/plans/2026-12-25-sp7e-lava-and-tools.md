@@ -369,7 +369,7 @@ Inputs the spec implies and no other test covers, most likely to bite first. Eac
 | LA | `npm run measure:chrome -- --route bench --gpu iris --legs L7-L14` | all five |
 | L7 | `node test/tools/uiSmoke.ts` | memory |
 | L8 | `node test/tools/olderBundle.ts` (Task 54 makes the file) | memory |
-| FP1 | `npm run typecheck`, `npm test` | ac, memory, load, clock |
+| FP1 | `npm run typecheck`, `npm test -- --maxWorkers=6` (as built: with no limit it is killed for memory) | ac, memory, load, clock |
 | FP2 | the goldens' steps of `select.ts` (`G_CLEAN`, `G_STEPS`), then `npx --yes bun@1 test/tools/goldensJsc.ts` | same |
 | FP3, FP4, FP5 | the caves by group: the `MILESTONE_COMMANDS` line with `METRICS_CAVE_GROUPS=default`, `presets`, `biomes` | same |
 | FP6 | every other `metrics-full` line of `MILESTONE_COMMANDS`, in its order | same |
@@ -1163,8 +1163,8 @@ Moved water is not copied: today `moveBatch` sends nothing for a source cell tha
 
   | Figure | Before | Must be | If not |
   |---|---|---|---|
-  | undo over 9 columns, reply | 179-204 ms | ≤ 108 (SP7d 102-108) | the cause below |
-  | undo over 22 columns, reply | 274-292 ms | ≤ 196 (SP7d 186-196) | the cause below |
+  | undo over 9 columns, the edit's time (`editMs`) | 179-204 ms | ≤ 108 (SP7d 102-108) | the cause below |
+  | undo over 22 columns, the edit's time (`editMs`) | 274-292 ms | ≤ 196 (SP7d 186-196) | the cause below |
   | largest paste → visible | 426.6 ms | ≤ 2,000 (a gate) | **STOP** |
   | every other gated part of those legs | in band | in band | run once more alone; red twice: STOP, with both files |
 

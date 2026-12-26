@@ -673,7 +673,7 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
 | JS heap / shared, streaming | 355.5 / 130.8 MB | 358.1 / 129.8 MB | same; the published figure is S7f's second session's | recorded; +10 MB at most (builder's call) |
 | Undo, 9 / 22 columns | 179-204 / 274-292 ms | 102-105 / 177-181 ms | same, the edit's time; the whole reply is in §24.6 | §6.2's rule |
 
-SP7e's column was read on 2026-12-26 at 7c4308df, whose `src/` equals cb0e87ff's; how, and on which run, is in §24.6. Every bound holds and none was changed. The flood's edit → visible has doubled in this cell, but not in the 4-worker one (20.9 before, 22.3 now), and the published code read 10.5 to 21.0 in four runs of one night (S7f §17).
+SP7e's column was read on 2026-12-26 at 7c4308df, whose `src/` equals cb0e87ff's; how, and on which run, is in §24.6. Every bound holds and none was changed. The flood's edit → visible has doubled in this cell, but not in the 4-worker one (20.9 before, 22.3 now), and the code published before the water-motion batch read 10.5 to 21.0 in four runs of one night (S7f §17).
 
 - **Two unknowns come first:** what the largest paste costs with ticks, and what the bench's sealed paste does. **Decision rule (task 5), two cases:**
   - a **dry** paste with no fluid near schedules **0** ticks. If not, the wake test is wrong and is fixed before anything is built on it;
@@ -1021,7 +1021,7 @@ In §23's order:
   | 21:49 | none | **the cell**, with the drive kept awake |
 
   Two reds stop the part by §16.2's rule. The cause was then looked for and, probably, found: the drive waking from its deepest sleep (`docs/backlog.md`, "Performance"). The user was asked whether a run with the drive kept awake may be the cell, if clean, with the bound unchanged, and said on 2026-12-26: "Sí, repite la medida de rendimiento".
-  **How the drive was kept awake,** to do it again: a small program beside the run made one direct read of 4 KB (`O_DIRECT`, past the page cache) every 0.5 s, at a random place of Chrome's own program file, until the run ended. It made 1,629 reads; the middle one took 7.6 ms, the longest 8.8 ms. Asleep, the drive takes about 153 ms.
+  **How the drive was kept awake,** to do it again: a small program beside the run made one direct read of 4 KB (`O_DIRECT`, past the page cache) every 0.5 s, at a random place of Chrome's own program file, until the run ended. It made 1,629 reads; the middle one took 7.6 ms, the longest 8.8 ms. That keeps the drive out of its deepest sleep, where a read takes about 153 ms, but not fully awake, where it takes 0.1.
 - **The other Chrome parts needed no help:** the bench with 4 workers (L4, 18:41), the flight (L5, 19:01: 14,398 frames, none over 33 ms) and entering a world (L6, 19:11: a saved world takes 1.033 times a new one, of 1.10 allowed).
 - **The undo of the largest paste,** three readings for each size, from the cell of 21:49:
 

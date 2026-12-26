@@ -44,7 +44,7 @@ test('parseSelectArgs', () => {
 });
 
 test('commandsFor: full runs the whole H alone', () => {
-  expect(commandsFor(selection([], { full: 'global trigger package.json' }))).toEqual(['npm run typecheck && npm test']);
+  expect(commandsFor(selection([], { full: 'global trigger package.json' }))).toEqual(['npm run typecheck && npm test -- --maxWorkers=6']);
 });
 
 test('commandsFor: typecheck, arch, one shared run with the sentinels, caves alone at 2, id-scoped files with -t', () => {
@@ -150,7 +150,7 @@ test('reportLines prints STALE lines', () => {
 });
 
 test('MILESTONE_COMMANDS: full H, G, every metric file on full (caves per group at 2), the smoke, the bench, the Chrome cell', () => {
-  expect(MILESTONE_COMMANDS.slice(0, 2)).toEqual(['npm run typecheck && npm test', G_COMMAND]);
+  expect(MILESTONE_COMMANDS.slice(0, 2)).toEqual(['npm run typecheck && npm test -- --maxWorkers=6', G_COMMAND]);
   expect(MILESTONE_COMMANDS).toContain('METRICS_TIMEOUT_SCALE=3 npx vitest run --project metrics-full test/metrics/fluidSim.metric.ts --maxWorkers=4');
   for (const g of ['default', 'presets', 'biomes']) {
     expect(MILESTONE_COMMANDS).toContain(`METRICS_TIMEOUT_SCALE=3 METRICS_CAVE_GROUPS=${g} npx vitest run --project metrics-full test/metrics/caves.metric.ts --maxWorkers=2`);
