@@ -379,13 +379,20 @@ interface LoadedColumn {
   readonly ticks: readonly FluidTick[];
 }
 
+/** The saved ticks of one column, as a load hands them to the engine. */
+interface ColumnTicks {
+  readonly cx: number;
+  readonly cz: number;
+  readonly ticks: readonly FluidTick[];
+}
+
 /**
  * Runs a `load` (see the module comment): resolves its `loaded` reply once the read and the rewrite's write settled,
- * the DiffStore holds the world's entries and `loadTicks` received each column's ticks; rejects (an INTERNAL
+ * the DiffStore holds the world's entries and `loadTicks` received the columns' ticks, in one call; rejects (an INTERNAL
  * `error`) on a KV failure, with the DiffStore untouched and no tick loaded.
  */
 async function runLoad(
-  m: LoadMsg, o: SimHandlerOptions, diffs: DiffStore, loadTicks: (cx: number, cz: number, ticks: readonly FluidTick[]) => void,
+  m: LoadMsg, o: SimHandlerOptions, diffs: DiffStore, loadTicks: (cols: readonly ColumnTicks[]) => void,
 ): Promise<{ reply: SimReply; world: OpenWorld }> {
   const kv = await o.openKV(m.db);
   const [all] = await kv.read([{ op: 'getAll', store: 'diffs', range: worldRange(m.worldId) }]);
@@ -445,7 +452,8 @@ async function runLoad(
     entries += c.diff.value.length;
   }
   diffs.markDirty(migrated);
-  for (const c of cols) if (c.ticks.length > 0) loadTicks(colKeyCx(c.key), colKeyCz(c.key), c.ticks);
+  const ticking = cols.filter((c) => c.ticks.length > 0);
+  if (ticking.length > 0) loadTicks(ticking.map((c) => ({ cx: colKeyCx(c.key), cz: colKeyCz(c.key), ticks: c.ticks })));
   decodeMs += now() - t1;
   const entryCols = Float64Array.from(diffs.columns());
   const msg: FromSim = { type: 'loaded', id: m.id, entryCols, entries, unknownStates, skippedColumns: skipped.length, decodeMs };
@@ -521,7 +529,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   /** The ticks the flushes dropped past a column's 65,535 (§8.1), cumulative. */
   let trailerDropped = 0;
   /** A load's ticks with no engine yet (a load before the attach), handed to the engine the attach builds. */
-  const unloaded: Array<{ readonly cx: number; readonly cz: number; readonly ticks: readonly FluidTick[] }> = [];
+  const unloaded: ColumnTicks[] = [];
   /** The engine's `simTick` at the last flush's encoding (§8.1: a pending tick's `dueOffset` moves with it). */
   let flushedAtTick = 0;
   /** The messages waiting for the open step's commit, in arrival order (the module comment's "Steps"). */
@@ -1001,11 +1009,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     }
     loadSeen = true;
     loading = true;
-    const loadTicks = (cx: number, cz: number, ticks: readonly FluidTick[]): void => {
+    const loadTicks = (cols: readonly ColumnTicks[]): void => {
       // Loaded timers count from `simTick`, which stands still in the sleep that a film of an earlier edit leaves.
       wake();
-      if (engine !== null) engine.sim.loadTicks(cx, cz, ticks);
-      else unloaded.push({ cx, cz, ticks });
+      for (const c of cols) {
+        if (engine !== null) engine.sim.loadTicks(c.cx, c.cz, c.ticks);
+        else unloaded.push(c);
+      }
     };
     runLoad(m, o, diffs, loadTicks).then(
       (r) => {
