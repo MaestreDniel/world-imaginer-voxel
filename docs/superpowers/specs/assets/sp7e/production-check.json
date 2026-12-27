@@ -1,0 +1,944 @@
+{
+ "task": "SP7e Task 59: the production check on main b0597432 (59a's schema 6 worlds saved on production before the merge, the fast-forward merge, main's CI, the bundle compare, the old worlds, the 14 links with their readings and the selftest in Chrome by the agent)",
+ "date": "2026-12-27T00:17:47.527Z to 2026-12-27T09:05:26.712Z; the old worlds saved 2026-12-27T00:12:51.533Z",
+ "url": "https://world-imaginer-voxel.vercel.app/",
+ "gitHead": "b0597432757bace9358673a48b37ac230d150ebb",
+ "result": {"stepsPassed":23,"stepsFailed":[],"stepsNotRun":[]},
+ "merge": {
+  "how": "fast-forward of main to sp7e/lava-and-tools, pushed by the controller; no merge commit, no force push",
+  "approval": {"by":"the user","date":"2026-12-27","words":"Sí, fusiona y publica"},
+  "mergedAt": "2026-12-27T01:16:57+01:00 (the reflog)",
+  "previousMain": "6f64dcac15d9627b641dbb1757994f215c25476c"
+ },
+ "servedBundle": "index-DmlUi8pJ.js",
+ "localBundle": "index-DmlUi8pJ.js",
+ "sameBuild": true,
+ "bundleCompare": {
+  "commit": "b0597432757bace9358673a48b37ac230d150ebb",
+  "servedBundle": "index-DmlUi8pJ.js",
+  "localBundle": "index-DmlUi8pJ.js",
+  "indexSha256": "3cc916ffa1b102f097bcdb253b12add13b0972042f85aad7278912df6b474929",
+  "localIndexHtmlEqual": true,
+  "unlisted": [],
+  "assetsCompared": 61,
+  "assetsEqual": 61,
+  "assetsDiffering": [],
+  "readIn": "the step bundle; index.html again at the start of every later run"
+ },
+ "ci": {
+  "mainRun": 52030354288,
+  "mainHead": "b0597432",
+  "mainConclusion": "success",
+  "event": "push",
+  "attempt": 1,
+  "jobs": 23,
+  "mainCreated": "2026-12-27T00:17:08Z",
+  "mainUpdated": "2026-12-27T00:22:37Z",
+  "mainWall": "5:29",
+  "against": "6:00, created → updated",
+  "jobTable": [
+   {"job":"metrics-quick (terrain-surface-default)","conclusion":"success","duration":"4:41"},
+   {"job":"metrics-fast (terrain-surface)","conclusion":"success","duration":"4:31"},
+   {"job":"metrics-quick (caves)","conclusion":"success","duration":"4:30"},
+   {"job":"unit (liveness)","conclusion":"success","duration":"4:28"},
+   {"job":"metrics-quick (waterfalls-light-slice-0)","conclusion":"success","duration":"4:24"},
+   {"job":"unit (heavy-b)","conclusion":"success","duration":"4:24"},
+   {"job":"unit (rest)","conclusion":"success","duration":"4:23"},
+   {"job":"metrics-fast (caves-clipboard-dt1)","conclusion":"success","duration":"4:20"},
+   {"job":"check","conclusion":"success","duration":"4:12"},
+   {"job":"metrics-quick (region-params)","conclusion":"success","duration":"3:47"},
+   {"job":"metrics-quick (terrain-surface-large-slice-1)","conclusion":"success","duration":"3:45"},
+   {"job":"metrics-quick (persist-render)","conclusion":"success","duration":"3:37"},
+   {"job":"metrics-quick (caves-biomes-edit)","conclusion":"success","duration":"3:32"},
+   {"job":"metrics-quick (terrain-surface-large-slice-0)","conclusion":"success","duration":"3:29"},
+   {"job":"unit (heavy-a)","conclusion":"success","duration":"3:27"},
+   {"job":"metrics-fast (rest)","conclusion":"success","duration":"3:11"},
+   {"job":"metrics-quick (caves-presets-params)","conclusion":"success","duration":"3:04"},
+   {"job":"metrics-quick (waterfalls-caves-slice-1)","conclusion":"success","duration":"2:53"},
+   {"job":"metrics-quick (rest)","conclusion":"success","duration":"2:38"},
+   {"job":"unit (heavy-c)","conclusion":"success","duration":"2:13"},
+   {"job":"changes","conclusion":"success","duration":"0:14"},
+   {"job":"metrics-merge","conclusion":"success","duration":"0:14"},
+   {"job":"ci-ok","conclusion":"success","duration":"0:03"}
+  ]
+ },
+ "conditions": {
+  "links": [{"run":"links-20261227-093603","read":["2026-12-27T09:36:03+01:00 load 0.45 0.32 0.13","ok","2026-12-27T09:38:40+01:00 load 0.99 1.13 0.52"]}],
+  "readBy": "test/tools/laptopParts.ts --check L1 (AC, memory, load, the CPU clock against the EC's cap) and the session's LockedHint; the window at (0, 0) and 240 Hz before every link",
+  "rest": "the bundle, the old worlds and the selftest ran headless with software rendering, which needs none of these",
+  "shaderCache": "MESA_SHADER_CACHE_DISABLE=true in the links' Chrome only"
+ },
+ "step0": {
+  "by": "the agent's own headless Chrome with software rendering over CDP (SP7e Task 59a), on production before the merge",
+  "date": "2026-12-27T00:12:51.533Z",
+  "servedBundle": "index-BRTrcWCC.js",
+  "servedBundleSha256": "b8ae5e2b7f317e4e993f82367c2ceb2a4d6f8f14d530149940702a1cd7634d95",
+  "worlds": {
+   "A": {
+    "name": "SP7e old world at rest",
+    "profile": "default",
+    "seed": "42",
+    "generatorVersion": 11,
+    "schemaVersion": 6,
+    "worldHash": "33fd60b47eaf87cd",
+    "entryCount": 62,
+    "tickCount": 0,
+    "savedAt": "2026-12-27T00:10:36.898Z",
+    "expectedOnNewVersion": "The save holds 0 ticks and 0 timers, and loading makes none (spec §7.4, P3): nothing moves, dries or reacts by itself. The films keep their 1/8 and 2/8 (§7.1 dries only what an evaluation reached). Both lava blocks stay where they are; at the open their entries gain bit 7 once (§12.3), byte 32 → 160, in the columns and in the history, and lavaSim 1 is written. The one beside the pond does not harden until something wakes it (§10.2, §10.3). Every player block in place. The world record says schemaVersion 7 after the open (§12.1)."
+   },
+   "B": {
+    "name": "SP7e old world running",
+    "profile": "default",
+    "seed": "42",
+    "generatorVersion": 11,
+    "schemaVersion": 6,
+    "worldHash": "e24fc8109ce53f87",
+    "entryCount": 940,
+    "tickCount": 1053,
+    "savedAt": "2026-12-27T00:11:42.448Z",
+    "expectedOnNewVersion": "The stored ticks are kept and the water runs on to rest; there small water of 1/8 or 2/8 that an evaluation reached dries by its timer (§7.1), so the store ends with 0 ticks and, once the films are gone, 0 timers. The rim stays open, the three wool blocks in place. schemaVersion 7 after the open."
+   },
+   "C": {
+    "name": "SP7e old world pond on a slope",
+    "profile": "default",
+    "seed": "42",
+    "generatorVersion": 11,
+    "schemaVersion": 6,
+    "worldHash": "1a696efdaf041093",
+    "entryCount": 130,
+    "tickCount": 0,
+    "savedAt": "2026-12-27T00:12:48.486Z",
+    "expectedOnNewVersion": "The save holds 0 ticks: the pasted pond goes on hanging over the slope, does not fall, spread or dry by itself (P3, §7.4), until something near it is touched. (A paste made on the new version does wake its water, §6.1; this one was made before.) Every pasted block and both wool blocks in place. schemaVersion 7 after the open."
+   }
+  }
+ },
+ "chrome": {
+  "by": "the agent's own Chrome over CDP, on the deployed build: headful on the Iris Xe for the links, headless with software rendering for the rest",
+  "edits": "made through the page's test hook (__wiTest: edit, tool, take) and Ctrl+Z, an exact set and not a player's clicks; the links carried wiTest=1 and shot=1 for it",
+  "browsers": [
+   {
+    "chrome": "Chrome/158.0.8127.107",
+    "gl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "headless": true,
+    "displayIntervalMs": null
+   },
+   {
+    "chrome": "Chrome/158.0.8127.107",
+    "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+    "headless": false,
+    "displayIntervalMs": 4.199999999999932
+   }
+  ],
+  "allStepsPassAsRun": true,
+  "findings": [],
+  "links": {
+   "slopePaste": "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=291.0&pitch=-14.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+   "seaCut": "https://world-imaginer-voxel.vercel.app/?at=-918,-912&y=65.62&yaw=110.0&pitch=-25.6&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "seaRoom": "https://world-imaginer-voxel.vercel.app/?at=-910,-909&y=57.62&yaw=345.4&pitch=-6.8&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "torchCorridor": "https://world-imaginer-voxel.vercel.app/?at=-130,-2&y=97.1&yaw=265.9&pitch=-5.7&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "bucketShore": "https://world-imaginer-voxel.vercel.app/?at=-1412,1462&y=24.5&yaw=135.0&pitch=-34.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "bucketFill": "https://world-imaginer-voxel.vercel.app/?at=-945,-940&y=66.62&yaw=189.5&pitch=-23.3&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "currentStream": "https://world-imaginer-voxel.vercel.app/?at=-654,-113&y=65.62&yaw=215.0&pitch=-25.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+   "currentFall": "https://world-imaginer-voxel.vercel.app/?at=-653,-112&y=103.62&yaw=60.0&pitch=-50.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+   "currentRiver": "https://world-imaginer-voxel.vercel.app/?at=61,464&y=63.62&yaw=85.6&pitch=5.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "lavaEndless": "https://world-imaginer-voxel.vercel.app/?at=-1257,-13960&y=-38.5&yaw=53.0&pitch=-20.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "lavaSmall": "https://world-imaginer-voxel.vercel.app/?at=-1365,1581&y=-5.38&yaw=141.2&pitch=-68.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "lavaBucket": "https://world-imaginer-voxel.vercel.app/?at=-1334,1558&y=-20.38&yaw=355.6&pitch=-14.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "contacts": "https://world-imaginer-voxel.vercel.app/?at=150,12&y=-43.5&yaw=147.2&pitch=-36.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "lavaFall": "https://world-imaginer-voxel.vercel.app/?at=-536,-392&y=10.5&yaw=34.7&pitch=-19.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19"
+  },
+  "lavaSmallFrames": {
+   "atRest": {
+    "text": "7199 frames in 30.0 s: p50 4.2 ms, p95 4.3 ms, longest 8.3 ms; 0.00 column meshes a second (0); 0.0 ticks a second",
+    "seconds": 30.00376999999999,
+    "frames": 7199,
+    "p50": 4.169999999983702,
+    "p95": 4.2000000000000455,
+    "over33": 0,
+    "longest": 8.335000000020955,
+    "columnMeshes": 0,
+    "ticks": 0
+   },
+   "draining": {
+    "text": "7198 frames in 30.0 s: p50 4.2 ms, p95 4.3 ms, longest 10.2 ms; 5.73 column meshes a second (172); 19.4 ticks a second",
+    "seconds": 30.000139999999984,
+    "frames": 7198,
+    "p50": 4.169999999983702,
+    "p95": 4.2000000000000455,
+    "over33": 0,
+    "longest": 10.214999999996508,
+    "columnMeshes": 172,
+    "ticks": 582
+   },
+   "viewport": {"innerWidth":1920,"innerHeight":1080,"devicePixelRatio":1},
+   "renderer": "batch",
+   "displayIntervalMs": 4.2000000000000455,
+   "note": "recorded, with no bound: 30 s each on the real GPU"
+  },
+  "steps": [
+   {
+    "step": "bundle",
+    "what": "production serves the local build of main",
+    "startedAt": "2026-12-27T00:17:47.527Z",
+    "wallS": 15,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"index.html is equal: index-DmlUi8pJ.js, built here index-DmlUi8pJ.js"},
+     {"pass":true,"what":"61 of 61 files equal by sha256"},
+     {"pass":true,"what":"every file that index.html names is in the local build"}
+    ],
+    "readings": {
+     "commit": "b0597432757bace9358673a48b37ac230d150ebb",
+     "servedBundle": "index-DmlUi8pJ.js",
+     "localBundle": "index-DmlUi8pJ.js",
+     "indexSha256": "3cc916ffa1b102f097bcdb253b12add13b0972042f85aad7278912df6b474929",
+     "localIndexHtmlEqual": true,
+     "unlisted": [],
+     "assetsCompared": 61,
+     "assetsEqual": 61,
+     "assetsDiffering": []
+    }
+   },
+   {
+    "step": "old:copy:A",
+    "what": "at rest: nothing moves, dries or reacts",
+    "startedAt": "2026-12-27T00:23:05.289Z",
+    "wallS": 73.7,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"before: \"SP7e old world at rest\" says schema 6, as saved"},
+     {"pass":true,"what":"before: its 62 entries and 0 ticks are Task 59a's, one by one"},
+     {"pass":true,"what":"before: every stored record of the world equals Task 59a's (sha256 92db03ada3ae)"},
+     {"pass":true,"what":"before: 0 pending ticks"},
+     {"pass":true,"what":"before: it holds placed lava"},
+     {"pass":true,"what":"world A: revealed after 3.6 s"},
+     {"pass":true,"what":"the stream settled at RD 8 (0 ms)"},
+     {"pass":true,"what":"at the open: 55 of 55 player blocks in place"},
+     {"pass":true,"what":"at the open: the 62 saved voxels read as saved, lava marked small"},
+     {"pass":true,"what":"after 60 s: 0 of 212 voxels changed, the saved ones and those beside them"},
+     {"pass":true,"what":"after 60 s: the sim has changed nothing (0 posts)"},
+     {"pass":true,"what":"at the end: 55 of 55 player blocks in place"},
+     {"pass":true,"what":"the world is saved again"},
+     {"pass":true,"what":"after: it says schema 7, lavaSim 1"},
+     {"pass":true,"what":"after: 0 pending ticks"},
+     {"pass":true,"what":"after: its 62 entries are the ones it had, its lava now marked small"},
+     {"pass":true,"what":"after: 0 drying timers (loading starts none)"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "before": {"name":"SP7e old world at rest","schemaVersion":6,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":null,"entries":62,"ticks":0},
+     "notices": "",
+     "quiet": {
+      "voxelsRead": 212,
+      "simAtOpen": {"ticks":0,"posts":0},
+      "simAfter": {"ticks":0,"posts":0},
+      "lava": [{"at":[701,63,-199],"value":160},{"at":[700,67,-207],"value":160}],
+      "thinFilms": 7
+     },
+     "after": {"name":"SP7e old world at rest","schemaVersion":7,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":1,"entries":62,"ticks":0,"timers":0}
+    }
+   },
+   {
+    "step": "old:copy:C",
+    "what": "the pasted pond: it still hangs",
+    "startedAt": "2026-12-27T00:24:18.988Z",
+    "wallS": 72.8,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"before: \"SP7e old world pond on a slope\" says schema 6, as saved"},
+     {"pass":true,"what":"before: its 130 entries and 0 ticks are Task 59a's, one by one"},
+     {"pass":true,"what":"before: every stored record of the world equals Task 59a's (sha256 9ae68c3a12e8)"},
+     {"pass":true,"what":"before: 0 pending ticks"},
+     {"pass":true,"what":"world C: revealed after 4.0 s"},
+     {"pass":true,"what":"the stream settled at RD 8 (0 ms)"},
+     {"pass":true,"what":"at the open: 130 of 130 player blocks in place"},
+     {"pass":true,"what":"at the open: the 130 saved voxels read as saved, lava marked small"},
+     {"pass":true,"what":"after 60 s: 0 of 332 voxels changed, the saved ones and those beside them"},
+     {"pass":true,"what":"after 60 s: the sim has changed nothing (0 posts)"},
+     {"pass":true,"what":"at the end: 130 of 130 player blocks in place"},
+     {"pass":true,"what":"the world is saved again"},
+     {"pass":true,"what":"after: it says schema 7, lavaSim 1"},
+     {"pass":true,"what":"after: 0 pending ticks"},
+     {"pass":true,"what":"after: its 130 entries are the ones it had, its lava now marked small"},
+     {"pass":true,"what":"after: 0 drying timers (loading starts none)"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "before": {"name":"SP7e old world pond on a slope","schemaVersion":6,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":null,"entries":130,"ticks":0},
+     "notices": "",
+     "quiet": {"voxelsRead":332,"simAtOpen":{"ticks":0,"posts":0},"simAfter":{"ticks":0,"posts":0},"lava":[],"thinFilms":0},
+     "after": {"name":"SP7e old world pond on a slope","schemaVersion":7,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":1,"entries":130,"ticks":0,"timers":0}
+    }
+   },
+   {
+    "step": "old:copy:B",
+    "what": "still running when saved: it goes on to rest",
+    "startedAt": "2026-12-27T00:25:31.795Z",
+    "wallS": 142.1,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"before: \"SP7e old world running\" says schema 6, as saved"},
+     {"pass":true,"what":"before: its 940 entries and 1053 ticks are Task 59a's, one by one"},
+     {"pass":true,"what":"before: every stored record of the world equals Task 59a's (sha256 44be09239a5b)"},
+     {"pass":true,"what":"before: 1053 pending ticks"},
+     {"pass":true,"what":"world B: revealed after 4.0 s"},
+     {"pass":true,"what":"the stream settled at RD 8 (0 ms)"},
+     {"pass":true,"what":"at the open: 3 of 3 player blocks in place"},
+     {"pass":true,"what":"its water ran on after the open (2301 ticks)"},
+     {"pass":true,"what":"it came to rest: no pending tick after 130 s, 11 films waiting to dry"},
+     {"pass":true,"what":"at the end: 3 of 3 player blocks in place"},
+     {"pass":true,"what":"the world is saved again"},
+     {"pass":true,"what":"after: it says schema 7, lavaSim 1"},
+     {"pass":true,"what":"after: 0 pending ticks"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "before": {"name":"SP7e old world running","schemaVersion":6,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":null,"entries":940,"ticks":1053},
+     "notices": "",
+     "rest": {"seconds":130,"ticks":2301,"atOpen":{"ticks":0,"posts":0},"pending":0,"dryingTimers":11},
+     "after": {"name":"SP7e old world running","schemaVersion":7,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":1,"entries":1107,"ticks":0,"timers":11}
+    }
+   },
+   {
+    "step": "old:kept:A",
+    "what": "at rest: nothing moves, dries or reacts",
+    "startedAt": "2026-12-27T00:27:55.303Z",
+    "wallS": 74.7,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"before: \"SP7e old world at rest\" says schema 6, as saved"},
+     {"pass":true,"what":"before: its 62 entries and 0 ticks are Task 59a's, one by one"},
+     {"pass":true,"what":"before: every stored record of the world equals Task 59a's (sha256 92db03ada3ae)"},
+     {"pass":true,"what":"before: 0 pending ticks"},
+     {"pass":true,"what":"before: it holds placed lava"},
+     {"pass":true,"what":"world A: revealed after 4.5 s"},
+     {"pass":true,"what":"the stream settled at RD 8 (0 ms)"},
+     {"pass":true,"what":"at the open: 55 of 55 player blocks in place"},
+     {"pass":true,"what":"at the open: the 62 saved voxels read as saved, lava marked small"},
+     {"pass":true,"what":"after 60 s: 0 of 212 voxels changed, the saved ones and those beside them"},
+     {"pass":true,"what":"after 60 s: the sim has changed nothing (0 posts)"},
+     {"pass":true,"what":"at the end: 55 of 55 player blocks in place"},
+     {"pass":true,"what":"the world is saved again"},
+     {"pass":true,"what":"after: it says schema 7, lavaSim 1"},
+     {"pass":true,"what":"after: 0 pending ticks"},
+     {"pass":true,"what":"after: its 62 entries are the ones it had, its lava now marked small"},
+     {"pass":true,"what":"after: 0 drying timers (loading starts none)"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "before": {"name":"SP7e old world at rest","schemaVersion":6,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":null,"entries":62,"ticks":0},
+     "notices": "",
+     "quiet": {
+      "voxelsRead": 212,
+      "simAtOpen": {"ticks":0,"posts":0},
+      "simAfter": {"ticks":0,"posts":0},
+      "lava": [{"at":[701,63,-199],"value":160},{"at":[700,67,-207],"value":160}],
+      "thinFilms": 7
+     },
+     "after": {"name":"SP7e old world at rest","schemaVersion":7,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":1,"entries":62,"ticks":0,"timers":0}
+    }
+   },
+   {
+    "step": "old:kept:C",
+    "what": "the pasted pond: it still hangs",
+    "startedAt": "2026-12-27T00:29:10.026Z",
+    "wallS": 72.7,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"before: \"SP7e old world pond on a slope\" says schema 6, as saved"},
+     {"pass":true,"what":"before: its 130 entries and 0 ticks are Task 59a's, one by one"},
+     {"pass":true,"what":"before: every stored record of the world equals Task 59a's (sha256 9ae68c3a12e8)"},
+     {"pass":true,"what":"before: 0 pending ticks"},
+     {"pass":true,"what":"world C: revealed after 4.0 s"},
+     {"pass":true,"what":"the stream settled at RD 8 (0 ms)"},
+     {"pass":true,"what":"at the open: 130 of 130 player blocks in place"},
+     {"pass":true,"what":"at the open: the 130 saved voxels read as saved, lava marked small"},
+     {"pass":true,"what":"after 60 s: 0 of 332 voxels changed, the saved ones and those beside them"},
+     {"pass":true,"what":"after 60 s: the sim has changed nothing (0 posts)"},
+     {"pass":true,"what":"at the end: 130 of 130 player blocks in place"},
+     {"pass":true,"what":"the world is saved again"},
+     {"pass":true,"what":"after: it says schema 7, lavaSim 1"},
+     {"pass":true,"what":"after: 0 pending ticks"},
+     {"pass":true,"what":"after: its 130 entries are the ones it had, its lava now marked small"},
+     {"pass":true,"what":"after: 0 drying timers (loading starts none)"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "before": {"name":"SP7e old world pond on a slope","schemaVersion":6,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":null,"entries":130,"ticks":0},
+     "notices": "",
+     "quiet": {"voxelsRead":332,"simAtOpen":{"ticks":0,"posts":0},"simAfter":{"ticks":0,"posts":0},"lava":[],"thinFilms":0},
+     "after": {"name":"SP7e old world pond on a slope","schemaVersion":7,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":1,"entries":130,"ticks":0,"timers":0}
+    }
+   },
+   {
+    "step": "old:kept:B",
+    "what": "still running when saved: it goes on to rest",
+    "startedAt": "2026-12-27T00:30:22.724Z",
+    "wallS": 143.7,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"before: \"SP7e old world running\" says schema 6, as saved"},
+     {"pass":true,"what":"before: its 940 entries and 1053 ticks are Task 59a's, one by one"},
+     {"pass":true,"what":"before: every stored record of the world equals Task 59a's (sha256 44be09239a5b)"},
+     {"pass":true,"what":"before: 1053 pending ticks"},
+     {"pass":true,"what":"world B: revealed after 5.1 s"},
+     {"pass":true,"what":"the stream settled at RD 8 (0 ms)"},
+     {"pass":true,"what":"at the open: 3 of 3 player blocks in place"},
+     {"pass":true,"what":"its water ran on after the open (2310 ticks)"},
+     {"pass":true,"what":"it came to rest: no pending tick after 130 s, 2 films waiting to dry"},
+     {"pass":true,"what":"at the end: 3 of 3 player blocks in place"},
+     {"pass":true,"what":"the world is saved again"},
+     {"pass":true,"what":"after: it says schema 7, lavaSim 1"},
+     {"pass":true,"what":"after: 0 pending ticks"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "before": {"name":"SP7e old world running","schemaVersion":6,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":null,"entries":940,"ticks":1053},
+     "notices": "",
+     "rest": {"seconds":130,"ticks":2310,"atOpen":{"ticks":0,"posts":0},"pending":0,"dryingTimers":2},
+     "after": {"name":"SP7e old world running","schemaVersion":7,"generatorVersion":11,"genKey":"55e6c0b189cf1029","lavaSim":1,"entries":1110,"ticks":0,"timers":2}
+    }
+   },
+   {
+    "step": "link:slopePaste",
+    "what": "slopePaste on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:38:45.386Z",
+    "wallS": 70,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: slopePaste: revealed after 6.4 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at slopePaste (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at slopePaste (24977 ms)"},
+     {"pass":true,"what":"production: slope-paste-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: slope-paste-9s.png at 9 s simulated: 184 ticks, 184 ticks after the frame, 0.20 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: slopePaste: at 9 s 1 … 3861 smallWater in (-664, 64, -116) … (-654, 90, -104): read 55 of 3861 (at tick 184)"},
+     {
+      "pass": true,
+      "what": "production: slope-paste-20s.png at 20 s simulated: at rest after 259 ticks, 259 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"
+     },
+     {
+      "pass": true,
+      "what": "production: slopePaste: at 20 s (-660, 91, -112) … (-657, 93, -109) as before the first action: read 0 of 48 changed (at tick 259 and 7.05 s skipped at rest)"
+     },
+     {"pass":true,"what":"production: slopePaste's action through the edit path (ok, ok; expected ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=291.0&pitch=-14.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+     "shots": ["slope-paste-0s.png","slope-paste-9s.png","slope-paste-20s.png"]
+    }
+   },
+   {
+    "step": "link:seaCut",
+    "what": "seaCut on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:39:57.687Z",
+    "wallS": 69.4,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: seaCut: revealed after 4.3 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at seaCut (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at seaCut (0 ms)"},
+     {"pass":true,"what":"production: sea-cut-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: sea-cut-1s.png at 1 s simulated: 22 ticks, 27 ticks after the frame, 0.35 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: seaCut: at 1 s 0 … 215 water in (-910, 57, -911) … (-905, 62, -906): read 157 of 216 (at tick 22)"},
+     {"pass":true,"what":"production: sea-cut-60s.png at 60 s simulated: at rest after 91 ticks, 91 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: seaCut: at 60 s 216 water in (-910, 57, -911) … (-905, 62, -906): read 216 of 216 (at tick 91 and 55.45 s skipped at rest)"},
+     {"pass":true,"what":"production: seaCut's action through the edit path (ok; expected ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-918,-912&y=65.62&yaw=110.0&pitch=-25.6&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["sea-cut-0s.png","sea-cut-1s.png","sea-cut-60s.png"]
+    }
+   },
+   {
+    "step": "link:seaRoom",
+    "what": "seaRoom on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:41:09.411Z",
+    "wallS": 115.7,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: seaRoom: revealed after 4.5 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at seaRoom (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at seaRoom (0 ms)"},
+     {"pass":true,"what":"production: sea-room-4s.png at 4 s simulated: at rest after 19 ticks, 19 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: sea-room-14s.png at 14 s simulated: at rest after 23 ticks, 23 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: seaRoom: at 14 s 0 water in (-913, 56, -913) … (-909, 58, -909): read 0 of 75 (at tick 23 and 12.85 s skipped at rest)"},
+     {"pass":true,"what":"production: sea-room-30s.png at 30 s simulated: at rest after 78 ticks, 78 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: seaRoom: at 30 s 1 … 75 water in (-913, 56, -913) … (-909, 58, -909): read 26 of 75 (at tick 78 and 26.10 s skipped at rest)"},
+     {"pass":true,"what":"production: seaRoom's action through the edit path (ok, ok, ok, ok, ok; expected ok, ok, ok, ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-910,-909&y=57.62&yaw=345.4&pitch=-6.8&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["sea-room-4s.png","sea-room-14s.png","sea-room-30s.png"]
+    }
+   },
+   {
+    "step": "link:torchCorridor",
+    "what": "torchCorridor on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:43:07.354Z",
+    "wallS": 74.8,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: torchCorridor: revealed after 4.9 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at torchCorridor (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at torchCorridor (0 ms)"},
+     {
+      "pass": true,
+      "what": "production: torch-corridor-4s.png at 4 s simulated: at rest after 12 ticks, 12 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"
+     },
+     {"pass":true,"what":"production: torchCorridor: at 4 s 5 of state 32 in (-140, 96, -2) … (-134, 97, -2): read 5 of 14 (at tick 12 and 3.40 s skipped at rest)"},
+     {"pass":true,"what":"production: torchCorridor: at 4 s 0 water in (-140, 96, -2) … (-134, 97, -2): read 0 of 14 (at tick 12 and 3.40 s skipped at rest)"},
+     {"pass":true,"what":"production: torch-corridor-5.5s.png at 5.5 s simulated: 24 ticks, 29 ticks after the frame, 0.35 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: torch-corridor-6s.png at 6 s simulated: 34 ticks, 34 ticks after the frame, 0.10 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: torch-corridor-7s.png at 7 s simulated: 54 ticks, 54 ticks after the frame, 0.10 s late (≤ 1.5 s unless at rest)"},
+     {
+      "pass": true,
+      "what": "production: torch-corridor-15s.png at 15 s simulated: at rest after 54 ticks, 54 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"
+     },
+     {
+      "pass": true,
+      "what": "production: torchCorridor: at 15 s 0 of state 32 in (-140, 96, -2) … (-134, 97, -2): read 0 of 14 (at tick 54 and 12.30 s skipped at rest)"
+     },
+     {"pass":true,"what":"production: torchCorridor: at 15 s 1 … 14 water in (-140, 96, -2) … (-134, 97, -2): read 6 of 14 (at tick 54 and 12.30 s skipped at rest)"},
+     {"pass":true,"what":"production: torchCorridor's action through the edit path (ok, ok, ok, ok, ok, ok, ok; expected ok, ok, ok, ok, ok, ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-130,-2&y=97.1&yaw=265.9&pitch=-5.7&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["torch-corridor-4s.png","torch-corridor-5.5s.png","torch-corridor-6s.png","torch-corridor-7s.png","torch-corridor-15s.png"]
+    }
+   },
+   {
+    "step": "link:bucketShore",
+    "what": "bucketShore on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:44:24.447Z",
+    "wallS": 205.2,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: bucketShore: revealed after 5.3 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at bucketShore (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at bucketShore (133491 ms)"},
+     {"pass":true,"what":"production: bucket-shore-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {
+      "pass": true,
+      "what": "production: bucket-shore-45s.png at 45 s simulated: at rest after 28 ticks, 28 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"
+     },
+     {
+      "pass": true,
+      "what": "production: bucketShore: at 45 s 0 smallWater in (-1417, 13, 1457) … (-1401, 29, 1473): read 0 of 4913 (at tick 28 and 43.60 s skipped at rest)"
+     },
+     {"pass":true,"what":"production: bucketShore's action through the edit path (ok, ok; expected ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-1412,1462&y=24.5&yaw=135.0&pitch=-34.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["bucket-shore-0s.png","bucket-shore-45s.png"]
+    }
+   },
+   {
+    "step": "link:bucketFill",
+    "what": "bucketFill on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:47:51.957Z",
+    "wallS": 71.1,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: bucketFill: revealed after 4.1 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at bucketFill (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at bucketFill (0 ms)"},
+     {"pass":true,"what":"production: bucket-fill-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: bucket-fill-3s.png at 3 s simulated: 25 ticks, 25 ticks after the frame, 0.25 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: bucketFill: at 3 s (-943, 65, -934) is water: read state 0 fluid 150 (at tick 25 and 2.00 s skipped at rest)"},
+     {"pass":true,"what":"production: bucket-fill-5s.png at 5 s simulated: at rest after 35 ticks, 35 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {
+      "pass": true,
+      "what": "production: bucketFill: at 5 s (-950, 63, -934) … (-950, 63, -934) as before the first action: read 0 of 1 changed (at tick 35 and 3.25 s skipped at rest)"
+     },
+     {"pass":true,"what":"production: bucketFill: at 5 s (-943, 65, -934) is dry: read state 0 fluid 0 (at tick 35 and 3.25 s skipped at rest)"},
+     {"pass":true,"what":"production: bucketFill's action through the edit path (permanent, ok, ok; expected permanent, ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-945,-940&y=66.62&yaw=189.5&pitch=-23.3&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["bucket-fill-0s.png","bucket-fill-3s.png","bucket-fill-5s.png"]
+    }
+   },
+   {
+    "step": "link:currentStream",
+    "what": "currentStream on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:49:05.312Z",
+    "wallS": 26.3,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: currentStream: revealed after 7.3 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at currentStream (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at currentStream (12493 ms)"},
+     {"pass":true,"what":"production: current-stream.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: currentStream: no reveal is running (0 ms)"},
+     {"pass":true,"what":"production: currentStream: the feet are carried sideways: (-2.21, -1.00, 0.68) in 3.00 s, 2.32 along the ground, in water all the time"},
+     {"pass":true,"what":"production: currentStream's action through the edit path (none; expected none)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-654,-113&y=65.62&yaw=215.0&pitch=-25.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+     "shots": ["current-stream.png"],
+     "feet": {
+      "seconds": 3.001750000000005,
+      "start": [-654,64,-113],
+      "end": [-656.2137547013457,63.0000001,-112.3156119835825],
+      "max": [2.2137547013456924,0.9999998999999988,0.6843880164175005],
+      "wet": true,
+      "locked": true
+     }
+    }
+   },
+   {
+    "step": "link:currentFall",
+    "what": "currentFall on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:49:33.915Z",
+    "wallS": 37.1,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: currentFall: revealed after 6.5 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at currentFall (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at currentFall (24987 ms)"},
+     {"pass":true,"what":"production: current-fall.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: currentFall: no reveal is running (0 ms)"},
+     {"pass":true,"what":"production: currentFall: the feet are carried down: (0.00, -5.30, 0.00) in 3.00 s, 0.00 along the ground, in water all the time"},
+     {"pass":true,"what":"production: currentFall's action through the edit path (none; expected none)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-653,-112&y=103.62&yaw=60.0&pitch=-50.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+     "shots": ["current-fall.png"],
+     "feet": {"seconds":3.0004650000000113,"start":[-653,102,-112],"end":[-653,96.70499937933934,-112],"max":[0,5.295000620660659,0],"wet":true,"locked":true}
+    }
+   },
+   {
+    "step": "link:currentRiver",
+    "what": "currentRiver on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:50:13.264Z",
+    "wallS": 13.8,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: currentRiver: revealed after 5.1 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at currentRiver (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at currentRiver (0 ms)"},
+     {"pass":true,"what":"production: current-river.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: currentRiver: no reveal is running (0 ms)"},
+     {"pass":true,"what":"production: currentRiver: the feet stay: (0.00, 0.00, 0.00) in 3.00 s, 0.00 along the ground, in water all the time"},
+     {"pass":true,"what":"production: currentRiver's action through the edit path (none; expected none)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=61,464&y=63.62&yaw=85.6&pitch=5.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["current-river.png"],
+     "feet": {"seconds":3.001575000000006,"start":[61,62,464],"end":[61,62,464],"max":[0,0,0],"wet":true,"locked":true}
+    }
+   },
+   {
+    "step": "link:lavaEndless",
+    "what": "lavaEndless on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:50:29.351Z",
+    "wallS": 158,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: lavaEndless: revealed after 5.2 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at lavaEndless (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at lavaEndless (58487 ms)"},
+     {"pass":true,"what":"production: lava-endless-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lava-endless-9s.png at 9 s simulated: 188 ticks, 188 ticks after the frame, 0.40 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lavaEndless: at 9 s 1 … 1350 lava in (-1262, -47, -13970) … (-1253, -39, -13956): read 5 of 1350 (at tick 188)"},
+     {
+      "pass": true,
+      "what": "production: lava-endless-35s.png at 35 s simulated: at rest after 613 ticks, 613 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"
+     },
+     {
+      "pass": true,
+      "what": "production: lavaEndless: at 35 s 0 lava in (-1262, -47, -13970) … (-1253, -39, -13956): read 0 of 1350 (at tick 613 and 4.35 s skipped at rest)"
+     },
+     {
+      "pass": true,
+      "what": "production: lava-endless-41s.png at 41 s simulated: at rest after 613 ticks, 613 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"
+     },
+     {
+      "pass": true,
+      "what": "production: lavaEndless: at 41 s 18 lava in (-1237, -24, -13964) … (-1235, -23, -13962): read 18 of 18 (at tick 613 and 10.35 s skipped at rest)"
+     },
+     {
+      "pass": true,
+      "what": "production: lavaEndless: at 41 s (-1237, -24, -13964) … (-1235, -23, -13962) as before the first action: read 0 of 18 changed (at tick 613 and 10.35 s skipped at rest)"
+     },
+     {"pass":true,"what":"production: lavaEndless's action through the edit path (ok, ok, ok; expected ok, ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-1257,-13960&y=-38.5&yaw=53.0&pitch=-20.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["lava-endless-0s.png","lava-endless-9s.png","lava-endless-35s.png","lava-endless-41s.png"]
+    }
+   },
+   {
+    "step": "link:lavaSmall",
+    "what": "lavaSmall on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:53:09.602Z",
+    "wallS": 202.3,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: lavaSmall: revealed after 5.6 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at lavaSmall (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at lavaSmall (133496 ms)"},
+     {"pass":true,"what":"production: lava-small-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lava-small-60s.png at 60 s simulated: 1210 ticks, 1212 ticks after the frame, 0.60 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lavaSmall: at 60 s 1 … 3103 lavaEighths in (-1364, -14, 1580) … (-1352, -11, 1598): read 2596 eighths (at tick 1208)"},
+     {"pass":true,"what":"production: lavaSmall: at 60 s 1 … 988 smallLava in (-1364, -14, 1580) … (-1352, -11, 1598): read 166 of 988 (at tick 1208)"},
+     {"pass":true,"what":"production: lavaSmall's action through the edit path (ok; expected ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-1365,1581&y=-5.38&yaw=141.2&pitch=-68.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["lava-small-0s.png","lava-small-60s.png"]
+    }
+   },
+   {
+    "step": "link:lavaBucket",
+    "what": "lavaBucket on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:56:34.203Z",
+    "wallS": 165.5,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: lavaBucket: revealed after 5.5 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at lavaBucket (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at lavaBucket (133493 ms)"},
+     {"pass":true,"what":"production: lava-bucket-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lava-bucket-5s.png at 5 s simulated: at rest after 67 ticks, 67 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lavaBucket: at 5 s (-1335, -23, 1551) is state 65: read state 65 fluid 0 (at tick 67 and 1.65 s skipped at rest)"},
+     {"pass":true,"what":"production: lavaBucket: at 5 s (-1335, -22, 1551) is water: read state 0 fluid 151 (at tick 67 and 1.65 s skipped at rest)"},
+     {"pass":true,"what":"production: lavaBucket's action through the edit path (ok; expected ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-1334,1558&y=-20.38&yaw=355.6&pitch=-14.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["lava-bucket-0s.png","lava-bucket-5s.png"]
+    }
+   },
+   {
+    "step": "link:contacts",
+    "what": "contacts on production, its action, readings and shots",
+    "startedAt": "2026-12-27T08:59:22.025Z",
+    "wallS": 40.8,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: contacts: revealed after 4.6 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at contacts (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at contacts (0 ms)"},
+     {"pass":true,"what":"production: contacts-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: contacts-30s.png at 30 s simulated: at rest after 158 ticks, 158 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {
+      "pass": true,
+      "what": "production: contacts: at 30 s 1 … 153 of state 65 in (149, -51, 10) … (157, -51, 26): read 65 of 153 (at tick 158 and 22.10 s skipped at rest)"
+     },
+     {"pass":true,"what":"production: contacts: at 30 s 0 contacts in (149, -51, 10) … (157, -51, 26): read 0 of 627 (at tick 158 and 22.10 s skipped at rest)"},
+     {"pass":true,"what":"production: contacts's action through the edit path (ok, ok; expected ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=150,12&y=-43.5&yaw=147.2&pitch=-36.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["contacts-0s.png","contacts-30s.png"]
+    }
+   },
+   {
+    "step": "link:lavaFall",
+    "what": "lavaFall on production, its action, readings and shots",
+    "startedAt": "2026-12-27T09:00:05.084Z",
+    "wallS": 87.1,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: lavaFall: revealed after 5.0 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at lavaFall (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at lavaFall (25489 ms)"},
+     {"pass":true,"what":"production: lava-fall-0s.png at 0 s simulated: 0 ticks, 0 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lava-fall-30s.png at 30 s simulated: at rest after 510 ticks, 510 ticks after the frame, 0.00 s late (≤ 1.5 s unless at rest)"},
+     {"pass":true,"what":"production: lavaFall: at 30 s (-532, 3, -399) is state 1: read state 1 fluid 0 (at tick 510 and 4.50 s skipped at rest)"},
+     {"pass":true,"what":"production: lavaFall: at 30 s (-532, 4, -399) is lava: read state 0 fluid 34 (at tick 510 and 4.50 s skipped at rest)"},
+     {"pass":true,"what":"production: lavaFall: at 30 s (-532, 2, -399) is water: read state 0 fluid 144 (at tick 510 and 4.50 s skipped at rest)"},
+     {
+      "pass": true,
+      "what": "production: lavaFall: at 30 s 1 … 2 of state 29 in (-532, 3, -397) … (-531, 3, -397): read 2 of 2 (at tick 510 and 4.50 s skipped at rest)"
+     },
+     {"pass":true,"what":"production: lavaFall's action through the edit path (ok, ok, ok; expected ok, ok, ok)"},
+     {"pass":true,"what":"every reading was tried"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {
+     "link": "https://world-imaginer-voxel.vercel.app/?at=-536,-392&y=10.5&yaw=34.7&pitch=-19.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "shots": ["lava-fall-0s.png","lava-fall-30s.png"]
+    }
+   },
+   {
+    "step": "frames:lavaSmall",
+    "what": "lavaSmall: 30 s of frames at rest and 30 s while it drains, on the real GPU",
+    "startedAt": "2026-12-27T09:01:34.412Z",
+    "wallS": 232.3,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"production: lavaSmall: revealed after 5.7 s"},
+     {"pass":true,"what":"production: the stream settled at RD 12 at lavaSmall (0 ms)"},
+     {"pass":true,"what":"production: the reveals ended at lavaSmall (133487 ms)"},
+     {"pass":true,"what":"production: lavaSmall at 0 s simulated"},
+     {"pass":true,"what":"production: lavaSmall at 60 s simulated"},
+     {"pass":true,"what":"production: lavaSmall: at 60 s 1 … 3103 lavaEighths in (-1364, -14, 1580) … (-1352, -11, 1598): read 2596 eighths (at tick 1208)"},
+     {"pass":true,"what":"production: lavaSmall: at 60 s 1 … 988 smallLava in (-1364, -14, 1580) … (-1352, -11, 1598): read 166 of 988 (at tick 1208)"},
+     {"pass":true,"what":"production: lavaSmall's action through the edit path (ok; expected ok)"},
+     {"pass":true,"what":"both readings ended (30.0 s, 30.0 s)"},
+     {"pass":true,"what":"the pool was draining: 172 column meshes"},
+     {"pass":true,"what":"the screen stayed unlocked"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "recorded": [
+     "sim: production: lavaSmall, before its action: 7199 frames in 30.0 s: p50 4.2 ms, p95 4.3 ms, longest 8.3 ms; 0.00 column meshes a second (0); 0.0 ticks a second",
+     "sim: production: lavaSmall, from its action on: 7198 frames in 30.0 s: p50 4.2 ms, p95 4.3 ms, longest 10.2 ms; 5.73 column meshes a second (172); 19.4 ticks a second"
+    ],
+    "readings": {
+     "query": "?at=-1365%2C1581&y=-5.38&yaw=141.2&pitch=-68.4&rd=12&wiTest=1#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "viewport": {"innerWidth":1920,"innerHeight":1080,"devicePixelRatio":1},
+     "renderer": "batch",
+     "displayIntervalMs": 4.2000000000000455,
+     "atRest": {
+      "text": "7199 frames in 30.0 s: p50 4.2 ms, p95 4.3 ms, longest 8.3 ms; 0.00 column meshes a second (0); 0.0 ticks a second",
+      "seconds": 30.00376999999999,
+      "frames": 7199,
+      "p50": 4.169999999983702,
+      "p95": 4.2000000000000455,
+      "over33": 0,
+      "longest": 8.335000000020955,
+      "columnMeshes": 0,
+      "ticks": 0
+     },
+     "draining": {
+      "text": "7198 frames in 30.0 s: p50 4.2 ms, p95 4.3 ms, longest 10.2 ms; 5.73 column meshes a second (172); 19.4 ticks a second",
+      "seconds": 30.000139999999984,
+      "frames": 7198,
+      "p50": 4.169999999983702,
+      "p95": 4.2000000000000455,
+      "over33": 0,
+      "longest": 10.214999999996508,
+      "columnMeshes": 172,
+      "ticks": 582
+     }
+    }
+   },
+   {
+    "step": "selftest",
+    "what": "?selftest=1: 69/69 and the IndexedDB contract",
+    "startedAt": "2026-12-27T00:22:47.751Z",
+    "wallS": 16.3,
+    "pass": true,
+    "checks": [
+     {"pass":true,"what":"✓ all 69 goldens match (14.4 s) (test/goldens.json holds 69)"},
+     {"pass":true,"what":"IndexedDB contract: 10/10 passed"},
+     {"pass":true,"what":"0 page or console error(s)"}
+    ],
+    "readings": {"summary":"✓ all 69 goldens match (14.4 s)","kv":"IndexedDB contract: 10/10 passed"}
+   }
+  ],
+  "attempts": [],
+  "shots": [
+   {"file":"production/bucket-fill-0s.png","shows":"the beach and the sea, just after the empty bucket took from the sea: the sea shows no hole"},
+   {"file":"production/bucket-fill-3s.png","shows":"the bucket poured on the sand: a thin sheet of water beside the grey rock"},
+   {"file":"production/bucket-fill-5s.png","shows":"taken back: the sand is dry again and the sea is as before"},
+   {"file":"production/bucket-shore-0s.png","shows":"the block of water just poured on the brown bank, at the lake's edge"},
+   {"file":"production/bucket-shore-45s.png","shows":"the same bank with no water on it; the lake is as before"},
+   {"file":"production/contacts-0s.png","shows":"the stone just placed, at the far end of the lava, which lies under the stream and shows pinkish through it"},
+   {
+    "file": "production/contacts-30s.png",
+    "shows": "that lava is now dark rock under the water, and the stone is gone; three cells of lava stay orange at the right edge, touching no water by a face (the reading: 0 contacts left)"
+   },
+   {"file":"production/current-fall.png","shows":"the eye inside the falling column, looking down it; the movement is read, not seen"},
+   {"file":"production/current-river.png","shows":"the eye at the river's surface, the bed below; the movement is read, not seen"},
+   {"file":"production/current-stream.png","shows":"the eye just over the stream, its bed seen through it; the movement is read, not seen"},
+   {"file":"production/lava-bucket-0s.png","shows":"the block of water just poured on the lava pool"},
+   {
+    "file": "production/lava-bucket-5s.png",
+    "shows": "grey cobblestone where the water ran beside lava, with water between and over it; the obsidian under the poured cell is read, not seen"
+   },
+   {"file":"production/lava-endless-0s.png","shows":"the bank block just broken: the pool's lava shows in the gap, none has run out"},
+   {"file":"production/lava-endless-35s.png","shows":"the gap closed with a pale stone, and no lava left in the cave"},
+   {
+    "file": "production/lava-endless-41s.png",
+    "shows": "the same view after the cut from the pool, which lies out of it: that the cut box is full again is read, not seen"
+   },
+   {"file":"production/lava-endless-9s.png","shows":"lava out of the gap and falling into the cave as one column"},
+   {"file":"production/lava-fall-0s.png","shows":"the lava fall, with the pasted water in the floor behind it"},
+   {
+    "file": "production/lava-fall-30s.png",
+    "shows": "lava lying over part of the pasted water, the rest of the water behind it; the stone and the cobblestone are hidden from here and only read"
+   },
+   {"file":"production/lava-small-0s.png","shows":"the small pool, seen from above, just after its bank rock broke"},
+   {"file":"production/lava-small-60s.png","shows":"lava over the rocks below the pool; the pool's surface has steps and rock begins to show through it"},
+   {"file":"production/old-kept-a-end.png","shows":"older world A after its wait: the hut, its two lava blocks and the ponds as at the opening"},
+   {"file":"production/old-kept-a-open.png","shows":"older world A, first opened by the new version: a hut, two lava blocks and ponds"},
+   {"file":"production/old-kept-b-end.png","shows":"older world B at rest: the water has run off the cave"},
+   {"file":"production/old-kept-b-open.png","shows":"older world B just opened: a dark cave with its water still running"},
+   {"file":"production/old-kept-c-end.png","shows":"older world C after its wait: the pasted pond on the slope as at the opening"},
+   {"file":"production/old-kept-c-open.png","shows":"older world C, first opened by the new version: a pond pasted on a slope, with red and gold blocks"},
+   {"file":"production/sea-cut-0s.png","shows":"the cut box in the arm of the sea, a hollow with clear walls"},
+   {"file":"production/sea-cut-1s.png","shows":"a second later: only a smaller hollow is left under the surface"},
+   {"file":"production/sea-cut-60s.png","shows":"the arm of the sea whole again, with no mark of the cut"},
+   {"file":"production/sea-room-14s.png","shows":"the torch broken: the room is darker and still dry"},
+   {"file":"production/sea-room-30s.png","shows":"one block of the wall broken: the sea comes in through the hole and covers the floor"},
+   {"file":"production/sea-room-4s.png","shows":"inside the stone room under the sea, dry and lit by its torch"},
+   {"file":"production/selftest.png","shows":"the page's own check: all 69 goldens match"},
+   {"file":"production/slope-paste-0s.png","shows":"the hill with its natural fall; the pasted water does not show yet, as this is the frame of the paste"},
+   {
+    "file": "production/slope-paste-20s.png",
+    "shows": "after the undo: a sheet of the water that had left the pasted cells still lies on the ledge; the pasted cells are read as before"
+   },
+   {"file":"production/slope-paste-9s.png","shows":"pasted water on the orange ledge at the middle of the view, and some more running at the foot of the hill"},
+   {"file":"production/torch-corridor-15s.png","shows":"at rest: water on the floor and no torch"},
+   {"file":"production/torch-corridor-4s.png","shows":"from the stream: the rock that closes the corridor is still in place, so nothing of the corridor shows"},
+   {"file":"production/torch-corridor-5.5s.png","shows":"the rock broken: water enters, and the row of torches shows through it"},
+   {"file":"production/torch-corridor-6s.png","shows":"the water further in, with fewer torches left at the far end"},
+   {"file":"production/torch-corridor-7s.png","shows":"no torch left; the water covers the corridor's floor"}
+  ],
+  "shotsNote": "256-colour palettes at full resolution, no dither",
+  "pageErrors": 0,
+  "pageErrorTexts": [],
+  "ignoredLogs": [
+   "log: Failed to load resource: the server responded with a status of 404 () (https://world-imaginer-voxel.vercel.app/favicon.ico)",
+   "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (https://world-imaginer-voxel.vercel.app/?world=2b9eced9-e64a-4932-a58c-53d6b29488af&wiTest=1&rd=8)",
+   "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (https://world-imaginer-voxel.vercel.app/?world=2566adb7-1ca0-4b1f-9542-72003dd7a0f8&wiTest=1&rd=8)",
+   "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (https://world-imaginer-voxel.vercel.app/?world=f5500593-b4c9-4374-bf45-9cae3f47af95&wiTest=1&rd=8)"
+  ]
+ },
+ "selftest": {"summary":"✓ all 69 goldens match (14.4 s)","kv":"IndexedDB contract: 10/10 passed"},
+ "firefox": {"status":"pending: the user's check by hand"},
+ "script": "t59/check/ of the SP7e workspace (git-ignored): check59b.mjs for the steps, by run59b.sh; record59b.mjs for this file"
+}
