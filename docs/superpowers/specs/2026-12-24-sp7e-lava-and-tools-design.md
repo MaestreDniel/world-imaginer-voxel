@@ -1,7 +1,7 @@
 # SP7e — Lava, and the tools meet the water (Design)
 
 Date: 2026-12-24
-Status: **Approved by the user on 2026-12-25**, with A (a), B (a) and the consequences of §3, except number 2, which the user changed: the empty bucket fills at an endless pool (U9, §7.7). Number 1 follows §9.4's rule, read and confirmed the same day: small lava shares by eighths (U10). Revised twice before that (four reviews; three questions from a builder who read it). **SP7e built, measured and tested; the merge and the user's look in Firefox remain** (2026-12-26; not merged, not published): §24 says what was built and what was read, and §24.7 what is open.
+Status: **Complete (2026-12-28)**, after CI, the merge and the production check of 2026-12-27 and the user's check in Firefox, which passed with nothing fixed in SP7e and two remarks for the backlog (§24.8). **Approved by the user on 2026-12-25**, with A (a), B (a) and the consequences of §3, except number 2, which the user changed: the empty bucket fills at an endless pool (U9, §7.7). Number 1 follows §9.4's rule, read and confirmed the same day: small lava shares by eighths (U10). Revised twice before that (four reviews; three questions from a builder who read it). §24 says what was built and what was read.
 Size: **L, 46-62 plan tasks, 70-95 real ones** at the ratio of the last three SPs (estimate, §17). One sub-project, one merge (the user's 1b). Branch `sp7e/lava-and-tools`, at 75bafe4a.
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7e entry. Cited: `2026-11-01-sp5c-selection-tool-design.md` ("S5c"), `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c"), `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"), `2026-12-19-sp7f-water-fronts-design.md` ("S7f").
@@ -370,6 +370,7 @@ Water at rest keeps a slope of up to 1/8 a block, so a pool holds only when ever
   - some stay wet, or the user still finds the film annoying: `GATHER_RADIUS` goes to 4, which read 0 of 75 and 0 of 122 on the prototype, with the gather's own tests moved. Nothing else is tried in SP7e.
 - **What was read:** every film dries in the end, but not all within the 60 s. Of 75 pours left alone, 37 were dry 60 s after the water came to rest, 30 more at 62 s, 3 at about 70 s and the last 5 at 91-92 s. After a take, 1 of 63 and 1 of 122 were still wet at 60 s. So `GATHER_RADIUS` is 4.
 - **The user accepted the wait over the 60 s** (2026-12-26: "Elijo a sobre los 60 s del secado"). The drying times stay as they are, and nothing more is built.
+- **At the final check (2026-12-28)** the user does not much like that the film stays about 30 s; not blocking (§24.8). The reach is 4 already, so it goes to the backlog.
 
 ### 7.6 Buckets and lava
 
@@ -818,7 +819,7 @@ Task numbers are this design's, for its references. The plan sets its own.
 | D | 4-5 |
 | E | 6-9 |
 
-The user's Firefox check of the water-order fix is still open. It joins this SP's final check, unless it is done before.
+The user's Firefox check of the water-order fix joined this SP's final check: fine (2026-12-28, §24.8).
 
 ## 18. Risks
 
@@ -885,7 +886,7 @@ Each link opens at one place, with a written reading of what it must show. The p
 
 | Criterion | Checked by |
 |---|---|
-| Links 1-12 show what they say | scripted readings and shots; the user in Firefox |
+| Links 1-12 show what they say | scripted readings and shots; the user in Firefox, but for link 11 and link 7's cut (§24.8) |
 | Every row of §15 within its bound, none loosened; `F1.restState`'s time to rest as §15 says | metrics, quick and full |
 | The 68 goldens equal, `sp7e.registry` added, in Node, Bun, Chrome and Firefox | the golden tests; `?selftest=1` |
 | A dry paste with no fluid near schedules 0 ticks; the sealed water paste writes nothing and is quiet within 30 s; the undo within §6.2's figures | a test; the bench |
@@ -936,7 +937,7 @@ Said so that nobody reads it as known. This is the list as approved; §24.5 answ
 
 ## 24. As built
 
-Written on 2026-12-26: at 4949c2f9 with the code finished, and again at cb0e87ff with the measurements read. Every figure is from the report of the task named beside it, or from the file named. Where a figure is a probe's or a model's, it says so. What someone still has to read is in §24.7. Three things that nobody read, and that nothing waits for, are said where they belong: §24.5's points 3 and 4, and the ghost's cold slice in §24.6.
+Written on 2026-12-26: at 4949c2f9 with the code finished, and again at cb0e87ff with the measurements read. Every figure is from the report of the task named beside it, or from the file named. Where a figure is a probe's or a model's, it says so. What was left for the user's check is in §24.7, with its answers, and the check itself, of 2026-12-28, in §24.8. Three things that nobody read, and that nothing waits for, are said where they belong: §24.5's points 3 and 4, and the ghost's cold slice in §24.6.
 
 ### 24.1 The decision rules, and what each chose
 
@@ -1003,11 +1004,11 @@ In §23's order:
 3. **A cut in the open sea** fills to the top and saves nothing: 219 ticks for 16 × 16 × 16 (Task 14). The largest cut, 32,768 cells, was not timed in the sea.
 4. **A small pool's crust:** at the link `lavaSmall`, 83 % of the lava in the reading's box is left at 1 min, 58 % at 3, 43 % at 5 and 29 % at 10 (Task 53). It was not followed to its rest in the running sim; the like fixture `smallPoolOpened` rests at tick 6,720, 5.6 min (Task 44).
 5. **The class searches of the largest lava cut:** 101.1 ms for the whole return (Task 38).
-6. **A lava front's light and meshes:** the light is in §24.1. In headless Chrome, drawn by software: 4.7 ms a column mesh at p50 for two small rooms, 6.9 at p95; 12.3 and 16.2 for the pool (Task 46). The frames while the pool drains are in §24.6, also drawn by software.
+6. **A lava front's light and meshes:** the light is in §24.1. In headless Chrome, drawn by software: 4.7 ms a column mesh at p50 for two small rooms, 6.9 at p95; 12.3 and 16.2 for the pool (Task 46). The frames while the pool drains are in §24.6, also drawn by software, and in §24.7 on a real GPU.
 7. **`persist-render` does not hold the lava files:** 309 s projected of 300. They run in `caves-presets-params` (Tasks 44, 45), which took 181 s in CI 51969190822 on a Xeon 6975P-C, a fast machine, and 270 and 269 of its 300 on an EPYC 7763, the slow one (job 160683899345 of the same run, and run 51971196990).
 8. **A flood with drying** is shorter: 22 % fewer ticks, 20 % fewer evaluations (Task 25).
 9. **The schema number moves nothing else** (Task 27).
-10. **How the push feels:** open. Only the user can say, on a computer with a keyboard.
+10. **How the push feels:** fine to the user (§24.7).
 
 ### 24.6 The measurements
 
@@ -1035,7 +1036,7 @@ In §23's order:
   | 22 columns, the same | 188.2-198.3 | 277.1-293.9 | 180.0-184.8 | |
 
   §6.2 took its limits from the first two rows, and there the undo is within them. Held against the same limits, the whole reply passes 108 in two of three readings, by 0.8 and 1.3 ms; SP7d's own reply passed it too. So the undo is back at SP7d's time, and the backlog's entry is closed. What costs most in it now, by the profiles of Task 4 with the waking left out, is the light (`enter`, in the relight): in this cell 40 to 43 ms of the 9-column edit and 115 to 119 of the 22-column one. The early readings of 2026-12-25 (part LA, three runs) were 88.3 to 109.3 and 169.8 to 190.0 ms by the whole reply.
-- **The review links (L7, 19:29):** all 125 checks pass. While `lavaSmall`'s pool drains, 30 s: 5.28 column meshes a second and frames of 50.0 ms at p50, 66.7 at p95, 100 at the longest; in the 30 s before, at rest: none, and 50.0, 83.3 and 100. Headless Chrome draws by software, so this says that the draining adds nothing seen there, and nothing about a real GPU.
+- **The review links (L7, 19:29):** all 125 checks pass. While `lavaSmall`'s pool drains, 30 s: 5.28 column meshes a second and frames of 50.0 ms at p50, 66.7 at p95, 100 at the longest; in the 30 s before, at rest: none, and 50.0, 83.3 and 100. Headless Chrome draws by software, so this says that the draining adds nothing seen there, and nothing about a real GPU (§24.7 does).
 - **The older build (L8, 19:55):** the published version (6f64dcac) lists both new worlds, one opened here and one imported, offers only Delete, and leaves its whole database as it was (`older-bundle.json`, `equal` true).
 - **The ghost's cold slice over a box of water** was not read in Chrome. In Node, the first build in a fresh process, 64 × 64 × 64 of full water passed 4 ms in 2 of 20 (4.45 at most; Task 62). The bench's slices, 1.91 ms at most, are of its own clipboards. It is in the backlog.
 
@@ -1097,13 +1098,31 @@ Each test job of the pair, in seconds, with the CPU that its log names:
 - **The 6:04** is an earlier cold pass, on 4949c2f9, green and four seconds over. Seven of its jobs drew the slow machine, one of them the last that `metrics-merge` waits for, and the waits and the merge after it took 60 s. None of §16.1's levers touches that; what might is in the backlog.
 - Before it, 51969190822 on 4949c2f9, cold: 5:16, with `persist-render` at 279 s on an EPYC 7763.
 
-### 24.7 What is open
+### 24.7 What was open, and its answers
 
-Each line says what is missing and who reads it.
+Three lines waited for Task 59. All are closed.
 
-- **Lava's frames on a real GPU, to be read: the user's answer** in Task 59's check, at the link `lavaSmall`.
-- **The push of a current, to be read: the user's answer** in Task 59's check. It is 0.014 blocks per tick each tick, and may move between 0.007 and 0.020.
-- **The film's feel at a shore, to be read: the user's answer** in Task 59's check. The wait over 60 s is accepted; whether what is left still annoys is not known.
+- **Lava's frames on a real GPU: closed.** At `lavaSmall` on production (2026-12-27, Chrome, the Iris Xe at 240 Hz), 30 s while the pool drains: p95 4.3 ms, longest 10.2 ms, none over 33 ms; at rest before it, 4.3 and 8.3 (`assets/sp7e/production-check.json`, `chrome.lavaSmallFrames`). The user found the pool and its blinking lip fine.
+- **The push of a current: closed.** It stays at 0.014 blocks per tick each tick: fine to the user, who asked for no other value.
+- **The film's feel at a shore: closed.** It stays as built. The user does not much like it, and it does not block: `docs/backlog.md`, "Water".
+
+### 24.8 The merge, production and the user's check (Task 59)
+
+`main` moved by fast-forward to b0597432 on 2026-12-27, with the user's go-ahead ("Sí, fusiona y publica"); its CI, run 52030354288, is green in 5:29. The production check passed 23 of 23 steps (`assets/sp7e/production-check.json`).
+
+The user tried the links on production in Firefox 161 on Linux. Their words, on 2026-12-28, verbatim:
+
+> Los 6 imprescindibles están bien. El 5 lo único que no me gusta mucho es que siga quedando esa capa fina hasta pasados unos 30 s. No es bloqueante. Los opcionales también están bien, incluyendo el selftest. Otra observación sobre la lava es que puedo soltar un cubo de lava, dejar que esta se extienda y poner un bloque en medio, y en ese caso no puedo recoger lo que queda de un solo clic, que son varias capas finas; necesito varios clics, porque aquí lo que entiendo es que ha desaparecido el bloque de "fuente" de lava. Podemos avanzar a SP8a.
+
+| Point | What it leads to |
+|---|---|
+| The six essential ones: the water order, the small lava pool, the stream's push, the fall that carries down, the bucket's film, one of their own older worlds | fine. The water-order fix of 2026-12-24 is now seen in Firefox |
+| The film that stays about 30 s | the backlog; any change of the drying time is the user's |
+| A poured bucket cut apart by a block takes several clicks | the backlog, with the cause: small lava has no "source" block |
+| The optional ones: the sea's cut, the paste and its undo, the room under the sea, the torches, the bucket at the sea, the river, the big lava lake, water on lava, lava under water, the lava bucket on the meadow | fine |
+| `?selftest=1` | 69 of 69 results equal and IndexedDB 10/10, counted from the report they pasted |
+
+**Not seen by the user:** link 11, the lava fall with water, and link 7's cut in the endless pool. The message with the links left both out. Only the agent checked them, by script and by hand-like input in Chrome.
 
 ## Threshold log
 

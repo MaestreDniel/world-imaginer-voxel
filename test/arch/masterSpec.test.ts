@@ -371,7 +371,8 @@
  * SP7e (its spec §22): the first commit (Task 1) rewrites its entry (header, contents, deliverable, Exit and Cut line; the
  * cap reads 256, also in SP7c's "Received from SP7a" line, and the runtime cap 14 leaves its "Received from SP7c" line),
  * so the earlier describes' pins of those lines are rewritten in place; its documents as built (Task 77) are pinned
- * in the last describe (its own spec's §14 and §24, README, CLAUDE.md and the backlog at Tasks 80 and 56), and what they added to lines
+ * in the last describe (its own spec's §14 and §24, README, CLAUDE.md and the backlog at Tasks 80 and 56; complete, with the
+ * user's words of §24.8 as production-check.json holds them, at Task 59), and what they added to lines
  * that earlier describes pin whole stands in `SP7E_ADDS` and `SP7E_OUTCOME`. Obsidian (Task 29) lands §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs",
  * which must equal `DET_FILES`), pinned in 'master spec amendments (SP7e §11)'; the SP7a describe's pins of that list's
  * end moved here.
@@ -717,7 +718,7 @@ const SP7E_ADDS = {
   bit7: '; since SP7e set on small lava too, and read by the walk for the push of a current (amended by SP7e, its spec §8, §9.5)',
   move: ' A source cell whose generated value holds a fluid is left dry instead, but for a spring\'s own voxel, and for standing lava that touches an endless pool, whose source comes back in the same edit; a cut and a paste of air follow the same rule (amended by SP7e, its spec §6.4). The undo or redo of a tool\'s step accepts what the fluids did in its cells since (a fluid that came, went or changed level, a torch washed away, rock made by a reaction) and writes the stored values back; a block changed by hand refuses the whole step (but for stone, cobblestone or obsidian put by hand where the step left air or fluid, which reads as a reaction\'s). A click\'s step keeps the exact comparison (amended by SP7e, its spec §6.3).',
   step2: '(SP7c; paste, cut and move too since SP7e, and only where fluid is near, §4.11)',
-  exit: ' On 2026-12-26: built, measured and tested; the merge and the user\'s look in Firefox remain.',
+  exit: ' Complete on 2026-12-28, after the merge, production and the user\'s check in Firefox (its §24.8).',
   cutLine: ' None was taken: all three shipped.',
   a2: '; SP7e (its spec §9.1, §15): `permanenceLava`, the generated lava voxels, standing and flowing, whose runtime class is not the reference\'s by R-A′ or is missing, gated 0 on quick in the biomes group and on full in every group; `contacts` stays recorded, its bound SP8b\'s',
   f1: '; SP7e (its spec §7.3, §15; `lavaSim.metric.ts`, drying off in every part above): `dryRest`, the resting water of 1/8 or 2/8 that could dry and did not, over twelve small basins, with the wide lake\'s rim on full; and over the fixtures with lava (`LAVA_FIXTURES`) `lavaTickLogDiffs`, the write logs of two runs, `lavaVolumeDrift`, the volume of small water and small lava with all that left it counted, `lavaReturnMismatch`, what a break and its plug, a cut, and a wall opened and closed leave changed (bit 6 aside), `lavaRestState`, endless lava stopped short or with no source, `lavaRestTicks`, the most ticks to rest, and `contactsLeft`, the lava at rest in a touched group that could still react with water',
@@ -6604,7 +6605,6 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(end, `no ${next} after ${head}`).toBeGreaterThan(at);
     return s.slice(at, end);
   };
-  const STATUS = 'built, measured and tested; the merge and the user\'s look in Firefox remain';
 
   test('§4.17: the push of a current, one line of the walk', () => {
     const push = section('### 4.17 ', '\n## ').split('\n').filter((l) => l.startsWith('  - the push of a current (SP7e'));
@@ -6617,7 +6617,8 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     const s = other(SP7E);
     const status = s.split('\n').find((l) => l.startsWith('Status: '))!;
     expect(status).toContain('**Approved by the user on 2026-12-25**');
-    expect(status).toContain(`SP7e ${STATUS}`);
+    expect(status.startsWith('Status: **Complete (2026-12-28)**'), 'complete').toBe(true);
+    expect(status).not.toMatch(/remain|not merged|not published/);
     expect(status).not.toContain('Nothing is built yet');
     expect(s, 'the user answered on 2026-12-26 (R63)').not.toMatch(/has not decided/);
     for (const [head, next] of [['### 9.6 ', '### 9.7 '], ['### 9.7 ', '## 10. '], ['## 14. ', '## 15. ']] as const) {
@@ -6658,7 +6659,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     }
   });
 
-  test('SP7e\'s spec §24: each decision rule with its figure and its task, the answers to §23, and one list of what is open', () => {
+  test('SP7e\'s spec §24: each decision rule with its figure and its task, the answers to §23, and what was open, closed', () => {
     const built = own('## 24. As built', '## Threshold log');
     const rows = built.split('\n').filter((l) => l.startsWith('| §'));
     const rules: ReadonlyArray<readonly [rule: string, task: string, phrases: readonly string[]]> = [
@@ -6710,23 +6711,55 @@ describe('SP7e: the documents as built (its spec §22)', () => {
       for (const c of jobs) expect(c[cpu], `${run}, ${c[1]}`).toMatch(/^(EPYC|Xeon) /);
       expect(jobs.filter((c) => c[cpu] === 'EPYC 7763'), `${run}, the slow machine`).toHaveLength(slow);
     }
-    // What is open stands in one list at the end, each line with who reads it.
-    const gaps = built.slice(built.indexOf('### 24.7 '));
-    expect(built.slice(0, built.indexOf('### 24.7 ')).toLowerCase(), 'a gap outside the list').not.toContain('to be read');
-    const open = gaps.split('\n').filter((l) => l.startsWith('- '));
-    expect(open, 'the lava on a real GPU, the push and the film').toHaveLength(3);
-    for (const l of open) expect(l).toMatch(/to be read(: | by |, )/);
-    for (const t of ['Task 59', '`lavaSmall`', String(CURRENT_PUSH), 'film']) expect(gaps, t).toContain(t);
+    // What was open stands in one list, each line closed with its answer; no gap is left anywhere in §24.
+    const gaps = built.slice(built.indexOf('### 24.7 '), built.indexOf('### 24.8 '));
+    expect(built.toLowerCase(), 'a gap').not.toContain('to be read');
+    const closed = gaps.split('\n').filter((l) => l.startsWith('- '));
+    expect(closed, 'the lava on a real GPU, the push and the film').toHaveLength(3);
+    for (const l of closed) expect(l).toMatch(/^- \*\*[^*]+: closed\.\*\* /);
+    for (const t of ['Task 59', '`lavaSmall`', String(CURRENT_PUSH), 'film', '`docs/backlog.md`']) expect(gaps, t).toContain(t);
     for (const t of ['Task 55', 'Task 57', 'Task 58']) expect(gaps, `${t} is read`).not.toContain(t);
+    const { draining } = productionCheck().chrome.lavaSmallFrames;
+    expect(draining.over33).toBe(0);
+    expect(closed[0]).toContain(`longest ${draining.longest.toFixed(1)} ms, none over 33 ms`);
+    expect(draining.text).toContain('p95 4.3 ms');
+    expect(closed[0]).toContain('p95 4.3 ms');
   });
 
-  test('README.md, CLAUDE.md and the backlog say what SP7e built and measured, and what remains', () => {
+  /** SP7e's production check, the parts read here. */
+  const productionCheck = () => JSON.parse(other('assets/sp7e/production-check.json')) as {
+    chrome: { lavaSmallFrames: { draining: { text: string; over33: number; longest: number } } };
+    firefox: { status: string; userWords: string[]; selftest: { goldensEqual: number; goldensTotal: number; indexedDb: string }; notSeen: string[] };
+  };
+
+  test('SP7e\'s spec §24.8: the user\'s check, the words verbatim as production-check.json holds them, and what the user did not see (Task 59)', () => {
+    const user = own('### 24.8 ', '## Threshold log');
+    const { firefox } = productionCheck();
+    expect(firefox.status, 'the Firefox part is complete').not.toMatch(/pending/);
+    expect(firefox.userWords).toHaveLength(1);
+    for (const w of firefox.userWords) expect(user).toContain(`\n> ${w}\n`);
+    expect(firefox.selftest).toMatchObject({ goldensEqual: 69, goldensTotal: 69, indexedDb: '10/10 passed' });
+    expect(user).toContain('69 of 69 results equal and IndexedDB 10/10');
+    expect(firefox.notSeen).toEqual(['link 11, lavaFall', 'link 7\'s cut in the endless pool']);
+    expect(user).toContain('**Not seen by the user:** link 11, the lava fall with water, and link 7\'s cut in the endless pool.');
+    // The two remarks are in the backlog's Water section, with what the code says of each.
+    const backlog = root('docs/backlog.md');
+    const water = backlog.slice(backlog.indexOf('\n## Water\n'), backlog.indexOf('\n## Documents\n')).split('\n');
+    const film = water.find((l) => l.startsWith('- **A bucket\'s film stays about 30 s'));
+    expect(film).toContain(`\`EVAPORATE_REST_TICKS\`, ${EVAPORATE_REST_TICKS} ticks at rest; a second eighth takes ${EVAPORATE_STEP_TICKS} more`);
+    expect(film).toContain(`\`GATHER_RADIUS\` is ${GATHER_RADIUS} already`);
+    const cut = water.find((l) => l.startsWith('- **A poured bucket cut apart by a block'));
+    for (const t of ['Small lava has none', '`gatherPlan`', 'undecided']) expect(cut, t).toContain(t);
+  });
+
+  test('README.md, CLAUDE.md and the backlog say what SP7e built and measured, and that it is complete', () => {
     const readme = root('README.md');
     const claude = root('CLAUDE.md');
     for (const [file, s] of [['README.md', readme], ['CLAUDE.md', claude]] as const) {
-      const at = s.indexOf('not yet seen in Firefox); SP7e (lava and the tools meet the water');
+      const at = s.indexOf('seen fine in Firefox by the user on 2026-12-28); SP7e (lava and the tools meet the water');
       expect(at, `${file}: SP7f's words stay, then SP7e`).toBeGreaterThan(-1);
-      expect(s.slice(at, s.indexOf('\n', at)), file).toContain(STATUS);
+      expect(s.slice(at, s.indexOf('\n', at)), file).toContain(' is complete (2026-12-28, ');
+      expect(s, file).not.toMatch(/not yet seen in Firefox|look in Firefox remain|neither merged nor published/);
     }
     const para = readme.split('\n').find((l) => l.startsWith('SP7e '))!;
     expect(para, 'README\'s SP7e paragraph').toBeDefined();

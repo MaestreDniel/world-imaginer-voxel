@@ -939,6 +939,16 @@
   ]
  },
  "selftest": {"summary":"✓ all 69 goldens match (14.4 s)","kv":"IndexedDB contract: 10/10 passed"},
- "firefox": {"status":"pending: the user's check by hand"},
+ "firefox": {
+  "status": "done by the user, by hand, 2026-12-28, Firefox 161 on Linux, on production: passed, nothing fixed in SP7e; two remarks go to docs/backlog.md",
+  "userWords": ["Los 6 imprescindibles están bien. El 5 lo único que no me gusta mucho es que siga quedando esa capa fina hasta pasados unos 30 s. No es bloqueante. Los opcionales también están bien, incluyendo el selftest. Otra observación sobre la lava es que puedo soltar un cubo de lava, dejar que esta se extienda y poner un bloque en medio, y en ese caso no puedo recoger lo que queda de un solo clic, que son varias capas finas; necesito varios clics, porque aquí lo que entiendo es que ha desaparecido el bloque de \"fuente\" de lava. Podemos avanzar a SP8a."],
+  "essential": {"result": "fine (\"Los 6 imprescindibles están bien\")", "links": ["the water order: falls seen through falls", "lavaSmall, with the cells at its lip that blink", "currentStream, the push at 0.014", "currentFall", "bucketShore, the film: fine, with a remark", "one of the user's own older worlds"]},
+  "optional": {"result": "fine (\"Los opcionales también están bien, incluyendo el selftest\")", "links": ["seaCut", "slopePaste and its undo", "seaRoom", "torchCorridor", "bucketFill", "currentRiver", "lavaEndless, the break and the plug", "lavaBucket, water on lava", "contacts, lava under water", "the lava bucket on the meadow"]},
+  "selftest": {"goldensEqual": 69, "goldensTotal": 69, "indexedDb": "10/10 passed", "source": "counted from the report the user pasted"},
+  "remarks": ["the bucket's film stays about 30 s: not liked, not blocking", "a poured lava bucket cut apart by a block takes several clicks to take back"],
+  "notSeen": ["link 11, lavaFall", "link 7's cut in the endless pool"],
+  "notSeenNote": "left out of the message to the user; checked by the agent only, by script and by hand-like input in Chrome",
+  "where": "the SP7e spec, §24.8"
+ },
  "script": "t59/check/ of the SP7e workspace (git-ignored): check59b.mjs for the steps, by run59b.sh; record59b.mjs for this file"
 }
