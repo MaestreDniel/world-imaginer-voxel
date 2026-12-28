@@ -6,7 +6,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 - **Require `ci-ok` in branch protection** if branch protection is enabled for `main`: it is the one status that summarises every job, and it treats the skipped metrics jobs as success only on the docs-only path.
 - **Rebalance the metrics-quick shards** when a job's slow-test summary shows one shard running much longer than the others (the shards are listed only in `metricShards.mjs`).
-- **`unit (rest)` took 4:23 of its 5:00 on `main` (run 52030354288, 2026-12-27, on an EPYC 7763, the slow machine).** To watch as tests are added. The quick `rest` shard is the other one: it read 254 s on a 7763 before SP7e's Task 83 made `F1`'s rest state generate its regions in every run, and since then only 2:38, on a faster EPYC 9V45.
+- **`unit (rest)` took 4:23 of its 5:00 on `main` (run 52030354288, 2026-12-27, on an EPYC 7763, the slow machine).** To watch as tests are added. The quick `rest` shard is the other one: on a 7763 it read 254 s before SP7e's Task 83 made `F1`'s rest state generate its regions in every run, and 4:13 after it (run 52025810219, 2026-12-26, on b0597432); on a faster EPYC 9V45, 2:38 (run 52030354288).
 - **Two metric files do the same work in the fast and the quick tier (second look at SP7, 2026-12-22): the user's call.** `persistCopies.metric.ts` (174 s) and `dt1Sim.metric.ts` (63 s) run exactly the same cases in both. Skipping the fast copy in CI would save runner time and give two jobs more margin; it would hardly shorten the wall. What is lost is a second machine's reading.
 
 ## Browsers
