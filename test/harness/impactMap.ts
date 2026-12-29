@@ -56,6 +56,7 @@ const SP7C = 'docs/superpowers/specs/assets/sp7c/';
 const SP7D = 'docs/superpowers/specs/assets/sp7d/';
 const SP7F = 'docs/superpowers/specs/assets/sp7f/';
 const SP7E = 'docs/superpowers/specs/assets/sp7e/';
+const SP8A = 'docs/superpowers/specs/assets/sp8a/';
 const GOLDENS = 'test/goldens.json';
 /** `sim-tick.json`, re-recorded on SP7e's code (SP7e §14, Task 55): noise.bench.ts writes it, F2.tickP95Ms reads it. */
 const SIM_TICK = `${SP7E}sim-tick.json`;
@@ -111,11 +112,12 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
       'bench-iris-chrome-sim-rd',
     ]),
     ...under(SP7C, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'bench-iris-firefox', 'enter-iris-chrome']),
-    // The gated cells re-measured on SP7d's code (SP7d §6.3, Task 26), on SP7f's (SP7f §10, Task 23) and on SP7e's
-    // (SP7e §14, Task 55; `gatedDir`, sp7e first).
+    // The gated cells re-measured on SP7d's code (SP7d §6.3, Task 26), on SP7f's (SP7f §10, Task 23), on SP7e's (SP7e
+    // §14, Task 55) and with SP8a's painted blocks (SP8a §9, Task 25; `gatedDir`, sp8a first).
     ...under(SP7D, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP7F, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP7E, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
+    ...under(SP8A, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
   ],
   'test/metrics/params.metric.ts': PRESET_FIXTURES,
   'test/metrics/persist.metric.ts': ['test/fixtures/columnDiffV1.json'],
@@ -123,7 +125,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/tools/mapLatency.ts': ['docs/superpowers/specs/assets/sp2b/'],
   'test/tools/uiSmoke.ts': [GOLDENS, 'test/stateIds.lock.json'],
   'test/unit/bench.test.ts': ['src/main.ts', WORLD_PAGE],
-  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D, SP7E, SP7F],
+  // `WORLD_PAGE`: the words of a failed painting, which `paintFailures` looks for.
+  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, WORLD_PAGE],
   'test/unit/benchGates.test.ts': ['test/baselines.json'],
   'test/unit/buildHud.test.ts': [STYLES],
   'test/unit/carverPaths.test.ts': ['src/gen/caves/carvers.ts'],

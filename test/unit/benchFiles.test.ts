@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
-  enterFileFailures, floodFigures, legRunProblem, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type FloodOf, type PasteOf, type PersistOf,
-  type RevealOf,
+  enterFileFailures, floodFigures, legRunProblem, paintFailures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type FloodOf,
+  type PaintOf, type PasteOf, type PersistOf, type RevealOf,
 } from '../harness/benchFiles';
 import { BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
 import { unitBandVerdict } from '../tools/measureChrome';
+import { ANISOTROPY } from '../../src/textures/look';
 
 /** The RTX cells measured in SP6a (SP6b and SP7a measure no RTX cell, SP6b spec §12.6, SP7a spec §13.6). */
 const ASSETS_SP6A = new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url);
@@ -15,23 +16,21 @@ const ASSETS_SP7B = new URL('../../docs/superpowers/specs/assets/sp7b/', import.
 const ASSETS_SP7C = new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url);
 /** SP7d's cells (SP7d spec §6.3, Task 26): the RTX bench file's third choice. */
 const ASSETS_SP7D = new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url);
-/**
- * SP7f's cells (SP7f spec §10, Task 23), measured again on the water-motion batch's code (14917ee0; SP7f spec §17, "After
- * SP7f"): a gated Iris Xe Chrome cell not re-measured since is read from here, and so is the leg run that
- * `benchUnitBands.ts` cites.
- */
+/** SP7f's cells (SP7f spec §10, Task 23): the leg run that `benchUnitBands.ts` cites and the whole script beside it are read from here. */
 const ASSETS_SP7F = new URL('../../docs/superpowers/specs/assets/sp7f/', import.meta.url);
-/**
- * The gated Iris Xe Chrome cells, re-measured on SP7e's code (SP7e spec §14, Task 55): a gated read takes
- * `assets/sp7e/<file>` when that file is committed there, else `assets/sp7f/<file>`; older copies in `assets/sp7d/`,
- * `assets/sp7c/`, `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
- */
+/** SP7e's cells (SP7e spec §14, Task 55), all four gated ones: a cell not re-measured since is read from here. */
 const ASSETS_SP7E = new URL('../../docs/superpowers/specs/assets/sp7e/', import.meta.url);
-/** Where the gated Iris Xe `file` is read: `assets/sp7e/` when committed there, else `assets/sp7f/`. */
-const irisDir = (file: string): URL => (existsSync(new URL(file, ASSETS_SP7E)) ? ASSETS_SP7E : ASSETS_SP7F);
+/**
+ * The gated Iris Xe Chrome cells, re-measured with SP8a's painted blocks (SP8a spec §9, Task 25): a gated read takes
+ * `assets/sp8a/<file>` when that file is committed there, else `assets/sp7e/<file>`; older copies in `assets/sp7f/`,
+ * `assets/sp7d/`, `assets/sp7c/`, `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
+ */
+const ASSETS_SP8A = new URL('../../docs/superpowers/specs/assets/sp8a/', import.meta.url);
+/** Where the gated Iris Xe `file` is read: `assets/sp8a/` when committed there, else `assets/sp7e/`. */
+const irisDir = (file: string): URL => (existsSync(new URL(file, ASSETS_SP8A)) ? ASSETS_SP8A : ASSETS_SP7E);
 const read = <T>(file: string, dir: URL = irisDir(file)): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
-/** The RTX bench file: the newest measured, SP7e's, SP7f's, SP7d's, SP7c's, else SP7b's (SP7b spec §13.4, recorded), else SP6a's. */
-const RTX_BENCH_DIR = [ASSETS_SP7E, ASSETS_SP7F, ASSETS_SP7D, ASSETS_SP7C, ASSETS_SP7B].find((d) => existsSync(new URL('bench-rtx-chrome.json', d))) ?? ASSETS_SP6A;
+/** The RTX bench file: the newest measured, SP8a's, SP7e's, SP7f's, SP7d's, SP7c's, else SP7b's (SP7b spec §13.4, recorded), else SP6a's. */
+const RTX_BENCH_DIR = [ASSETS_SP8A, ASSETS_SP7E, ASSETS_SP7F, ASSETS_SP7D, ASSETS_SP7C, ASSETS_SP7B].find((d) => existsSync(new URL('bench-rtx-chrome.json', d))) ?? ASSETS_SP6A;
 
 const FULL = { window: { width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } };
 
@@ -46,10 +45,13 @@ function enterFile(saved: readonly number[], over: Partial<EnterFileOf> = {}): E
 }
 
 describe('the committed browser files\' derived figures (SP5b spec §6.2; final review GOV-4)', () => {
-  test('the gated Iris Xe Chrome bench cell is read from assets/sp7e/, re-measured on SP7e\'s code (SP7e spec §14); a cell not re-measured falls back to assets/sp7f/', () => {
-    expect(existsSync(new URL('bench-iris-chrome.json', ASSETS_SP7E)), 'assets/sp7e/bench-iris-chrome.json (npm run measure:chrome -- --route bench --gpu iris)').toBe(true);
-    expect(irisDir('bench-iris-chrome.json')).toBe(ASSETS_SP7E);
-    expect(irisDir('no-such-cell.json')).toBe(ASSETS_SP7F);
+  test('the four gated Iris Xe Chrome cells are read from assets/sp8a/, re-measured with the painted blocks (SP8a spec §9); a cell not re-measured falls back to assets/sp7e/', () => {
+    for (const file of ['bench-iris-chrome.json', 'bench-iris-chrome-w4.json', 'flight-iris-chrome.json', 'enter-iris-chrome.json']) {
+      expect(existsSync(new URL(file, ASSETS_SP8A)), `assets/sp8a/${file} (npm run measure:chrome)`).toBe(true);
+      expect(irisDir(file), file).toBe(ASSETS_SP8A);
+      expect(existsSync(new URL(file, ASSETS_SP7E)), `assets/sp7e/${file}, the fallback`).toBe(true);
+    }
+    expect(irisDir('no-such-cell.json')).toBe(ASSETS_SP7E);
   });
 
   test('screenFailures: fullscreen 1920 × 1080 and a 1920 × 1080 @ 1 viewport pass; the RTX enter cell\'s end state does not', () => {
@@ -254,6 +256,55 @@ describe('a leg run is never a gated cell (SP7d §6.2)', () => {
     expect(legRunProblem({ unit: null })).toBeNull();
     expect(legRunProblem({ unit: 'L15' })).toBe('a leg run is never a gated cell, SP7d §6.2');
     expect(legRunProblem({ selectedLegs: ['L0-L6', 'L15'] })).toBe('a leg run is never a gated cell, SP7d §6.2');
+  });
+});
+
+describe('a cell is measured with the painted tiles (SP8a spec §9, R33)', () => {
+  const PAINTING = 'console.error: The tiles could not be painted: TextureError: a reply could not be read';
+  const UPLOAD = 'console.error: The painted tiles could not be uploaded: Error: 256 layers, 209 expected';
+  /** A line that Chrome logs on every load of the enter route. */
+  const LEAVE = 'log: Blocked attempt to show a \'beforeunload\' confirmation panel for a frame that never had a user gesture since its load.';
+  const painted: PaintOf = { load: { paintMs: 317, tileAnisotropy: ANISOTROPY }, consoleErrors: [] };
+
+  test('a bench cell needs the tile array\'s anisotropy of `look.ts` and a finite `paintMs`', () => {
+    expect(paintFailures('bench', painted)).toEqual([]);
+    // The upload threw: painted, but the flat array stayed.
+    expect(paintFailures('bench', { ...painted, load: { paintMs: 317, tileAnisotropy: null } })).toEqual([`tileAnisotropy null, not ${ANISOTROPY}`]);
+    // Uploaded without the anisotropy, which logs nothing.
+    expect(paintFailures('bench', { ...painted, load: { paintMs: 317, tileAnisotropy: 1 } })).toEqual([`tileAnisotropy 1, not ${ANISOTROPY}`]);
+    for (const paintMs of [null, undefined, Number.NaN]) {
+      expect(paintFailures('bench', { ...painted, load: { paintMs, tileAnisotropy: ANISOTROPY } }), String(paintMs)).toEqual([`paintMs ${String(paintMs)}, not a finite number`]);
+    }
+    expect(paintFailures('bench', { consoleErrors: [] })).toEqual(['paintMs undefined, not a finite number', `tileAnisotropy undefined, not ${ANISOTROPY}`]);
+  });
+
+  test('the flight needs its `paintMs` alone; the enter cell has neither field', () => {
+    expect(paintFailures('flight', { load: { paintMs: 326 }, consoleErrors: [] })).toEqual([]);
+    expect(paintFailures('flight', { load: { paintMs: null }, consoleErrors: [] })).toEqual(['paintMs null, not a finite number']);
+    expect(paintFailures('enter', { consoleErrors: [LEAVE] })).toEqual([]);
+  });
+
+  test('no cell has a console line of a failed painting or upload, nor lacks the lines; any other line passes', () => {
+    for (const route of ['bench', 'flight', 'enter'] as const) {
+      expect(paintFailures(route, { ...painted, consoleErrors: [LEAVE] }), route).toEqual([]);
+      expect(paintFailures(route, { ...painted, consoleErrors: [LEAVE, PAINTING] }), route).toEqual([PAINTING]);
+      expect(paintFailures(route, { ...painted, consoleErrors: [UPLOAD, LEAVE] }), route).toEqual([UPLOAD]);
+      expect(paintFailures(route, { load: painted.load! }), route).toEqual(['no consoleErrors recorded']);
+    }
+  });
+
+  test('the two messages are the page\'s own words (`worldPage.ts`)', () => {
+    const page = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+    for (const line of [PAINTING, UPLOAD]) {
+      const words = /^console\.error: ([^:]+:)/.exec(line)![1]!;
+      expect(page, words).toContain(`console.error('${words}', e);`);
+    }
+  });
+
+  test('SP8a\'s four committed cells pass; SP7e\'s, from before the painted tiles, would not', () => {
+    const cells = [['bench', 'bench-iris-chrome.json'], ['bench', 'bench-iris-chrome-w4.json'], ['flight', 'flight-iris-chrome.json'], ['enter', 'enter-iris-chrome.json']] as const;
+    for (const [route, file] of cells) expect(paintFailures(route, read<PaintOf>(file, ASSETS_SP8A)), file).toEqual([]);
+    for (const [route, file] of cells.slice(0, 3)) expect(paintFailures(route, read<PaintOf>(file, ASSETS_SP7E)), file).not.toEqual([]);
   });
 });
 

@@ -5,7 +5,7 @@
  * check reads. Fixture repos are temporary trees; the rest reads the repo itself.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -341,6 +341,11 @@ test('lever E: asset JSON no metric reads, and arch pins, are docs (SP7d §7.1)'
   expect(isDocPath('docs/superpowers/specs/assets/sp7f/sim-tick.json')).toBe(true);
   expect(isDocPath('docs/superpowers/specs/assets/sp7e/sim-tick.json')).toBe(false);
   expect(isDocPath('docs/superpowers/specs/assets/sp7c/bench-iris-chrome.json')).toBe(false);
+  // SP8a Task 25: G1 reads SP8a's four Chrome cells; the older bundle's record beside them is read by no metric.
+  for (const cell of ['bench-iris-chrome', 'bench-iris-chrome-w4', 'flight-iris-chrome', 'enter-iris-chrome']) {
+    expect(isDocPath(`docs/superpowers/specs/assets/sp8a/${cell}.json`), cell).toBe(false);
+  }
+  expect(isDocPath('docs/superpowers/specs/assets/sp8a/older-bundle.json')).toBe(true);
   expect(isDocPath('test/arch/masterSpec.test.ts')).toBe(true);
   expect(isDocPath('test/arch/rules/imports.ts')).toBe(true);
   expect(isDocPath('test/arch/scan.ts')).toBe(false);
@@ -368,15 +373,17 @@ describe('fingerprints on committed cells (SP7d D21, §6.3)', () => {
     expect([p.env.renderer, p.env.panelHz]).toEqual([null, null]);
   });
 
-  test('COMMITTED_CELLS points each cell at the directory it is read from: every asset cell under assets/sp7e/ since SP7e (§14, Task 55)', () => {
+  test('COMMITTED_CELLS points each cell at the directory it is read from: the Chrome cells under assets/sp8a/ since SP8a (§9, Task 25), `sim-tick.json` under assets/sp7e/', () => {
     const SP7E = 'docs/superpowers/specs/assets/sp7e/';
+    const SP8A = 'docs/superpowers/specs/assets/sp8a/';
     const files = COMMITTED_CELLS.map((c) => c.file);
-    // SP7e's code stales every cell (spec §14), so every asset cell is re-measured into assets/sp7e/.
+    // The painted blocks stale every Chrome cell, so the four are re-measured into assets/sp8a/; the sim's record is not.
     expect(files).toEqual([
-      `${SP7E}bench-iris-chrome.json`, `${SP7E}bench-iris-chrome-w4.json`, `${SP7E}flight-iris-chrome.json`, `${SP7E}enter-iris-chrome.json`,
+      `${SP8A}bench-iris-chrome.json`, `${SP8A}bench-iris-chrome-w4.json`, `${SP8A}flight-iris-chrome.json`, `${SP8A}enter-iris-chrome.json`,
       `${SP7E}sim-tick.json`, 'test/baselines.json',
     ]);
-    expect(COMMITTED_CELLS.find((c) => c.file === `${SP7E}bench-iris-chrome.json`)!.keys).toEqual(BENCH_UNITS);
+    for (const file of files) expect(existsSync(join(ROOT, file)), file).toBe(true);
+    expect(COMMITTED_CELLS.find((c) => c.file === `${SP8A}bench-iris-chrome.json`)!.keys).toEqual(BENCH_UNITS);
     expect(COMMITTED_CELLS.find((c) => c.file === `${SP7E}sim-tick.json`)!.keys).toEqual(['bench']);
   });
 

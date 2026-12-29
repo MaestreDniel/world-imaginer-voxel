@@ -3,21 +3,21 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import {
-  enterFileFailures, floodFigures, legRunProblem, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type FloodOf, type PasteOf, type RevealOf,
-  type ScreenOf,
+  enterFileFailures, floodFigures, legRunProblem, paintFailures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type FloodOf, type PaintOf, type PasteOf,
+  type RevealOf, type ScreenOf,
 } from '../harness/benchFiles';
 import { metricTest } from '../harness/metric';
 
 /**
  * G1's static cells (SP4a spec §9.1, §9.5, D24), every tier, milliseconds: read from the Chrome flight on the Iris Xe
- * re-measured on SP7e's code (SP7e spec §14),
- * `docs/superpowers/specs/assets/sp7e/flight-iris-chrome.json` (`npm run measure:chrome --
+ * re-measured with SP8a's painted blocks (SP8a spec §9),
+ * `docs/superpowers/specs/assets/sp8a/flight-iris-chrome.json` (`npm run measure:chrome --
  * --route flight`, the `?flight=sp4a` route; SP4b spec §8.4; SP4c spec §8.4; SP5a spec §6.2; SP5b spec §6.2; SP5c spec
  * §10.4, D30; SP6a spec §10.6, D29; SP6b spec §12.6, D31; SP7a spec §13.6, D36: every G1 file re-measured into
  * `assets/sp7a/`; SP7b spec §13.4: every gated file re-measured into `assets/sp7b/`; SP7c spec §12.3: every gated file
  * re-measured into `assets/sp7c/`; SP7d spec §6.3: every gated Iris Xe file re-measured into `assets/sp7d/`; SP7f
- * spec §10: into `assets/sp7f/`; SP7e spec §14: into `assets/sp7e/`, read through `gatedDir`, the earlier files staying
- * where they were). Its shape
+ * spec §10: into `assets/sp7f/`; SP7e spec §14: into `assets/sp7e/`; SP8a spec §9: into `assets/sp8a/`, read through
+ * `gatedDir`, the earlier files staying where they were). Its shape
  * is checked first: the route's JSON with the renderer naming the Iris Xe (as reported), the section renderer
  * RegionBatch ('batch'), RD 12, the default profile, a cold driver shader cache (`shaderCache`, rulings R11) and the
  * window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1 viewport (`screenFailures`, final review GOV-4). The three
@@ -29,9 +29,9 @@ import { metricTest } from '../harness/metric';
  * recorded, when present, in `.out/G1.others.json`, never gated (§9.5: the Firefox cells are checked at the exit).
  *
  * G1's streaming cells (SP4b spec §8.2, §8.4, D23), every tier, a second call (`G1.streaming`): read from the committed
- * Iris Xe Chrome bench files `assets/sp7e/bench-iris-chrome.json` (the default pool) and `bench-iris-chrome-w4.json`
- * (4 workers), `npm run measure:chrome -- --route bench`, re-measured on SP7e's code (SP7e spec §14, `gatedDir`), as
- * were the flight and enter files.
+ * Iris Xe Chrome bench files `assets/sp8a/bench-iris-chrome.json` (the default pool) and `bench-iris-chrome-w4.json`
+ * (4 workers), `npm run measure:chrome -- --route bench`, re-measured with SP8a's painted blocks (SP8a spec §9,
+ * `gatedDir`), as were the flight and enter files.
  * Each file's shape is checked first: route `bench=medium`, the renderer naming the Iris Xe, RegionBatch, RD 12, the default
  * profile, a cold driver shader cache (rulings R11), the window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1
  * viewport (final review GOV-4), 4 workers in the w4 file, the `gpuMB` breakdown fields,
@@ -54,7 +54,7 @@ import { metricTest } from '../harness/metric';
  * `partialColumnFrames` and `mixedColumnFrames` 0; the RTX cell is checked at SP4b's exit (§8.4).
  *
  * G1's live cells (SP4c spec §8.2, §8.4, D22), every tier, a third call (`G1.live`): read from the same
- * `assets/sp7e/bench-iris-chrome.json`'s `live` block (the bench's Apply, undo and teleport legs L7-L9). The file's
+ * `assets/sp8a/bench-iris-chrome.json`'s `live` block (the bench's Apply, undo and teleport legs L7-L9). The file's
  * shape is checked as the streaming call's, plus the `live` block's: frames measured, the `gpuMB` breakdown, at least
  * one L7-L9 structural frame and every one's `stutterMs` ≤ 33 ms, `live.partialColumnFrames` and
  * `live.mixedColumnFrames` 0. The three
@@ -67,7 +67,7 @@ import { metricTest } from '../harness/metric';
  * p95 and over33 are exit checks (§8.4), not rows.
  *
  * G2's edit part (SP5a spec §6.2, D26), every tier, a fourth call (`G2.edit`): read from the same
- * `assets/sp7e/bench-iris-chrome.json`'s `edit` block (the bench's edit leg L10: 100 scripted edits through the page's
+ * `assets/sp8a/bench-iris-chrome.json`'s `edit` block (the bench's edit leg L10: 100 scripted edits through the page's
  * edit path). The file's shape is checked as the streaming call's, plus the `edit` block's: `timedOut` empty (the
  * hover's RD 12 disc filled) and `editVisibleP95` measured. The gated part:
  * - `editVisibleP95`: `edit.editVisibleP95`, the post → the frame the edited column's new mesh is shown, max 50.
@@ -76,7 +76,7 @@ import { metricTest } from '../harness/metric';
  * bench files' `edit` blocks are recorded, when present, in `.out/G2.edit.others.json`, never gated.
  *
  * G2's flush parts (SP5b spec §6.2, D28), every tier, a fifth call (`G2.flush`): read from the same
- * `assets/sp7e/bench-iris-chrome.json`'s `persist` block (the bench's save leg L11: four 30 s parts at one place,
+ * `assets/sp8a/bench-iris-chrome.json`'s `persist` block (the bench's save leg L11: four 30 s parts at one place,
  * autosave off, on, off, on, L11a-L11d). The file's shape is checked as the streaming call's, plus the `persist`
  * block's: `timedOut` empty, at least 20 flushes in the "on" parts, every figure a gated part reads measured, both
  * "on" parts' `editVisibleP95` measured (rulings P42), and at least 20 edits overlapping a flush
@@ -95,7 +95,7 @@ import { metricTest } from '../harness/metric';
  * Firefox bench files' `persist` blocks are recorded, when present, in `.out/G2.flush.others.json`, never gated.
  *
  * G1's enter part (SP5b spec §6.2, D28), every tier, a sixth call (`G1.enter`): read from the committed Iris Xe Chrome
- * enter file `assets/sp7e/enter-iris-chrome.json` (`npm run measure:chrome -- --route enter --gpu iris`). Its shape is
+ * enter file `assets/sp8a/enter-iris-chrome.json` (`npm run measure:chrome -- --route enter --gpu iris`). Its shape is
  * checked first: route `bench=enter`, the renderer naming the Iris Xe (rulings P42), a cold driver shader cache, six
  * pairs with the first (the cold cache) discarded, five kept, and (`enterFileFailures`, final review GOV-4) six
  * `pairRatios` each its pair's (b) / (a), `enterRatio` their median over pairs 1-5 recomputed, `gpu` 'iris' and the window
@@ -105,7 +105,7 @@ import { metricTest } from '../harness/metric';
  * and Firefox enter files are recorded, when present, in `.out/G1.enter.others.json`, never gated.
  *
  * G2's paste parts (SP5c spec §10.4, D28), every tier, a seventh call (`G2.paste`): read from the same
- * `assets/sp7e/bench-iris-chrome.json`'s `paste` block (the bench's paste leg L12: L12a the hover with the tool off,
+ * `assets/sp8a/bench-iris-chrome.json`'s `paste` block (the bench's paste leg L12: L12a the hover with the tool off,
  * L12b the house's 28 pastes, undos, redos, a move and a cut, L12c the two maximum blocks' 12 pastes and undos, L12d the
  * ghost swept). The file's shape is checked as the streaming call's, plus the `paste` block's (`pasteFailures`): L12 ran
  * whole (`timedOut` empty, `stoppedBy` null), L12b's 28 and L12c's 12 operations present, each 'ok' and shown, every
@@ -121,7 +121,7 @@ import { metricTest } from '../harness/metric';
  * The w4 and RTX bench files' `paste` blocks are recorded, when present, in `.out/G2.paste.others.json`, never gated.
  *
  * G1's cave parts (SP6a spec §10.6, D29), every tier, an eighth call (`G1.caves`): read from the same
- * `assets/sp7e/bench-iris-chrome.json`'s `caves` block (the bench's cave leg L13: the finder's nearest entrance, a flight
+ * `assets/sp8a/bench-iris-chrome.json`'s `caves` block (the bench's cave leg L13: the finder's nearest entrance, a flight
  * to it, then 60 s walking a route through cave air at 4.3 blocks per second while the world streams). The file's shape
  * is checked as the streaming call's, plus the `caves` block's: L13 ran whole (`timedOut` empty, `stoppedBy` null), the
  * finder answered with a hit, a route was walked and every gated figure measured. The gated parts:
@@ -210,42 +210,45 @@ import { metricTest } from '../harness/metric';
  * `floodHeldTicks`; `floodRemeshHzMax`, `simDropped`, `deferredMax`, `posts`, `refillMs`, the refused clicks) and, when
  * present, the w4 and Firefox bench files' `flood` blocks.
  *
- * Since SP7e (spec §14, Task 55) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter
- * file) takes `assets/sp7e/<file>` when that file is committed there, the cell re-measured on SP7e's code, else
- * `assets/sp7f/<file>` (SP7f's, on the water-motion batch's code, 14917ee0, SP7f spec §17, "After SP7f"; `gatedDir`);
- * SP7b's run with the simulation
- * distance at the RD (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
+ * Since SP8a (spec §9, Task 25) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter
+ * file) takes `assets/sp8a/<file>` when that file is committed there, the cell re-measured with the painted blocks, else
+ * `assets/sp7e/<file>` (SP7e's, SP7e spec §14; `gatedDir`). A cell read from `assets/sp8a/` must also show that the tiles
+ * were painted and uploaded (`paintFailures`), since the page goes on with flat colours when they are not.
+ * SP7b's run with the simulation distance at the RD (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
  */
 const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/', import.meta.url));
 const ASSETS_SP6A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url));
 const ASSETS_SP6B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6b/', import.meta.url));
 const ASSETS_SP7A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url));
-/** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run (recorded), and `othersDir`'s fifth choice. */
+/** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run (recorded), and `othersDir`'s sixth choice. */
 const ASSETS_SP7B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url));
-/** SP7c's cells (SP7c spec §12.3): `othersDir`'s fourth choice. */
+/** SP7c's cells (SP7c spec §12.3): `othersDir`'s fifth choice. */
 const ASSETS_SP7C = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url));
-/** SP7d's cells (SP7d spec §6.3, Task 26): `othersDir`'s third choice. */
+/** SP7d's cells (SP7d spec §6.3, Task 26): `othersDir`'s fourth choice. */
 const ASSETS_SP7D = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url));
-/**
- * SP7f's cells (SP7f spec §10, Task 23), re-measured on the water-motion batch's code (14917ee0; §17, "After SP7f"): a
- * gated Iris Xe read not re-measured since SP7f, and `othersDir`'s second choice.
- */
+/** SP7f's cells (SP7f spec §10, Task 23), re-measured on the water-motion batch's code (14917ee0; §17, "After SP7f"): `othersDir`'s third choice. */
 const ASSETS_SP7F = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7f/', import.meta.url));
-/** SP7e's cells (SP7e spec §14, Task 55): every gated Iris Xe read, re-measured on SP7e's code, and `othersDir`'s first choice. */
+/** SP7e's cells (SP7e spec §14, Task 55), all four gated ones: a gated read not re-measured since, and `othersDir`'s second choice. */
 const ASSETS_SP7E = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7e/', import.meta.url));
+/** SP8a's cells (SP8a spec §9, Task 25): every gated Iris Xe read, re-measured with the painted blocks, and `othersDir`'s first choice. */
+const ASSETS_SP8A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp8a/', import.meta.url));
 /**
- * Where a gated Iris Xe Chrome `file` is read (SP7e spec §14): `assets/sp7e/` when the file is committed there, else
- * `assets/sp7f/` (a cell that is not stale stays where it was measured).
+ * Where a gated Iris Xe Chrome `file` is read (SP8a spec §9): `assets/sp8a/` when the file is committed there, else
+ * `assets/sp7e/` (a cell that is not stale stays where it was measured).
  */
 function gatedDir(file: string): string {
-  return existsSync(join(ASSETS_SP7E, file)) ? ASSETS_SP7E : ASSETS_SP7F;
+  return existsSync(join(ASSETS_SP8A, file)) ? ASSETS_SP8A : ASSETS_SP7E;
+}
+/** A gated `file` read from `assets/sp8a/` was measured with the painted tiles; SP7e's, from before them, cannot say. */
+function checkPainted(route: 'bench' | 'flight' | 'enter', file: string, f: PaintOf): void {
+  if (gatedDir(file) === ASSETS_SP8A) expect(paintFailures(route, f), `${file}: measured with the painted tiles (SP8a spec §9)`).toEqual([]);
 }
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
 const GATED = 'flight-iris-chrome.json';
 const OTHERS = ['flight-iris-chrome-w4.json', 'flight-rtx-chrome.json', 'flight-iris-firefox.json', 'flight-rtx-firefox.json'] as const;
 
 /** The parts of a flight JSON G1 reads (`src/ui/world/flight.ts`' FlightResult, plus measureChrome's additions). */
-interface Flight extends ScreenOf {
+interface Flight extends ScreenOf, PaintOf {
   readonly route: string;
   readonly profile: string;
   readonly rd: number;
@@ -257,7 +260,7 @@ interface Flight extends ScreenOf {
   readonly main: { readonly p95: number };
   readonly gpuMs: { readonly p95: number } | null;
   readonly drawCalls: { readonly max: number };
-  readonly load: { readonly revealMs: number | null };
+  readonly load: { readonly revealMs: number | null } & NonNullable<PaintOf['load']>;
   /** measureChrome's: whether the driver started with an empty shader cache (rulings R11). */
   readonly shaderCache?: string;
 }
@@ -275,6 +278,7 @@ metricTest('G1', ['mediumStaticP95', 'mediumStaticDrawCalls', 'mediumStaticMainP
   expect(f.frames.count, 'a flight was measured').toBeGreaterThan(0);
   expect(f.shaderCache, 'measured on a cold driver shader cache (rulings R11)').toBe('cold');
   expect(screenFailures(f), 'measured fullscreen at 1920 × 1080 @ 1 (final review GOV-4)').toEqual([]);
+  checkPainted('flight', GATED, f);
 
   const others: Record<string, unknown> = {};
   for (const file of OTHERS) {
@@ -304,15 +308,16 @@ const BENCH_W4 = 'bench-iris-chrome-w4.json';
 const BENCH_OTHERS = ['bench-rtx-chrome.json', 'bench-iris-firefox.json', 'bench-rtx-firefox.json'] as const;
 
 /**
- * Where a recorded file beside the gated ones is read: `assets/sp7e/` when it was measured there (SP7e spec §14), else
- * `assets/sp7f/` (SP7f spec §10), else `assets/sp7d/` (SP7d spec §6.3), else `assets/sp7c/` (SP7c spec §12.3), else
- * `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else `assets/sp7a/` (the w4 file, SP7a's Firefox
- * bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task 52's), else `assets/sp6a/` (the RTX Chrome files
- * and SP6a's Firefox bench, not re-measured since SP6a, so their records stay in `.out/*.others.json`); null when none
- * holds it. The newest directory wins, so an older copy never shadows a file re-measured later. The w4 file never falls
- * back past sp7c: it is gated from sp7e or sp7f (`gatedDir`).
+ * Where a recorded file beside the gated ones is read: `assets/sp8a/` when it was measured there (SP8a spec §9), else
+ * `assets/sp7e/` (SP7e spec §14), else `assets/sp7f/` (SP7f spec §10), else `assets/sp7d/` (SP7d spec §6.3), else
+ * `assets/sp7c/` (SP7c spec §12.3), else `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else
+ * `assets/sp7a/` (the w4 file, SP7a's Firefox bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task
+ * 52's), else `assets/sp6a/` (the RTX Chrome files and SP6a's Firefox bench, not re-measured since SP6a, so their
+ * records stay in `.out/*.others.json`); null when none holds it. The newest directory wins, so an older copy never
+ * shadows a file re-measured later. The w4 file never falls back past sp7c: it is gated from sp8a or sp7e (`gatedDir`).
  */
 function othersDir(file: string): string | null {
+  if (existsSync(join(ASSETS_SP8A, file))) return ASSETS_SP8A;
   if (existsSync(join(ASSETS_SP7E, file))) return ASSETS_SP7E;
   if (existsSync(join(ASSETS_SP7F, file))) return ASSETS_SP7F;
   if (existsSync(join(ASSETS_SP7D, file))) return ASSETS_SP7D;
@@ -325,8 +330,8 @@ function othersDir(file: string): string | null {
   return null;
 }
 /** The `dir` field of an others record: which assets directory `othersDir` read it from. */
-function dirLabel(dir: string): 'assets/sp7e' | 'assets/sp7f' | 'assets/sp7d' | 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
-  return dir === ASSETS_SP7E ? 'assets/sp7e' : dir === ASSETS_SP7F ? 'assets/sp7f' : dir === ASSETS_SP7D ? 'assets/sp7d' : dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
+function dirLabel(dir: string): 'assets/sp8a' | 'assets/sp7e' | 'assets/sp7f' | 'assets/sp7d' | 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
+  return dir === ASSETS_SP8A ? 'assets/sp8a' : dir === ASSETS_SP7E ? 'assets/sp7e' : dir === ASSETS_SP7F ? 'assets/sp7f' : dir === ASSETS_SP7D ? 'assets/sp7d' : dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
 }
 /** SP4a's rule (spec §8.4): a snapped frame time above 33 ms counts; here, a structural frame's `stutterMs`. */
 const OVER_MS = 33;
@@ -524,7 +529,7 @@ interface Water {
 }
 
 /** The parts of a bench JSON G1 reads (`src/ui/world/bench.ts`' BenchResult, plus measureChrome's additions). */
-interface Bench extends ScreenOf {
+interface Bench extends ScreenOf, PaintOf {
   readonly route: string;
   /** A unit page's unit (SP7d spec §6.2); a leg run's file has `selectedLegs` instead. Either is never gated. */
   readonly unit?: string | null;
@@ -535,7 +540,7 @@ interface Bench extends ScreenOf {
   readonly sectionRenderer: string;
   readonly renderer: string | null;
   readonly displayIntervalMs: number;
-  readonly load: { readonly revealMs: number | null };
+  readonly load: { readonly revealMs: number | null } & NonNullable<PaintOf['load']>;
   readonly stream: BenchFrames;
   /** SP4c's live legs (SP4c spec §8.4); absent from SP4b's files. */
   readonly live?: BenchFrames & {
@@ -604,6 +609,7 @@ function checkBench(file: string, workers: number | null): Bench {
   expect(b.stream.frames.count, `${file}: a bench was measured`).toBeGreaterThan(0);
   expect(b.shaderCache, `${file}: measured on a cold driver shader cache (rulings R11)`).toBe('cold');
   expect(screenFailures(b), `${file}: measured fullscreen at 1920 × 1080 @ 1 (final review GOV-4)`).toEqual([]);
+  checkPainted('bench', file, b);
   for (const k of ['gpuMB', 'geometryMB', 'texturesMB', 'drawingBufferMB'] as const) {
     expect(Number.isFinite(b.stream[k]), `${file}: stream.${k} is a number`).toBe(true);
   }
@@ -843,7 +849,7 @@ interface EnterLoad {
 }
 
 /** The parts of an enter JSON G1 reads (`bench.ts`' EnterSummary, plus measureChrome's additions). */
-interface Enter extends ScreenOf {
+interface Enter extends ScreenOf, PaintOf {
   readonly route: string;
   readonly gpu?: string;
   readonly renderer?: string | null;
@@ -870,6 +876,7 @@ metricTest('G1', ['enterRatio'], () => {
   expect(e.kept, `${ENTER}: ${ENTER_KEPT} pairs kept`).toBe(ENTER_KEPT);
   expect(e.enterRatio, `${ENTER}: the kept pairs' ratio was measured`).not.toBeNull();
   expect(enterFileFailures(e), `${ENTER}: six pairRatios, their median over pairs 1-5, the Iris Xe, fullscreen (final review GOV-4)`).toEqual([]);
+  checkPainted('enter', ENTER, e);
 
   const others: Record<string, unknown> = {};
   for (const file of ENTER_OTHERS) {
