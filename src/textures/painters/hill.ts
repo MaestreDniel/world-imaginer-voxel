@@ -234,11 +234,18 @@ function hangBlades(s: Sheet): void {
   const r = STREAM(s.own);
   for (let k = 1; k <= 8; k++) hangTuft(s, 3.5 * k, false, r);
   hangTuft(s, 0, true, STREAM(s.shared));
-  // Two pixels of shade under the blades, on the earth: each column is followed down from its last green.
+  shadeUnder(s, GREEN);
+}
+
+/**
+ * Two pixels of shade on the earth, under what hangs over it: each column is followed down from the last pixel of the
+ * cover, whose colours begin at `first` in the palette. The earth's own begin with its two darkest.
+ */
+export function shadeUnder(s: Sheet, first: number): void {
   for (let x = 0; x < SIDE; x++) {
     let below = 0;
     for (let y = 0; y < SIDE; y++) {
-      if (s.get(x, y) >= GREEN) below = 0;
+      if (s.get(x, y) >= first) below = 0;
       else if (below < 2) s.set(x, y, below++);
     }
   }

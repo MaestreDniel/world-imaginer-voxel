@@ -6,7 +6,7 @@ import { stream } from './core/noise';
 import { settle, toRgba, type Ramp } from './core/palette';
 import { edgeDistance, N, type Sheet } from './core/sheet';
 import { standIn, type Painter } from './core/standIn';
-import { dirtRamp, dirtSheet, drawAll, sandPainter, sandstonePainter, sandstoneTopPainter, settled } from './hill';
+import { dirtRamp, dirtSheet, drawAll, sandPainter, sandstonePainter, sandstoneTopPainter, settled, shadeUnder } from './hill';
 
 const COS = detCos;
 const SIN = detSin;
@@ -25,6 +25,7 @@ const DIRT_RAMP = dirtRamp;
 const DIRT_SHEET = dirtSheet;
 const DRAW_ALL = drawAll;
 const SETTLED = settled;
+const SHADE_UNDER = shadeUnder;
 const SAND = sandPainter;
 const SANDSTONE = sandstonePainter;
 const SANDSTONE_TOP = sandstoneTopPainter;
@@ -163,14 +164,7 @@ function layLitter(s: Sheet, first: number): void {
       needle(root, rim[root & (SIDE - 1)]! - 2.5, TAU / 4 + 1.6 * r() - 0.8, 3 + 3.5 * r(), (t) => (t > 0.35 ? tip : 3));
     }
   }
-  // Two pixels of shade on the earth: each column is followed down from its last litter.
-  for (let x = 0; x < SIDE; x++) {
-    let below = 0;
-    for (let y = 0; y < SIDE; y++) {
-      if (s.get(x, y) >= first) below = 0;
-      else if (below < 2) s.set(x, y, below++);
-    }
-  }
+  SHADE_UNDER(s, first);
 }
 
 /**
@@ -212,23 +206,26 @@ function mud(s: Sheet): void {
   if (s.variant < 2) pool(s, height);
 }
 
-/** Water in the deepest hollow of the tile's middle: flat, dark at its far shore, with slanted streaks of sky. */
+/** One shallow pool in the deepest hollow of the tile's middle: flat, dark at its far shore, with a slanted streak of sky. */
 function pool(s: Sheet, height: (x: number, y: number) => number): void {
   let px = 0, py = 0, bed = Infinity;
   for (let y = 11; y <= 20; y++) for (let x = 11; x <= 20; x++) {
     const h = height(x, y);
     if (h < bed) { bed = h; px = x; py = y; }
   }
-  const wet = (x: number, y: number): boolean => {
-    const d = (x - px) * (x - px) + (y - py) * (y - py);
-    return EDGE(x, y) >= 3 && height(x, y) < bed + 0.75 - 0.0125 * d;
+  // The water spreads from the deepest pixel, so it is one piece, and the falloff keeps it from running along a fold.
+  const wet = new Set<number>();
+  const spread = (x: number, y: number): void => {
+    const d = (x - px) * (x - px) + (y - py) * (y - py), at = y * SIDE + x;
+    if (wet.has(at) || EDGE(x, y) < 3 || height(x, y) >= bed + 0.95 - 0.03 * d) return;
+    wet.add(at);
+    for (const [i, j] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) spread(x + i, y + j);
   };
-  s.each((x, y) => {
-    if (!wet(x, y)) return undefined;
-    if (!wet(x, y - 1)) return 1;
-    const streak = (x + 2 * y + Math.round(3 * s.field(x, y, 4, 4, 5))) % 13;
-    return streak < 2 ? 6 : 5;
-  });
+  spread(px, py);
+  for (const at of wet) {
+    const x = at % SIDE, y = (at - x) / SIDE;
+    s.set(x, y, !wet.has(at - SIDE) ? 1 : (x + 2 * y + Math.round(3 * s.field(x, y, 4, 4, 5))) % 13 < 2 ? 6 : 5);
+  }
 }
 
 const CLAY: Ramp = [[139, 143, 160], [150, 155, 171], [156, 162, 176], [161, 167, 181], [166, 172, 185], [174, 180, 192]];
