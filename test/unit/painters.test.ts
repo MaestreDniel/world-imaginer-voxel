@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { TILE_NAMES } from '../../src/core/tiles';
+import { describe, expect, test } from 'vitest';
+import { TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { TILE_INFO } from '../../src/textures/layers';
 import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
@@ -53,4 +53,29 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
 test('every tile has a painter, and no other name; `missing` is not a stand-in', () => {
   expect(Object.keys(PAINTERS).sort()).toEqual([...TILE_NAMES].sort());
   expect(isStandIn('missing')).toBe(false);
+});
+
+describe('the hill: earth and grass (SP8a task 9a)', () => {
+  const paintTile = (t: TileName) => PAINTERS[t](t);
+  const alphas = (t: TileName) => paintTile(t).map((p) => p.filter((_, i) => i % 4 === 3));
+  test('every tile is painted', () =>
+    expect((['dirt', 'stone', 'grass_top', 'grass_side'] as const).filter(isStandIn)).toEqual([]));
+  test('the whole grass top takes the tint', () => {
+    for (const [v, a] of alphas('grass_top').entries()) expect(a.filter((x) => x !== 255).length, `variant ${v}`).toBe(0);
+  });
+  test('the grass side: tinted at the top, earth at the foot, the fringe deep and uneven', () => {
+    for (const [v, a] of alphas('grass_side').entries()) {
+      expect(new Set(a), `variant ${v}`).toEqual(new Set([128, 255]));
+      expect(a.subarray(0, 3 * 32).every((x) => x === 255), `variant ${v}: rows 0-2`).toBe(true);
+      expect(a.subarray(24 * 32).every((x) => x === 128), `variant ${v}: rows 24-31`).toBe(true);
+      const depth = Array.from({ length: 32 }, (_, x) => Array.from({ length: 32 }, (_, y) => a[y * 32 + x]!).lastIndexOf(255) + 1);
+      expect(Math.max(...depth) - Math.min(...depth), `variant ${v}`).toBeGreaterThanOrEqual(5);
+    }
+  });
+  test('its earth is the dirt block\'s own', () => {
+    const colours = (p: Uint8Array, a: number) => new Set(Array.from({ length: 1024 }, (_, i) => i)
+      .filter((i) => p[4 * i + 3] === a).map((i) => p.subarray(4 * i, 4 * i + 3).join()));
+    const dirt = new Set(paintTile('dirt').flatMap((p) => [...colours(p, 128)]));
+    for (const p of paintTile('grass_side')) for (const c of colours(p, 128)) expect(dirt.has(c), c).toBe(true);
+  });
 });
