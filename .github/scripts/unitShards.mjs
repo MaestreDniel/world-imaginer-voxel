@@ -149,6 +149,7 @@ const DIR = 'test/unit';
  * SP7e Task 67: on a push whose quick matrix lacks their shard, `heavy-a` also runs `caveSavedWorld.test.ts` (about 64 s
  * alone) and `heavy-b` `loadRun.test.ts` (about 54 s), each as a step of its own: leave them that room.
  * SP8a Task 3: the new `textureTiles` joins `heavy-c`, where SP8a's new unit files go first (its spec §9).
+ * SP8a Task 5a: `paintCore` and `painters` join it.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -160,7 +161,8 @@ export const SHARDS = {
     'fluidStep', 'drainMap', 'simWriter', 'simRing'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
-    'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles'),
+    'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
+    'paintCore', 'painters'),
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
     'terrainScatter', 'laptopParts', 'current', 'wake', 'fluidReturn', 'evaporation',
