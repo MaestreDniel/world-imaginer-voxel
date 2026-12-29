@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { TILE_NAMES, type TileName } from '../../src/core/tiles';
-import { tintRatio } from '../../src/textures/climateColors';
+import { CLIMATE_POINTS, tintRatio } from '../../src/textures/climateColors';
 import { TILE_INFO } from '../../src/textures/layers';
 import { paintTile } from '../../src/textures/paint';
 import { byteOfLinear, LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
@@ -119,10 +119,12 @@ describe('the hill: earth and grass (SP8a task 9a)', () => {
     for (const [v, a] of alphas('grass_top').entries()) expect(a.filter((x) => x !== 255).length, `variant ${v}`).toBe(0);
   });
   test('no colour of the grass top turns orange in the savanna', () => {
-    const ratio = tintRatio('grass', 0.4, -0.4);
+    const { t, h } = CLIMATE_POINTS.find((p) => p.name === 'Savanna')!;
+    const ratio = tintRatio('grass', t, h);
     const byte = (p: Uint8Array, i: number, c: number) => byteOfLinear(LINEAR_OF_BYTE[p[4 * i + c]!]! * ratio[c]!);
     for (const [v, p] of paintTile('grass_top').entries()) {
       const redOverGreen = Array.from({ length: 1024 }, (_, i) => byte(p, i, 0) / byte(p, i, 1));
+      // 1.3 is this test's own bound, not the design's.
       expect(Math.max(...redOverGreen), `variant ${v}`).toBeLessThan(1.3);
     }
   });

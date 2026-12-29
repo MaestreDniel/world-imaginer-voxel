@@ -99,7 +99,7 @@ const TILE_SAMPLE = GRAD
  * The two sides with a fringe have another colour on the first row than on the last, which the repeating tile blends: a
  * green line along the block's lower edge from afar (SP8a spec §4.4). So each of their blocks is read half a texel off
  * its upper and lower edge, a texel of the coarser level in use, with the gradients of the `p` before it. The sides are
- * never turned.
+ * never turned. Under `TURN_MODE` 'grad' only: 'layers' samples without gradients of its own and keeps the line.
  */
 const FRINGE_GLSL = GRAD
   ? `  vec2 dx = dFdx(p), dy = dFdy(p);

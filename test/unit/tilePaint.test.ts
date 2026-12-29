@@ -166,11 +166,27 @@ test('buildTiles: six levels of LAYER_COUNT layers; layer first + variants × tu
   }
 });
 
-test('flatTiles: every texel of every level is the target; alpha 255 on grass_top and cutout tiles, 128 elsewhere', () => {
+const TORCHES: readonly TileName[] = ['torch', 'wall_torch', 'torch_top'];
+
+test('flatTiles: a torch\'s stand-in is a stick four pixels wide at the three places where a face cuts it, not its whole sheets', () => {
+  const tiles = flatTiles();
+  const stick = (k: number): boolean => k < 4 || (k >= 14 && k < 18) || k >= 28;
+  for (const t of TORCHES) {
+    const levels = Array.from({ length: LEVELS }, (_, k) => layerOf(tiles, k, FIRST_LAYER[TILE_ID[t]]!));
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+      const drawn = stick(x) && (t !== 'torch_top' || stick(y));
+      expect([...levels[0]!.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 4)], `${t} ${x},${y}`).toEqual([...TILE_INFO[t].target, drawn ? 255 : 0]);
+    }
+    mipLevels(levels[0]!, true).forEach((level, k) => expect(same(levels[k]!, level), `${t} level ${k}`).toBe(true));
+  }
+});
+
+test('flatTiles: every texel of every other tile is the target at every level; alpha 255 on grass_top and cutout tiles, 128 elsewhere', () => {
   const tiles = flatTiles();
   expect(lengths(tiles)).toEqual(LENGTHS);
   const wrong = new Set<TileName>();
   for (const t of TILE_NAMES) {
+    if (TORCHES.includes(t)) continue; // the test above
     const { variants, cutout, target } = TILE_INFO[t];
     const texel = [...target, cutout || t === 'grass_top' ? 255 : 128];
     for (let l = 0; l < variants * storedTurns(t); l++) for (let k = 0; k < LEVELS; k++) {

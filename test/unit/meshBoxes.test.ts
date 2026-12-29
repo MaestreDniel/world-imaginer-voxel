@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { TILE_NAMES } from '../../src/core/tiles';
-import { meshBoxes } from '../../src/mesh/boxes';
+import { meshBoxes, packed, type Piece } from '../../src/mesh/boxes';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { DEFAULT_MESH_TABLES, type MeshOptions } from '../../src/mesh/greedy';
 import { unpackSolid } from '../../src/mesh/packing';
@@ -219,6 +219,24 @@ describe('meshBoxes', () => {
     expect(facesOf(mesh(single(LADDER, () => AIR, lava)).passes[1])).toEqual([0, 1, 3, 4, 5]);
     // A south-facing ladder (x 0-8, z 0-1) has its south face at z 1, inside the voxel: lava south of it culls nothing.
     expect(facesOf(mesh(single(facing(LADDER, 'south'), () => AIR, lava)).passes[1])).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  test('a piece that cannot be packed stops the table\'s build: an odd height, an odd corner in a side\'s or a lid\'s own plane, one that is not flat, a glowing lid', () => {
+    const piece = (face: number, at: Piece['at'], glows = false): Piece => ({ face, at, glows });
+    // The torch's first side packs: whole eighths, and the half one along its own axis in its flags.
+    expect(packed(piece(0, [6, 0, 7, 10, 6, 7]))).toEqual([0, 3, 0, 3, 5, 3, 3, FLAG_HALF, 0]);
+    const wrong: Record<string, Piece> = {
+      'an odd y': piece(0, [6, 1, 7, 10, 6, 7]),
+      'two odd y': piece(0, [6, 1, 7, 10, 7, 7]),
+      'an odd corner in a side\'s plane': piece(0, [5, 0, 7, 10, 6, 7]),
+      'two odd corners in a side\'s plane': piece(1, [9, 0, 5, 9, 6, 9]),
+      'odd corners in a lid\'s plane': piece(4, [7, 6, 6, 9, 6, 10]),
+      'a cap with one odd corner': piece(5, [7, 0, 7, 10, 0, 9]),
+      'a cap at an odd y': piece(5, [7, 1, 7, 9, 1, 9]),
+      'not flat': piece(0, [6, 0, 6, 10, 6, 8]),
+      'a glowing lid': piece(4, [6, 6, 6, 10, 6, 10], true),
+    };
+    for (const [name, p] of Object.entries(wrong)) expect(() => packed(p), name).toThrow('cannot be packed');
   });
 
   test('non-box states emit nothing', () => {
