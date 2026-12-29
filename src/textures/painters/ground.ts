@@ -380,7 +380,7 @@ function ice(s: Sheet): void {
   const r = STREAM(s.own + 5);
   const cracked = s.variant === 0;
   if (cracked) iceCrack(s, r);
-  // Marks well apart, or two would join into a figure; and none by the crack, which lies along x + y = 29.
+  // Marks well apart, or two would join into a figure; and none by the crack, whose pixels have x + y from 29 to 34.
   const places = SITES(s, { gap: 6.5, band: 4.5, turned: false, salt: 4 })
     .filter((at) => !at.shared && !(cracked && Math.abs(at.x + at.y - 29) < 9));
   places.slice(0, cracked ? 2 : 6).forEach((at, k) => {
@@ -400,7 +400,7 @@ function ice(s: Sheet): void {
 
 /**
  * The white crack: a hairline that rises to the right in three runs, near the slant of the reflections, and closes for a
- * moment at the first bend. Whiter, across that slant and forked, it was one figure that showed again all over a wall.
+ * moment at the first bend. It passes among the reflections, because a mark that stands out shows again all over a wall.
  */
 function iceCrack(s: Sheet, r: () => number): void {
   let x = 7, y = 23;
