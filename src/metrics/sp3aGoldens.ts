@@ -34,7 +34,7 @@ const MiB = 1048576;
 /**
  * FNV-1a 64 over states `first` … `first + count − 1` of `reg` (SP3a §6.4's byte stream): per state, its canonical
  * key's ASCII bytes and a 0 byte, then `STATE_TYPE` (u16 LE), `OPACITY`, `PASS`, `SHAPE`, `FULL_FACES`, `EMIT`,
- * `CARVABLE`, `REPLACEABLE`, `COLLIDE`, `FLUID_MODE`, `TINT`, `SOUND` (u8 each) and the six `FACE_TEX` entries
+ * `CARVABLE`, `REPLACEABLE`, `COLLIDE`, `FLUID_MODE`, `TINT`, `SOUND` (u8 each) and six zeros in `FACE_TEX`'s places
  * (u16 LE). Throws a RangeError when `reg` has fewer states. `sp3a.registry` is states 0 … 2, `sp3c.registry` 3 … 24.
  */
 export function registryStatesDigest(reg: BlockRegistryT, first: number, count: number): string {
@@ -52,7 +52,8 @@ export function registryStatesDigest(reg: BlockRegistryT, first: number, count: 
     for (const t of [reg.OPACITY, reg.PASS, reg.SHAPE, reg.FULL_FACES, reg.EMIT, reg.CARVABLE, reg.REPLACEABLE, reg.COLLIDE, reg.FLUID_MODE, reg.TINT, reg.SOUND]) {
       fnv.updateU8(t[s]!);
     }
-    for (let f = 0; f < 6; f++) fnv.updateU16LE(reg.FACE_TEX[6 * s + f]!);
+    // The goldens were recorded when every face was 0; the faces have their own lock, `test/textures.lock.json` (SP8a).
+    for (let f = 0; f < 6; f++) fnv.updateU16LE(0);
   }
   return HEX64(fnv.digest());
 }

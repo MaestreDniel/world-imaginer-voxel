@@ -91,6 +91,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/harness/sp5cTrees.ts': ['test/fixtures/sp5c-density-trees.json'],
   'test/harness/sp6aTrees.ts': ['test/fixtures/sp6a-density-trees.json'],
   'test/harness/stateLock.ts': ['test/stateIds.lock.json'],
+  'test/harness/textureLock.ts': ['test/textures.lock.json'],
   'test/harness/v10World.ts': ['test/fixtures/world-v10.json'],
   // F2.tickP95Ms' committed record (SP7d Task 21c: F2's tests left fluidSim.metric.ts for this file).
   'test/metrics/fluidSimF2.metric.ts': [SIM_TICK],
@@ -482,8 +483,8 @@ const SPECIFIER_BEFORE = [
   /\b(?:from|import)\s*$/, /\bimport\s*\(\s*$/, /\brequire\s*\(\s*$/, /\bnew\s+(?:Shared)?Worker\s*\(\s*new\s+URL\s*\(\s*$/,
   /\bentry\s*:\s*$/, /\b[A-Z_]*ENTRY\s*=\s*$/,
 ];
-/** Locks read by governance (plan: unscanned, every threshold change would be unplaceable). */
-const LOCKS = ['test/thresholds.lock.json', 'test/stateIds.lock.json', 'test/schema-shape.lock.json'];
+/** The locks (plan: unscanned, every threshold change would be unplaceable). */
+const LOCKS = ['test/thresholds.lock.json', 'test/stateIds.lock.json', 'test/schema-shape.lock.json', 'test/textures.lock.json'];
 /** Source files read as text (plan: `uiSmoke.test.ts` reads `worldPage.ts`, `styles.css`, …). */
 const TEXT_SOURCE_EXTS = [...JS_EXTS, '.css', '.html', '.glsl'];
 /** Written, not read: the caches and the metric records. */
@@ -491,7 +492,7 @@ const OUTPUT_PREFIXES = ['test/.cache/', 'test/metrics/.out/'];
 
 /**
  * The read kinds (spec §4.2 and the plan's three more): the specs and their assets; the goldens, the baselines and
- * fixture JSON; the three locks; `.github/**`; `src/**` and `test/**` source files or directories read as text.
+ * fixture JSON; the four locks; `.github/**`; `src/**` and `test/**` source files or directories read as text.
  */
 function isDataRead(path: string): boolean {
   if (path.startsWith('docs/superpowers/specs/') || path.startsWith('.github/') || LOCKS.includes(path)) return true;

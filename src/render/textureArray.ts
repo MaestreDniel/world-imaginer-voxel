@@ -1,6 +1,7 @@
 import { DataArrayTexture, NearestFilter, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three';
 import { LAVA_LAYER, LOG_END_LAYER } from '../mesh/greedy';
-import { FLAT_COLORS, LAVA_COLOR, type FlatColor } from '../textures/flatColors';
+import { FLAT_COLORS, LAVA_COLOR } from '../textures/flatColors';
+import { LOG_END_COLOR } from '../textures/layers';
 import { REGISTRY } from '../world/blocks/index';
 
 /**
@@ -13,11 +14,8 @@ import { REGISTRY } from '../world/blocks/index';
 /** Magenta: the layer of a type name with no flat colour (air, which is never meshed). */
 const MISSING = [255, 0, 255] as const;
 
-/**
- * The log end's colour (SP5a spec §1.3, D12): Minecraft's oak log top, lighter than `oak_log`'s bark on every channel
- * and ≥ 24 (summed |ΔRGB|) from every type, the sky, water, lava and unknown, so a log's axis shows.
- */
-export const LOG_END_COLOR: FlatColor = [176, 145, 95];
+/** The log end's colour lives in the layer table since SP8a. */
+export { LOG_END_COLOR };
 
 /** The RGBA bytes of the layers, layer s = `nameOfState[s]`'s flat colour with alpha 255 (magenta if it has none). */
 export function flatColorLayers(nameOfState: readonly string[]): Uint8Array {

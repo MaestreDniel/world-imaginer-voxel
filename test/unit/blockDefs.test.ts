@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { TILE_ID, type TileName } from '../../src/core/tiles';
 import {
   ALL_FACES, COLLIDE_CUBE, COLLIDE_NONE, FLUID_MODE_BLOCK, FLUID_MODE_DISPLACE, FLUID_MODE_HOLD, PASS_CUTOUT, PASS_NONE,
   PASS_OPAQUE, SHAPE_BOX, SHAPE_CUBE, SHAPE_NONE, SOUND_ABYSS, SOUND_DIRT, SOUND_GLASS, SOUND_GRASS, SOUND_GRAVEL,
@@ -61,6 +62,10 @@ const statesOf = (name: string): number[] => {
   const t = R.typeId(name);
   return ids(R.stateCount).filter((s) => STATE_TYPE[s] === t);
 };
+
+/** The six `FACE_TEX` entries of a state, and the tile ids of six names in face order (north, east, south, west, up, down) or one. */
+const faces = (s: number): number[] => Array.from(FACE_TEX.subarray(s * 6, s * 6 + 6));
+const facesOf = (...names: TileName[]): number[] => (names.length === 1 ? new Array<TileName>(6).fill(names[0]!) : names).map((n) => TILE_ID[n]);
 
 const row = (s: number): number[] => [
   OPACITY[s]!, PASS[s]!, SHAPE[s]!, FULL_FACES[s]!, EMIT[s]!, CARVABLE[s]!, REPLACEABLE[s]!, COLLIDE[s]!,
@@ -152,8 +157,8 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     }
   });
 
-  test('every face texture is 0 until SP8a', () => {
-    expect(Array.from(FACE_TEX.subarray(0, COUNT * 6))).toEqual(new Array<number>(COUNT * 6).fill(0));
+  test('grass_block shows its side, top and dirt', () => {
+    expect(faces(GRASS_BLOCK)).toEqual(facesOf('grass_side', 'grass_side', 'grass_side', 'grass_side', 'grass_top', 'dirt'));
   });
 
   test('the exported tables are the registry tables, sized MAX_STATES, 0 past the registered states', () => {
@@ -197,11 +202,35 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     };
     for (const w of WOOL_NAMES) want[w] = opaque(SOUND_WOOL);
     expect(Object.keys(want).sort()).toEqual([...SP5A_NAMES].sort());
+    // By state: a log and a torch show several tiles (SP8a spec §4.1).
+    const torch = facesOf('torch', 'torch', 'torch', 'torch', 'torch_top', 'oak_planks');
+    const wallTorch = facesOf('wall_torch', 'wall_torch', 'wall_torch', 'wall_torch', 'torch_top', 'oak_planks');
+    const wantFaces: Record<string, number[]> = {
+      oak_planks: facesOf('oak_planks'),
+      'oak_log[axis=y]': facesOf('oak_log', 'oak_log', 'oak_log', 'oak_log', 'oak_log_end', 'oak_log_end'),
+      'oak_log[axis=x]': facesOf('oak_log_turned', 'oak_log_end', 'oak_log_turned', 'oak_log_end', 'oak_log_turned', 'oak_log_turned'),
+      'oak_log[axis=z]': facesOf('oak_log_end', 'oak_log_turned', 'oak_log_end', 'oak_log_turned', 'oak_log', 'oak_log'),
+      cobblestone: facesOf('cobblestone'),
+      bricks: facesOf('bricks'),
+      glass: facesOf('glass'),
+      torch,
+      'wall_torch[facing=north]': wallTorch,
+      'wall_torch[facing=east]': wallTorch,
+      'wall_torch[facing=south]': wallTorch,
+      'wall_torch[facing=west]': wallTorch,
+      'ladder[facing=north]': facesOf('ladder'),
+      'ladder[facing=east]': facesOf('ladder'),
+      'ladder[facing=south]': facesOf('ladder'),
+      'ladder[facing=west]': facesOf('ladder'),
+      ice: facesOf('ice'),
+    };
+    for (const w of WOOL_NAMES) wantFaces[w] = facesOf(w as TileName);
+    expect(Object.keys(wantFaces)).toEqual(SP5A_KEYS);
     let states = 0;
     for (const name of SP5A_NAMES) {
       for (const s of statesOf(name)) {
         expect(row(s), R.stateKey(s)).toEqual(want[name]);
-        expect(Array.from(FACE_TEX.subarray(s * 6, s * 6 + 6)), R.stateKey(s)).toEqual([0, 0, 0, 0, 0, 0]);
+        expect(faces(s), R.stateKey(s)).toEqual(wantFaces[R.stateKey(s)]);
         states++;
       }
     }
@@ -214,6 +243,15 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
       cracked_abyss_stone: SOUND_ABYSS, abyss_shale: SOUND_ABYSS, abyss_ash: SOUND_ABYSS,
     };
     expect(Object.keys(sound)).toEqual(SP6B_NAMES);
+    const wantFaces: Record<string, number[]> = {
+      moss_block: facesOf('moss_block'),
+      dripstone_block: facesOf('dripstone_block', 'dripstone_block', 'dripstone_block', 'dripstone_block', 'dripstone_top', 'dripstone_top'),
+      abyss_stone: facesOf('abyss_stone'),
+      abyss_stone_veined: facesOf('abyss_stone_veined'),
+      cracked_abyss_stone: facesOf('cracked_abyss_stone'),
+      abyss_shale: facesOf('abyss_shale', 'abyss_shale', 'abyss_shale', 'abyss_shale', 'abyss_shale_top', 'abyss_shale_top'),
+      abyss_ash: facesOf('abyss_ash'),
+    };
     expect(BLOCK_DEFS.slice(50, 57).map((d) => d.name)).toEqual(SP6B_NAMES);
     SP6B_NAMES.forEach((name, i) => {
       const s = R.parseStateKey(name);
@@ -229,7 +267,7 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
       expect(FULL_FACES[s], name).toBe(63);
       // The abyss stays dark (SP6b spec §4; recon-obligations R21): no new state emits.
       expect(EMIT[s], name).toBe(0);
-      expect(Array.from(FACE_TEX.subarray(s * 6, s * 6 + 6)), name).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(faces(s), name).toEqual(wantFaces[name]);
     });
   });
 
@@ -241,7 +279,7 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     expect(R.propsOf(OBSIDIAN)).toEqual({});
     //                              OPACITY PASS     SHAPE       FULL_FACES EMIT CARV REPL COLLIDE       FLUID_MODE        TINT       SOUND
     expect(row(OBSIDIAN)).toEqual([15, PASS_OPAQUE, SHAPE_CUBE, ALL_FACES, 0, 0, 0, COLLIDE_CUBE, FLUID_MODE_BLOCK, TINT_NONE, SOUND_STONE]);
-    expect(Array.from(FACE_TEX.subarray(OBSIDIAN * 6, OBSIDIAN * 6 + 6))).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(faces(OBSIDIAN)).toEqual(facesOf('obsidian'));
   });
 
   test('every EMIT in the registry is 0 or 14', () => {
