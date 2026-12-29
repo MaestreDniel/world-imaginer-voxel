@@ -79,3 +79,8 @@ describe('the hill: earth and grass (SP8a task 9a)', () => {
     for (const p of paintTile('grass_side')) for (const c of colours(p, 128)) expect(dirt.has(c), c).toBe(true);
   });
 });
+
+describe('the hill: sands, gravel, snow (SP8a task 9b)', () => {
+  test('every tile is painted', () =>
+    expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'hill' && isStandIn(t))).toEqual([]));
+});
