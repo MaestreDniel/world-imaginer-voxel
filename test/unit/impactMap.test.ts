@@ -232,8 +232,10 @@ describe('data and bundle edges (SP7d D18)', () => {
     for (const r of goldenRows) expect(keysOf(goldens).has(r.key), r.key).toBe(true);
     expect(goldens.goldens).toBe(true);
     expect(selectRows(map, [M('test/thresholds.lock.json')]).full).toBeNull();
-    // Only the arch project reads the textures' lock, and it always runs (SP8a spec §8).
-    expect(selectRows(map, [M('test/textures.lock.json')]).full).toBeNull();
+    // The arch project reads the textures' lock, and always runs; the gallery's page shows it, so its test is selected (SP8a spec §8).
+    const textures = selectRows(map, [M('test/textures.lock.json')]);
+    expect(textures.full).toBeNull();
+    expect([...keysOf(textures)]).toEqual(['unit:test/unit/gallery.test.ts']);
   });
 
   test('a bundle edge reaches the bundled entry\'s closure', () => {

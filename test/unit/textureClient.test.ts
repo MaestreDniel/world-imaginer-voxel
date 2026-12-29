@@ -21,7 +21,6 @@ describe('paintTilesInWorker', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   test('Review Focus 1: a silent worker is given up at the time limit, ended once, and its late answer changes nothing', async () => {
-    vi.useFakeTimers();
     const w = fakeWorker();
     const settled = vi.fn();
     const p = paintTilesInWorker({ spawn: () => w });
@@ -34,7 +33,6 @@ describe('paintTilesInWorker', () => {
     w.onmessage?.({ data: painted });
     expect(settled).toHaveBeenCalledTimes(1);
     expect(w.terminate).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
   });
 
   test('a good answer resolves with its levels and ms, ends the worker once and leaves no timer', async () => {

@@ -156,9 +156,9 @@ export const plantKey = (lx: number, y: number, lz: number, face: number): numbe
  *   to every other cutout block and to any fluid. A cutout block that is no leaf (SP5a spec §1.3, D12) shows no face to a
  *   voxel holding water or lava, nor glass one to ice, while ice shows its own to glass; a fluid voxel for which `listed`
  *   (world x, y, z) is true counts as dry there: a reveal mesh keeps the face toward a flow of an offset not yet done
- *   (SP7b spec §4.2, D30). Without `listed` no fluid is; and the faces of any other voxel holding lava against a
- *   neighbour that does not occlude them (SP5a spec §1.3: lava meshes in pass 0): one not holding lava; one holding
- *   lava, through a side face as a side strip only (SP7a spec §6.2-§6.3, below);
+ *   (SP7b spec §4.2, D30). Without `listed` no fluid is. Also in `opaque`: the faces of any other voxel holding lava
+ *   against a neighbour that does not occlude them (SP5a spec §1.3: lava meshes in pass 0): one not holding lava; one
+ *   holding lava, through a side face as a side strip only (SP7a spec §6.2-§6.3, below);
  * - `water`: the faces of water voxels (fluid type water) against a neighbour that does not occlude them (§5.6): one
  *   holding neither water nor lava; one holding lava, through the up face, through a side face as water's side strip
  *   (below), and through the down face where the lava's drawn top lies below the shared plane at any of its four

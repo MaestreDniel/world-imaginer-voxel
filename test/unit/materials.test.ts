@@ -484,6 +484,17 @@ describe('the terrain shader places, varies and turns the tiles (SP8a spec §4.3
     expect(TERRAIN_FRAGMENT).toContain(`h *= ${HASH_M1}u;`);
     expect(TERRAIN_FRAGMENT).toContain(`h *= ${HASH_M2}u;`);
     expect(TERRAIN_FRAGMENT).toContain('(ivec3(floor(vTexPos - n / 16.0)) + ivec3(originMod)) & 1023');
+    // `cellHash`, its shifts too, then `variantOf` and `turnsOf`.
+    expect(TERRAIN_FRAGMENT).toContain(`  h ^= h >> 16u;\n  h *= ${HASH_M1}u;\n  h ^= h >> 15u;\n  h *= ${HASH_M2}u;\n  h ^= h >> 16u;\n  return h;\n`);
+    expect(TERRAIN_FRAGMENT).toContain('  float layer = float(first + ((h & 0xffffu) * (vVariants + 1u) >> 16u));\n');
+    expect(TERRAIN_FRAGMENT).toContain('  uint turn = vTurn * (h >> 30u);\n');
+  });
+
+  test('a face\'s normal and its tile\'s two axes, by face id', () => {
+    expect([FACE_NORTH, FACE_EAST, FACE_SOUTH, FACE_WEST, FACE_UP, FACE_DOWN]).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(TERRAIN_FRAGMENT).toContain('const vec3 FACE_NORMAL[8] = vec3[8](vec3(0.0, 0.0, -1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), '
+      + 'vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(0.0), vec3(0.0));');
+    expect(TERRAIN_FRAGMENT).toContain('    : face >= 4u ? vTexPos.xz : (face & 1u) == 1u ? vec2(vTexPos.z, -vTexPos.y) : vec2(vTexPos.x, -vTexPos.y);\n');
   });
 
   test('setOrigin writes one Vector3 in place, on every terrain material and the ghost', () => {

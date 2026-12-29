@@ -19,7 +19,8 @@ const u16 = (v: number): number[] => [v & 255, v >> 8];
 /**
  * The §6.4 registry byte stream written out from the §2.2 table and the §2.1 codes, not from the registry's tables:
  * key bytes and a 0, STATE_TYPE (u16 LE), OPACITY, PASS, SHAPE, FULL_FACES, EMIT, CARVABLE, REPLACEABLE, COLLIDE,
- * FLUID_MODE, TINT, SOUND (u8), then six FACE_TEX (u16 LE).
+ * FLUID_MODE, TINT, SOUND (u8), then six FACE_TEX (u16 LE), 0 in their places since SP8a:
+ * `test/textures.lock.json` holds the real ones.
  */
 const SP3A_REGISTRY_BYTES = new Uint8Array([
   ...ascii('air'), 0, ...u16(0), 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, ...Array<number>(12).fill(0),

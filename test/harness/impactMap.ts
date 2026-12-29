@@ -42,7 +42,7 @@ export const GLOBAL_TRIGGERS: readonly string[] = [
 /** Placed, selecting nothing (plan): exact paths, or a prefix ending `/`. */
 export const NO_ROW_PATHS: readonly string[] = [
   'Dockerfile', 'docker-compose.yml', '.dockerignore', 'vercel.json', '.gitignore', 'tools/', '.claude/', '.github/workflows/ci.yml',
-  // Its reader is an arch test, which always runs; a row that comes to hold the lock is selected all the same (SP8a spec §8).
+  // An arch test, which always runs, reads it; a row that holds the lock, the gallery's, is selected all the same (SP8a spec §8).
   'test/textures.lock.json',
 ];
 
@@ -138,6 +138,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   // Every FILE_COST key names a file on disk, the metric, unit (SP7d Task 27a, review selector-ci-3) and integration files.
   'test/unit/fileCost.test.ts': ['test/integration/', 'test/metrics/', 'test/unit/'],
   'test/unit/fluidStep.test.ts': ['src/sim/'],
+  'test/unit/gallery.test.ts': ['src/ui/textures/gallery.css'],
   'test/unit/goldens.sp1.test.ts': [GOLDENS],
   'test/unit/goldens.sp2a.test.ts': [GOLDENS],
   'test/unit/goldens.sp3a.test.ts': [GOLDENS],

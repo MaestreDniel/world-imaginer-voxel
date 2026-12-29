@@ -234,7 +234,7 @@ export interface SurfaceRulesOptions {
 /** y values where rules and columns meet: the bedrock, the dither bands, sea level and the world top. */
 const Y_POINTS: readonly number[] = [-64, -63, -60, -59, 0, 1, 7, 8, 63, 64, 80, 319, 320];
 const THRESHOLDS: readonly number[] = [-8, -3, -2, -0.55, 0, 0.55, 1.5, 2, 3, 8];
-/** The keys of every registered state that collides (not air, torches or ladders), in state order. */
+/** The keys of every registered state that collides (not air, torches, ladders or the four plants), in state order. */
 const SOLID_KEYS: readonly string[] = Array.from({ length: REGISTRY.stateCount }, (_, s) => s)
   .filter((s) => COLLIDE[s] !== COLLIDE_NONE).map((s) => REGISTRY.stateKey(s));
 const CAVE_SIDES = ['floor', 'ceiling', 'here'] as const;

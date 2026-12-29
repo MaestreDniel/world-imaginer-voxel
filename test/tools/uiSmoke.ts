@@ -4911,7 +4911,8 @@ const WORLD_SPLIT = `document.getElementById('world-host').classList.contains('s
 const MAP_CANVAS_BOX = `(() => { const r = document.querySelector('#map-overlay .map-canvas').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; })()`;
 /**
  * The map canvas read in the page: the share of sampled pixels (every 6th px both ways) that are not the empty view's
- * background `#15171b` (the tiles drawn), and the white pixels of the arrow within 10 px of the centre (the camera).
+ * background `#15171b` nor clear, as a blank canvas is (the tiles drawn), and the white pixels of the arrow within 10
+ * px of the centre (the camera).
  */
 const MAP_DRAWN = `(() => {
   const c = document.querySelector('#map-overlay .map-canvas');
@@ -4920,7 +4921,7 @@ const MAP_DRAWN = `(() => {
   for (let y = 0; y < c.height; y += 6) for (let x = 0; x < c.width; x += 6) {
     const k = 4 * (y * c.width + x);
     n++;
-    if (d[k] !== 21 || d[k + 1] !== 23 || d[k + 2] !== 27) drawn++;
+    if (d[k + 3] !== 0 && (d[k] !== 21 || d[k + 1] !== 23 || d[k + 2] !== 27)) drawn++;
   }
   const cx = Math.floor(c.width / 2), cy = Math.floor(c.height / 2);
   for (let y = cy - 10; y <= cy + 10; y++) for (let x = cx - 10; x <= cx + 10; x++) {
