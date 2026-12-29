@@ -1185,6 +1185,10 @@ export interface BenchFixed {
     readonly longTasks: { readonly count: number; readonly maxMs: number } | null;
     /** The page's `stats.first120MaxMs`: the largest delta of the first 120 rendered frames. */
     readonly first120RenderedMaxMs: number | null;
+    /** The painting worker's ms (`LoadStats.paintMs`, SP8a spec §4.4); null when it failed. */
+    readonly paintMs: number | null;
+    /** The tile array's anisotropy as WebGL reads it back (`WorldRenderer.tileAnisotropy`); null without painted tiles. */
+    readonly tileAnisotropy: number | null;
   };
   /** The coordinator's totals at the end of the script (`editDropped`: its edit MESHes dropped, SP5a spec §4.6). */
   readonly totals: { readonly dropped: number; readonly failed: number; readonly storeFull: number; readonly editDropped: number };
@@ -3007,6 +3011,8 @@ export function summarizeBench(
       stageMs: { ...fixed.load.stageMs },
       longTasks: fixed.load.longTasks,
       first120RenderedMaxMs: fixed.load.first120RenderedMaxMs,
+      paintMs: fixed.load.paintMs,
+      tileAnisotropy: fixed.load.tileAnisotropy,
     },
     stream,
     legs,

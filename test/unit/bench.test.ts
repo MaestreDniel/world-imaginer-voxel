@@ -306,7 +306,7 @@ function recordOf(frames: readonly Frame[]): BenchRecord {
 const FIXED: BenchFixed = {
   seed: '42', profile: 'default', rd: 12, workers: 6, sectionRenderer: 'batch', userAgent: 'test', renderer: 'Iris', vendor: 'Intel',
   multiDraw: true, timerQuery: true, screen: { width: 1920, height: 1080 }, dpr: 1, pixelRatio: 1, displayIntervalMs: HZ240,
-  load: { revealMs: 4000, stageMs: { T: 1000, D: 1500, L: 2000, MESH: 3000 }, longTasks: { count: 3, maxMs: 80 }, first120RenderedMaxMs: 8.3 },
+  load: { revealMs: 4000, stageMs: { T: 1000, D: 1500, L: 2000, MESH: 3000 }, longTasks: { count: 3, maxMs: 80 }, first120RenderedMaxMs: 8.3, paintMs: 310, tileAnisotropy: 4 },
   totals: { dropped: 2, failed: 0, storeFull: 0, editDropped: 0 },
   refillMs: 1234,
   rdClampedTo: null,
@@ -331,8 +331,9 @@ describe('summarizeBench (SP4b spec §8.3)', () => {
     expect(r.quiet).toBeNull();
     expect(r.rdClampedTo).toBeNull();
     expect(summarizeBench(recordOf([{ leg: 1 }]), { ...FIXED, rd: 10, rdClampedTo: 10 })).toMatchObject({ rd: 10, rdClampedTo: 10 });
-    expect(Object.keys(r.load)).toEqual(['revealMs', 'stageMs', 'longTasks', 'first120RenderedMaxMs']);
+    expect(Object.keys(r.load)).toEqual(['revealMs', 'stageMs', 'longTasks', 'first120RenderedMaxMs', 'paintMs', 'tileAnisotropy']);
     expect(r.load.first120RenderedMaxMs).toBe(8.3);
+    expect([r.load.paintMs, r.load.tileAnisotropy]).toEqual([310, 4]);
     expect(Object.keys(r.stream)).toEqual([
       'frames', 'main', 'coordinatorMs', 'uploadMs', 'rowsPerFrameMax', 'structuralOps', 'gpuMs', 'drawCalls', 'trianglesMax', 'gpuMB',
       'geometryMB', 'texturesMB', 'drawingBufferMB', 'heapMB', 'sabMB', 'partialColumnFrames', 'mixedColumnFrames', 'genCapMin', 'dropped',

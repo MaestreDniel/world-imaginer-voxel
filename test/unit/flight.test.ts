@@ -116,7 +116,7 @@ function extra(n: number, gpu: Float64Array | null): FlightExtra {
     screen: { width: 1920, height: 1080 },
     dpr: 1,
     pixelRatio: 1,
-    load: { revealMs: 9000, stageMs: { T: 2000, D: 4000, L: 6000, MESH: 8000 }, mergeMs: 0, longTasks: { count: 3, maxMs: 80 }, first120MaxMs: 20 },
+    load: { revealMs: 9000, stageMs: { T: 2000, D: 4000, L: 6000, MESH: 8000 }, mergeMs: 0, longTasks: { count: 3, maxMs: 80 }, first120MaxMs: 20, paintMs: 310 },
     gpuMs: gpu,
     drawCalls: Float64Array.from({ length: n }, (_, i) => 20 + (i % 3)),
     triangles: Float64Array.from({ length: n }, (_, i) => 1_000_000 + i),
@@ -193,7 +193,7 @@ describe('summarizeFlight (SP4a spec §9.5; ruling P9)', () => {
       'heapMB', 'sabMB',
     ]) expect(r, key).toHaveProperty(key);
     expect(r['route']).toBe('flight=sp4a');
-    expect(Object.keys(r['load'] as object).sort()).toEqual(['first120MaxMs', 'longTasks', 'mergeMs', 'revealMs', 'stageMs']);
+    expect(Object.keys(r['load'] as object).sort()).toEqual(['first120MaxMs', 'longTasks', 'mergeMs', 'paintMs', 'revealMs', 'stageMs']);
     expect(Object.keys(r['frames'] as object).sort()).toEqual(['count', 'max', 'over33', 'p50', 'p95', 'p99']);
     expect(Object.keys(r['main'] as object).sort()).toEqual(['max', 'p50', 'p95']);
     expect(Object.keys(r['drawCalls'] as object).sort()).toEqual(['max', 'mean']);

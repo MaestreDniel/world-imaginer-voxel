@@ -26,7 +26,9 @@
  *    loop calls its `update` with the camera held at the centre, its sink stages each payload into the section
  *    renderer, and the loop pumps the uploads under a 12 ms budget with no row or structural cap and feeds the loading
  *    screen's progress from the coordinator's counts and the columns uploaded.
- * 5. When every column is meshed (`firstFill`) and every staged column uploaded: `compile()`, the camera placed with
+ * 5. When every column is meshed (`firstFill`) and every staged column uploaded: the painted tiles, which a worker of
+ *    their own paints from the mount on, replace the flat colours (SP8a spec §4.4; `settledTiles`, `installTiles`: a
+ *    failure leaves the flat colours and shows `TEXTURES_FAILED_NOTICE`), then `compile()`, the camera placed with
  *    `firstView` from the store's `MOTION_BLOCKING` (`heightAt`; a saved world's y, yaw and pitch, flying speed and
  *    time restored, its walk after the reveal: SP5b spec §3.4 step 5), three frames rendered behind the opaque overlay
  *    (`warmUp`: every region drawn unculled, so the sections' buffers reach the GPU while still hidden), then
@@ -181,6 +183,7 @@ import { RD_MAX, defaultRenderDistance, effectiveSimDistance, reservationRdCap, 
 import { discOffsets, type Stage } from '../../engine/rings';
 import type { SessionState, WorldSession } from '../../engine/session';
 import { SimFailed, createBrowserSim, type SimClient } from '../../engine/simClient';
+import { paintTilesInWorker } from '../../engine/textureClient';
 import { createThrottle } from '../../engine/throttle';
 import { createUploadBudget } from '../../engine/uploadBudget';
 import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize, type FindCaveHandle, type WorkerPool } from '../../engine/workerPool';
@@ -208,6 +211,7 @@ import { REPLACED_MAX } from '../../render/ghost';
 import { createSectionRendererCounts, selectSectionRenderer, type SectionRenderer, type SectionRendererKind } from '../../render/sectionRenderer';
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
 import { generatedAt } from '../../sim/edits';
+import type { PaintedTiles } from '../../textures/paint';
 import type { CopiedMsg, Edit, FlushedMsg, LoadedMsg, LoadMsg, TickedMsg } from '../../workers/protocol';
 import { SIM_THREAD } from '../../world/store/reclaim';
 import { createStore, type StoreHandles, type VoxelStore } from '../../world/store/store';
@@ -289,6 +293,8 @@ export interface WorldPageOptions {
   readonly onFrame?: (n: number) => void;
   /** The world renderer's factory (a test's fake); default `createWorldRenderer`. */
   readonly createRenderer?: typeof createWorldRenderer;
+  /** Paints the tiles, `ms` the painting's time (SP8a spec §4.4; a test's fake); default `paintTilesInWorker`. */
+  readonly paintTiles?: () => Promise<PaintedTiles & { readonly ms?: number }>;
   /**
    * The flight route's hook (SP4a spec §9.5): with it the stored settings are not read (the defaults apply), and at the
    * reveal the page removes the loading screen and hands the frame loop to `flight` instead of starting its own (no
@@ -312,6 +318,32 @@ export interface WorldPageOptions {
    * of Point 2's `UNSAVED_NOTICE` (an in-place mount has no `?at`, `?rd` or `?workers`); null shows none.
    */
   readonly unsavedNotice?: string | null;
+}
+
+/** The notice of a world without its painted tiles (SP8a spec §4.4), shown until dismissed. */
+export const TEXTURES_FAILED_NOTICE = 'The block pictures could not be painted, so blocks show plain colours. Reload to try again.';
+
+/** The painted tiles and the painting's ms, both null when it failed. Never rejects, also when `paint` throws at once. */
+export async function settledTiles(
+  paint: () => Promise<PaintedTiles & { readonly ms?: number }>,
+): Promise<{ readonly tiles: PaintedTiles | null; readonly ms: number | null }> {
+  try {
+    const tiles = await paint();
+    return { tiles, ms: tiles.ms ?? null };
+  } catch {
+    return { tiles: null, ms: null };
+  }
+}
+
+/** Puts the painted tiles in the world's array. False when there are none or `setTiles` threw: the flat array stays. */
+export function installTiles(world: Pick<WorldRenderer, 'setTiles'>, tiles: PaintedTiles | null): boolean {
+  if (tiles === null) return false;
+  try {
+    world.setTiles(tiles);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** SP5b's Point 2: an unsaved world opened from a link (`?at`, `?rd`, `?workers`), shown until dismissed. */
@@ -383,6 +415,8 @@ export interface LoadStats {
   longTasks: { count: number; maxMs: number } | null;
   /** The largest frame delta (ms) over the first 120 frames after the reveal; null until 120 frames. */
   first120MaxMs: number | null;
+  /** The painting worker's ms (SP8a spec §4.4); null until its tiles are in, and when it failed. */
+  paintMs: number | null;
 }
 
 export interface WorldPage {
@@ -4693,7 +4727,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
   const progressHook = { revealed: false, frames: 0 };
   window.__wiWorld = progressHook;
 
-  const stats: LoadStats = { revealMs: null, stageMs: { T: null, D: null, L: null, MESH: null }, mergeMs: 0, longTasks: null, first120MaxMs: null };
+  const stats: LoadStats = { revealMs: null, stageMs: { T: null, D: null, L: null, MESH: null }, mergeMs: 0, longTasks: null, first120MaxMs: null, paintMs: null };
   let state: WorldPage['state'] = 'loading';
   let settle: () => void = () => {};
   const settled = new Promise<void>((resolve) => { settle = resolve; });
@@ -4712,6 +4746,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
   let raf = 0;
   let longTasks: PerformanceObserver | null = null;
   const teardown: Array<() => void> = [];
+
+  // The tiles are painted beside the whole load (SP8a spec §4.4); the worker ends by itself, also when the page fails.
+  const painting = settledTiles(opts.paintTiles ?? paintTilesInWorker);
 
   root.replaceChildren();
   const host = el('div', 'world-host');
@@ -4954,7 +4991,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const savedLoad = simClient === null ? null
       : saved !== null ? timedLoad(simClient, saved.load)
         : benchSave !== null ? simClient.load(benchSave.load) : null;
-    // D14's notices and the load's counts, shown once the world's notices exist.
+    // D14's notices, the load's counts and the tiles' failure, shown once the world's notices exist.
     const savedNotices: string[] = saved === null ? [] : [...saved.notices];
     const simAttached = attaching === undefined ? undefined : Promise.all([attaching, savedLoad]).then(([, loaded]) => {
       if (loaded === null) return;
@@ -5126,7 +5163,12 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     }
     if (state !== 'loading') return;
 
-    // 5. Compile, place the camera, warm up behind the overlay, reveal.
+    // 5. The painted tiles, compile, place the camera, warm up behind the overlay, reveal.
+    const painted = await painting;
+    if (state !== 'loading') return;
+    stats.paintMs = painted.ms;
+    // Without them the flat colours stay (SP8a spec §4.4); the captures and the enter bench show no notice.
+    if (!installTiles(world, painted.tiles) && !q.shot && !q.enterBench) savedNotices.push(TEXTURES_FAILED_NOTICE);
     await world.compile();
     if (state !== 'loading') return;
     // A saved world's pose enters the query slot in place of `?y`, `?yaw` and `?pitch` (SP5b spec §3.4 step 5, D4).
@@ -5760,7 +5802,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             dpr: devicePixelRatio,
             pixelRatio: world.renderer.getPixelRatio(),
             displayIntervalMs: interval,
-            load: { revealMs: stats.revealMs, stageMs: { ...stats.stageMs }, longTasks: stats.longTasks, first120RenderedMaxMs: stats.first120MaxMs },
+            load: { revealMs: stats.revealMs, stageMs: { ...stats.stageMs }, longTasks: stats.longTasks, first120RenderedMaxMs: stats.first120MaxMs, paintMs: stats.paintMs, tileAnisotropy: world.tileAnisotropy },
             totals: { dropped: counts.dropped, failed: counts.failed, storeFull: counts.storeFull, editDropped: counts.editDropped },
             refillMs,
             canvas: { width: world.renderer.domElement.width, height: world.renderer.domElement.height },
@@ -5824,7 +5866,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const reloader = createReloader(leaveAfterSave(() => autosave, (url) => navigateTo(url, location), () => askLeaveUnsaved(notices, armGuard, disarm)), disarm);
     const notices = createWorldNotices(host, reloader);
     teardown.push(() => notices.dispose());
-    // A saved world's D14 notices and its load's counts (SP5b spec §3.4 steps 2-3), until dismissed.
+    // A saved world's D14 notices and its load's counts (SP5b spec §3.4 steps 2-3), and the tiles' failure (SP8a spec
+    // §4.4), until dismissed.
     for (const text of savedNotices) notices.show(text, { kind: 'warn' });
     // An unsaved world's notice (SP5b's Point 2, or the menu's in-place one), until dismissed.
     const unsaved = unsavedNoticeOf(q, opts, windowCanStore());

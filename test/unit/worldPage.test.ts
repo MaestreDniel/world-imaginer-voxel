@@ -95,6 +95,8 @@ import {
   worldIgnoresKeys, CLOSED_NOTICE, QUOTA_NOTICE, watchStorage,
   UNSAVED_NOTICE, unsavedNoticeOf, windowCanStore, askLeaveUnsaved, LEAVE_UNSAVED_NOTICE, type WorldPageOptions,
 } from '../../src/ui/world/worldPage';
+import { installTiles, settledTiles, TEXTURES_FAILED_NOTICE } from '../../src/ui/world/worldPage';
+import type { PaintedTiles } from '../../src/textures/paint';
 import { BLOCKED_NOTICE, noticeOfQuery, REFUSAL_REASON_KEY, RELOAD_NOTICE, UNSAVED_NO_STORAGE_NOTICE, type OpenRefusal, type StorageLike } from '../../src/ui/worldsMenu';
 import type { LockManagerLike } from '../../src/ui/world/worldLock';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -8803,5 +8805,52 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
       simDisc: { release: () => { log.push('release'); } },
     });
     expect(log).toEqual(['dead', 'disable', 'unpinAll', 'release', 'notice']);
+  });
+});
+
+describe('the painted tiles, and the way out when they fail (SP8a spec §4.4)', () => {
+  const TILES: PaintedTiles = { levels: [new Uint8Array(4)] };
+  const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+  const mount = src.slice(src.indexOf('export function mountWorldPage('));
+
+  test('installTiles: none gives false without a call; a `setTiles` that throws gives false; else true', () => {
+    const setTiles = vi.fn<(t: PaintedTiles) => void>();
+    expect(installTiles({ setTiles }, null)).toBe(false);
+    expect(setTiles).not.toHaveBeenCalled();
+    expect(installTiles({ setTiles }, TILES)).toBe(true);
+    expect(setTiles.mock.calls).toEqual([[TILES]]);
+    expect(installTiles({ setTiles: () => { throw new Error('texStorage3D'); } }, TILES)).toBe(false);
+  });
+
+  test('settledTiles: the tiles with the worker\'s ms (null when not given); a rejection and a synchronous throw both give none', async () => {
+    const timed = { ...TILES, ms: 12.5 };
+    expect(await settledTiles(() => Promise.resolve(timed))).toEqual({ tiles: timed, ms: 12.5 });
+    expect(await settledTiles(() => Promise.resolve(TILES))).toEqual({ tiles: TILES, ms: null });
+    expect(await settledTiles(() => Promise.reject(new Error('the painting worker failed')))).toEqual({ tiles: null, ms: null });
+    expect(await settledTiles(() => { throw new Error('no Worker'); })).toEqual({ tiles: null, ms: null });
+  });
+
+  test('the painting starts before the loading screen; the tiles go in once the coordinator exists and before the compile', () => {
+    // The page cannot be mounted in the unit project, so its source is pinned.
+    const order = ['settledTiles(', 'mountLoadingScreen(', 'createCoordinator(', 'await painting;', 'installTiles(', 'await world.compile()'].map((s) => mount.indexOf(s));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(mount).toContain('settledTiles(opts.paintTiles ?? paintTilesInWorker);');
+    expect(mount).toMatch(/const painted = await painting;\n\s+if \(state !== 'loading'\) return;\n\s+stats\.paintMs = painted\.ms;/);
+  });
+
+  test('a failure\'s notice joins the saved world\'s, as a warning; the captures and the enter bench show none', () => {
+    expect(TEXTURES_FAILED_NOTICE).toBe('The block pictures could not be painted, so blocks show plain colours. Reload to try again.');
+    expect(mount).toContain('if (!installTiles(world, painted.tiles) && !q.shot && !q.enterBench) savedNotices.push(TEXTURES_FAILED_NOTICE);');
+    expect(mount).toContain('for (const text of savedNotices) notices.show(text, { kind: \'warn\' });');
+    // The flight and the bench return before the notices exist.
+    const shown = mount.indexOf('for (const text of savedNotices)');
+    expect(mount.indexOf('opts.flight({')).toBeLessThan(shown);
+    expect(mount.indexOf('bench.done({')).toBeLessThan(shown);
+  });
+
+  test('the bench gets the painting\'s ms and the anisotropy read back', () => {
+    const done = mount.slice(mount.indexOf('bench.done({'));
+    expect(done.slice(0, done.indexOf('totals:'))).toContain('paintMs: stats.paintMs, tileAnisotropy: world.tileAnisotropy');
   });
 });

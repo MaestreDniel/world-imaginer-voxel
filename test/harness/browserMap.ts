@@ -53,6 +53,8 @@ export const BROWSER_ROWS: readonly BrowserRow[] = [
   row('spine', [
     'index.html', 'public/', 'src/main.ts', 'src/ui/world/worldPage.ts', 'src/ui/world/frameStep.ts', 'src/engine/', 'src/render/', 'src/mesh/',
     'src/workers/task.worker.ts', 'src/workers/taskHandler.ts', 'src/workers/worldJobs.ts', 'src/workers/protocol.ts',
+    // SP8a: the painting worker every world load starts.
+    'src/workers/textures.worker.ts', 'src/workers/textureHandler.ts',
     // Review fix: the player runs in every frame (`frameStep`'s fly and walk; its input, keymap and ray cast from the page).
     'src/player/',
     // SP8a: the tiles every frame draws, their painters, and the hash that places variants and turns.
