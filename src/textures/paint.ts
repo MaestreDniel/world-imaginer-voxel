@@ -52,11 +52,13 @@ export function buildTiles(): PaintedTiles {
     .flatMap((q) => paintTile(t).map((rgba) => MIPS(TURN(rgba, q), INFO[t].cutout))));
 }
 
-/** Every tile its flat target, alpha as `standIn`'s: what is drawn when the painting fails. */
+/** Every tile its flat stand-in (`standIn`): what is drawn when the painting fails. */
 export function flatTiles(): PaintedTiles {
   return assemble((t) => {
-    // All texels are equal, so a smaller level is the tile's first bytes.
-    const levels = STAND_IN(t).map((rgba) => Array.from({ length: LEVELS }, (_, k) => rgba.subarray(0, (32 >> k) * (32 >> k) * 4)));
+    // Where all texels are equal a smaller level is the tile's first bytes; a torch, clear beside its stick, needs its mips.
+    const levels = STAND_IN(t).map((rgba) => (INFO[t].cutout
+      ? MIPS(rgba, true)
+      : Array.from({ length: LEVELS }, (_, k) => rgba.subarray(0, (32 >> k) * (32 >> k) * 4))));
     return Array.from({ length: TURNS(t) }, () => levels).flat();
   });
 }

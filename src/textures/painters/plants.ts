@@ -249,9 +249,10 @@ const fern = DRAWN(BRACKEN, (s) => {
 /**
  * How far a flower's mean stands off its target. Less red: bright petals among green leaves weigh more in linear light,
  * so at the target itself the flower would turn too red from afar. More green and less blue: fresh leaves, not dusty ones.
- * Measure after any retouch: the dandelion's red stands 11.3 off in linear light, where the bound is 12.
+ * Measure after any retouch: in linear light the third dandelion's red stands 11.6 off and its blue 11.7, where the
+ * bound is 12.
  */
-const FLOWER_LEAN: FlatColor = [-8, 4, -7];
+const FLOWER_LEAN: FlatColor = [-8, 4, -6.5];
 
 /** A stalk two pixels wide, the left one in the light, from its foot at `x` up to (`tx`, `ty`); gives its left column by row. */
 function stalk(pen: Pen, x: number, tx: number, ty: number, light: number, dark: number): (y: number) => number {
@@ -269,7 +270,8 @@ function stalk(pen: Pen, x: number, tx: number, ty: number, light: number, dark:
 /**
  * The pen of a flower's leaves, which stand behind what is drawn. The petals' colour and the leaves' green are far apart,
  * so the leaves grow only until the greens (palette indices up to `green`) have `share` pixels for each one of the
- * petals' (up to `petal`): then all three variants, whose flowers differ, keep one mean colour.
+ * petals' (up to `petal`): then the variants, whose flowers differ, keep one mean colour. A seed clock's tones, over
+ * `petal`, are not counted: the third dandelion asks for a larger `share` instead.
  */
 function leafPen(s: Sheet, green: number, petal: number, share: number): Pen {
   let left = 0;
@@ -283,11 +285,12 @@ function leafPen(s: Sheet, green: number, petal: number, share: number): Pen {
   };
 }
 
-/** The leaves' four greens from the shade up, the pale hollow stalk's two, the rays' four. */
+/** The leaves' four greens from the shade up, the pale hollow stalk's two, the rays' four, the seed clock's four. */
 const DANDELION: Ramp = [
   [62, 100, 36], [80, 126, 44], [96, 146, 50], [116, 166, 62],
   [100, 128, 58], [134, 164, 88],
   [196, 126, 26], [232, 172, 30], [246, 208, 48], [255, 236, 128],
+  [112, 90, 58], [150, 145, 118], [216, 210, 170], [255, 252, 234],
 ];
 const SUN = { b: 6, o: 7, y: 8, w: 9, g: 1, h: 2 };
 /** An open head from the side: narrow rays that fan out of the green cup, the outer and lower ones in the shade. */
@@ -322,6 +325,33 @@ const CLOSED = [
   'hhghg',
   '.hhg.',
 ];
+/** A smaller open head, more in the shade, beside the seed clock. */
+const LESSER = [
+  '...y.w.y...',
+  '.y.yyoyy.o.',
+  '..yyoywyo..',
+  '.oyyoyoyoo.',
+  'yoywoyyoyoo',
+  '.oyoyyoyoo.',
+  '..ooyoyoo..',
+  '...obobb...',
+  '...hhghg...',
+  '....hgg....',
+];
+/** Gone to seed, the clock of the approved sketch (the user's choice): white tufts round the brown seeds at its heart. */
+const CLOCK = [
+  '...w.w.w...',
+  '.w.lw.lw.w.',
+  '...lwlwl...',
+  'w.wlmlmlw.w',
+  '..lmmkmml..',
+  'w.lmkkkml.w',
+  '..lmmkmml..',
+  '.w.lmlml.w.',
+  '...l.g.l...',
+  '.....h.....',
+];
+const FLUFF = { k: 10, m: 11, l: 12, w: 13, g: 1, h: 2 };
 
 /** Half a toothed leaf's width along its rib: teeth that point back to the root, wider towards the blunt tip. */
 const TEETH = [0.6, 0.6, 2, 0.6, 0.8, 2.8, 0.7, 1, 3.2, 0.8, 1.2, 2.8, 1.6, 0.7];
@@ -339,23 +369,32 @@ function toothed(pen: Pen, x: number, heading: number, length: number, bend: num
   }
 }
 
-/** A flat rosette of toothed leaves, a hollow leafless stalk, and a head of many narrow rays. */
+/** The rosette's pairs of leaves: the lit one in front first, then those behind it, which show where nothing is drawn yet. */
+const ROSETTE = [[1.1, 12.8, 0.8, 2], [0.75, 14, 0.7, 1], [0.4, 13, 0.7, 1]] as const;
+/** One pair more, for the plant with the seed clock: its white weighs so much that it takes more green to stay in the tile rules. */
+const FULLER = [...ROSETTE, [0.9, 14, 0.8, 1]] as const;
+
+/**
+ * A flat rosette of toothed leaves, a hollow leafless stalk, and a head of many narrow rays; the third plant's second
+ * head has gone to seed. Its mean stands apart from the others' (spec §2.4 rule 3), so the first two settle the ramp.
+ */
 const dandelion = DRAWN(DANDELION, (s) => {
   const pen = penOf(s);
-  const [big, small] = ([[[12, 3], [23, 13]], [[19, 1], [7, 12]], [[10, 6], [23, 9]]] as const)[s.variant]!;
+  const [big, small] = ([[[12, 3], [23, 13]], [[19, 1], [7, 12]], [[10, 8], [23, 4]]] as const)[s.variant]!;
   const flip = s.variant === 1;
-  const second = s.variant === 0 ? CLOSED : OPENING;
+  const seeds = s.variant === 2;
+  const second = seeds ? CLOCK : flip ? OPENING : CLOSED;
   stalk(pen, flip ? 14 : 17, small[0], small[1] + second.length, 5, 4);
-  letters(pen, small[0] - (second[0]!.length >> 1), small[1], second, SUN, flip);
-  stalk(pen, flip ? 16 : 15, big[0], big[1] + HEAD.length, 5, 4);
-  letters(pen, big[0] - 5, big[1], HEAD, SUN, flip);
+  letters(pen, small[0] - (second[0]!.length >> 1), small[1], second, seeds ? FLUFF : SUN, flip);
+  const head = seeds ? LESSER : HEAD;
+  stalk(pen, flip ? 16 : 15, big[0], big[1] + head.length, 5, 4);
+  letters(pen, big[0] - (head[0]!.length >> 1), big[1], head, SUN, flip);
   const r = STREAM(s.own);
-  const leaves = leafPen(s, 5, 9, 3.5);
-  // The lit pair in front first, then the ones behind it, which show where nothing is drawn yet.
-  for (const [heading, length, bend, tone] of [[1.1, 12.8, 0.8, 2], [0.75, 14, 0.7, 1], [0.4, 13, 0.7, 1]] as const) {
+  const leaves = leafPen(s, 5, 9, seeds ? 5 : 3.5);
+  for (const [heading, length, bend, tone] of seeds ? FULLER : ROSETTE) {
     for (const side of [-1, 1]) toothed(leaves, 16 + side, side * (heading + 0.16 * (r() - 0.5)), length + r(), side * bend, tone);
   }
-}, { lean: FLOWER_LEAN });
+}, { lean: FLOWER_LEAN, settledBy: 2 });
 
 /** The leaves' four greens from the shade up, the petals' three, the blotch at their foot, the heart and its pale lid. */
 const POPPY_RAMP: Ramp = [

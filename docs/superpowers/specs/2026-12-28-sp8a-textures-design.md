@@ -89,7 +89,7 @@ Known and told to the user: swamp and dark forest share their humidity, so a coo
 ### 2.4 Rules every tile must meet (tested)
 1. **Mean colour.** Each tile has a target: its block's flat colour, or its own entry in the tile table for a face that differs (log end, podzol side, torch sides and top). The mean of every variant is within 10 of 255 per channel. Tinted tiles are measured after the meadow's tint (§4.5).
 2. **Mean from afar.** The same in linear light, which is what the smaller mip levels show: within 12.
-3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they are.
+3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they are. One exception, for the dandelion alone: the user chose the sketch's white seed clock for its third variant (2026-12-29), so its means may lie 13 apart, all of it in blue.
 4. **Edges.** Any variant meets any other: the step across the edge is at most 1.2 × the mean step inside, plus half a level. For turned tiles, also after each quarter turn.
 5. **Turning.** Only tiles without a direction. Never: sand, sandstone, planks, logs, bricks, deepslate, grass side.
 6. **Colours.** At most 12 a tile; at most 16 where two materials meet (grass side, podzol side, flowers, torch). Of the 65 sketches, only podzol side (15), grass side and dandelion (14) pass 12 [m].

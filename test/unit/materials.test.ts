@@ -609,7 +609,7 @@ describe('the terrain shader places, varies and turns the tiles (SP8a spec §4.3
     expect(TERRAIN_FRAGMENT.split(block)).toHaveLength(TURN_MODE === 'grad' ? 2 : 1);
     // `vLayer` is the tile's first layer, whatever the variant, and neither side is ever turned.
     for (const t of ['grass_side', 'podzol_side'] as const) expect(mayTurn(t), t).toBe(false);
-    // The lines in JS: at every level a pixel of 1 / 32 to 1 of a tile's texels blends no other row with an edge's.
+    // The lines in JS, for pixels from 0.001 to 0.5 of a tile wide: no level that is read blends another row with an edge's.
     const edge = (rho: number): number => Math.min(0.25, 2 ** Math.ceil(Math.max(0, Math.log2(32 * rho))) / 64);
     for (const rho of [0.001, 1 / 32, 0.04, 1 / 16, 0.1, 0.125, 0.3, 0.5]) {
       const coarser = Math.ceil(Math.max(0, Math.log2(32 * rho)));

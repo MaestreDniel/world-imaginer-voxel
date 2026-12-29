@@ -164,7 +164,7 @@ describe('moveBody (SP5a spec §3.2)', () => {
     expect([fall.hitY, fall.onGround]).toEqual([false, false]);
   });
 
-  test('solidAt: cube and boxes collide (as cube until SP8a); air, torches, ladders and water never', () => {
+  test('solidAt: cube and boxes collide (as cube until SP8d); air, torches, ladders and water never', () => {
     const r = canned(-Infinity).set(0, 70, 0, STONE).set(1, 70, 0, TORCH).set(2, 70, 0, LADDER).set(3, 70, 0, AIR, WATER_SOURCE);
     expect([0, 1, 2, 3, 4].map((x) => solidAt(r, x, 70, 0))).toEqual([true, false, false, false, false]);
   });

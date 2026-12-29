@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { TILE_NAMES, type TileName } from '../../src/core/tiles';
-import { tintRatio } from '../../src/textures/climateColors';
+import { CLIMATE_POINTS, tintRatio } from '../../src/textures/climateColors';
 import { TILE_INFO } from '../../src/textures/layers';
 import { paintTile } from '../../src/textures/paint';
 import { byteOfLinear, LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
@@ -12,6 +12,12 @@ import { coloursOf, edgeExcess, linearMeanOf, meanOf, pixelGap } from '../harnes
 
 /** The largest difference between two colours' channels. */
 const apart = (a: readonly number[], b: readonly number[]) => Math.max(...a.map((v, c) => Math.abs(v - b[c]!)));
+
+/** How far apart a tile's variants' means may lie, where it is not 2 (SP8a spec §2.4 rule 3). */
+const MEANS_APART: Readonly<Partial<Record<TileName, number>>> = {
+  // The user chose the white seed clock of the third dandelion: its blue stands 12.98 over the second one's.
+  dandelion: 13,
+};
 
 test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', (t) => {
   const { variants, turns, cutout, tint, edges, maxColours, target } = TILE_INFO[t];
@@ -42,7 +48,7 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
     if (wrongAlpha.length > 0) failures.push(`${t} variant ${v}, alpha: ${wrongAlpha.length} wrong pixels, the first at ${wrongAlpha[0]}`);
     if (wrongClear.length > 0) failures.push(`${t} variant ${v}, clear pixels against the mean: ${wrongClear.length} wrong, the first at ${wrongClear[0]}`);
     for (let w = 0; w < v; w++) {
-      atMost(`variants ${w} and ${v}, means`, apart(means[w]!, means[v]!), 2);
+      atMost(`variants ${w} and ${v}, means`, apart(means[w]!, means[v]!), MEANS_APART[t] ?? 2);
       if (!isStandIn(t)) atLeast(`variants ${w} and ${v}, pixel gap`, pixelGap(tiles[w]!, p), 1);
     }
   });
@@ -113,10 +119,12 @@ describe('the hill: earth and grass (SP8a task 9a)', () => {
     for (const [v, a] of alphas('grass_top').entries()) expect(a.filter((x) => x !== 255).length, `variant ${v}`).toBe(0);
   });
   test('no colour of the grass top turns orange in the savanna', () => {
-    const ratio = tintRatio('grass', 0.4, -0.4);
+    const { t, h } = CLIMATE_POINTS.find((p) => p.name === 'Savanna')!;
+    const ratio = tintRatio('grass', t, h);
     const byte = (p: Uint8Array, i: number, c: number) => byteOfLinear(LINEAR_OF_BYTE[p[4 * i + c]!]! * ratio[c]!);
     for (const [v, p] of paintTile('grass_top').entries()) {
       const redOverGreen = Array.from({ length: 1024 }, (_, i) => byte(p, i, 0) / byte(p, i, 1));
+      // 1.3 is this test's own bound, not the design's.
       expect(Math.max(...redOverGreen), `variant ${v}`).toBeLessThan(1.3);
     }
   });
@@ -314,6 +322,12 @@ describe('the crossed plants (SP8a task 20)', () => {
       for (let y = 0; y < rows; y++) expect(across.some((x) => drawn(p, x, y)), `variant ${v}, row ${y}`).toBe(false);
       expect(across.some((x) => drawn(p, x, 31)), `variant ${v}, the ground`).toBe(true);
     }
+  });
+  test('the third dandelion has a white seed clock, the other two have none', () => {
+    const white = paintTile('dandelion').map((p) =>
+      Array.from({ length: 1024 }, (_, i) => p.subarray(4 * i, 4 * i + 4)).filter(([r, g, b, a]) => a === 255 && Math.min(r!, g!, b!) >= 230).length);
+    expect(white.slice(0, 2)).toEqual([0, 0]);
+    expect(white[2]).toBeGreaterThanOrEqual(12);
   });
   test('no plant is cut off at the sheet\'s sides: their columns are clear', () => {
     for (const [t] of PLANTS) for (const [v, p] of paintTile(t).entries()) {

@@ -118,17 +118,18 @@ describe('the flat-colour texture array (SP4a spec §6.3, D14; SP8a spec §4.1)'
     expect(() => createTileArray({ levels: levels.slice(0, 5) }), 'a level missing').toThrow(RangeError);
   });
 
-  test('every texel of a layer is its tile\'s target; alpha 255 for grass_top and cutout tiles, 128 for the rest', () => {
+  test('every texel of a layer is its tile\'s target; alpha 255 for grass_top and cutout tiles, 128 for the rest; a torch is also clear beside its stick', () => {
     const data = createFlatColorArray().mipmaps[0]!.data as Uint8Array;
     const bad: string[] = [];
     for (let l = 0; l < LAYER_COUNT; l++) {
       const name = TILE_NAMES[LAYER_TILE[l]!]!;
       const { target, cutout } = TILE_INFO[name];
-      const want = [...target, name === 'grass_top' || cutout ? 255 : 128].join();
+      const want = [[...target, name === 'grass_top' || cutout ? 255 : 128].join()];
+      if (name === 'torch' || name === 'wall_torch' || name === 'torch_top') want.push([...target, 0].join()); // which ones: tilePaint.test.ts
       for (let i = 0; i < 32 * 32; i++) {
         const at = 4 * (32 * 32 * l + i);
         const got = data.subarray(at, at + 4).join();
-        if (got !== want) bad.push(`${name}, layer ${l}, texel ${i}: ${got}, not ${want}`);
+        if (!want.includes(got)) bad.push(`${name}, layer ${l}, texel ${i}: ${got}, not ${want.join(' or ')}`);
       }
     }
     expect(bad.slice(0, 5)).toEqual([]);

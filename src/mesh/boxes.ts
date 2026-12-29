@@ -67,7 +67,7 @@ const PASS_BOX = 1;
 const EIGHTHS = 8;
 
 /** A flat piece of a box state: its face, and its place in sixteenths of a block (2 px) from the voxel's corner. */
-interface Piece {
+export interface Piece {
   readonly face: number;
   readonly at: readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number];
   /** Its face does not darken it: a flame. */
@@ -117,9 +117,10 @@ const EDGE_AT = 8;
 /**
  * A piece's bytes. A corner on an odd sixteenth is packed as the eighth before it, with its axis' half bit: only x and z
  * have one, on an upright piece its own axis alone, on a cap both, where the two ends must be alike. Whether the piece
- * lies on the voxel's boundary is read here, before the halves are cut off.
+ * lies on the voxel's boundary is read here, before the halves are cut off. A piece that cannot be packed throws, and with
+ * it the table's build, when the module loads.
  */
-function packed({ face, at, glows }: Piece): readonly number[] {
+export function packed({ face, at, glows }: Piece): readonly number[] {
   const an = AX_N[face]!;
   let flags = glows ? GLOW : 0;
   let ok = at[an] === at[an + 3] && !(glows && face >= UP);
