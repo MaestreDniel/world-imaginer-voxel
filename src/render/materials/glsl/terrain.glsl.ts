@@ -151,8 +151,9 @@ const TORCH_GLSL = `#ifdef CUTOUT
 /**
  * The terrain vertex shader: decodes the solid `data` word; layer, face, variants − 1, "may be turned" and tint flat,
  * sky, block and AO interpolated; a lava vertex (`LAVA_LAYER`) lowered by its `flags` ninths (positions are in 1/8-block
- * units, so a ninth is 8/9; SP7a spec §6.3), and so never turned; a torch's pieces by `TORCH_GLSL`. `vTexPos` is where the tile and the block's cell are
- * read. Without `GHOST`, every vertex is collapsed while the X-ray is on (SP6a spec §5.3).
+ * units, so a ninth is 8/9; SP7a spec §6.3), and so never turned; a torch's pieces by `TORCH_GLSL`. `vTexPos` is where
+ * the tile and the block's cell are read. Without `GHOST`, every vertex is collapsed while the X-ray is on (SP6a spec
+ * §5.3).
  */
 export function terrainVertex(variant: MaterialVariant): string {
   return `${vertexHead(variant)}${LIGHT_INTERP_GLSL}

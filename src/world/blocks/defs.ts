@@ -116,7 +116,7 @@ export const BLOCK_DEFS: readonly BlockDef[] = Object.freeze([
   terrain('red_terracotta', 'stone', 'none'),
   terrain('light_gray_terracotta', 'stone', 'none'),
   // SP5a's building and terrain types (SP5a spec §1.1), state ids 25 … 57. Glass and ice take FULL_FACES 0 so light
-  // crosses them; torches and ladders use SHAPE box with provisional boxes (`mesh/boxes.ts`) until SP8a.
+  // crosses them; torches and ladders use SHAPE box with provisional boxes (`mesh/boxes.ts`) until SP8d.
   cube('oak_planks', 'wood'),
   { ...cube('oak_log', 'wood', LOG_FACES), props: [{ name: 'axis', kind: 'axis', default: 'y' }] },
   cube('cobblestone', 'stone'),
@@ -141,7 +141,7 @@ export const BLOCK_DEFS: readonly BlockDef[] = Object.freeze([
     opacity: 0, pass: 'cutout', shape: 'box', fullFaces: 0, emit: 0, carvable: false, replaceable: false,
     collide: 'none', fluidMode: 'hold', tint: 'none', sound: 'wood', faceTex: TILE.ladder,
   },
-  // Ice filters sky light as the master's OPACITY 1 says; it renders opaque in the cutout pass until SP8a.
+  // Ice filters sky light as the master's OPACITY 1 says; it renders opaque in the cutout pass until SP8d.
   {
     name: 'ice',
     opacity: 1, pass: 'cutout', shape: 'cube', fullFaces: 0, emit: 0, carvable: false, replaceable: false,

@@ -3,12 +3,12 @@
  * buffers with one row per non-empty (section, pass). The renderer wraps subarrays per row; each row is master §2.5's
  * `SectionMesh`. This module holds the type, its structural check and the assembly, `meshColumnPayload`: per section
  * the trivial-section rule (§5.1), else the padded copy, `meshSolid`, `meshBoxes` (SP5a spec §1.3), `meshCross` (SP8a
- * spec §4.6), `fluidDepths` and `meshFluid` (ruling P24), SP6a's `meshXray` (the X-ray's pass 3, its spec §5.1) and `connectivity15` (§5.7). The job's
- * two levers (SP4b spec §3.13, D27): the nine views are fetched once per column, and a section `fluidDepths` finds dry
- * skips `meshFluid`. SP7b (spec §4.1, D21): for the spring offsets a MESH request's `revealDone` leaves not done, the
- * voxels the nine reveal tables list carry reveal keys into `meshFluid`, and the payload lists their quads and the front
- * caps (§4.2, D9); the voxels among them holding fluid are `meshSolid`'s and `meshBoxes`' `listed` mask, so no cutout or
- * box face is culled against a hidden flow (§4.2, D30).
+ * spec §4.6), `fluidDepths` and `meshFluid` (ruling P24), SP6a's `meshXray` (the X-ray's pass 3, its spec §5.1) and
+ * `connectivity15` (§5.7). The job's two levers (SP4b spec §3.13, D27): the nine views are fetched once per column, and
+ * a section `fluidDepths` finds dry skips `meshFluid`. SP7b (spec §4.1, D21): for the spring offsets a MESH request's
+ * `revealDone` leaves not done, the voxels the nine reveal tables list carry reveal keys into `meshFluid`, and the
+ * payload lists their quads and the front caps (§4.2, D9); the voxels among them holding fluid are `meshSolid`'s and
+ * `meshBoxes`' `listed` mask, so no cutout or box face is culled against a hidden flow (§4.2, D30).
  */
 import { MIN_Y, REVEAL_ALWAYS as ALWAYS_KEY, REVEAL_HEADER_WORDS } from '../core/constants';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../core/revealEntry';
@@ -63,7 +63,7 @@ export const MESH_PASS_TRANSLUCENT = 2;
 export const MESH_PASS_XRAY = 3;
 
 /** How far the vertex shader may shift a crossed plant (`crossShift`: a quarter of a block on x and on z), in blocks. */
-const CROSS_REACH = Math.SQRT2 / 4;
+export const CROSS_REACH = Math.SQRT2 / 4;
 
 /** Int32s per row of `ColumnMeshPayload.rows`: sy, pass, vertexStart, vertexCount, indexStart, indexCount. */
 export const ROW_INTS = 6;

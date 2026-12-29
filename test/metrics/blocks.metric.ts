@@ -9,7 +9,7 @@ import { readStateLock, stateLockViolations } from '../harness/stateLock';
 /**
  * M1, registry parts (SP3a spec §2.4, §9; master §6.4), the same on every tier: the used block states fit in
  * `MAX_STATES`; rotations, mirrors and round trips are exact over the real registry and the fixture registry; the
- * entries of `test/stateIds.lock.json` are unchanged. The shape-grid part arrives with SP8a.
+ * entries of `test/stateIds.lock.json` are unchanged. The shape-grid part arrives with SP8d.
  */
 metricTest('M1', ['states', 'roundTripFailures', 'lockChanges'], () => {
   const roundTrips = [

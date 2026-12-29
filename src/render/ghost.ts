@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { createMeshBuilder, type MeshPass } from '../mesh/builder';
 import { meshBoxes } from '../mesh/boxes';
+import { CROSS_REACH } from '../mesh/column';
 import { meshCross } from '../mesh/cross';
 import { meshSolid, type MeshOptions } from '../mesh/greedy';
 import { LAVA_COLOR, type FlatColor } from '../textures/flatColors';
@@ -24,12 +25,12 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
  *   clipboard's own index). Each cell is copied into a `PaddedSection` with its one-voxel border from the neighbouring
  *   cells and air outside the clipboard; every voxel's light is `0xF0` (sky 15, block 0, as above the world,
  *   `world/store/padded.ts`) and its fluid byte 0: the blocks' mesh takes no fluid, so a block beside water shows its
- *   face through it. `meshSolid`, `meshBoxes` and `meshCross` (AO on) write the cell's opaque and cutout quads; both passes are
- *   appended into one growable geometry, positions widened to Uint16 in 1/8-block units (the cell's offset added, as
- *   RegionMesh's region-local positions, `regionMesh.ts`), `data` copied and the indices rebased. A cell whose 16³
- *   holds only air states meshes no blocks (its faces would all be its own voxels'). Its fluids follow, below. Over
- *   `GHOST_MAX_QUADS`, blocks and fluids together, the build stops at `'tooMany'` with no geometry: the page then shows
- *   the ghost's box only.
+ *   face through it. `meshSolid`, `meshBoxes` and `meshCross` (AO on) write the cell's opaque and cutout quads; both
+ *   passes are appended into one growable geometry, positions widened to Uint16 in 1/8-block units (the cell's offset
+ *   added, as RegionMesh's region-local positions, `regionMesh.ts`), `data` copied and the indices rebased. A cell
+ *   whose 16³ holds only air states meshes no blocks (its faces would all be its own voxels'). Its fluids follow,
+ *   below. Over `GHOST_MAX_QUADS`, blocks and fluids together, the build stops at `'tooMany'` with no geometry: the
+ *   page then shows the ghost's box only.
  * - **The fluids** (SP7e spec §13; `fluids`, a mesh of its own): a flat, tinted, see-through hint, without animation or
  *   flow, not the game's water. Each voxel with a fluid, a waterlogged block's too, is one box from its floor to its
  *   surface height (`surfaceHeight`, above the clipboard air), in water's or lava's tint. A face between two voxels of
@@ -190,13 +191,17 @@ function setBounds(g: BufferGeometry, units: number, w: number, h: number, d: nu
   g.boundingSphere = new Sphere(new Vector3((units / 2) * w, (units / 2) * h, (units / 2) * d), (units / 2) * Math.hypot(w, h, d));
 }
 
-/** The blocks' geometry of the arrays' contents in 1/8-block units, its bounds those of a W × H × D box. */
+/**
+ * The blocks' geometry of the arrays' contents in 1/8-block units, its bounds those of a W × H × D box, the sphere's
+ * radius longer by `CROSS_REACH`: the vertex shader shifts the crossed plants (SP8a spec §4.6).
+ */
 function geometryOf(a: Arrays, w: number, h: number, d: number): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(a.position.subarray(0, 4 * a.vertices), 4));
   g.setAttribute('data', new BufferAttribute(a.data.subarray(0, a.vertices), 1));
   g.setIndex(new BufferAttribute(a.index.subarray(0, a.indices), 1));
   setBounds(g, EIGHTHS, w, h, d);
+  g.boundingSphere!.radius += EIGHTHS * CROSS_REACH;
   return g;
 }
 

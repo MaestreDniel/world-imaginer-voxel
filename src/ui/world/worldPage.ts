@@ -419,7 +419,7 @@ export interface LoadStats {
   longTasks: { count: number; maxMs: number } | null;
   /** The largest frame delta (ms) over the first 120 frames after the reveal; null until 120 frames. */
   first120MaxMs: number | null;
-  /** The painting worker's ms (SP8a spec §4.4); null until its tiles are in, and when it failed. */
+  /** The painting worker's ms (SP8a spec §4.4); null until its tiles are in, and when the painting failed. */
   paintMs: number | null;
 }
 
