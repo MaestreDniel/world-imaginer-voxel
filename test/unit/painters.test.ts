@@ -155,3 +155,53 @@ describe('the other ground (SP8a task 12b)', () => {
     expect(new Set(dark).size).toBe(7);
   });
 });
+
+describe('the built blocks: wood and stone (SP8a task 11a)', () => {
+  test('every tile is painted', () =>
+    expect((['oak_planks', 'oak_log', 'oak_log_turned', 'oak_log_end', 'cobblestone', 'bricks'] as const).filter(isStandIn)).toEqual([]));
+  test('the lying bark is the bark, turned', () =>
+    expect(paintTile('oak_log_turned')).toEqual(paintTile('oak_log').map((p) => turnTile(p, 1))));
+});
+
+describe('the built blocks: glass, ladder, torches (SP8a task 11b)', () => {
+  const solid = (t: TileName, v = 0) => (x: number, y: number) => paintTile(t)[v]![4 * (32 * y + x) + 3] === 255;
+  const all = (fn: (x: number, y: number) => void) => { for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) fn(x, y); };
+  const band = (k: number) => k < 8 || (k >= 12 && k < 20) || k >= 24;
+  test('every tile is painted', () =>
+    expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'built' && isStandIn(t))).toEqual([]));
+  test('the torches fill their boxes and nothing else', () => {
+    const [torch, wall, top] = [solid('torch'), solid('wall_torch'), solid('torch_top')];
+    all((x, y) => {
+      expect(torch(x, y), `torch ${x},${y}`).toBe(x >= 12 && x < 20 && y >= 12);
+      expect(wall(x, y), `wall_torch ${x},${y}`).toBe(band(x) && y >= 4 && y < 24);
+      expect(top(x, y), `torch_top ${x},${y}`).toBe(band(x) && band(y));
+    });
+  });
+  test('the wall torch is the same stick three times', () => {
+    const p = paintTile('wall_torch')[0]!;
+    const stick = (x0: number) => Array.from({ length: 32 }, (_, y) => [...p.subarray(4 * (32 * y + x0), 4 * (32 * y + x0 + 8))]);
+    expect(stick(12)).toEqual(stick(0));
+    expect(stick(24)).toEqual(stick(0));
+  });
+  test('the ladder: two unbroken rails where the sketch has them, nothing at the sides', () => {
+    const s = solid('ladder');
+    for (let y = 0; y < 32; y++) {
+      for (const x of [5, 6, 7, 8, 23, 24, 25, 26]) expect(s(x, y), `${x},${y}`).toBe(true);
+      for (const x of [0, 1, 2, 3, 28, 29, 30, 31]) expect(s(x, y), `${x},${y}`).toBe(false);
+    }
+    expect([s(16, 7), s(4, 11), s(27, 11)]).toEqual([false, true, true]);
+  });
+  test('glass: a closed frame of one tone, at least 80 % clear', () => {
+    for (let v = 0; v < 3; v++) {
+      const s = solid('glass', v);
+      let clear = 0;
+      const ring = new Set<string>();
+      all((x, y) => {
+        if (!s(x, y)) clear++;
+        if (x % 31 === 0 || y % 31 === 0) ring.add(paintTile('glass')[v]!.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 4).join());
+      });
+      expect(ring.size, `variant ${v}`).toBe(1);
+      expect(clear / 1024, `variant ${v}`).toBeGreaterThanOrEqual(0.8);
+    }
+  });
+});
