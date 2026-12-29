@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import { climateByte, climateOfByte } from '../../src/core/climateByte';
 import { toUniform } from '../../src/core/noise/cdf';
-import { newClimate, pvFold, sampleClimate } from '../../src/gen/column/climate';
+import { newClimate, pvFold, sampleClimate, sampleTH } from '../../src/gen/column/climate';
+import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
+import { writeTint } from '../../src/gen/column/tintSampler';
 import { noiseFor } from '../../src/gen/context';
 import { ctxFor } from '../harness/gen';
 import { testFloat, testRng } from '../harness/stats';
@@ -50,5 +53,26 @@ describe('climate', () => {
     const a = sampleClimate(ctxFor('42'), 1000, -2000, newClimate());
     expect(sampleClimate(ctxFor('42'), 1000, -2000, newClimate())).toEqual(a);
     expect(sampleClimate(ctxFor('43'), 1000, -2000, newClimate()).C).not.toBe(a.C);
+  });
+  test('climateByte: the climate points of the design are whole bytes, and come back', () => {
+    expect([-0.4, 0, 0.1, 0.2, 0.4, 0.5, 0.6, 0.8].map(climateByte)).toEqual([80, 128, 140, 152, 176, 188, 200, 224]);
+    expect([climateByte(-2), climateByte(2)]).toEqual([0, 255]);
+    for (let b = 0; b < 256; b++) expect(climateByte(climateOfByte(b))).toBe(b);
+  });
+  test('sampleTH is sampleClimate\'s T and H, bit for bit', () => {
+    for (const [x, z] of pts) {
+      const c = sampleClimate(ctx, x, z, newClimate());
+      expect(sampleTH(ctx, x, z, { T: 0, H: 0 })).toEqual({ T: c.T, H: c.H });
+    }
+  });
+  test('writeTint: the same edge samples in neighbouring columns, and nothing past its 768 bytes', () => {
+    const out = new Uint8Array(769).fill(7);
+    writeTint(ctx, -3, 5, out);
+    const s = buildColumnSample(ctx, -3, 5, newColumnSample());
+    for (let i = 0; i < 256; i++) {
+      const [x, z] = [-48 + (i & 15), 80 + (i >> 4)];
+      expect([...out.subarray(3 * i, 3 * i + 3)]).toEqual([climateByte(readField(s, 'T', x, z)), climateByte(readField(s, 'H', x, z)), 0]);
+    }
+    expect(out[768]).toBe(7);
   });
 });

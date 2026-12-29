@@ -229,7 +229,9 @@ export function spiralCells(n: number): Array<readonly [number, number]> {
  * where they are measured: `sim.classify` (one column's first touch: a fresh permanence classifier and the first
  * `classOf` of a water voxel there, its connection search, its neighbours' and its derivation; recorded), `sim.tick`
  * (the worst flood's busy tick, gated at SIM_TICK_P95_MAX_MS) and `persist.flush.flood` (`persist.flush`'s part at the
- * flood's peak of pending ticks, trailers included, gated at PERSIST_FLUSH_P99_MAX_MS).
+ * flood's peak of pending ticks, trailers included, gated at PERSIST_FLUSH_P99_MAX_MS). SP8a §4.5 inserts `decorate.tint`
+ * (D's tint sampler alone: `writeTint` over `decorate.column`'s columns, gated only by the ratio) right after
+ * `decorate.column`, where it is measured.
  */
 export const BENCH_ROWS = [
   'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
@@ -237,7 +239,7 @@ export const BENCH_ROWS = [
   'map.tile.b64.biome', 'map.tile.b16.relief', 'worker.configure', 'map.tile.b256.biome', 'map.tile.b256.relief',
   'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
   'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
-  'light.column', 'light.column.lava', 'decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+  'light.column', 'light.column.lava', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
   'sim.classify', 'sim.tick', 'persist.flush.flood',
   'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
 ] as const;

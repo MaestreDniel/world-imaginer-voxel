@@ -74,6 +74,21 @@ export function sampleClimate(ctx: GenContext, x: number, z: number, out: Climat
   return out;
 }
 
+/** T and H of a point. */
+export interface ClimateTH { T: number; H: number }
+
+/** `sampleClimate`'s T and H at world (x, z), bit for bit, and no other noise: 4 of the 12 (SP8a spec §4.5). */
+export function sampleTH(ctx: GenContext, x: number, z: number, out: ClimateTH): ClimateTH {
+  const n = prepared(ctx);
+  const xs = x / ctx.scale;
+  const zs = z / ctx.scale;
+  const xw = xs + n.aShift * n.shiftX.z2(xs, zs);
+  const zw = zs + n.aShift * n.shiftZ.z2(xs, zs);
+  out.T = U(n.T.z2(xw, zw));
+  out.H = U(n.H.z2(xw, zw));
+  return out;
+}
+
 /** R's NormalNoise at scaled, R-warped coordinates (rivers' gradient, SP2a spec §2.4). */
 export function riverZ(ctx: GenContext, xr: number, zr: number): number {
   return prepared(ctx).R.z2(xr, zr);
