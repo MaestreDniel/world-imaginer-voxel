@@ -9,12 +9,13 @@
  * adds it (`mesh/tiles.ts`). A piece on the voxel's boundary is culled when the neighbour across it is a `SHAPE` cube
  * state (opaque or cutout, so a ladder on glass leaves no coplanar face) or holds water or lava (whose own faces are
  * drawn there), except, in a reveal mesh (SP7b spec §4.2, D30; the plan's Spec correction 7), a fluid voxel the `listed`
- * mask marks, counted as air; a piece inside the voxel is always drawn. Every vertex carries AO 1 (`ao2` 0) and the box
- * voxel's own light, whatever the options, and the solid word's `layer`, `flags` and `variants` of the tile each face
- * shows (`mesh/tiles.ts`), `face` and `tint`, as `meshSolid` writes them. Quads split along v0-v2 and never merge; the
- * corner order and winding are `mesh/faces.ts`'s.
+ * mask marks, counted as air; a piece inside the voxel is always drawn. Between two ladders of one state, one above the
+ * other, neither the up nor the down face is drawn: both would lie on one plane and show through the tile's holes as a
+ * bar at every joint. Every vertex carries AO 1 (`ao2` 0) and the box voxel's own light, whatever the options, and the
+ * solid word's `layer`, `flags` and `variants` of the tile each face shows (`mesh/tiles.ts`), `face` and `tint`, as
+ * `meshSolid` writes them. Quads split along v0-v2 and never merge; the corner order and winding are `mesh/faces.ts`'s.
  */
-import { REGISTRY, SHAPE } from '../world/blocks/index';
+import { REGISTRY, SHAPE, STATE_TYPE } from '../world/blocks/index';
 import { FLUID_LAVA, FLUID_WATER, fluidType } from '../world/blocks/fluid';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, SHAPE_BOX, SHAPE_CUBE } from '../world/blocks/kinds';
 import { boxOf } from '../world/blocks/provisionalBoxes';
@@ -28,6 +29,7 @@ import { FACE_LAYER, FLAG_GLOW, FLAG_HALF, FLAG_HALF_X, LAYER_BITS } from './til
 // Imported values are read through top-level aliases (vitest's bench mode turns import reads into getters; SP4a Task P1).
 const REG = REGISTRY;
 const SHAPE_OF = SHAPE;
+const TYPE_OF = STATE_TYPE;
 const BOX = SHAPE_BOX;
 const CUBE = SHAPE_CUBE;
 const WATER = FLUID_WATER;
@@ -63,6 +65,7 @@ const FLAGS_SHIFT = SOLID.flags.offset;
 
 /** The cutout pass (`MESH_PASS_CUTOUT`). */
 const PASS_BOX = 1;
+const LADDER_TYPE = REG.typeId('ladder');
 /** Eighths per block. */
 const EIGHTHS = 8;
 
@@ -195,6 +198,7 @@ export function meshBoxes(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
           if (PIECES[i + EDGE_AT] === 1) {
             const q = v + SIGNS[f]! * STRIDES[an];
             if (SHAPE_OF[blocks[q]!] === CUBE) continue;
+            if (f >= UP && blocks[q] === s && TYPE_OF[s] === LADDER_TYPE) continue;
             const ft = typeOf(fluid[q]!);
             if ((ft === WATER || ft === LAVA) && (listed === null || listed[q] === 0)) continue;
           }

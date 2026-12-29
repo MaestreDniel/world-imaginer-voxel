@@ -9,8 +9,8 @@ import {
 } from '../../src/gen/surface/source';
 import { validateRules, type RuleErrorCode, type RuleRefCode, type RuleSourceMode } from '../../src/gen/surface/rules';
 import { surfaceOpsRules } from '../../src/metrics/sp3cGoldens';
-import { COLLIDE, REGISTRY } from '../../src/world/blocks/index';
-import { COLLIDE_NONE } from '../../src/world/blocks/kinds';
+import { COLLIDE, FLUID_MODE, REGISTRY } from '../../src/world/blocks/index';
+import { COLLIDE_NONE, FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 
 type Node = Record<string, unknown>;
 const block = (state: string): Node => ({ kind: 'block', state });
@@ -153,20 +153,24 @@ describe('validateRulesSource: the default tree and the ref form (SP3d spec §1.
     expect(validateRules(biomes(200), () => undefined)).toEqual([]);
   });
 
-  test('a block state that does not collide is NOT_SOLID (validateRulesSource only); every other registered state passes', () => {
+  test('a block state that does not collide or lets fluid in is NOT_SOLID (validateRulesSource only); every other registered state passes', () => {
     expect(check(block('air'))).toEqual(['root.state: NOT_SOLID']);
     expect(validateRulesSource(block('air'))[0]!.message).toMatch(/air does not collide/);
     expect(check(seq(block('stone'), when({ kind: 'skyOpen' }, block('air'))))).toEqual(['root.rules[1].then.state: NOT_SOLID']);
     expect(validateRules(block('air'), () => undefined)).toEqual([]);
+    // Leaves collide, but water enters them (SP8a spec §4.6): the settle takes a surface block for rock.
+    expect(check(block('oak_leaves'))).toEqual(['root.state: NOT_SOLID']);
+    expect(validateRulesSource(block('oak_leaves'))[0]!.message).toBe('oak_leaves does not stop fluid; a surface rule yields solid blocks only');
     let solid = 0;
     for (let id = 0; id < REGISTRY.stateCount; id++) {
       const key = REGISTRY.stateKey(id);
-      const want = COLLIDE[id] === COLLIDE_NONE ? ['root.state: NOT_SOLID'] : [];
+      const want = COLLIDE[id] === COLLIDE_NONE || FLUID_MODE[id] !== FLUID_MODE_BLOCK ? ['root.state: NOT_SOLID'] : [];
       expect(check(block(key)), key).toEqual(want);
       if (want.length === 0) solid++;
     }
-    // Air, torch, the 4 wall_torch and the 4 ladder states have COLLIDE none (SP5a spec §1.1), and SP8a's 4 plants (SP8a spec §4.6).
-    expect(solid).toBe(REGISTRY.stateCount - 14);
+    // Air, torch, the 4 wall_torch and the 4 ladder states have COLLIDE none (SP5a spec §1.1), and SP8a's 4 plants (SP8a spec §4.6);
+    // its leaves collide and hold fluid.
+    expect(solid).toBe(REGISTRY.stateCount - 15);
   });
 
   test('the sp3c.surface.ops fixture\'s block states all collide (its tree passes tier 2)', () => {

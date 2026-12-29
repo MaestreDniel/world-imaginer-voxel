@@ -16,8 +16,8 @@
  */
 import { CAVE_BIOME_NAMES, type CaveBiomeName } from '../../core/constants';
 import { SURFACE_BIOMES, type SurfaceBiome } from '../biomes/registry';
-import { COLLIDE, REGISTRY } from '../../world/blocks/index';
-import { COLLIDE_NONE } from '../../world/blocks/kinds';
+import { COLLIDE, FLUID_MODE, REGISTRY } from '../../world/blocks/index';
+import { COLLIDE_NONE, FLUID_MODE_BLOCK } from '../../world/blocks/kinds';
 import { BAND_OFFSET_NOISE } from './bands';
 
 const BIOMES = SURFACE_BIOMES;
@@ -26,6 +26,8 @@ const BLOCKS = REGISTRY;
 const BAND_NOISE = BAND_OFFSET_NOISE;
 const COLLIDES = COLLIDE;
 const NO_COLLISION = COLLIDE_NONE;
+const FLUID_MODES = FLUID_MODE;
+const STOPS_FLUID = FLUID_MODE_BLOCK;
 
 export interface SequenceRule { readonly kind: 'sequence'; readonly rules: readonly Rule[] }
 export interface ConditionRule { readonly kind: 'condition'; readonly if: Condition; readonly then: Rule }
@@ -158,7 +160,7 @@ export interface RuleIssue {
  * The codes the source mode adds (SP3d spec §1.3, §1.7): a malformed ref (`BAD_FIELD`), a ref to a path that is not a
  * target (`UNKNOWN_PARAM`) or to a non-`int` target in an int field (`PARAM_KIND`), a literal beyond ±1e9
  * (`LITERAL_RANGE`), a `biome` list of more than 64 entries (`TOO_MANY_BIOMES`), a block state that does not collide
- * (`NOT_SOLID`).
+ * or lets fluid in (`NOT_SOLID`).
  */
 export type RuleRefCode = 'BAD_FIELD' | 'UNKNOWN_PARAM' | 'PARAM_KIND' | 'LITERAL_RANGE' | 'TOO_MANY_BIOMES' | 'NOT_SOLID';
 
@@ -253,6 +255,16 @@ function isBlockKey(v: unknown): boolean {
 }
 
 /**
+ * Why the registered state `key` is no solid block, or null when it is one. It must collide and stop fluid: the settle
+ * takes a surface block for rock, so water would stand dry beside a block that it can enter (leaves).
+ */
+function notSolid(key: string): string | null {
+  const s = BLOCKS.parseStateKey(key);
+  if (COLLIDES[s] === NO_COLLISION) return 'does not collide';
+  return FLUID_MODES[s] === STOPS_FLUID ? null : 'does not stop fluid';
+}
+
+/**
  * The single surface-rule validator (SP3c spec §3.1). Collects every issue in DFS pre-order and never throws; [] means
  * the value is a `Rule` the compiler and the reference accept. Checks: kinds (a rule kind where a rule goes, a
  * condition kind where a condition goes), unknown and missing fields, block keys (`parseStateKey`), biomes, the noise
@@ -277,7 +289,7 @@ function isBlockKey(v: unknown): boolean {
  * field's range inside [−384, 384] (OUT_OF_RANGE), RANGE_ORDER when the largest `min` exceeds the smallest `max`,
  * GRADIENT_ORDER when the largest `trueAtAndBelow` is not below the smallest `falseAtAndAbove`. Also: number-field
  * literals beyond ±1e9 (LITERAL_RANGE), a `biome` list of more than 64 entries (TOO_MANY_BIOMES at `.biomes`, entries not
- * checked) and a block state that does not collide (NOT_SOLID).
+ * checked) and a block state that does not collide or lets fluid in (NOT_SOLID).
  */
 export function validateRules(value: unknown, noises: SurfaceNoiseLookup): RuleIssue[];
 export function validateRules(value: unknown, noises: SurfaceNoiseLookup, source: RuleSourceMode): RuleSourceIssue[];
@@ -402,7 +414,7 @@ export function validateRules(value: unknown, noises: SurfaceNoiseLookup, source
         }
         if (!complete) continue;
         const state = layer['state'];
-        if (!isBlockKey(state) || COLLIDES[BLOCKS.parseStateKey(state as string)] === NO_COLLISION) {
+        if (!isBlockKey(state) || notSolid(state as string) !== null) {
           push(`${at}.state`, 'STRATA_LAYERS', `${JSON.stringify(state)} is not a solid registered state key`);
         }
         const w = layer['weight'];
@@ -511,8 +523,9 @@ export function validateRules(value: unknown, noises: SurfaceNoiseLookup, source
       case 'block':
         if (!complete) break;
         if (!isBlockKey(node['state'])) push(`${path}.state`, 'UNKNOWN_BLOCK', `${JSON.stringify(node['state'])} is not a registered state key`);
-        else if (source !== undefined && COLLIDES[BLOCKS.parseStateKey(node['state'] as string)] === NO_COLLISION) {
-          push(`${path}.state`, 'NOT_SOLID', `${node['state'] as string} does not collide; a surface rule yields solid blocks only`);
+        else if (source !== undefined) {
+          const why = notSolid(node['state'] as string);
+          if (why !== null) push(`${path}.state`, 'NOT_SOLID', `${node['state'] as string} ${why}; a surface rule yields solid blocks only`);
         }
         break;
       case 'bandlands': {

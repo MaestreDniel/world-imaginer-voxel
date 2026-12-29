@@ -96,14 +96,16 @@ const TILE_SAMPLE = GRAD
   : 'texture(albedo, vec3(p, layer + float((vVariants + 1u) * turn)))';
 
 /**
- * The two sides with a fringe have another colour on the first row than on the last, which the repeating tile blends: a
- * green line along the block's lower edge from afar (SP8a spec §4.4). So each of their blocks is read half a texel off
- * its upper and lower edge, a texel of the coarser level in use, with the gradients of the `p` before it. The sides are
- * never turned. Under `TURN_MODE` 'grad' only: 'layers' samples without gradients of its own and keeps the line.
+ * The grass's side has another colour on the first row than on the last, which the repeating tile blends: a green line
+ * along the block's lower edge from afar (SP8a spec §4.4). So each of its blocks is read half a texel off its upper and
+ * lower edge, a texel of the coarser level in use, with the gradients of the `p` before it. The side is never turned.
+ * The podzol's side is not read so: its first and last rows are both browns, close enough to leave no line, and its
+ * litter is so thin that from aslant, where the coarser level is much coarser than the one read, it would be lost.
+ * Under `TURN_MODE` 'grad' only: 'layers' samples without gradients of its own and keeps the line.
  */
 const FRINGE_GLSL = GRAD
   ? `  vec2 dx = dFdx(p), dy = dFdy(p);
-  if (vLayer == ${FIRST_LAYER[TILE_ID.grass_side]}u || vLayer == ${FIRST_LAYER[TILE_ID.podzol_side]}u) {
+  if (vLayer == ${FIRST_LAYER[TILE_ID.grass_side]}u) {
     float e = min(0.25, exp2(ceil(max(0.0, log2(32.0 * max(length(dx), length(dy)))))) / 64.0);
     p.y = floor(p.y) + clamp(fract(p.y), e, 1.0 - e);
   }

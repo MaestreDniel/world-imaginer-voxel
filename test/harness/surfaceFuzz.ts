@@ -42,8 +42,8 @@ import { caveBiomeOfPass, newCaveColumnPass, type CaveColumnPass, type CavePicke
 import { ruleLeaves, type Condition, type Rule, type SurfaceNoise, type SurfaceNoiseSource } from '../../src/gen/surface/rules';
 import { surfaceScanSettings, type SurfaceScanParams, type SurfaceScanSettings } from '../../src/gen/surface/scan';
 import { SCHEMA } from '../../src/core/params/schema';
-import { COLLIDE, REGISTRY } from '../../src/world/blocks/index';
-import { COLLIDE_NONE } from '../../src/world/blocks/kinds';
+import { COLLIDE, FLUID_MODE, REGISTRY } from '../../src/world/blocks/index';
+import { COLLIDE_NONE, FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { testFloat, testRng } from './stats';
 
 export interface SurfaceFuzzNoiseSpec { readonly id: string; readonly def: NoiseDef }
@@ -234,9 +234,9 @@ export interface SurfaceRulesOptions {
 /** y values where rules and columns meet: the bedrock, the dither bands, sea level and the world top. */
 const Y_POINTS: readonly number[] = [-64, -63, -60, -59, 0, 1, 7, 8, 63, 64, 80, 319, 320];
 const THRESHOLDS: readonly number[] = [-8, -3, -2, -0.55, 0, 0.55, 1.5, 2, 3, 8];
-/** The keys of every registered state that collides (not air, torches, ladders or the four plants), in state order. */
+/** The keys of every registered state that collides and stops fluid (not air, torches, ladders, the four plants or leaves), in state order. */
 const SOLID_KEYS: readonly string[] = Array.from({ length: REGISTRY.stateCount }, (_, s) => s)
-  .filter((s) => COLLIDE[s] !== COLLIDE_NONE).map((s) => REGISTRY.stateKey(s));
+  .filter((s) => COLLIDE[s] !== COLLIDE_NONE && FLUID_MODE[s] === FLUID_MODE_BLOCK).map((s) => REGISTRY.stateKey(s));
 const CAVE_SIDES = ['floor', 'ceiling', 'here'] as const;
 /** `strata` layer weights: even and skewed tables, §3.3's abyss weights among them. */
 const STRATA_WEIGHTS: readonly number[] = [1, 2, 10, 15, 25, 50, 0.25, 1000];
@@ -264,8 +264,8 @@ export function randomSurfaceRules(next: () => number, opts: SurfaceRulesOptions
     return { kind: 'strata', layers, minLen: Math.min(a, b), maxLen: Math.max(a, b), noise: pick(noises), amp: plus0(amp) };
   };
   /**
-   * A leaf: a `bandlands` one time in 8, a `strata` one time in 16, else a block of any colliding state (a block leaf
-   * must collide, tier 2).
+   * A leaf: a `bandlands` one time in 8, a `strata` one time in 16, else a block of any state in `SOLID_KEYS` (a block
+   * leaf must collide and stop fluid, tier 2).
    */
   const block = (): Rule => {
     const k = next() % 16;
