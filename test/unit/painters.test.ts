@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { TILE_NAMES } from '../../src/core/tiles';
+import { describe, expect, test } from 'vitest';
+import { TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { TILE_INFO } from '../../src/textures/layers';
 import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
@@ -53,4 +53,12 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
 test('every tile has a painter, and no other name; `missing` is not a stand-in', () => {
   expect(Object.keys(PAINTERS).sort()).toEqual([...TILE_NAMES].sort());
   expect(isStandIn('missing')).toBe(false);
+});
+
+describe('the built blocks: wood and stone (SP8a task 11a)', () => {
+  const paintTile = (t: TileName) => PAINTERS[t](t);
+  test('every tile is painted', () =>
+    expect((['oak_planks', 'oak_log', 'oak_log_turned', 'oak_log_end', 'cobblestone', 'bricks'] as const).filter(isStandIn)).toEqual([]));
+  test('the lying bark is the bark, turned', () =>
+    expect(paintTile('oak_log_turned')).toEqual(paintTile('oak_log').map((p) => turnTile(p, 1))));
 });
