@@ -8,9 +8,9 @@
  * 1. the part's conditions (`checkConditions`): the load before the display, whose probe `measureChrome.ts` refuses on a
  *    busy machine, and the clock last. The load is waited for (`Probe.settle`), as the part before this one leaves it
  *    high, and again after the clock, which busies the processor for 32 s;
- * 2. the part's commands one after another, stopping at the first red one (L7's go on, `goesOn`); after each, `RUNS/<id>-<commit>-<time>.json`
- *    is written again with what is known so far, the artifacts it wrote are copied beside it, and the file is written once
- *    more with the copies;
+ * 2. the part's commands one after another, stopping at the first red one (L7's go on, `goesOn`); after each,
+ *    `RUNS/<id>-<commit>-<time>.json` is written again with what is known so far, the artifacts it wrote are copied beside
+ *    it, and the file is written once more with the copies;
  * 3. one line in `RUNS/ledger.jsonl`.
  * Exit 0 when the part is green, 1 when a command ended red or a copy failed, 2 when refused or on a bad argument.
  *
@@ -123,7 +123,7 @@ export const PARTS: readonly LaptopPart[] = [
   chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '9 to 16 min', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
   {
     id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s, 12 min for SP8a\'s',
-    // The second set runs on the build the first one made.
+    // The second set runs on the build the first one made: if that build failed, its readings are of an older one.
     commands: [`${SMOKE} --links sp7e`, `${SMOKE} --skip-build --links sp8a`], needs: ['memory', 'load'], artifacts: [], goesOn: true,
   },
   {

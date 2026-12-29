@@ -2564,7 +2564,8 @@ export const SP7E_SHOTS: readonly string[] = SP7E_POSE_IDS.flatMap((id) => (SP7E
  * Then task 24a's eleven, each eye at its own corner:
  * - `borderSavanna`, `borderTaiga`, `borderForest`: two biomes' grass side by side, seen from 45 to 60 blocks up: the
  *   colour changes across the view too, where the haze is the same. All three are new places: Task 17's savanna
- *   (5120, 4864) stays too humid to reach the olive, and its other two changed colour only as the haze does;
+ *   (5120, 4864) stays too humid to reach the olive, its taiga changed colour only as the haze does,
+ *   and its forest's two greens could not be told apart;
  * - `hillside`: grass sides 7 to 14 blocks away and again 60 to 100 away;
  * - `leavesWater`, `plants`: a flat meadow, a pool with leaves in and beside it, and a row of each plant;
  * - `glassFlow`: two springs in a hillside, the wall before one fall, the other bare beside it;
