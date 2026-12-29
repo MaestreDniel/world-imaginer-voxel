@@ -112,6 +112,8 @@ export const NO_BROWSER_ROW: readonly string[] = [
   // The noise lab (`?lab=noise`) and its statistics: a page only the smoke opens.
   'src/ui/lab/determinismPanel.ts', 'src/ui/lab/fieldView.ts', 'src/ui/lab/lab.css', 'src/ui/lab/labState.ts', 'src/ui/lab/noiseLab.ts',
   'src/ui/lab/statsPanel.ts', 'src/metrics/noiseStats.ts',
+  // The gallery (`?textures`): a page only the smoke opens.
+  'src/ui/textures/galleryPage.ts', 'src/ui/textures/galleryModel.ts', 'src/ui/textures/gallery.css', 'src/ui/common/tilePixels.ts',
   // The spike page (`?spike=batch`) and its store worker: a page only the smoke opens.
   'src/ui/spike/spikePage.ts', 'src/ui/spike/verdict.ts', 'src/workers/spikeStore.worker.ts', 'src/workers/spikeStoreHandler.ts',
   // The worlds menu, the seed box, the panorama route (`?pano=`) and the loading screen: around a world, outside a leg's frames.

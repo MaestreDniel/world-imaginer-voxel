@@ -122,9 +122,17 @@ describe('mountPalette: the overlay (SP5a spec §4.4, D10)', () => {
     expect(name.textContent).toBe('Water bucket');
     dom.el('palette-slot-water_bucket').dispatchEvent(new Event('mouseleave'));
     expect(name.textContent).toBe('');
-    // The name line comes after the grid, in the panel.
+    // The name line comes right after the grid, in the panel.
     const children = dom.el('palette-panel').children;
-    expect(children.indexOf(name)).toBeGreaterThan(children.indexOf(dom.el('palette-groups')));
+    expect(children.indexOf(name)).toBe(children.indexOf(dom.el('palette-groups')) + 1);
+  });
+
+  test('`palette-textures`, after the name line, opens the gallery in a new tab, so the world stays open (SP8a spec §5)', () => {
+    mount();
+    const link = dom.el('palette-textures');
+    expect([link.tagName, link.href, link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['A', '?textures', '_blank', 'noopener']);
+    const children = dom.el('palette-panel').children;
+    expect(children.indexOf(link)).toBe(children.indexOf(dom.el('palette-name')) + 1);
   });
 
   test('E unfocused closes and requests the lock; Esc closes and is default-prevented; closed, neither acts', () => {

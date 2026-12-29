@@ -13,6 +13,9 @@
  *
  * The page is 1400 × 900 CSS px at DPR 1. The steps, in order, each with its checks:
  * - selftest: `?selftest=1` matches every golden in a real module worker, and its IndexedDB section passes the KV contract;
+ * - textures: `?textures` (SP8a spec §5) paints every tile, each matches `test/textures.lock.json`, and no page error
+ *   comes; at 360 × 740 (`PHONE_VIEWPORT`, put back to `VIEWPORT`) neither the index nor a block's detail is wider than
+ *   the window; a search for `oak_log` leaves only its card drawn;
  * - load: `?map` at seed 42, the default profile and view (0, 0, 64 blocks/px) settles its first preview;
  * - number: `rivers.gorgeDepth` typed in the Parameters tab;
  * - knot: a knot of `shape.offset` dragged in the spline drawer (one undo step; the statistics refresh);
@@ -64,7 +67,7 @@
  *   around the window (16 blocks/px) draws ≥ 2 colours; archipelago's `biome` layer there holds ocean and land colours;
  * - the 3D world (SP4a spec §9.6), on pages of their own:
  *   - start (SP5b spec §6.5): bare `/` shows the worlds menu's start screen (`START_BUTTONS`: New world, Load world,
- *     Settings, and the Map and Selftest links), nothing loading and no page error (`start.png`); `/#<seed 7's hash>`
+ *     Settings, and the Map, Selftest and Textures links), nothing loading and no page error (`start.png`); `/#<seed 7's hash>`
  *     reads the same (a `#` hash changes nothing);
  *   - world: `/?rd=4` shows no start screen and reveals (`window.__wiWorld.revealed`, set by the page), with no page
  *     error (`world.png`); the canvas's `data-renderer` is the page's choice (`expectedRenderer`: RegionBatch where the
@@ -193,6 +196,9 @@
  * line, the drawer at its tallest, the pointer on a top voxel — floating_islands' on the ground under an island), then
  * `preset-archipelago-map.png` (`biome`) and `preset-floating_islands-islandMask.png` (`islandMask`): 4096 × 4096
  * blocks centred on the window at 16 blocks/px, a 256 × 256 px clip of the map.
+ * The `textures` step saves `gallery.png` (the whole page, joined from bands of at most 4096 px: `PAGE_BAND_PX`; no band
+ * may repeat another, and the last block's card must read in it as it does in the window) and `gallery-phone.png` (the window at
+ * 360 × 740).
  * The 3D steps save `start.png`, `world.png`, `world-mesh.png`, `world-mesh-water.png`, `stream.png`,
  * `stream-mesh.png`, `review-overlay-full.png` and `review-overlay-split.png` (SP4c spec §8.7, 1920 × 1080) into DIR as
  * they run, with --shots only; so do the saved-world steps with SP5b's seven (`SP5B_SHOTS`, spec §6.7, 1400 × 900):
@@ -306,6 +312,32 @@ export function selftestAllMatch(summary: string, count: number): boolean {
 export const KV_CONTRACT_CASES = 10;
 /** The IndexedDB section's line is written and no longer reads `running…`. */
 export const KV_SELFTEST_DONE = `(() => { const e = document.querySelector('#selftest-kv'); return e !== null && !e.textContent.endsWith('running…'); })()`;
+
+/** The window of a small phone, at which the gallery must not scroll sideways (SP8a spec §5). */
+export const PHONE_VIEWPORT = { width: 360, height: 740 } as const;
+
+/** The tallest band of a page captured at once: a capture past 8192 px repeats its first 8192 rows, with no error. */
+export const PAGE_BAND_PX = 4096;
+
+/** The bands a page of `height` px is captured in, top to bottom: all of one height, but the last may be shorter. */
+export function pageBands(height: number): Array<{ readonly y: number; readonly height: number }> {
+  if (!Number.isInteger(height) || height < 1) throw new RangeError(`a page of ${height} px`);
+  const count = Math.ceil(height / PAGE_BAND_PX);
+  const step = Math.ceil(height / count);
+  return Array.from({ length: count }, (_, i) => ({ y: i * step, height: Math.min(step, height - i * step) }));
+}
+
+/** The pairs of bands (RGBA, of one width) that show the same picture over the rows both have. */
+export function repeatedBands(bands: readonly Uint8Array[]): Array<readonly [number, number]> {
+  const out: Array<readonly [number, number]> = [];
+  bands.forEach((b, j) => {
+    for (let i = 0; i < j; i++) {
+      const n = Math.min(bands[i]!.length, b.length);
+      if (Buffer.compare(bands[i]!.subarray(0, n), b.subarray(0, n)) === 0) out.push([i, j]);
+    }
+  });
+  return out;
+}
 
 /** True when the selftest page's IndexedDB line reports all `count` contract cases passing. */
 export function kvSelftestPassed(line: string, count: number): boolean {
@@ -616,7 +648,8 @@ export function presetProblems(text: string, expected: { readonly name: string; 
 // ---------------------------------------------------------------- the Density tab steps (SP3d spec §6)
 
 /**
- * Every step in its order: a step title is `<id>: <what>`, and the runner checks that the ids come in this order. The
+ * Every step in its order: a step title is `<id>: <what>`, and the runner checks that the ids come in this order. SP8a's
+ * `textures` (SP8a spec §5) runs beside `selftest`, on a page of its own. The
  * Density steps run after `rule` and before `console`, on the mountain page the rule step opened, so the earlier
  * history and "4 modified" checks are untouched; SP3e's `preset profiles` step (its own id: `presets` is the preset-file
  * step) follows them on pages of its own. SP4a's 3D steps `start`, `world` and `world-mesh` (spec §9.6) come next, on
@@ -630,7 +663,7 @@ export function presetProblems(text: string, expected: { readonly name: string; 
  * page of its own); `console` stays last, the closing step main() runs after `runSmoke` (ruling P52).
  */
 export const SMOKE_STEPS = [
-  'selftest', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
+  'selftest', 'textures', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
   'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
   'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
   'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
@@ -943,13 +976,14 @@ export function walkSnapOk(feet: FeetRead | null, height: number | null, water: 
 
 // ---------------------------------------------------------------- the saved-world steps (SP5b spec §6.5)
 
-/** The worlds menu's start screen (`ui/worldsMenu.ts`, SP5b spec §1.1): its three buttons and two links (a unit test mounts it). */
+/** The worlds menu's start screen (`ui/worldsMenu.ts`, SP5b spec §1.1): its three buttons and three links (a unit test mounts it). */
 export const START_BUTTONS: ReadonlyArray<{ readonly id: string; readonly text: string; readonly href: string | null }> = [
   { id: 'start-new', text: 'New world', href: null },
   { id: 'start-load', text: 'Load world', href: null },
   { id: 'start-settings', text: 'Settings', href: null },
   { id: 'start-map', text: 'Map', href: '?map' },
   { id: 'start-selftest', text: 'Selftest', href: '?selftest=1' },
+  { id: 'start-textures', text: 'Textures', href: '?textures' },
 ];
 
 /**
@@ -3359,10 +3393,12 @@ interface SmokePage {
   draws(): Array<{ t: number; n: number }>;
   /** The map canvas's RGBA pixels in the (2r + 1)² window around page point (sx, sy) (clipped), and the window's width. */
   mapPixels(sx: number, sy: number, r: number): { rgba: number[]; width: number; cx: number; cy: number };
-  /** A PNG (base64) decoded by the browser: its size and its RGBA bytes (base64), unconverted and unpremultiplied. */
-  pngRgba(png: string): Promise<{ width: number; height: number; rgba: string }>;
+  /** A PNG (base64), or its region `clip`, decoded by the browser: its size and its RGBA bytes (base64), unconverted and unpremultiplied. */
+  pngRgba(png: string, clip?: Box): Promise<{ width: number; height: number; rgba: string }>;
   /** Two PNGs (base64) drawn side by side, `left` at x 0 and `right` after it, as one PNG (base64). */
   pngJoin(left: string, right: string): Promise<string>;
+  /** PNGs (base64) of one width drawn one under the other, as one PNG (base64). */
+  pngStack(pngs: readonly string[]): Promise<string>;
 }
 
 /** The slice view's texts (`.sv`): status, histogram, notice, the four axis labels, the controls, readout and canvas size. */
@@ -3497,18 +3533,19 @@ function pageHelpers(): SmokePage {
       const data = c.getContext('2d')!.getImageData(x0, y0, x1 - x0 + 1, y1 - y0 + 1).data;
       return { rgba: Array.from(data), width: x1 - x0 + 1, cx: cx - x0, cy: cy - y0 };
     },
-    async pngRgba(png) {
+    async pngRgba(png, clip) {
       const bin = atob(png);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      const c = new OffscreenCanvas(bmp.width, bmp.height);
+      const { x, y, width, height } = clip ?? { x: 0, y: 0, width: bmp.width, height: bmp.height };
+      const c = new OffscreenCanvas(width, height);
       const g = c.getContext('2d', { willReadFrequently: true })!;
-      g.drawImage(bmp, 0, 0);
-      const data = g.getImageData(0, 0, bmp.width, bmp.height).data;
+      g.drawImage(bmp, -x, -y);
+      const data = g.getImageData(0, 0, width, height).data;
       let text = '';
       for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
-      return { width: bmp.width, height: bmp.height, rgba: btoa(text) };
+      return { width, height, rgba: btoa(text) };
     },
     async pngJoin(left, right) {
       const bitmap = (png: string) => {
@@ -3523,6 +3560,26 @@ function pageHelpers(): SmokePage {
       const g = c.getContext('2d')!;
       g.drawImage(a, 0, 0);
       g.drawImage(b, a.width, 0);
+      const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(text);
+    },
+    async pngStack(pngs) {
+      const bmps = await Promise.all(pngs.map((png) => {
+        const bin = atob(png);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return createImageBitmap(new Blob([bytes], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      }));
+      const c = new OffscreenCanvas(bmps[0]!.width, bmps.reduce((h, b) => h + b.height, 0));
+      // In memory, not on the GPU: the whole picture may be taller than a texture can be.
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      let y = 0;
+      for (const b of bmps) {
+        g.drawImage(b, 0, y);
+        y += b.height;
+      }
       const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
       let text = '';
       for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -3754,12 +3811,32 @@ class Page {
     writeFileSync(path, Buffer.from(String(r['data']), 'base64'));
   }
 
+  /** A PNG of the whole document, however far it scrolls, joined from `pageBands`, and the bands that repeat another. */
+  async wholePage(): Promise<{ readonly png: Buffer; readonly bands: number; readonly repeated: ReadonlyArray<readonly [number, number]> }> {
+    const size = await this.eval<{ width: number; height: number }>(`(() => { const e = document.documentElement; return { width: e.clientWidth, height: e.scrollHeight }; })()`);
+    const pngs: string[] = [];
+    const pixels: Uint8Array[] = [];
+    for (const band of pageBands(size.height)) {
+      const r = await this.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, width: size.width, ...band, scale: 1 } });
+      const png = String(r['data']);
+      pngs.push(png);
+      pixels.push((await this.pixels(png)).rgba);
+    }
+    const joined = await this.eval<string>(`__wiSmoke.pngStack(${JSON.stringify(pngs)})`);
+    return { png: Buffer.from(joined, 'base64'), bands: pngs.length, repeated: repeatedBands(pixels) };
+  }
+
+  /** The RGBA pixels of a PNG (base64), or of its region `clip`, decoded by the page's browser. */
+  async pixels(png: string, clip?: Box): Promise<{ readonly width: number; readonly height: number; readonly rgba: Uint8Array }> {
+    const d = await this.eval<{ width: number; height: number; rgba: string }>(`__wiSmoke.pngRgba(${JSON.stringify(png)}${clip === undefined ? '' : `, ${JSON.stringify(clip)}`})`);
+    return { width: d.width, height: d.height, rgba: new Uint8Array(Buffer.from(d.rgba, 'base64')) };
+  }
+
   /** The viewport as a PNG and as its RGBA pixels (decoded by the page's browser), read back from one capture. */
   async capture(): Promise<{ readonly png: Buffer; readonly width: number; readonly height: number; readonly rgba: Uint8Array }> {
     const r = await this.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     const png = String(r['data']);
-    const d = await this.eval<{ width: number; height: number; rgba: string }>(`__wiSmoke.pngRgba(${JSON.stringify(png)})`);
-    return { png: Buffer.from(png, 'base64'), width: d.width, height: d.height, rgba: new Uint8Array(Buffer.from(d.rgba, 'base64')) };
+    return { png: Buffer.from(png, 'base64'), ...await this.pixels(png) };
   }
 }
 
@@ -3834,6 +3911,28 @@ class Smoke {
 const patchOf = (s: MapUrlState): Record<string, unknown> => s.patch as Record<string, unknown>;
 const without = (patch: Record<string, unknown>, key: string): Record<string, unknown> => Object.fromEntries(Object.entries(patch).filter(([k]) => k !== key));
 
+/** Saves `gallery.png`, the whole gallery, and checks that it is: no band twice, and its last card as the window shows it. */
+async function saveGallery(t: Smoke): Promise<void> {
+  const p = t.page;
+  const whole = await p.wholePage();
+  t.save('gallery.png', whole.png);
+  t.check(whole.repeated.length === 0, `textures: gallery.png joins ${whole.bands} bands, none of them twice`, whole.repeated);
+  // The last block's card, scrolled into the window, against the same place of the picture.
+  const at = await p.eval<{ id: string; page: Box; window: Box }>(`(() => {
+    const e = [...document.querySelectorAll('.gallery-card')].at(-1);
+    e.scrollIntoView();
+    const r = e.getBoundingClientRect();
+    const box = { x: Math.ceil(r.left), y: Math.ceil(r.top), width: Math.floor(r.width) - 1, height: Math.floor(r.height) - 1 };
+    return { id: e.id, page: { ...box, y: box.y + scrollY }, window: box };
+  })()`);
+  await sleep(300);
+  const shown = await p.pixels((await p.capture()).png.toString('base64'), at.window);
+  const saved = await p.pixels(whole.png.toString('base64'), at.page);
+  const share = pixelDiffShare(shown.rgba, saved.rgba, PARITY_TOL);
+  t.check(share === 0, `textures: gallery.png shows the last card, ${at.id}, as the window does (${at.page.width} × ${at.page.height} px at y ${at.page.y})`, `${(100 * share).toFixed(2)} % of its pixels differ`);
+  await p.eval('(scrollTo(0, 0), true)');
+}
+
 async function runSmoke(t: Smoke): Promise<void> {
   const p = t.page;
 
@@ -3851,6 +3950,30 @@ async function runSmoke(t: Smoke): Promise<void> {
   const tall = await p.eval<{ scroll: number; client: number }>(`(() => { const e = document.querySelector('.selftest-page'); return { scroll: e.scrollHeight, client: e.clientHeight }; })()`);
   t.check(tall.scroll > tall.client && await wheelScrolls(p, '.selftest-page', VIEWPORT.width / 2, VIEWPORT.height / 2),
     `selftest: the page (${tall.scroll} px in ${tall.client} px) scrolls under the wheel`, tall);
+
+  t.step('textures: ?textures');
+  const errorsBefore = t.errors.length;
+  await p.goto(`${p.base}?textures`, `document.getElementById('gallery-status') !== null`);
+  await p.until(`document.querySelector('#gallery-status[data-state="done"]') !== null`, 'every tile painted', 60000);
+  const gallery = await p.eval<string>(`document.getElementById('gallery-status').textContent`);
+  t.check(gallery === 'All tiles match the record', `textures: ${gallery}`, gallery);
+  t.record(await p.eval<string>(`document.getElementById('gallery-times').textContent`));
+  if (t.shots !== null) await saveGallery(t);
+  await setViewport(p, PHONE_VIEWPORT.width, PHONE_VIEWPORT.height);
+  const wide = await p.eval<number>('document.documentElement.scrollWidth');
+  t.check(wide <= PHONE_VIEWPORT.width, `textures: at ${PHONE_VIEWPORT.width} px the page is ${wide} px wide`, wide);
+  if (t.shots !== null) t.save('gallery-phone.png', (await p.capture()).png);
+  const detail = await p.eval<{ section: boolean; wide: number }>(`(() => {
+    document.getElementById('gallery-card-grass_block').click();
+    return { section: document.getElementById('gallery-grass_block') !== null, wide: document.documentElement.scrollWidth };
+  })()`);
+  t.check(detail.section && detail.wide <= PHONE_VIEWPORT.width, `textures: a click on grass's card opens its detail, and the page is ${detail.wide} px wide`, detail);
+  await setViewport(p, VIEWPORT.width, VIEWPORT.height);
+  // One card of its group: read from the layout, since a rule of the stylesheet may show what `hidden` hides.
+  await p.typeInto('#gallery-search', 'oak_log');
+  const found = await p.eval<string[]>(`[...document.querySelectorAll('.gallery-card')].filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.id)`);
+  t.check(sameJson(found, ['gallery-card-oak_log']), 'textures: a search for oak_log leaves its card alone on the page', found);
+  t.check(t.errors.length === errorsBefore, 'textures: no page error', t.errors.slice(errorsBefore));
 
   t.step('load: ?map at seed 42, default profile, view (0, 0, 64 blocks/px)');
   await p.goto(`${p.base}?map#${mapHash(START)}`, MAP_READY);

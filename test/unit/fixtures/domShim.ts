@@ -45,6 +45,11 @@ export class FakeElement extends EventTarget {
   type = '';
   style: Record<string, string> = {};
   dataset: Record<string, string> = {};
+  /** A canvas's size in pixels. */
+  width = 0;
+  height = 0;
+  /** How often a canvas's 2D context was drawn on, by method (the gallery, SP8a). */
+  readonly canvasCalls = { putImageData: 0, drawImage: 0 };
   /** The DOM's `onclick` property: called after the 'click' listeners when the element is clicked. */
   onclick: ((e: Event) => unknown) | null = null;
   parentElement: FakeElement | null = null;
@@ -239,6 +244,15 @@ export class FakeElement extends EventTarget {
     return Promise.resolve();
   }
 
+  /** A canvas's 2D context: `putImageData` and `drawImage` draw nothing and are counted in `canvasCalls`. */
+  getContext(kind: string): { putImageData(): void; drawImage(): void } | null {
+    if (this.tagName !== 'CANVAS' || kind !== '2d') return null;
+    return {
+      putImageData: () => { this.canvasCalls.putImageData++; },
+      drawImage: () => { this.canvasCalls.drawImage++; },
+    };
+  }
+
   /** Dispatches 'click' (then calls `onclick`) unless the element is disabled. */
   click(): void {
     if (this.disabled) return;
@@ -388,14 +402,29 @@ function optionClass(document: FakeDocument): new (text?: string, value?: string
   };
 }
 
+/** The DOM's `new ImageData(data, width, height)`: the pixels and their size, which must agree as in a browser. */
+class FakeImageData {
+  readonly data: Uint8ClampedArray;
+  readonly width: number;
+  readonly height: number;
+
+  constructor(data: Uint8ClampedArray, width: number, height: number) {
+    if (data.length !== 4 * width * height) throw new Error(`domShim: ${data.length} bytes are no ${width} × ${height} ImageData`);
+    this.data = data;
+    this.width = width;
+    this.height = height;
+  }
+}
+
 /**
- * Installs a fresh document as the global `document` and its `Option` constructor (`vi.stubGlobal`). `el(id)` returns
+ * Installs a fresh document as the global `document`, its `Option` constructor and `ImageData` (`vi.stubGlobal`). `el(id)` returns
  * the element with that id under `body` and throws when there is none.
  */
 export function installDom(): { document: FakeDocument; body: FakeElement; el(id: string): FakeElement } {
   const document = new FakeDocument();
   vi.stubGlobal('document', document);
   vi.stubGlobal('Option', optionClass(document));
+  vi.stubGlobal('ImageData', FakeImageData);
   return {
     document,
     body: document.body,
