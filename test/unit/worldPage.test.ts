@@ -1216,6 +1216,10 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     // The bench's renderer steps the same manager with its step timed (SP7b spec §13.4, LR's `revealStepMainP95`).
     expect(src).toContain('        world.setReveal(timedRevealStep(reveal, () => performance.now(), revealTiming));\n');
     expect(src).toContain('      jobs: worldJobsOf(workers, benchLog?.sim ?? simClient, (cx, cz) => reveal.revealDone(cx, cz)),\n');
+    // The tint of a column (SP8a spec §4.5) is written in the same call that shows it, before the reveal's listener hears it.
+    const tint = src.indexOf('    teardown.push(sections.addColumnListener(createTintListener(store, world.tint)));\n');
+    expect(tint).toBeGreaterThan(0);
+    expect(tint).toBeLessThan(src.indexOf('    teardown.push(sections.addColumnListener(reveal));\n'));
     // The manager exists before the coordinator issues its first MESH.
     expect(src.indexOf('const reveal = createRevealManager(')).toBeLessThan(src.indexOf('const coordinator = createCoordinator('));
     // Live on each route once its loading screen goes: the flight, the bench and the streaming route (one each).

@@ -6,6 +6,7 @@ import { HEIGHT, MIN_Y } from '../core/constants';
 import { MEDIUM } from '../core/params/graphicsPresets';
 import { OPENING_T } from '../daynight/dayNight';
 import { flatTiles, type PaintedTiles } from '../textures/paint';
+import { createClimateMap } from './climateMap';
 import type { CaveCuller } from './culling/caveCulling';
 import { firstOrigin, type FloatingOrigin } from './floatingOrigin';
 import type { FrameState } from './frameState';
@@ -19,6 +20,7 @@ import { createSectionRenderer, type SectionRenderer, type SectionRendererKind }
 import { GHOST_CYAN, SELECTION_YELLOW, createSelection, createVolumeBox, type Selection, type VolumeBox } from './selection';
 import { createSky } from './sky';
 import { createTileArray, uploadTiles } from './tileArray';
+import { createTintTexture, type TintTexture } from './tintTexture';
 
 /**
  * The world renderer (SP4a spec §6.1): a `WebGLRenderer` with SP0's defaults (antialias off, pixel ratio
@@ -318,6 +320,8 @@ export interface WorldRenderer {
   setTiles(t: PaintedTiles): void;
   /** The painted array's anisotropy as WebGL reads it back (`uploadTiles`); null before `setTiles`. */
   readonly tileAnisotropy: number | null;
+  /** The tint texture the terrain reads (SP8a spec §4.5); the page's column listener writes it (`createTintListener`). */
+  readonly tint: TintTexture;
   /**
    * Follows the host's size now (aspect, pixel ratio, drawing buffer; `applyViewport`), as the ResizeObserver does a
    * frame later: the map's mode B calls it at the switch, then `frame`, so the painted frame is drawn (SP4c spec §2.2).
@@ -503,7 +507,7 @@ export interface GpuEstimate {
   sectionsBytes: number;
   /** The sky geometry's attribute and index arrays. */
   skyBytes: number;
-  /** The textures' bytes (`GpuEstimateParts.textures`): the tile array, every mip level included. */
+  /** The textures' bytes (`GpuEstimateParts.textures`): the tile array, every mip level included, the tint texture and the two colour maps. */
   textureBytes: number;
   /** The lightmap's data. */
   lightmapBytes: number;
@@ -783,13 +787,17 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
   // The tile array in use: the flat colours until `setTiles`.
   let tiles = createTileArray(flatTiles());
   let tileAnisotropy: number | null = null;
-  const materials = createMaterialSystem({ variant: o.kind, ao: o.ao, smoothLight: o.smoothLight }, tiles.texture);
+  const tint = createTintTexture();
+  const climate = createClimateMap();
+  const materials = createMaterialSystem({ variant: o.kind, ao: o.ao, smoothLight: o.smoothLight }, tiles.texture, { tintMap: tint.texture, climateMap: climate.texture });
   let sections: SectionRenderer;
   try {
     sections = createSectionRenderer(o.kind, materials, NOW);
   } catch (e) {
     materials.dispose();
     tiles.dispose();
+    tint.dispose();
+    climate.dispose();
     throw e;
   }
   const sky = createSky(materials);
@@ -865,7 +873,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
   };
 
   // The GPU estimate's parts, made once: the bench reads the estimate every frame (SP4b spec §3.10, §8.4).
-  const estimateParts: GpuEstimateParts = { sections, sky: sky.geometry, textures: () => tiles.bytes, lightmap: materials.lightmap.texture, canvas };
+  const estimateParts: GpuEstimateParts = { sections, sky: sky.geometry, textures: () => tiles.bytes + tint.bytes + climate.bytes, lightmap: materials.lightmap.texture, canvas };
 
   const lostListeners: Array<() => void> = [];
   const onLost = (): void => {
@@ -988,6 +996,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
       tiles.dispose();
       tiles = next;
     },
+    tint,
     get tileAnisotropy() {
       return tileAnisotropy;
     },
@@ -1017,6 +1026,8 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
       sky.geometry.dispose();
       materials.dispose();
       tiles.dispose();
+      tint.dispose();
+      climate.dispose();
       // The context-lost listener is already removed, so the forced loss below reaches no handler.
       releaseGl(renderer, canvas);
     },

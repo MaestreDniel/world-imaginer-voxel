@@ -1,17 +1,19 @@
 /**
  * The block outline (SP5a spec §3.5, D8): a black `LineSegments` box enlarged by 0.002, depth-tested, opaque, at
- * `renderOrder` 3 (after the cutout pass, before the water), around the aimed cell or a box state's provisional box.
+ * `renderOrder` 3 (after the cutout pass, before the water), around the aimed cell, a box state's provisional box or a
+ * plant's shifted one (SP8a spec §4.6).
  * The volume box (SP5c spec §6.1, D3): the same unit cube drawn twice, depth-tested and dimmed through terrain.
  */
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { Box3, type LineBasicMaterial, type LineSegments } from 'three';
 import { describe, expect, test } from 'vitest';
+import { crossShift } from '../../src/core/placement';
 import {
   AFTER_WATER_ORDER, DIM_OPACITY, GHOST_CYAN, GHOST_ORDER, OUTLINE_GROW, OUTLINE_ORDER, REFUSED_RED, SELECTION_YELLOW,
   VOLUME_DIM_ORDER, createSelection, createVolumeBox, outlineBounds, type VolumeBox,
 } from '../../src/render/selection';
-import { STONE, TORCH } from '../../src/world/blocks/index';
+import { FERN, STONE, TORCH } from '../../src/world/blocks/index';
 
 describe('the block outline (SP5a spec §3.5)', () => {
   test('the box\'s bounds are the target\'s ± 0.002; its material is opaque with `depthTest` true at `renderOrder` 3', () => {
@@ -46,6 +48,15 @@ describe('the block outline (SP5a spec §3.5)', () => {
     outlineBounds(TORCH, 10, 70, -5, out);
     // The stick: 2/8 wide, 5/8 tall, centred (`BOXES.torch`, in eighths).
     expect([...out]).toEqual([10 + 3 / 8, 70, -5 + 3 / 8, 10 + 5 / 8, 70 + 5 / 8, -5 + 5 / 8]);
+  });
+
+  test('outlineBounds: a plant\'s box, shifted', () => {
+    const d = new Float64Array(2);
+    const out = new Float64Array(6);
+    crossShift(10, -5, d);
+    outlineBounds(FERN, 10, 70, -5, out);
+    [10 + 1 / 8 + d[0]!, 70, -5 + 1 / 8 + d[1]!, 10 + 7 / 8 + d[0]!, 70 + 7 / 8, -5 + 7 / 8 + d[1]!]
+      .forEach((v, i) => expect(out[i]).toBeCloseTo(v, 12));
   });
 
   test('updating the outline box to a fixed target 10,000 times allocates nothing (rulings R16)', () => {

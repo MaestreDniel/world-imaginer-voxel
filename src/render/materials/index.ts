@@ -1,10 +1,12 @@
 import {
   AdditiveBlending, DoubleSide, FrontSide, GLSL3, NoBlending, ShaderMaterial, SRGBColorSpace, type CompressedArrayTexture,
-  type DataArrayTexture,
+  type DataArrayTexture, type DataTexture,
 } from 'three';
 import { dayFactor, duskFactor, skyColorsInto, sunDirectionInto } from '../../daynight/dayNight';
+import { createClimateStandIn } from '../climateMap';
 import type { FrameState } from '../frameState';
 import { createLightmap } from '../lightmap';
+import { createTintStandIn } from '../tintTexture';
 import { SKY_FRAGMENT, SKY_VERTEX } from './glsl/sky.glsl';
 import { DECODE_DEBUG_FRAGMENT, decodeDebugVertex, TERRAIN_FRAGMENT, terrainVertex } from './glsl/terrain.glsl';
 import { WATER_FRAGMENT, waterVertex } from './glsl/water.glsl';
@@ -32,6 +34,14 @@ export interface MaterialSettings {
   readonly variant: MaterialVariant;
   readonly ao: boolean;
   readonly smoothLight: boolean;
+}
+
+/** The textures by block column or climate that the terrain and the ghost read (SP8a spec §4.5); they stay their owner's to free. */
+export interface TerrainMaps {
+  /** The tint texture (`render/tintTexture.ts`); without it one texel of the meadow stands in. */
+  readonly tintMap?: DataTexture;
+  /** The two colour maps (`render/climateMap.ts`); without them one texel a layer, the meadow's, stands in. */
+  readonly climateMap?: DataArrayTexture;
 }
 
 export interface MaterialSystem {
@@ -86,7 +96,7 @@ export interface MaterialSystem {
    * stays its owner's to free.
    */
   setAlbedo(t: DataArrayTexture | CompressedArrayTexture): void;
-  /** Frees the materials and the lightmap; the albedo array stays its owner's. */
+  /** Frees the materials, the lightmap and any stand-in map; the albedo array and the maps given stay their owner's. */
   dispose(): void;
 }
 
@@ -104,10 +114,14 @@ export function fogRange(rd: number, band: number, out: { start: number; end: nu
 
 type Defines = Record<string, string>;
 
-/** The materials of `s.variant` over `albedo` (the tile array, `render/tileArray.ts`). */
-export function createMaterialSystem(s: MaterialSettings, albedo: DataArrayTexture | CompressedArrayTexture): MaterialSystem {
+/** The materials of `s.variant` over `albedo` (the tile array, `render/tileArray.ts`) and `maps`. */
+export function createMaterialSystem(
+  s: MaterialSettings, albedo: DataArrayTexture | CompressedArrayTexture, maps?: TerrainMaps,
+): MaterialSystem {
   const lightmap = createLightmap();
-  const u = createSharedUniforms(albedo, lightmap.texture);
+  const tintMap = maps?.tintMap ?? createTintStandIn();
+  const climateMap = maps?.climateMap ?? createClimateStandIn();
+  const u = createSharedUniforms(albedo, lightmap.texture, tintMap, climateMap);
   const lightDefines = (): Defines => (s.smoothLight ? { SMOOTH_LIGHT: '' } : {});
   const terrainDefines = (): Defines => ({ ...lightDefines(), ...(s.ao ? { TERRAIN_AO: '' } : {}) });
 
@@ -237,6 +251,8 @@ export function createMaterialSystem(s: MaterialSettings, albedo: DataArrayTextu
     dispose() {
       for (const m of materials) m.dispose();
       lightmap.texture.dispose();
+      if (tintMap !== maps?.tintMap) tintMap.dispose();
+      if (climateMap !== maps?.climateMap) climateMap.dispose();
     },
   };
 }

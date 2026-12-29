@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { FULL_FACES, OBSIDIAN, OPACITY, PASS, REGISTRY, SHAPE, STONE, TYPE_NAMES } from '../../src/world/blocks/index';
+import { FULL_FACES, OAK_LEAVES, OBSIDIAN, OPACITY, PASS, REGISTRY, SHAPE, STONE, TYPE_NAMES } from '../../src/world/blocks/index';
+import { MAX_STATES } from '../../src/world/blocks/registry';
 import {
   CATEGORY, CATEGORY_BUILDING, CATEGORY_NONE, CATEGORY_ORDER, CATEGORY_TERRAIN, CATEGORY_VALUES, CATEGORY_WOOL, CLIMBABLE,
-  displayName, PLACEABLE, REACTION_ROCK, SLIPPERY,
+  displayName, LEAVES, PLACEABLE, REACTION_ROCK, SLIPPERY,
 } from '../../src/world/blocks/tags';
 
 /** The type names whose entry in a per-type table is `code`. */
@@ -20,6 +21,8 @@ const SP3C = [
 ];
 /** SP6b's seven types (SP6b spec §4, D36), in id order. */
 const SP6B = ['moss_block', 'dripstone_block', 'abyss_stone', 'abyss_stone_veined', 'cracked_abyss_stone', 'abyss_shale', 'abyss_ash'];
+/** SP8a's five types (SP8a spec §4.6), in id order. */
+const SP8A = ['oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy'];
 
 describe('block tags, per type (SP5a spec §1.1)', () => {
   test('every table holds one entry per type id', () => {
@@ -31,16 +34,16 @@ describe('block tags, per type (SP5a spec §1.1)', () => {
 
   test('PLACEABLE is false only for air and wall_torch', () => {
     expect(named(PLACEABLE, 0)).toEqual(['air', 'wall_torch']);
-    expect(named(PLACEABLE)).toHaveLength(56);
+    expect(named(PLACEABLE)).toHaveLength(61);
   });
 
-  test('CATEGORY: building the 7 of spec §1.1, wool the 16, terrain stone, bedrock, ice, the 22 SP3c types, SP6b\'s 7 and obsidian, none air and wall_torch', () => {
+  test('CATEGORY: building the 7 of spec §1.1, wool the 16, terrain stone, bedrock, ice, the 22 SP3c types, SP6b\'s 7, obsidian and SP8a\'s 5, none air and wall_torch', () => {
     expect(CATEGORY_VALUES).toEqual(['none', 'building', 'wool', 'terrain']);
     expect([CATEGORY_NONE, CATEGORY_BUILDING, CATEGORY_WOOL, CATEGORY_TERRAIN]).toEqual([0, 1, 2, 3]);
     expect(CATEGORY_ORDER).toEqual(['building', 'wool', 'terrain']);
     expect(named(CATEGORY, CATEGORY_BUILDING)).toEqual(['oak_planks', 'oak_log', 'cobblestone', 'bricks', 'glass', 'torch', 'ladder']);
     expect(named(CATEGORY, CATEGORY_WOOL)).toEqual(WOOLS);
-    expect(named(CATEGORY, CATEGORY_TERRAIN).sort()).toEqual(['stone', 'bedrock', 'ice', ...SP3C, ...SP6B, 'obsidian'].sort());
+    expect(named(CATEGORY, CATEGORY_TERRAIN).sort()).toEqual(['stone', 'bedrock', 'ice', ...SP3C, ...SP6B, 'obsidian', ...SP8A].sort());
     expect(named(CATEGORY, CATEGORY_NONE)).toEqual(['air', 'wall_torch']);
     // A placeable type has a category, and a category other than none holds only placeable types.
     for (let t = 0; t < REGISTRY.typeCount; t++) expect(CATEGORY[t] !== CATEGORY_NONE, TYPE_NAMES[t]).toBe(PLACEABLE[t] === 1);
@@ -53,14 +56,14 @@ describe('block tags, per type (SP5a spec §1.1)', () => {
       expect(CATEGORY[t], name).toBe(CATEGORY_TERRAIN);
       expect([SLIPPERY[t], CLIMBABLE[t]], name).toEqual([0, 0]);
     }
-    expect(named(CATEGORY, CATEGORY_TERRAIN).slice(-8, -1)).toEqual(SP6B);
+    expect(named(CATEGORY, CATEGORY_TERRAIN).slice(-13, -6)).toEqual(SP6B);
     expect(displayName(REGISTRY.typeId('cracked_abyss_stone'))).toBe('Cracked abyss stone');
   });
 
-  test('obsidian (SP7e spec §11) is placeable, the last of the terrain category, and a full opaque cube like stone', () => {
+  test('obsidian (SP7e spec §11) is placeable, the last of the terrain category before SP8a\'s five, and a full opaque cube like stone', () => {
     const t = REGISTRY.typeId('obsidian');
     expect([PLACEABLE[t], CATEGORY[t], SLIPPERY[t], CLIMBABLE[t]]).toEqual([1, CATEGORY_TERRAIN, 0, 0]);
-    expect(named(CATEGORY, CATEGORY_TERRAIN).at(-1)).toBe('obsidian');
+    expect(named(CATEGORY, CATEGORY_TERRAIN).slice(-6)).toEqual(['obsidian', ...SP8A]);
     expect(displayName(t)).toBe('Obsidian');
     for (const table of [OPACITY, PASS, SHAPE, FULL_FACES]) expect(table[OBSIDIAN]).toBe(table[STONE]);
   });
@@ -68,6 +71,13 @@ describe('block tags, per type (SP5a spec §1.1)', () => {
   test('REACTION_ROCK is what water and lava make where they meet: cobblestone, stone and obsidian, type 57 (SP7e spec §6.3, §10.1)', () => {
     expect(named(REACTION_ROCK).sort()).toEqual(['cobblestone', 'obsidian', 'stone']);
     expect(REACTION_ROCK[57]).toBe(1);
+  });
+
+  test('LEAVES, by state, is 1 at oak_leaves (66) alone (SP8a spec §4.6)', () => {
+    expect(LEAVES).toBeInstanceOf(Uint8Array);
+    expect(LEAVES.length).toBe(MAX_STATES);
+    expect(OAK_LEAVES).toBe(66);
+    expect([...LEAVES].flatMap((v, s) => (v === 0 ? [] : [[s, v]]))).toEqual([[66, 1]]);
   });
 
   test('SLIPPERY is ice and packed_ice; CLIMBABLE is ladder', () => {

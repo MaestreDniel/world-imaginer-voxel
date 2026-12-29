@@ -25,6 +25,8 @@ export const TILE_NAMES = [
   'white_wool', 'orange_wool', 'magenta_wool', 'light_blue_wool', 'yellow_wool', 'lime_wool', 'pink_wool', 'gray_wool',
   'light_gray_wool', 'cyan_wool', 'purple_wool', 'blue_wool', 'brown_wool', 'green_wool', 'red_wool', 'black_wool',
   'dripstone_top', 'obsidian', 'dripstone_block',
+  // What has holes: leaves and plants.
+  'oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy',
 ] as const;
 
 export type TileName = (typeof TILE_NAMES)[number];

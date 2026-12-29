@@ -5,12 +5,14 @@ import {
 import { MEDIUM } from '../../core/params/graphicsPresets';
 import { OPENING_T } from '../../daynight/dayNight';
 import { packFluid, packSolid, PACK_LAYOUT } from '../../mesh/packing';
+import { createClimateMap } from '../climateMap';
 import type { FrameState } from '../frameState';
 import { medianInterval, percentile, snapFrameTime } from '../frameTiming';
 import { createMaterialSystem, type MaterialSystem } from '../materials/index';
 import { createSectionRenderer, type SectionRenderer, type SectionRendererKind, type UploadGate } from '../sectionRenderer';
 import { createSky } from '../sky';
 import { createFlatColorArray } from '../textureArray';
+import { createTintTexture } from '../tintTexture';
 import { stressPayloads } from './stressScene';
 
 /**
@@ -241,7 +243,9 @@ function runDecode(renderer: WebGLRenderer, albedo: CompressedArrayTexture): Dec
   g.setAttribute('position', new BufferAttribute(position, 4));
   g.setAttribute('data', new BufferAttribute(data, 1));
   g.setIndex(new BufferAttribute(index, 1));
-  const materials = createMaterialSystem({ variant: 'batch', ao: false, smoothLight: false }, albedo);
+  const tint = createTintTexture();
+  const climate = createClimateMap();
+  const materials = createMaterialSystem({ variant: 'batch', ao: false, smoothLight: false }, albedo, { tintMap: tint.texture, climateMap: climate.texture });
   const mesh = new BatchedMesh(1, 4 * n, 6 * n, materials.decodeDebug);
   mesh.addInstance(mesh.addGeometry(g));
   mesh.frustumCulled = false;
@@ -287,6 +291,8 @@ function runDecode(renderer: WebGLRenderer, albedo: CompressedArrayTexture): Dec
     mesh.dispose();
     g.dispose();
     materials.dispose();
+    tint.dispose();
+    climate.dispose();
   }
 }
 
@@ -308,12 +314,17 @@ const UNBOUNDED: UploadGate = { exhausted: () => false, spend() {}, structural: 
  * section renderer of `kind`, with the sky (SP4b spec §4.1: the spike on the streaming interface).
  */
 export function buildScene(kind: SectionRendererKind, albedo: CompressedArrayTexture, payloads: ReturnType<typeof stressPayloads>): Built {
-  const materials = createMaterialSystem({ variant: kind, ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight }, albedo);
+  // The real square: `texelFetch` outside the one-texel stand-in reads 0.
+  const tint = createTintTexture();
+  const climate = createClimateMap();
+  const materials = createMaterialSystem({ variant: kind, ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight }, albedo, { tintMap: tint.texture, climateMap: climate.texture });
   let sections: SectionRenderer;
   try {
     sections = createSectionRenderer(kind, materials);
   } catch (e) {
     materials.dispose();
+    tint.dispose();
+    climate.dispose();
     throw e;
   }
   sections.holdReveals(true);
@@ -337,6 +348,8 @@ export function buildScene(kind: SectionRendererKind, albedo: CompressedArrayTex
       sections.dispose();
       sky.geometry.dispose();
       materials.dispose();
+      tint.dispose();
+      climate.dispose();
     },
   };
 }

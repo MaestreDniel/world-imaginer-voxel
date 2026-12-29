@@ -24,6 +24,8 @@ import { createSectionRenderer, type SectionRendererKind } from '../../src/rende
 import { createSky } from '../../src/render/sky';
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { createTileArray, uploadTiles } from '../../src/render/tileArray';
+import { createClimateMap } from '../../src/render/climateMap';
+import { createTintTexture } from '../../src/render/tintTexture';
 import { ANISOTROPY } from '../../src/textures/look';
 import { flatTiles } from '../../src/textures/paint';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -1099,6 +1101,19 @@ describe('gpuEstimateOf (SP4b spec §8.4)', () => {
       lightmapBytes: 1024,
       drawingBufferBytes: 1600 * 900 * 8,
     });
+  });
+
+  test('the textures are the tile array, the tint square and the two colour maps (SP8a spec §4.5; the wiring by the source, no GL context in Node)', () => {
+    const tiles = createTileArray(flatTiles());
+    const tint = createTintTexture();
+    const climate = createClimateMap();
+    const out = gpuEstimateOf({ ...parts, textures: () => tiles.bytes + tint.bytes + climate.bytes }, {} as GpuEstimate);
+    expect(out.textureBytes).toBe(tiles.bytes + 4_194_304 + 524_288);
+    const src = readFileSync(new URL('../../src/render/renderer.ts', import.meta.url), 'utf8');
+    expect(src).toContain('textures: () => tiles.bytes + tint.bytes + climate.bytes,');
+    expect(src).toContain('{ tintMap: tint.texture, climateMap: climate.texture }');
+    // Freed when the renderer is, and when its making fails.
+    for (const name of ['tint', 'climate']) expect(src.split(`${name}.dispose();`), name).toHaveLength(3);
   });
 });
 

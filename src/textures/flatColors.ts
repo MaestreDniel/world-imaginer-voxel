@@ -8,8 +8,10 @@
  * one moved (cobblestone from stone, bricks from terracotta, ladder from dirt, oak_log from coarse_dirt). The 16 wools
  * are SP8a's own colours (SP8a spec §2.2), natural dyes on fleece. SP6b appends its 7 cave-biome types (SP6b spec §4),
  * each ≥ 24 from every other type, the sky, water, lava and unknown; the abyss's rock stays darker than deepslate. SP7e
- * appends obsidian (SP7e spec §11), 30 from abyss_stone, its nearest. SP8a replaces the flat colours with painted
- * textures; this table stays as the average colour (SP11's LOD), and as each painted tile's target.
+ * appends obsidian (SP7e spec §11), 30 from abyss_stone, its nearest. SP8a appends
+ * its five blocks with holes (SP8a spec §4.6), each ≥ 24 from every other type, the sky, water, lava and unknown, and
+ * replaces the flat colours with painted textures; this table stays as the average colour (SP11's LOD), and as each
+ * painted tile's target.
  */
 
 /** An sRGB colour, 0-255 per channel. */
@@ -78,6 +80,12 @@ const ENTRIES: readonly (readonly [string, FlatColor])[] = [
   ['abyss_ash', [92, 88, 86]],
   // SP7e's obsidian (SP7e spec §11).
   ['obsidian', [32, 16, 52]],
+  // SP8a's blocks with holes (SP8a spec §4.6), in state order: leaves and plants in the meadow's colours.
+  ['oak_leaves', [74, 126, 42]],
+  ['short_grass', [84, 144, 40]],
+  ['fern', [66, 118, 28]],
+  ['dandelion', [131, 146, 58]],
+  ['poppy', [131, 82, 44]],
 ];
 
 /** The flat colour of each block type, by type name (every registry type but air). */

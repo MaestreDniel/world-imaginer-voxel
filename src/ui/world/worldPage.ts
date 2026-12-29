@@ -210,6 +210,7 @@ import { createRevealManager, type RevealManager } from '../../render/reveal';
 import { REPLACED_MAX } from '../../render/ghost';
 import { createSectionRendererCounts, selectSectionRenderer, type SectionRenderer, type SectionRendererKind } from '../../render/sectionRenderer';
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
+import { createTintListener } from '../../render/tintTexture';
 import { generatedAt } from '../../sim/edits';
 import type { PaintedTiles } from '../../textures/paint';
 import type { CopiedMsg, Edit, FlushedMsg, LoadedMsg, LoadMsg, TickedMsg } from '../../workers/protocol';
@@ -5063,6 +5064,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const throttle = createThrottle({ max: Math.max(1, workers.size - 1) });
     // The per-column epoch's interning (SP4c spec §4.4), session-wide: the first entry's draft is epoch 1.
     const epochs = createEpochs();
+    // The tint of each column shown (SP8a spec §4.5), before the reveal's listener.
+    teardown.push(sections.addColumnListener(createTintListener(store, world.tint)));
     // The reveal (SP7b spec §4.5, §5; D20, D22): the manager writes through the section renderer's reveal writes, hears
     // its staging, and is stepped by the renderer's frame; every MESH request carries its done offsets, and its static
     // remeshes go through the coordinator's ordinary MESH lane. Reveals start once the loading screen lifts (`setLive`).

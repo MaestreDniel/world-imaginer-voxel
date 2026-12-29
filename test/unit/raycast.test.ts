@@ -1,16 +1,18 @@
 /**
  * The block raycast (SP5a spec §3.5, §4.2): an Amanatides-Woo DDA over a canned reader. `'block'` passes through air and
- * fluids and hits any other state, a `SHAPE` box state by its provisional box (§1.3); `'fluid'` (the empty bucket)
- * stops at the first voxel with fluid before any block and misses at a block (a box state by its box); `'pour'` (a full
+ * fluids and hits any other state, a `SHAPE` box state by its provisional box (§1.3) and a plant by its shifted one
+ * (SP8a spec §4.6); `'fluid'` (the empty bucket) stops at the first voxel with fluid before any block and misses at a
+ * block (one with a box by its box); `'pour'` (a full
  * bucket, SP7e spec §7.6) is `'block'` that also stops at the first lava; an unpublished column (−1) ends the ray in
  * every mode. Each hit reports the voxel, the face it entered by, the point and the state.
  */
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test, vi } from 'vitest';
+import { crossShift } from '../../src/core/placement';
 import { lookVectorInto } from '../../src/player/fly';
 import { REACH_FLY, REACH_WALK, castRay, castRayFrom, createRayHit, type RayHit, type RayMode } from '../../src/player/raycast';
-import { AIR, BEDROCK, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
+import { AIR, BEDROCK, FERN, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 
@@ -157,6 +159,30 @@ describe('castRay (SP5a spec §3.5)', () => {
     expect(cast(w, [0.5, 70.25, 0.5], [1, 0, 0], REACH_WALK, 'fluid').hit).toBe(false);
   });
 
+  test('a plant is met by its own box, shifted as it is drawn', () => {
+    const d = new Float64Array(2);
+    crossShift(3, 0, d);
+    const r = canned().set(3, 70, 0, FERN).set(4, 70, 0, STONE);
+    const h = cast(r, EYE, [1, 0, 0], REACH_WALK);
+    expect([h.x, h.y, h.z, h.face, h.state]).toEqual([3, 70, 0, FACE_WEST, FERN]);
+    expect(h.px).toBeCloseTo(3 + 1 / 8 + d[0]!, 12);
+    // Over its 7/8 the ray goes on to the stone behind.
+    expect(hitOf(cast(r, [0.5, 70.95, 0.5], [1, 0, 0], REACH_WALK))![0]).toBe(4);
+  });
+
+  test('a plant leaning out of its voxel is not met inside the block it leans into', () => {
+    // The first plant of row z 0 whose box reaches 1/16 or more past x + 1 and starts 1/8 or more after z 0.
+    const d = new Float64Array(2);
+    let x = 0;
+    for (crossShift(x, 0, d); d[0]! < 3 / 16 || d[1]! < 0; crossShift(x, 0, d)) x++;
+    const z0 = 1 / 8 + d[1]!;
+    // A ray that crosses the plant's voxel, leaves it by x + 1 just before z0 and meets the box's north side past it.
+    const k = 1 / Math.hypot(1, 1);
+    const from = [x + 1 - 1 / 64 - 2, 70.5, z0 - 1 / 32 - 2];
+    const beside = canned().set(x, 70, 0, FERN).set(x + 1, 70, 0, STONE);
+    expect(hitOf(cast(beside, from, [k, 0, k], REACH_WALK))?.slice(0, 4)).toEqual([x + 1, 70, 0, FACE_WEST]);
+  });
+
   test('a ladder\'s plate is hit at z 7/8', () => {
     const r = canned().set(0, 70, 2, LADDER);
     expect(hitOf(cast(r, EYE, [0, 0, 1], REACH_WALK))).toEqual([0, 70, 2, FACE_NORTH, 0.5, 70.5, 2.875, LADDER]);
@@ -197,10 +223,10 @@ describe('castRay (SP5a spec §3.5)', () => {
   });
 
   test('castRay allocates nothing over 10,000 rays', () => {
-    // A scene with every path: stone, water, a torch's stick hit and missed, a waterlogged ladder, an unpublished column,
-    // lava on ray 7 and lava that holds the last ray's eye.
+    // A scene with every path: stone, water, a torch's stick hit and missed, a waterlogged ladder, a fern on ray 0, an
+    // unpublished column, lava on ray 7 and lava that holds the last ray's eye.
     const r = canned(8)
-      .set(3, 70, 0, STONE).set(0, 70, -3, STONE).set(0, 66, 0, STONE)
+      .set(2, 70, 0, FERN).set(3, 70, 0, STONE).set(0, 70, -3, STONE).set(0, 66, 0, STONE)
       .set(-2, 70, 0, TORCH).set(-4, 70, 0, STONE)
       .set(0, 70, 2, LADDER, WATER_SOURCE).set(1, 70, 1, AIR, WATER_SOURCE)
       .set(1, 69, 1, AIR, LAVA_SOURCE).set(5, 75, 0, AIR, LAVA_SOURCE);

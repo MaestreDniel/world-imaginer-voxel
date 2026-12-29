@@ -3,10 +3,15 @@
  * (temperature, humidity), and between points they are blended by the inverse of the distance, to the third power, in
  * sRGB. A tinted tile is painted in the meadow's colours and multiplied by climate ÷ meadow in linear light.
  */
+import { climateOfByte } from '../core/climateByte';
+import { fnv1a64Bytes, hex64 } from '../core/hash';
 import type { FlatColor } from './flatColors';
 import { LINEAR_OF_BYTE } from './painters/core/palette';
 
 const LINEAR = LINEAR_OF_BYTE;
+const CLIMATE = climateOfByte;
+const FNV = fnv1a64Bytes;
+const HEX = hex64;
 
 export type TintKind = 'grass' | 'foliage';
 
@@ -60,4 +65,33 @@ export function tintRatio(kind: TintKind, t: number, h: number): [number, number
     LINEAR[Math.round(g)]! / LINEAR[meadow[1]]!,
     LINEAR[Math.round(b)]! / LINEAR[meadow[2]]!,
   ];
+}
+
+/** A colour map's side: one texel for each byte of T (x) and of H (y). */
+const MAP_SIDE = 256;
+/** The maps' layers: the grass's, then the foliage's. */
+const MAP_KINDS: readonly TintKind[] = ['grass', 'foliage'];
+
+/** The two colour maps the shader reads, 256 × 256 × 2 RGBA8: `climateColor` at each pair of climate bytes, rounded sRGB. */
+export function climateMaps(): Uint8Array {
+  const out = new Uint8Array(4 * MAP_SIDE * MAP_SIDE * MAP_KINDS.length);
+  let i = 0;
+  for (const kind of MAP_KINDS) {
+    for (let y = 0; y < MAP_SIDE; y++) {
+      const h = CLIMATE(y);
+      for (let x = 0; x < MAP_SIDE; x++) {
+        const [r, g, b] = climateColor(kind, CLIMATE(x), h);
+        out[i++] = Math.round(r);
+        out[i++] = Math.round(g);
+        out[i++] = Math.round(b);
+        out[i++] = 255;
+      }
+    }
+  }
+  return out;
+}
+
+/** 16 hex digits of the two maps' bytes: the textures' lock's `climate`. */
+export function climateFingerprint(): string {
+  return HEX(FNV(climateMaps()));
 }

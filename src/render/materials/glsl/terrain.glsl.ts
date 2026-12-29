@@ -14,7 +14,9 @@ import { TILE_ID } from '../../../core/tiles';
 import { LAVA_LAYER } from '../../../mesh/greedy';
 import { FLAG_RANDOM_ROTATE } from '../../../mesh/tiles';
 import { FIRST_LAYER } from '../../../textures/layers';
-import { TURN_MODE } from '../../../textures/look';
+import { CLIMATE_POINTS } from '../../../textures/climateColors';
+import { SLOW_VARIATION, TURN_MODE } from '../../../textures/look';
+import { LINEAR_OF_BYTE } from '../../../textures/painters/core/palette';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../../world/blocks/kinds';
 import type { MaterialVariant } from '../index';
 import {
@@ -76,6 +78,33 @@ const TURNED_GLSL = GRAD
 const TILE_SAMPLE = GRAD
   ? 'textureGrad(albedo, vec3(turned(p, turn), layer), turned(dFdx(p), turn), turned(dFdy(p), turn))'
   : 'texture(albedo, vec3(p, layer + float((vVariants + 1u) * turn)))';
+
+/** The meadow's grass and foliage in linear light: the colours that the tinted tiles are painted in. */
+const MEADOW = [CLIMATE_POINTS[0]!.grass, CLIMATE_POINTS[0]!.foliage].map(
+  (rgb) => `vec3(${rgb.map((b) => glslFloat(LINEAR_OF_BYTE[b]!)).join(', ')})`);
+
+/**
+ * `tintFactor` (SP8a spec §4.5): what a tinted pixel of the block column `xz` (modulo 1,024) is multiplied by, the
+ * colour of its climate over the meadow's, and 1 without a tint. `slow`: the column's texel is read on every pixel and
+ * left in `column`, whose alpha is the slow variation; else only where the vertex is tinted.
+ */
+export function tintGlsl(slow: boolean): string {
+  const read = 'column = texelFetch(tintMap, xz, 0);\n';
+  return `const vec3 MEADOW[2] = vec3[2](${MEADOW.join(', ')});
+${slow ? 'vec4 column;\n' : ''}vec3 tintFactor(ivec2 xz) {
+${slow ? `  ${read}` : ''}  if (vTint != 0u) {
+${slow ? '' : `    vec4 ${read}`}    int kind = vTint == 1u ? 0 : 1;
+    return texelFetch(climateMap, ivec3(ivec2(column.rg * 255.0 + 0.5), kind), 0).rgb / MEADOW[kind];
+  }
+  return vec3(1.0);
+}
+`;
+}
+
+/** The slow variation of the ground's brightness, ±5 % over 64 blocks, on every opaque pixel but lava's (SP8a spec §4.3). */
+const SLOW_GLSL = SLOW_VARIATION
+  ? `#ifndef CUTOUT\n  if (vLayer != ${LAVA_LAYER}u) color *= 1.0 + 0.05 * (column.a * 255.0 - 128.0) / 127.0;\n#endif\n`
+  : '';
 
 /** The AO factor by `ao2` (SP4a spec §5.3, 09's table). */
 const AO_FACTOR = [1, 0.8, 0.6, 0.45] as const;
@@ -143,7 +172,8 @@ ${vertexPlace(variant, 'p')}  vTexPos = worldPos4.xyz;
  * a face lies between two cells, plus the floating origin modulo 1,024 (`originMod`), so a rebase changes nothing. The
  * in-face coordinates run on across a merged quad and are never wrapped by hand, which would show a seam at every block.
  * An opaque tile's alpha is its tint mask, 128 for none and 255 for all of it; a cutout tile's is its hole, so the
- * cutout material tints whole texels.
+ * cutout material tints whole texels. The tint, and the slow variation of the ground's brightness, come from the block
+ * column's texel of the tint texture (`tintGlsl`).
  *
  * `GHOST` (SP5c spec §6.2, D25; with `CUTOUT`) is the selection tool's ghost: the mesh is turned by its object's
  * rotation, so the side face ids it was meshed with are remapped by the `ghostTurns` uniform (0-3; north → east →
@@ -155,6 +185,8 @@ ${vertexPlace(variant, 'p')}  vTexPos = worldPos4.xyz;
 export const TERRAIN_FRAGMENT = `${FRAGMENT_OUTPUT}${LIGHT_INTERP_GLSL}
 uniform sampler2DArray albedo;
 uniform vec3 originMod;
+uniform sampler2D tintMap;
+uniform sampler2DArray climateMap;
 #ifdef GHOST
 uniform float ghostAlpha;
 uniform uint ghostTurns;
@@ -175,10 +207,7 @@ in vec3 vWorldPos;
 in highp vec3 vTexPos;
 ${floatArray('FACE_SHADE', [...FACE_SHADE, 1, 1])}
 const vec3 FACE_NORMAL[8] = vec3[8](${FACE_NORMAL.join(', ')});
-${CELL_HASH_GLSL}${TURNED_GLSL}vec3 tintFactor(ivec2 xz) {
-  return vec3(1.0);
-}
-void main() {
+${CELL_HASH_GLSL}${TURNED_GLSL}${tintGlsl(SLOW_VARIATION)}void main() {
 #ifdef GHOST
   uint face = vFace < 4u ? (vFace + ghostTurns) % 4u : vFace;
 #else
@@ -206,7 +235,7 @@ void main() {
 #endif
   if (vTint == 0u) weight = 0.0;
   vec3 color = base.rgb * mix(vec3(1.0), tintFactor(cell.xz), weight);
-#ifdef GHOST
+${SLOW_GLSL}#ifdef GHOST
   color *= FACE_SHADE[face] * vAo * max(lightmapAt(vBlock, vSky), vec3(${glslFloat(GHOST_LIGHT_FLOOR)}));
   gl_FragColor = vec4(applyFog(color, vViewPos, vWorldPos), ghostAlpha);
 #else

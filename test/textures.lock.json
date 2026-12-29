@@ -65,7 +65,12 @@
     "cracked_abyss_stone": "cracked_abyss_stone",
     "abyss_shale": ["abyss_shale", "abyss_shale", "abyss_shale", "abyss_shale", "abyss_shale_top", "abyss_shale_top"],
     "abyss_ash": "abyss_ash",
-    "obsidian": "obsidian"
+    "obsidian": "obsidian",
+    "oak_leaves": "oak_leaves",
+    "short_grass": "short_grass",
+    "fern": "fern",
+    "dandelion": "dandelion",
+    "poppy": "poppy"
   },
   "tiles": {
     "grass_top": "9810e2c10545d6bf",
@@ -134,6 +139,12 @@
     "black_wool": "4b1c4c1d39e0824f",
     "dripstone_top": "38e62ac89883b231",
     "obsidian": "d5e1e42d043cbd31",
-    "dripstone_block": "1324ed6965280f7d"
-  }
+    "dripstone_block": "1324ed6965280f7d",
+    "oak_leaves": "a655734306a34ad2",
+    "short_grass": "8153d65ac9e58aa4",
+    "fern": "6cdf28156a6e9bcc",
+    "dandelion": "3507273bcff7683f",
+    "poppy": "62b000544bd03b09"
+  },
+  "climate": "7c96e384bdb343f1"
 }

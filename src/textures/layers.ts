@@ -118,6 +118,12 @@ const ROWS: Readonly<Record<TileName, Row>> = {
   dripstone_top: { family: 'look', variants: 3, turns: true, target: 'dripstone_block' },
   obsidian: { family: 'look', variants: 3, turns: true },
   dripstone_block: { family: 'look', variants: 3 },
+
+  oak_leaves: { family: 'plants', variants: 3, cutout: true, tint: 'foliage' },
+  short_grass: { family: 'plants', variants: 3, cutout: true, tint: 'grass', edges: 'none' },
+  fern: { family: 'plants', variants: 3, cutout: true, tint: 'grass', edges: 'none' },
+  dandelion: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
+  poppy: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
 };
 
 function infoOf(tile: TileName): TileInfo {
