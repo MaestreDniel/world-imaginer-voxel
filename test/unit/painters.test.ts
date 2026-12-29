@@ -1,0 +1,56 @@
+import { expect, test } from 'vitest';
+import { TILE_NAMES } from '../../src/core/tiles';
+import { TILE_INFO } from '../../src/textures/layers';
+import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
+import { turnTile } from '../../src/textures/painters/core/sheet';
+import { isStandIn, PAINTERS } from '../../src/textures/painters/index';
+import { coloursOf, edgeExcess, linearMeanOf, meanOf, pixelGap } from '../harness/tileRules';
+
+// The rules every tile must meet (SP8a spec §2.4), checked on what its painter gives.
+
+/** The largest difference between two colours' channels. */
+const apart = (a: readonly number[], b: readonly number[]) => Math.max(...a.map((v, c) => Math.abs(v - b[c]!)));
+
+test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', (t) => {
+  const { variants, turns, cutout, tint, edges, maxColours, target } = TILE_INFO[t];
+  const tiles = PAINTERS[t](t);
+  expect(tiles.map((p) => p.length), `${t}: bytes of each variant`).toEqual(Array.from({ length: variants }, () => 4096));
+
+  const failures: string[] = [];
+  const atMost = (what: string, value: number, bound: number) => { if (!(value <= bound)) failures.push(`${t} ${what}: ${value} > ${bound}`); };
+  const atLeast = (what: string, value: number, bound: number) => { if (!(value >= bound)) failures.push(`${t} ${what}: ${value} < ${bound}`); };
+  const means = tiles.map((p) => meanOf(p, cutout));
+  const linearTarget = target.map((b) => 255 * LINEAR_OF_BYTE[b]!);
+
+  tiles.forEach((p, v) => {
+    atMost(`variant ${v}, mean against the target`, apart(means[v]!, target), 10);
+    atMost(`variant ${v}, linear mean against the target`, apart(linearMeanOf(p, cutout), linearTarget), 12);
+    atMost(`variant ${v}, colours`, coloursOf(p, cutout), maxColours);
+    for (let i = 0; i < 1024; i++) {
+      const alpha = p[4 * i + 3]!;
+      const right = cutout ? alpha === 0 || alpha === 255 : tint === 'none' ? alpha === 128 : alpha >= 128;
+      if (!right) failures.push(`${t} variant ${v}, alpha at ${i % 32},${i >> 5}: ${alpha}`);
+      if (cutout && alpha === 0) atMost(`variant ${v}, clear pixel ${i % 32},${i >> 5} against the mean`, apart([...p.subarray(4 * i, 4 * i + 3)], means[v]!), 1);
+    }
+    for (let w = 0; w < v; w++) {
+      atMost(`variants ${w} and ${v}, means`, apart(means[w]!, means[v]!), 2);
+      if (!isStandIn(t)) atLeast(`variants ${w} and ${v}, pixel gap`, pixelGap(tiles[w]!, p), 1);
+    }
+  });
+
+  // Every variant beside every variant, itself included; a tile that turns, after each pair of quarter turns too.
+  const turned = tiles.map((p) => (turns ? [0, 1, 2, 3] : [0]).map((q) => turnTile(p, q)));
+  for (const axis of ['x', 'y'] as const) {
+    if (edges !== 'all' && edges !== axis) continue;
+    turned.forEach((as, v) => turned.forEach((bs, w) => as.forEach((a, q) => bs.forEach((b, r) =>
+      atMost(`variant ${v} turned ${q} beside ${w} turned ${r} on ${axis}, edge excess`, edgeExcess(a, b, axis), 0)))));
+  }
+  expect(failures).toEqual([]);
+
+  PAINTERS[t](t).forEach((p, v) => expect(p, `${t} variant ${v}: the same bytes again`).toEqual(tiles[v]));
+});
+
+test('every tile has a painter, and no other name; `missing` is not a stand-in', () => {
+  expect(Object.keys(PAINTERS).sort()).toEqual([...TILE_NAMES].sort());
+  expect(isStandIn('missing')).toBe(false);
+});
