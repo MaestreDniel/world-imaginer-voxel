@@ -1,7 +1,7 @@
 /**
  * The build HUD (SP5a spec §4.3, D9), in `#world-host`: the crosshair `+` at the centre, shown while the canvas holds
  * the pointer lock; the hotbar, nine 40 × 40 px swatches 10 px above the bottom centre, each its block's painted picture
- * (SP8a spec §2.1) or a flat colour, the active one with a 2 px white border; and the slot's name 8 px above the bar for `SLOT_NAME_MS` after a change of the hotbar (a timer
+ * (SP8a spec §2.1) or a flat colour, the active one with a 2 px white border; and the slot's name 8 px above them for `SLOT_NAME_MS` after a change of the hotbar (a timer
  * `dispose` clears). Text only through `textContent`. Nothing is mounted when `hud` is false (captures, panoramas).
  * SP5c (spec §1.3, D3): the selection tool's label `#world-select-label`, above the slot name, set by `setSelectLabel`
  * when the tool's state, its counts or a refusal change (never per frame) and hidden with the tool off.
