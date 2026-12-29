@@ -51,7 +51,7 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
  * - **The placement:** the mesh's position is the box's minimum corner (scene coordinates) plus the turn's translation
  *   (q 1: (D, 0, 0); q 2: (W, 0, D); q 3: (0, 0, W), W and D the unturned sizes), its rotation about y −q · 90° and its
  *   scale 1/8, which maps cell (x, y, z) as §2.6 does ((D − 1 − z, y, x) for one turn); the material's `ghostTurns`
- *   follows q, so the face shading and glass's frame follow the turn and a turn re-meshes nothing. The fluids' mesh
+ *   follows q, so the face shading follows the turn and a turn re-meshes nothing. The fluids' mesh
  *   takes the same position and rotation at its own scale, 1/72. `place` writes the transforms and the uniform only and
  *   allocates nothing (SP4b D25).
  * - **Shown:** hidden until placed; shown while placed with a built geometry (`'ready'`), so a ghost placed during its

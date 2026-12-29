@@ -55,6 +55,8 @@ export const BROWSER_ROWS: readonly BrowserRow[] = [
     'src/workers/task.worker.ts', 'src/workers/taskHandler.ts', 'src/workers/worldJobs.ts', 'src/workers/protocol.ts',
     // Review fix: the player runs in every frame (`frameStep`'s fly and walk; its input, keymap and ray cast from the page).
     'src/player/',
+    // SP8a: the tiles every frame draws, their painters, and the hash that places variants and turns.
+    'src/textures/', 'src/core/placement.ts',
   ]),
   row('L0-L6', ['src/gen/', 'src/light/', BENCH_DRIVER], { spine: true }),
   row('L7-L14', [

@@ -6,8 +6,9 @@
  * ladder on glass leaves no coplanar face) or holds water or lava (whose own faces are drawn there), except, in a reveal
  * mesh (SP7b spec §4.2, D30; the plan's Spec correction 7), a fluid voxel the `listed` mask marks, counted as air; a
  * face inside the voxel is always drawn. Every vertex carries AO 1 (`ao2` 0) and the box voxel's own light, whatever
- * the options, and the solid word's `layer` (the state), `face`, `tint` and `flags` 0, as `meshSolid` writes them.
- * Quads split along v0-v2 and never merge; the corner order and winding are `mesh/faces.ts`'s.
+ * the options, and the solid word's `layer`, `flags` and `variants` of the tile each face shows (`mesh/tiles.ts`),
+ * `face` and `tint`, as `meshSolid` writes them. Quads split along v0-v2 and never merge; the corner order and winding
+ * are `mesh/faces.ts`'s.
  */
 import { SHAPE } from '../world/blocks/index';
 import { FLUID_LAVA, FLUID_WATER, fluidType } from '../world/blocks/fluid';
@@ -18,6 +19,7 @@ import type { MeshBuilder } from './builder';
 import { AXIS_N, AXIS_U, AXIS_V, ORIGIN, SIGN, STRIDE } from './faces';
 import { DEFAULT_MESH_TABLES, type MeshOptions, type MeshTables } from './greedy';
 import { PACK_LAYOUT } from './packing';
+import { FACE_LAYER, LAYER_BITS } from './tiles';
 
 // Imported values are read through top-level aliases (vitest's bench mode turns import reads into getters; SP4a Task P1).
 const SHAPE_OF = SHAPE;
@@ -27,6 +29,8 @@ const WATER = FLUID_WATER;
 const LAVA = FLUID_LAVA;
 const typeOf = fluidType;
 const BOX_OF = boxOf;
+const FACE_LAYER_OF = FACE_LAYER;
+const BITS_OF_LAYER = LAYER_BITS;
 const AX_N = AXIS_N;
 const AX_U = AXIS_U;
 const AX_V = AXIS_V;
@@ -55,12 +59,14 @@ const WORDS = new Uint32Array(4);
 
 /**
  * Meshes the box states of the padded section `p` into `b`'s cutout pass (pass 1), adding to what `b` holds (SP5a spec
- * §1.3). `o` keeps the meshers' common signature; `t` supplies `tint`; `listed` (or null) is `meshSolid`'s D30 mask.
+ * §1.3). `o` keeps the meshers' common signature; `t` supplies `tint` and `faceLayer`; `listed` (or null) is
+ * `meshSolid`'s D30 mask.
  */
 export function meshBoxes(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = TABLES, listed: Uint8Array | null = null): void {
   void o; // A box's faces take AO 1 and the voxel's own light under any options (spec §1.3).
   const { blocks, light, fluid } = p;
   const tint = t.tint;
+  const faceLayer = t.faceLayer ?? FACE_LAYER_OF;
   const sy = STRIDES[1];
   const sz = STRIDES[2];
   for (let y = 0; y < 16; y++) {
@@ -70,7 +76,7 @@ export function meshBoxes(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
         const s = blocks[v]!;
         if (SHAPE_OF[s] !== BOX || !BOX_OF(s, BOXV)) continue;
         const lf = light[v]!;
-        const base = s | tint[s]! << TINT_SHIFT | (lf >> 4) << SKY_SHIFT | (lf & 15) << BLOCK_SHIFT;
+        const base = tint[s]! << TINT_SHIFT | (lf >> 4) << SKY_SHIFT | (lf & 15) << BLOCK_SHIFT;
         AT[0] = EIGHTHS * x;
         AT[1] = EIGHTHS * y;
         AT[2] = EIGHTHS * z;
@@ -104,7 +110,8 @@ export function meshBoxes(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
           CORNERS[6 + av] = v1;
           CORNERS[9 + au] = u0;
           CORNERS[9 + av] = v1;
-          const word = (base | f << FACE_SHIFT) >>> 0;
+          const layer = faceLayer[6 * s + f]!;
+          const word = (base | layer | BITS_OF_LAYER[layer]! | f << FACE_SHIFT) >>> 0;
           WORDS[0] = word;
           WORDS[1] = word;
           WORDS[2] = word;

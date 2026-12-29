@@ -1,45 +1,37 @@
 import { DataArrayTexture, NearestFilter, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three';
-import { LAVA_LAYER, LOG_END_LAYER } from '../mesh/greedy';
-import { FLAT_COLORS, LAVA_COLOR } from '../textures/flatColors';
-import { LOG_END_COLOR } from '../textures/layers';
-import { REGISTRY } from '../world/blocks/index';
+import { TILE_NAMES } from '../core/tiles';
+import { LAYER_COUNT, LAYER_TILE, LOG_END_COLOR, TILE_INFO } from '../textures/layers';
 
 /**
- * The flat-colour texture array (SP4a spec §6.3, D14): one 1 × 1 RGBA8 layer per block state id (layer = state until
- * SP8a's `FACE_TEX`), coloured from `textures/flatColors.ts` by the state's type name and stored sRGB, then the two
- * layers after them (SP5a spec §1.3): the log end (`LOG_END_LAYER`) and still lava (`LAVA_LAYER`). SP8a replaces it
- * with the painted array.
+ * The flat-colour texture array (SP4a spec §6.3, D14; SP8a spec §4.1): the layers of `textures/layers.ts`, 32 × 32 RGBA8
+ * each, every texel its tile's target colour, stored sRGB; the painted array's stand-in.
  */
-
-/** Magenta: the layer of a type name with no flat colour (air, which is never meshed). */
-const MISSING = [255, 0, 255] as const;
 
 /** The log end's colour lives in the layer table since SP8a. */
 export { LOG_END_COLOR };
 
-/** The RGBA bytes of the layers, layer s = `nameOfState[s]`'s flat colour with alpha 255 (magenta if it has none). */
-export function flatColorLayers(nameOfState: readonly string[]): Uint8Array {
-  const out = new Uint8Array(4 * nameOfState.length);
-  nameOfState.forEach((name, s) => {
-    const c = FLAT_COLORS.get(name) ?? MISSING;
-    out.set(c, 4 * s);
-    out[4 * s + 3] = 255;
-  });
-  return out;
-}
+/** Texels along a tile's side. */
+const SIDE = 32;
+/** A cutout tile's texel is drawn whole; an opaque tile's alpha is its tint mask, 255 tinted and 128 not (never cut). */
+const ALPHA_FULL = 255;
+const ALPHA_UNTINTED = 128;
 
 /**
- * The flat-colour array: 1 × 1 × (`stateCount` + 2), layer s < `stateCount` from `REGISTRY`'s state → type name, then
- * the log end and lava; sRGB, nearest, no mipmaps.
+ * The flat-colour array: 32 × 32 × `LAYER_COUNT`, each layer its tile's `target`, alpha 255 on cutout tiles and on
+ * `grass_top` (tinted whole), 128 on the rest; sRGB, nearest, no mipmaps.
  */
 export function createFlatColorArray(): DataArrayTexture {
-  const names = Array.from({ length: REGISTRY.stateCount }, (_, s) => REGISTRY.typeName(REGISTRY.STATE_TYPE[s]!));
-  const depth = names.length + 2;
-  const data = new Uint8Array(4 * depth);
-  data.set(flatColorLayers(names));
-  data.set([...LOG_END_COLOR, 255], 4 * LOG_END_LAYER);
-  data.set([...LAVA_COLOR, 255], 4 * LAVA_LAYER);
-  const texture = new DataArrayTexture(data, 1, 1, depth);
+  const bytes = 4 * SIDE * SIDE;
+  const data = new Uint8Array(bytes * LAYER_COUNT);
+  for (let l = 0; l < LAYER_COUNT; l++) {
+    const name = TILE_NAMES[LAYER_TILE[l]!]!;
+    const { target, cutout } = TILE_INFO[name];
+    const at = bytes * l;
+    data.set([...target, cutout || name === 'grass_top' ? ALPHA_FULL : ALPHA_UNTINTED], at);
+    // The rest of the layer from its first texel, the copied run doubling.
+    for (let n = 4; n < bytes; n *= 2) data.copyWithin(at + n, at, at + Math.min(n, bytes - n));
+  }
+  const texture = new DataArrayTexture(data, SIDE, SIDE, LAYER_COUNT);
   texture.format = RGBAFormat;
   texture.type = UnsignedByteType;
   texture.colorSpace = SRGBColorSpace;

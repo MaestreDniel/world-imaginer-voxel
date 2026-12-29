@@ -36,10 +36,6 @@ export const FACE_SHADE: readonly number[] = (() => {
 /** The AO factor by `ao2` (SP4a spec §5.3, 09's table). */
 const AO_FACTOR = [1, 0.8, 0.6, 0.45] as const;
 
-/** Glass's frame (SP5a spec §1.3): a framed fragment whose two in-face coordinates both lie in [1/16, 15/16] is clear. */
-const FRAME_LO = glslFloat(1 / 16);
-const FRAME_HI = glslFloat(15 / 16);
-
 /**
  * The selection tool's ghost (SP5c spec §6.2, D25): its light is never below this, per channel, so the ghost, meshed
  * under open sky (sky 15), which the lightmap dims at night, stays visible then.
@@ -47,9 +43,9 @@ const FRAME_HI = glslFloat(15 / 16);
 export const GHOST_LIGHT_FLOOR = 0.6;
 
 /**
- * The terrain vertex shader: decodes the solid `data` word; layer, face and frame flat, sky, block and AO
- * interpolated; a lava vertex (`LAVA_LAYER`) lowered by its `flags` ninths (positions are in 1/8-block units, so a
- * ninth is 8/9; SP7a spec §6.3). Without `GHOST`, every vertex is collapsed while the X-ray is on (SP6a spec §5.3).
+ * The terrain vertex shader: decodes the solid `data` word; layer and face flat, sky, block and AO interpolated; a
+ * lava vertex (`LAVA_LAYER`) lowered by its `flags` ninths (positions are in 1/8-block units, so a ninth is 8/9; SP7a
+ * spec §6.3). Without `GHOST`, every vertex is collapsed while the X-ray is on (SP6a spec §5.3).
  */
 export function terrainVertex(variant: MaterialVariant): string {
   return `${vertexHead(variant)}${LIGHT_INTERP_GLSL}
@@ -58,7 +54,6 @@ ${packingGlsl()}
 in uint data;
 flat out uint vLayer;
 flat out uint vFace;
-flat out uint vFrame;
 LIGHT_INTERP out float vSky;
 LIGHT_INTERP out float vBlock;
 out float vAo;
@@ -68,7 +63,6 @@ ${floatArray('AO_FACTOR', AO_FACTOR)}
 void main() {
   vLayer = pkS_layer(data);
   vFace = pkS_face(data);
-  vFrame = pkS_frame(data);
   vSky = float(pkS_sky(data));
   vBlock = float(pkS_block(data));
 #ifdef TERRAIN_AO
@@ -88,17 +82,13 @@ ${vertexPlace(variant, 'p')}  vViewPos = mvPos4.xyz;
 }
 
 /**
- * The terrain fragment shader, shared by both variants; `CUTOUT` discards texels with alpha below 0.5 and, on a framed
- * face (glass, SP5a spec §1.3), the inside of the frame: the face's two in-face coordinates of `fract(vWorldPos)` (y
- * and z across an east or west face, x and z across up or down, x and y across north or south) both in [1/16, 15/16].
- * The floating origin is a multiple of 512 blocks (`render/floatingOrigin.ts`), so `fract` is block-aligned, also on
- * merged quads.
+ * The terrain fragment shader, shared by both variants; `CUTOUT` discards texels with alpha below 0.5.
  *
  * `GHOST` (SP5c spec §6.2, D25; with `CUTOUT`) is the selection tool's ghost: the mesh is turned by its object's
  * rotation, so the side face ids it was meshed with are remapped by the `ghostTurns` uniform (0-3; north → east →
- * south → west for each clockwise turn, up and down unchanged) before both uses, the glass frame's in-face coordinates
- * and `FACE_SHADE`; its light is floored at `GHOST_LIGHT_FLOOR` and its alpha is the `ghostAlpha` uniform. Every
- * ghost line sits inside `#ifdef GHOST`: without it the source is the terrain's, unchanged.
+ * south → west for each clockwise turn, up and down unchanged) before `FACE_SHADE`; its light is floored at
+ * `GHOST_LIGHT_FLOOR` and its alpha is the `ghostAlpha` uniform. Every ghost line sits inside `#ifdef GHOST`: without it
+ * the source is the terrain's, unchanged.
  */
 export const TERRAIN_FRAGMENT = `${FRAGMENT_OUTPUT}${LIGHT_INTERP_GLSL}
 uniform sampler2DArray albedo;
@@ -109,7 +99,6 @@ uniform uint ghostTurns;
 ${LIGHTMAP_GLSL}${SKY_GLSL}${FOG_GLSL}
 flat in uint vLayer;
 flat in uint vFace;
-flat in uint vFrame;
 LIGHT_INTERP in float vSky;
 LIGHT_INTERP in float vBlock;
 in float vAo;
@@ -123,15 +112,6 @@ void main() {
 #endif
 #ifdef CUTOUT
   if (base.a < 0.5) discard;
-  if (vFrame != 0u) {
-    vec3 cell = fract(vWorldPos);
-#ifdef GHOST
-    vec2 inFace = face == ${FACE_UP}u || face == ${FACE_DOWN}u ? cell.xz : face == ${FACE_EAST}u || face == ${FACE_WEST}u ? cell.zy : cell.xy;
-#else
-    vec2 inFace = vFace == ${FACE_UP}u || vFace == ${FACE_DOWN}u ? cell.xz : vFace == ${FACE_EAST}u || vFace == ${FACE_WEST}u ? cell.zy : cell.xy;
-#endif
-    if (all(greaterThanEqual(inFace, vec2(${FRAME_LO}))) && all(lessThanEqual(inFace, vec2(${FRAME_HI})))) discard;
-  }
 #endif
 #ifdef GHOST
   vec3 color = base.rgb * FACE_SHADE[min(face, 5u)] * vAo * max(lightmapAt(vBlock, vSky), vec3(${glslFloat(GHOST_LIGHT_FLOOR)}));

@@ -1,12 +1,13 @@
 /**
  * The textures' lock (SP8a spec §8): `test/textures.lock.json` holds the tile of every face, by state key and tile name,
- * so a new tile renumbers nothing. The painted tiles' fingerprints and the climate colours join it with their code. It
- * is a lock and not a golden: a brush stroke needs no new `GENERATOR_VERSION`. `npm run test:accept-textures` rewrites
+ * so a new tile renumbers nothing, and the fingerprint of every painted tile. The climate colours join it with their
+ * code. It is a lock and not a golden: a brush stroke needs no new `GENERATOR_VERSION`. `npm run test:accept-textures` rewrites
  * it, and `test/arch/textures.test.ts` fails while the file and the code differ.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { TILE_NAMES } from '../../src/core/tiles';
+import { tileFingerprint } from '../../src/textures/paint';
 import { AIR, REGISTRY } from '../../src/world/blocks/index';
 import { FACE_COUNT } from '../../src/world/blocks/kinds';
 
@@ -30,7 +31,9 @@ export function currentTextureLock(): TextureLock {
     const names = Array.from(REGISTRY.FACE_TEX.subarray(FACE_COUNT * s, FACE_COUNT * (s + 1)), (id) => TILE_NAMES[id]!);
     faces[REGISTRY.stateKey(s)] = names.every((n) => n === names[0]) ? names[0]! : names;
   }
-  return { format: 1, faces };
+  const tiles: Record<string, string> = {};
+  for (const t of TILE_NAMES) if (t !== 'missing') tiles[t] = tileFingerprint(t);
+  return { format: 1, faces, tiles };
 }
 
 /** Reads the lock; null when the file does not exist. */

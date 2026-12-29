@@ -21,12 +21,13 @@ import { createFlatColorArray } from '../../src/render/textureArray';
 import { LAVA_COLOR } from '../../src/textures/flatColors';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { layerOf } from './fixtures/padded';
 
 const WALL_TORCH = REGISTRY.parseStateKey('wall_torch[facing=north]');
 const LADDER = REGISTRY.parseStateKey('ladder[facing=north]');
 const SOLID = PACK_LAYOUT.solid;
-const layerOf = (word: number): number => (word >>> SOLID.layer.offset) & 0x3FF;
-const frameOf = (word: number): number => (word >>> SOLID.frame.offset) & 1;
+const wordLayer = (word: number): number => (word >>> SOLID.layer.offset) & 0x3FF;
+const faceOf = (word: number): number => (word >>> SOLID.face.offset) & 7;
 
 const materials = () => createMaterialSystem({ variant: 'mesh', ao: true, smoothLight: true }, createFlatColorArray());
 
@@ -89,7 +90,7 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
       for (const c of [pos.getX(i), pos.getY(i), pos.getZ(i)]) expect([0, 8]).toContain(c);
     }
     const data = geo.getAttribute('data') as BufferAttribute;
-    for (let i = 0; i < data.count; i++) expect(layerOf(data.getX(i))).toBe(STONE);
+    for (let i = 0; i < data.count; i++) expect(wordLayer(data.getX(i))).toBe(layerOf(STONE, faceOf(data.getX(i))));
     // Meshed as above the world: sky 15, block 0.
     for (let i = 0; i < data.count; i++) expect((data.getX(i) >>> SOLID.sky.offset) & 15).toBe(15);
     g.dispose();
@@ -110,17 +111,16 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
     let torch = 0;
     for (let q = 0; q < data.count / 4; q++) {
       const word = data.getX(4 * q);
-      if (layerOf(word) === GLASS) {
+      if (wordLayer(word) === layerOf(GLASS, faceOf(word))) {
         glass++;
-        expect(frameOf(word), 'glass shows its frame').toBe(1);
         for (let k = 0; k < 4; k++) expect(pos.getX(4 * q + k)).toBeLessThanOrEqual(8);
-      } else if (layerOf(word) === WALL_TORCH) {
+      } else if (wordLayer(word) === layerOf(WALL_TORCH, faceOf(word))) {
         torch++;
         for (let k = 0; k < 4; k++) {
           expect(pos.getX(4 * q + k)).toBeGreaterThanOrEqual(16);
           expect(pos.getX(4 * q + k)).toBeLessThanOrEqual(24);
         }
-      } else throw new Error(`unexpected layer ${layerOf(word)}`);
+      } else throw new Error(`unexpected layer ${wordLayer(word)}`);
     }
     expect([glass, torch]).toEqual([6, 6]);
     expect(quadsOf(g)).toBe(12);
@@ -135,7 +135,7 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
     buildAll(g);
     expect(quadsOf(g)).toBe(6);
     const data = g.object.geometry.getAttribute('data') as BufferAttribute;
-    for (let i = 0; i < data.count; i++) expect(layerOf(data.getX(i))).toBe(GLASS);
+    for (let i = 0; i < data.count; i++) expect(wordLayer(data.getX(i))).toBe(layerOf(GLASS, faceOf(data.getX(i))));
     expect(fluidQuads(g)).toBe(6);
     g.dispose();
   });
@@ -228,7 +228,7 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
     expect(g.build).toBe('ready');
     expect(quadsOf(g)).toBe(6);
     const data = g.object.geometry.getAttribute('data') as BufferAttribute;
-    for (let i = 0; i < data.count; i++) expect(layerOf(data.getX(i))).toBe(GLASS);
+    for (let i = 0; i < data.count; i++) expect(wordLayer(data.getX(i))).toBe(layerOf(GLASS, faceOf(data.getX(i))));
     g.dispose();
   });
 

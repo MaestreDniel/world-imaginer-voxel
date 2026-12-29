@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { PACK_LAYOUT, unpackFluid, unpackSolid } from '../../src/mesh/packing';
+import { FACE_LAYER } from '../../src/mesh/tiles';
 import { stressPayloads } from '../../src/render/spike/stressScene';
-import { REGISTRY } from '../../src/world/blocks/index';
+import { AIR, REGISTRY } from '../../src/world/blocks/index';
 
 const payloads = stressPayloads();
 const quadsOf = (p: ColumnMeshPayload): number => p.index.length / 6;
@@ -87,7 +88,7 @@ describe('the stress scene (SP4a spec §1.1, ruling P21)', () => {
     expect(sizes.size).toBeGreaterThanOrEqual(12);
   });
 
-  test('every packed field is exercised; layers are real non-air states', () => {
+  test('every packed field is exercised; layers are first layers of tiles on some face', () => {
     const solid = new Map<string, Set<number>>();
     const fluid = new Map<string, Set<number>>();
     const note = (m: Map<string, Set<number>>, f: Record<string, number>) => {
@@ -105,7 +106,7 @@ describe('the stress scene (SP4a spec §1.1, ruling P21)', () => {
         }
       }
     }
-    // Small fields take every value; layer spans many real states.
+    // Small fields take every value; layer spans many tiles.
     for (const k of ['face', 'ao', 'sky', 'block', 'tint', 'flags'] as const) {
       const all = k === 'face' ? 6 : 2 ** PACK_LAYOUT.solid[k].bits;
       expect(solid.get(k)!.size, `solid ${k}`).toBe(all);
@@ -117,10 +118,11 @@ describe('the stress scene (SP4a spec §1.1, ruling P21)', () => {
     expect([...fluid.get('cornerDrop')!].sort()).toEqual([0, 1]);
     const layers = [...solid.get('layer')!];
     expect(layers.length).toBeGreaterThanOrEqual(10);
-    for (const l of layers) {
-      expect(l).toBeGreaterThan(0);
-      expect(l).toBeLessThan(REGISTRY.stateCount);
-    }
+    const onAFace = new Set<number>();
+    for (let s = 0; s < REGISTRY.stateCount; s++) if (s !== AIR) for (let f = 0; f < 6; f++) onAFace.add(FACE_LAYER[6 * s + f]!);
+    for (const l of layers) expect(onAFace.has(l), `layer ${l}`).toBe(true);
+    // Each layer's own variants: tiles of 1 and of 3.
+    expect([...solid.get('variants')!].sort()).toEqual([0, 2]);
   });
 
   test('each row\'s sphere contains its vertices', () => {

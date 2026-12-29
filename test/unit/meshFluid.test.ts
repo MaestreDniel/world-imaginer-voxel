@@ -10,11 +10,13 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { CORNER_DRY, CORNER_FULL, CORNER_SOLID } from '../../src/core/constants';
+import { TILE_ID } from '../../src/core/tiles';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { createMeshScratch, meshColumnPayload, NO_REVEAL, type ColumnMeshPayload } from '../../src/mesh/column';
 import { FALLING_DEPTH, FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT, fluidDepths, meshFluid } from '../../src/mesh/fluid';
 import { LAVA_LAYER, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { packFluid as packFluidWord, packSolid, unpackFluid, unpackSolid, type FluidFields } from '../../src/mesh/packing';
+import { FIRST_LAYER } from '../../src/textures/layers';
 import { AIR, FLUID_MODE, GLASS, ICE, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, fluidFalling, fluidType, packFluid } from '../../src/world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, surfaceHeight } from '../../src/world/blocks/fluidRules';
@@ -40,9 +42,11 @@ const NORMAL: ReadonlyArray<readonly [number, number, number]> = [[0, 0, -1], [1
  * each payload's arrays (SP7c rulings R55: generated water draws as before finite water's flat tops). First read at
  * d8f45c1; recorded again on 2026-12-23, when falling water and its lip took `FALLING_DEPTH`: both hold a fall, and
  * only `fluidDepths` changed. Again on 2026-12-25, when obsidian (SP7e spec §11) moved `LAVA_LAYER` from 66 to 67: both
- * hold lava, and with its words' layer written back as 66 the hashes are the ones before.
+ * hold lava, and with its words' layer written back as 66 the hashes are the ones before. Again on 2026-12-29, when the
+ * solid word took the tile's first layer, `randomRotate` and the variants (SP8a spec §4.2): with each solid word written
+ * back to its old form (the state as the layer, lava's 67; flags 0 but lava's; bits 30-31 clear) they are the ones before.
  */
-const GENERATED_HASHES = ['54b503e69fc3cbc9', '54b503e69fc3cbc9', '33d591a66171deee', '33d591a66171deee'];
+const GENERATED_HASHES = ['c2d908f97f36b89d', 'c2d908f97f36b89d', 'a5d77421cec64b75', 'a5d77421cec64b75'];
 
 /** Section-local voxel index `y·256 + z·16 + x` (the `depth` array's order). */
 const local = (x: number, y: number, z: number): number => (y << 8) | (z << 4) | x;
@@ -330,9 +334,8 @@ describe('lava (SP5a spec §1.3; SP7a spec §6.3)', () => {
   const one = new Set([padIndex(8, 8, 8)]);
   const lavaDepth = depthFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? 1 : 0));
 
-  test('a lava source beside air: 6 faces in pass 0 at layer 67, positions at full height, the top corners in flags (3: alone in the air); lava beside lava: none', () => {
-    expect(LAVA_LAYER).toBe(REGISTRY.stateCount + 1);
-    expect(LAVA_LAYER).toBe(67);
+  test('a lava source beside air: 6 faces in pass 0 at the lava tile\'s layer, positions at full height, the top corners in flags (3: alone in the air); lava beside lava: none', () => {
+    expect(LAVA_LAYER).toBe(FIRST_LAYER[TILE_ID.lava]);
     const { passes } = mesh(lavaAt(one), lavaDepth);
     expect(passes[1]).toHaveLength(0);
     expect(passes[2]).toHaveLength(0);
@@ -343,11 +346,11 @@ describe('lava (SP5a spec §1.3; SP7a spec §6.3)', () => {
       // Full height: the voxel spans 64 … 72 in 1/8 units on every axis, the top at 8·(ly + 1).
       for (const c of q.corners) for (const v of c) expect([64, 72]).toContain(v);
       if (f === 4) expect(ys(q)).toEqual([72, 72, 72, 72]);
-      // The solid word layout: the lava layer, its face, no AO, tint or frame; the open sky's light; in `flags` each
+      // The solid word layout: the lava layer, its face, no AO or tint, 3 variants; the open sky's light; in `flags` each
       // vertex's corner drop (SP7a spec §6.3): a top vertex's (80/9)/13 ≈ 0.684 → 3 (one source, three dry voxels),
       // a bottom vertex's 0.
       q.corners.forEach((c, k) => expect(unpackSolid(q.words[k]!)).toEqual({
-        layer: LAVA_LAYER, face: f, ao: 0, sky: 15, block: 0, tint: 0, flags: c[1] === 72 ? 3 : 0, frame: 0,
+        layer: LAVA_LAYER, face: f, ao: 0, sky: 15, block: 0, tint: 0, flags: c[1] === 72 ? 3 : 0, variants: 2,
       }));
     }
     // Two lava voxels side by side: no faces between them, ten in all.
@@ -725,7 +728,7 @@ describe('flowing lava (SP7a spec §6.3, D9, D26)', () => {
     const top = passes[0][0]!;
     expect(ys(top)).toEqual([80, 80, 80, 80]);
     expect(top.index).toEqual(SPLIT_02);
-    for (const w of top.words) expect(unpackSolid(w)).toEqual({ layer: LAVA_LAYER, face: FACE_UP, ao: 0, sky: 15, block: 0, tint: 0, flags: 1, frame: 0 });
+    for (const w of top.words) expect(unpackSolid(w)).toEqual({ layer: LAVA_LAYER, face: FACE_UP, ao: 0, sky: 15, block: 0, tint: 0, flags: 1, variants: 2 });
   });
 
   test('lava levels 2, 4, 6 after a source carry their corners\' drops in flags; a sloped top is one quad, split along the lower-sum diagonal', () => {
@@ -1677,7 +1680,7 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
     // Section 4 (y 0 … 15). A lava strip of pass 0 (`LAVA_LAYER`, face north, all drops 0: no height) on the z = 5 plane
     // over x 3 … 4 at position y 24 (owner (3, 2, 5)); a water strip of pass 2 (face east, drops 4 at the bottom) on the
     // x = 8 plane over z 6 … 7 at position y 88 (owner (7, 10, 6)).
-    const solid = packSolid({ layer: LAVA_LAYER, face: FACE_NORTH, ao: 0, sky: 15, block: 15, tint: 0, flags: 0, frame: 0 });
+    const solid = packSolid({ layer: LAVA_LAYER, face: FACE_NORTH, ao: 0, sky: 15, block: 15, tint: 0, flags: 0, variants: 2 });
     const fluidWord = (drop: number): number => packFluidWord({ layer: 0, face: FACE_EAST, sky: 15, block: 0, depth: 1, tint: 0, cornerDrop: drop });
     const payload: ColumnMeshPayload = {
       cx: 0, cz: 0, versions: new Int32Array(18), connectivity: new Uint16Array(24),

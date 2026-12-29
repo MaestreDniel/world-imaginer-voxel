@@ -20,7 +20,7 @@ type Variant = 'solid' | 'fluid' | 'xray';
 type Fields = Record<string, number>;
 
 const VARIANTS = {
-  solid: { pack: (f: Fields) => packSolid(f as unknown as SolidFields), unpack: (w: number): Fields => ({ ...unpackSolid(w) }), top: 30 },
+  solid: { pack: (f: Fields) => packSolid(f as unknown as SolidFields), unpack: (w: number): Fields => ({ ...unpackSolid(w) }), top: 31 },
   fluid: { pack: (f: Fields) => packFluid(f as unknown as FluidFields), unpack: (w: number): Fields => ({ ...unpackFluid(w) }), top: 31 },
   xray: { pack: (f: Fields) => packXray(f as unknown as XrayFields), unpack: (w: number): Fields => ({ ...unpackXray(w) }), top: 12 },
 } as const;
@@ -34,11 +34,11 @@ const max = (bits: number): number => 2 ** bits - 1;
 /** The define name of a field: camelCase to UPPER_SNAKE (cornerDrop → CORNER_DROP). */
 const defineName = (name: string): string => name.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase();
 
-test('PACK_LAYOUT is the spec §5.5 bit order (SP4a spec §5.5, D11), with the glass frame at bit 30 (SP5a spec §1.3) and the X-ray word (SP6a spec §5.1) with its fluid bits (SP7a spec §10.1)', () => {
+test('PACK_LAYOUT is the spec §5.5 bit order (SP4a spec §5.5, D11), with the tile\'s variants at bits 30-31 (SP8a spec §4.2) and the X-ray word (SP6a spec §5.1) with its fluid bits (SP7a spec §10.1)', () => {
   expect(PACK_LAYOUT).toEqual({
     solid: {
       layer: { offset: 0, bits: 10 }, face: { offset: 10, bits: 3 }, ao: { offset: 13, bits: 2 }, sky: { offset: 15, bits: 4 },
-      block: { offset: 19, bits: 4 }, tint: { offset: 23, bits: 3 }, flags: { offset: 26, bits: 4 }, frame: { offset: 30, bits: 1 },
+      block: { offset: 19, bits: 4 }, tint: { offset: 23, bits: 3 }, flags: { offset: 26, bits: 4 }, variants: { offset: 30, bits: 2 },
     },
     fluid: {
       layer: { offset: 0, bits: 10 }, face: { offset: 10, bits: 3 }, sky: { offset: 13, bits: 4 }, block: { offset: 17, bits: 4 },
@@ -101,7 +101,7 @@ describe.each(ALL_VARIANTS)('%s', (v) => {
 test('a LAVA_LAYER vertex\'s flags (its corner drop in ninths, SP7a spec §6.3) round-trip at 0 … 8, beside every other field', () => {
   for (let drop = 0; drop <= 8; drop++) {
     for (const face of [0, 4, 5]) {
-      const fields: SolidFields = { layer: LAVA_LAYER, face, ao: 0, sky: 15, block: 15, tint: 0, flags: drop, frame: 0 };
+      const fields: SolidFields = { layer: LAVA_LAYER, face, ao: 0, sky: 15, block: 15, tint: 0, flags: drop, variants: 2 };
       const word = packSolid(fields);
       expect(unpackSolid(word)).toEqual(fields);
       expect((word >>> PACK_LAYOUT.solid.flags.offset) & 15).toBe(drop);

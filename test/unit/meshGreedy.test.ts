@@ -7,18 +7,21 @@
  * `fixtures/padded.ts`; one test copies them from a store.
  */
 import { describe, expect, test } from 'vitest';
+import { TILE_ID, TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { meshBoxes } from '../../src/mesh/boxes';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { meshFluid } from '../../src/mesh/fluid';
-import { AO_FACTORS, DEFAULT_MESH_TABLES, flipDiagonal, LOG_END_LAYER, meshSolid, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
+import { AO_FACTORS, DEFAULT_MESH_TABLES, flipDiagonal, LAVA_LAYER, meshSolid, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { unpackFluid, unpackSolid, type SolidFields } from '../../src/mesh/packing';
+import { FACE_LAYER, LAYER_BITS } from '../../src/mesh/tiles';
+import { FIRST_LAYER, mayTurn, TILE_INFO } from '../../src/textures/layers';
 import { AIR, DIRT, GLASS, GRASS_BLOCK, ICE, LADDER, REGISTRY, SAND, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
 import { copyPaddedSection, createPaddedSection, padIndex, type PaddedSection } from '../../src/world/store/padded';
 import { createStore } from '../../src/world/store/store';
-import { paddedFrom, paddedFromMap, quadsOf, type ReadQuad, type VoxelFn } from './fixtures/padded';
+import { layerOf, paddedFrom, paddedFromMap, quadsOf, type ReadQuad, type VoxelFn } from './fixtures/padded';
 
 const ON: MeshOptions = { ao: true, smoothLight: true };
 const FLAT: MeshOptions = { ao: true, smoothLight: false };
@@ -38,6 +41,20 @@ function mesh(p: PaddedSection, o: MeshOptions = ON, t?: MeshTables): Meshed {
   const b = createMeshBuilder();
   meshSolid(p, o, b, t);
   return { b, passes: [quadsOf(b.view(0)), quadsOf(b.view(1)), quadsOf(b.view(2))] };
+}
+
+/** Tables where the first id after the registry's states is an invented full cube with `like`'s tiles, pass and tint, but for `o`. */
+function inventedLike(like: number, o: { pass?: number; tint?: number }): MeshTables {
+  const s = REGISTRY.stateCount;
+  const pass = new Uint8Array(DEFAULT_MESH_TABLES.pass);
+  const fullFaces = new Uint8Array(DEFAULT_MESH_TABLES.fullFaces);
+  const tint = new Uint8Array(DEFAULT_MESH_TABLES.tint);
+  const faceLayer = new Uint16Array(FACE_LAYER);
+  pass[s] = o.pass ?? pass[like]!;
+  fullFaces[s] = 63;
+  tint[s] = o.tint ?? tint[like]!;
+  faceLayer.copyWithin(6 * s, 6 * like, 6 * like + 6);
+  return { pass, fullFaces, tint, faceLayer };
 }
 
 const fieldsOf = (w: number): SolidFields => unpackSolid(w);
@@ -142,7 +159,10 @@ describe('meshSolid', () => {
       const l = light(8 + nx, 8 + ny, 8 + nz);
       for (const w of q.words) {
         const v = fieldsOf(w);
-        expect(v).toEqual({ layer: STONE, face: f, ao: 0, sky: l >> 4, block: l & 15, tint: DEFAULT_MESH_TABLES.tint[STONE], flags: 0, frame: 0 });
+        expect(v).toEqual({
+          layer: layerOf(STONE, f), face: f, ao: 0, sky: l >> 4, block: l & 15, tint: DEFAULT_MESH_TABLES.tint[STONE],
+          flags: mayTurn('stone') ? 4 : 0, variants: TILE_INFO.stone.variants - 1,
+        });
       }
       // The unit face on its plane, counter-clockwise seen from outside: (v1 − v0) × (v2 − v0) points along the normal.
       expect(unitFaces(q)).toEqual([`8,8,8,${f}`]);
@@ -346,7 +366,7 @@ describe('meshSolid', () => {
     expect(llFaces).toHaveLength(12);
     expect(llFaces).toContain('8,8,8,1');
     expect(llFaces).toContain('9,8,8,3');
-    for (const q of ll.passes[1]) for (const w of q.words) expect(fieldsOf(w).layer).toBe(DIRT);
+    for (const q of ll.passes[1]) for (const w of q.words) expect(fieldsOf(w).layer).toBe(layerOf(DIRT, faceOf(q)));
     // The same non-leaves cutout block hides the faces between; different cutout blocks show them.
     expect(allUnitFaces(two('GG').passes[1])).toHaveLength(10);
     expect(allUnitFaces(two('GL').passes[1])).toHaveLength(12);
@@ -400,7 +420,7 @@ describe('meshSolid', () => {
       const faces = allUnitFaces(quads);
       expect(faces).toHaveLength(5);
       expect(faces).not.toContain('8,8,8,1');
-      for (const q of quads) expect(fieldsOf(q.words[0]!).layer).toBe(ICE);
+      for (const q of quads) expect(fieldsOf(q.words[0]!).layer).toBe(layerOf(ICE, faceOf(q)));
     }
   });
 
@@ -425,10 +445,9 @@ describe('meshSolid', () => {
     expect(allUnitFaces(mesh(pair(GLASS, LADDER)).passes[1])).toContain('8,8,8,1');
   });
 
-  test('an axis-x log\'s ±x faces carry layer 66, its other faces its state; two logs of different axes never merge', () => {
-    expect(LOG_END_LAYER).toBe(REGISTRY.stateCount);
-    expect(LOG_END_LAYER).toBe(66);
-    // Each axis: the two faces along it (east/west for x, up/down for y, north/south for z) take the log-end layer.
+  test('a log\'s two faces along its axis show oak_log_end; an x-log\'s top shows oak_log_turned and a z-log\'s oak_log, so they never merge', () => {
+    const first = (t: TileName): number => FIRST_LAYER[TILE_ID[t]]!;
+    // Each axis: the two faces along it (east/west for x, up/down for y, north/south for z) show the log's end.
     const ends: Record<string, readonly number[]> = { x: [1, 3], y: [4, 5], z: [0, 2] };
     for (const axis of ['x', 'y', 'z'] as const) {
       const log = REGISTRY.parseStateKey(`oak_log[axis=${axis}]`);
@@ -436,51 +455,54 @@ describe('meshSolid', () => {
       expect(quads, axis).toHaveLength(6);
       for (const q of quads) {
         const f = faceOf(q);
-        const want = ends[axis]!.includes(f) ? LOG_END_LAYER : log;
-        for (const w of q.words) expect(fieldsOf(w).layer, `axis ${axis} face ${f}`).toBe(want);
+        const end = ends[axis]!.includes(f);
+        for (const w of q.words) {
+          expect(fieldsOf(w).layer, `axis ${axis} face ${f}`).toBe(layerOf(log, f));
+          expect(fieldsOf(w).layer === first('oak_log_end'), `axis ${axis} face ${f}`).toBe(end);
+        }
       }
     }
-    // Two axis-x logs side by side merge their tops into one quad; an axis-x and an axis-z log do not (key A keeps the
-    // state), though both tops carry their own state's layer.
+    // Two axis-x logs side by side merge their tops into one quad; an axis-x and an axis-z log do not: their bark runs
+    // across.
     const lx = REGISTRY.parseStateKey('oak_log[axis=x]');
     const lz = REGISTRY.parseStateKey('oak_log[axis=z]');
-    const tops = (map: string): ReadQuad[] => mesh(paddedFromMap(`@ 8 8 8\n${map}`, { X: lx, Z: lz })).passes[0].filter((q) => faceOf(q) === 4);
-    expect(tops('XX')).toHaveLength(1);
-    const mixed = tops('XZ');
-    expect(mixed).toHaveLength(2);
-    expect(mixed.map((q) => fieldsOf(q.words[0]!).layer).sort((a, b) => a - b)).toEqual([lx, lz].sort((a, b) => a - b));
+    const layersOf = (map: string, face: number): number[] => mesh(paddedFromMap(`@ 8 8 8\n${map}`, { X: lx, Z: lz })).passes[0]
+      .filter((q) => faceOf(q) === face).map((q) => fieldsOf(q.words[0]!).layer).sort((a, b) => a - b);
+    expect(layersOf('XX', 4)).toHaveLength(1);
+    expect(layersOf('XZ', 4)).toEqual([first('oak_log'), first('oak_log_turned')]);
     // Their north faces: the x log's bark, the z log's end; two quads.
-    const north = mesh(paddedFromMap('@ 8 8 8\nXZ', { X: lx, Z: lz })).passes[0].filter((q) => faceOf(q) === 0);
-    expect(north).toHaveLength(2);
-    expect(north.map((q) => fieldsOf(q.words[0]!).layer).sort((a, b) => a - b)).toEqual([lx, LOG_END_LAYER]);
+    expect(layersOf('XZ', 0)).toEqual([first('oak_log_turned'), first('oak_log_end')]);
   });
 
-  test('the mesh pass follows the state, not the emitted layer: a cutout log (injected) puts its end faces in pass 1', () => {
+  test('the mesh pass follows the state, not the layer: a cutout log (injected) puts its end faces in pass 1', () => {
+    // An invented state after the registry's, with the x-log's tiles.
     const lx = REGISTRY.parseStateKey('oak_log[axis=x]');
-    const pass = new Uint8Array(DEFAULT_MESH_TABLES.pass);
-    pass[lx] = PASS_CUTOUT;
-    const m = mesh(paddedFromMap('@ 8 8 8\nL', { L: lx }), ON, { ...DEFAULT_MESH_TABLES, pass });
+    const log = REGISTRY.stateCount;
+    const m = mesh(paddedFromMap('@ 8 8 8\nL', { L: log }), ON, inventedLike(lx, { pass: PASS_CUTOUT }));
     expect(m.passes[0]).toHaveLength(0);
     expect(m.passes[1]).toHaveLength(6);
-    expect(m.passes[1].filter((q) => fieldsOf(q.words[0]!).layer === LOG_END_LAYER).map(faceOf).sort()).toEqual([1, 3]);
+    const end = FIRST_LAYER[TILE_ID.oak_log_end];
+    expect(m.passes[1].filter((q) => fieldsOf(q.words[0]!).layer === end).map(faceOf).sort()).toEqual([1, 3]);
   });
 
-  test('glass\'s words carry bit 30 (frame), stone\'s do not', () => {
-    const glass = mesh(paddedFromMap('@ 8 8 8\nG', { G: GLASS })).passes[1];
-    expect(glass).toHaveLength(6);
-    for (const q of glass) {
-      for (const w of q.words) {
-        expect(fieldsOf(w).frame).toBe(1);
-        expect((w >>> 30) & 1).toBe(1);
-        expect(fieldsOf(w).layer).toBe(GLASS);
-      }
+  test('LAYER_BITS: variants − 1 and "may be turned" follow from the layer; lava\'s flags stay free for its drop', () => {
+    for (const t of TILE_NAMES) {
+      const u = unpackSolid(LAYER_BITS[FIRST_LAYER[TILE_ID[t]]!]!);
+      expect([u.variants, u.flags], t).toEqual([TILE_INFO[t].variants - 1, mayTurn(t) ? 4 : 0]);
     }
-    for (const s of [STONE, ICE]) {
-      const m = mesh(paddedFromMap('@ 8 8 8\nB', { B: s }));
-      const quads = [...m.passes[0], ...m.passes[1]];
-      expect(quads, REGISTRY.stateKey(s)).toHaveLength(6);
-      for (const q of quads) for (const w of q.words) expect((w >>> 30) & 1, REGISTRY.stateKey(s)).toBe(0);
-    }
+    expect(LAVA_LAYER).toBe(FIRST_LAYER[TILE_ID.lava]);
+  });
+
+  test('two states that show one tile merge; a pass or a tint still splits', () => {
+    const other = REGISTRY.stateCount;
+    const floor = paddedFrom((x, y, z) => (y === 0 && x >= 0 && x < 16 && z >= 0 && z < 16 ? (x < 8 ? STONE : other) : AIR));
+    const tops = (o: { pass?: number; tint?: number }): number => {
+      const { passes } = mesh(floor, ON, inventedLike(STONE, o));
+      return [...passes[0], ...passes[1]].filter((q) => faceOf(q) === 4).length;
+    };
+    expect(tops({})).toBe(1);
+    expect(tops({ pass: PASS_CUTOUT })).toBe(2);
+    expect(tops({ tint: 1 })).toBe(2);
   });
 
   test('every emitted word unpacks to in-range fields', () => {
@@ -521,8 +543,11 @@ describe('meshSolid', () => {
         if (q.w.some((x) => x !== 0)) bad.push(`w ${q.w.join(',')}`);
         for (const w of q.words) {
           const f = fieldsOf(w);
-          const ok = [STONE, DIRT, GRASS_BLOCK].includes(f.layer) && f.face < 6 && f.ao < 4 && f.sky < 16 && f.block < 16
-            && f.tint === DEFAULT_MESH_TABLES.tint[f.layer] && f.flags === 0 && f.frame === 0 && (o.ao || f.ao === 0);
+          // The word's low 10 bits, flags and variants are its layer's; its tint is the state's that shows the layer there.
+          const bits = unpackSolid(LAYER_BITS[f.layer]!);
+          const ok = [STONE, DIRT, GRASS_BLOCK].some((st) => layerOf(st, f.face) === f.layer && DEFAULT_MESH_TABLES.tint[st] === f.tint)
+            && f.face < 6 && f.ao < 4 && f.sky < 16 && f.block < 16 && f.flags === bits.flags && f.variants === bits.variants
+            && (o.ao || f.ao === 0);
           if (!ok) bad.push(JSON.stringify(f));
         }
       }
