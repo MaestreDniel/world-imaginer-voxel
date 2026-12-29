@@ -298,7 +298,7 @@ const NORTH: Point = [15, 0], EAST: Point = [31, 15], SOUTH: Point = [16, 31], W
 const inwards = ([x, y]: Point): Point => (x === 0 ? [1, 0] : x === SIDE - 1 ? [-1, 0] : y === 0 ? [0, 1] : [0, -1]);
 
 // The same rock with a vein of violet mineral that swells and thins.
-const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 80, 158], [156, 122, 204]], 538, (s) => {
+const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 80, 158], [156, 122, 204]], 687, (s) => {
   splits(s, abyssGround(s, 2, 0.12), () => 0.9);
   const r = STREAM(s.own + 5);
   /** Mineral over rock, and richer mineral over poorer; on the outer two pixels only the poorest. */
@@ -306,8 +306,11 @@ const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 8
     const a = Math.round(x), b = Math.round(y), rich = EDGE(a, b) < 2 ? 8 : v;
     if (EDGE(a, b) >= 0 && s.get(a, b) < rich) s.set(a, b, rich);
   };
-  /** A vein from side to side: it enters and leaves square to them, is pulled `a` and then `b` pixels aside, and swells into two lumps. */
-  const vein = (from: Point, to: Point, a: number, b: number): readonly Point[] => {
+  /**
+   * A vein from side to side: it enters and leaves square to them, is pulled `a` and then `b` pixels aside, and swells
+   * into two lumps; a `poor` one stays a thread, and gives out on its way.
+   */
+  const vein = (from: Point, to: Point, a: number, b: number, poor = false): readonly Point[] => {
     const [ix, iy] = inwards(from), [jx, jy] = inwards(to), reach = between(r, 9, 12);
     const p1: Point = [from[0] + reach * ix - a * iy, from[1] + reach * iy + a * ix];
     const p2: Point = [to[0] + reach * jx - b * jy, to[1] + reach * jy + b * jx];
@@ -318,7 +321,8 @@ const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 8
     const lumps = [[between(r, 0.22, 0.4), between(r, 1.1, 1.4)], [between(r, 0.6, 0.78), between(r, 0.6, 1)]] as const;
     line.forEach(([x, y], i) => {
       const t = i / (line.length - 1);
-      const girth = Math.max(...lumps.map(([place, size]) => size * (1 - Math.abs(t - place) / 0.25)));
+      if (poor && t > 0.75) return;
+      const girth = poor ? 0 : Math.max(...lumps.map(([place, size]) => size * (1 - Math.abs(t - place) / 0.25)));
       const [ax, ay] = line[Math.max(0, i - 2)]!, [bx, by] = line[Math.min(line.length - 1, i + 2)]!;
       const long = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) + 0.001;
       for (let side = -1; side <= 1; side++) {
@@ -344,17 +348,19 @@ const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 8
     const [ix, iy] = inwards(from), lean = r() < 0.5 ? -1 : 1, length = r() < 0.5 ? 3 : 4;
     for (let k = 0; k < length; k++) mineral(from[0] + k * ix - (k > 2 ? lean * iy : 0), from[1] + k * iy + (k > 2 ? lean * ix : 0), 8);
   };
+  // Rich veins that turn a corner close into rings on a wall, so those run on across, and the only one that turns is poor.
   if (s.variant === 0) {
-    const line = vein(WEST, EAST, -between(r, 14, 20), between(r, 4, 10));
+    const line = vein(WEST, EAST, -between(r, 8, 14), between(r, 0, 8));
     rib(line, 0.36, 1, between(r, 8, 11));
     rib(line, 0.64, -1, between(r, 5, 8));
   } else if (s.variant === 1) {
     rib(vein(WEST, EAST, between(r, 14, 20), between(r, 10, 16)), 0.55, 1, between(r, 7, 10));
   } else {
-    vein(WEST, SOUTH, -between(r, 2, 8), between(r, -3, 5));
-    vein(NORTH, EAST, between(r, -3, 5), -between(r, 2, 8));
+    rib(vein(WEST, SOUTH, -between(r, 2, 8), between(r, -3, 5), true), 0.45, -1, between(r, 9, 13));
+    stub(EAST);
   }
-  if (s.variant < 2) { stub(NORTH); stub(SOUTH); }
+  stub(NORTH);
+  stub(SOUTH);
 });
 
 // The abyss's rock after a quake: the same slabs, warmer and duller, split by black jagged cracks that fork, open and close.

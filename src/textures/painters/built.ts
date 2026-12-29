@@ -338,10 +338,16 @@ const oakLogEnd = drawn(SAWN, (s) => {
 const FIRED: Ramp = [
   ...TONES([184, 158, 138], [[0, 0], [0.07, 0], [-0.09, 0]]),
   ...TONES([170, 74, 58], [[-0.06, 0], [-0.02, 0], [0.025, 0], [0.075, 1]]),
-  ...TONES([124, 52, 47], [[-0.045, 0], [0, 0], [0.04, 0]]),
+  ...TONES([142, 60, 50], [[-0.03, 0], [0, 0], [0.03, 0]]),
 ];
 
-/** Hand-made bricks, a long one and a short one by turns; the short ones took more fire. */
+/**
+ * The tones of each variant's own bricks: the short one of the second course, the long one of the third, the short one of
+ * the last. One brick in all of them is burnt (8), and not by much: a very dark one in the same places drew a grid.
+ */
+const OWN_BRICKS = [[8, 5, 5], [4, 5, 4], [5, 4, 5]] as const;
+
+/** Hand-made bricks, a long one and a short one by turns; the short ones that cross into the next tile took more fire. */
 const bricks = drawn(FIRED, (s) => {
   // Sandy mortar everywhere, then the bricks on it.
   s.each((x, y) => {
@@ -353,10 +359,7 @@ const bricks = drawn(FIRED, (s) => {
     // A brick that crosses the tile's edge is the same in every variant.
     const shared = course === 0 || (left < SIDE && left + wide > SIDE);
     const r = STREAM((shared ? s.shared : s.own) + 2 * course + (long ? 1 : 2));
-    let tone = long ? 5 : 4;
-    if (!shared && !long && course === 1 + 2 * s.variant) tone = 8; // burnt
-    // No brick burnt in the last variant: its own long one is darker, so that all variants are as bright.
-    if (!shared && long && s.variant === 2) tone = 4;
+    const tone = shared ? (long ? 5 : 4) : OWN_BRICKS[s.variant]![course - 1]!;
     const at = (u: number, v: number): readonly [x: number, y: number] => [left + u, top + v];
     for (let u = 0; u < wide; u++) for (let v = 0; v < 7; v++) {
       const corner = (u === 0 || u === wide - 1) && (v === 0 || v === 6);
@@ -375,30 +378,20 @@ const bricks = drawn(FIRED, (s) => {
 
 // ---------------------------------------------------------------- glass
 
-/** The frame, the bevel in the light and in the shade, the glints. */
+/** The corners where light meets shade, the frame in the light and in the shade, the glints. */
 const PANE: Ramp = [[180, 216, 221], [214, 238, 240], [136, 181, 191], [226, 244, 245]];
-/** The bevel is worn: along each side it shows in these lengths, in the variant's own order and with gaps of its own. */
-const WORN = [9, 5, 2] as const;
 /** Each variant's glints: the upper end, from which it runs down to the left, and the length. */
 const GLINTS = [[[21, 5, 8], [22, 8, 5]], [[12, 16, 7], [25, 9, 6]], [[14, 6, 5], [16, 7, 8]]] as const;
 
-/** A pane in a thin bevel, with one or two short slanted glints. */
+/** A pane in a frame one pixel wide, with one or two short slanted glints. */
 const glass = drawn(PANE, (s) => {
-  const r = STREAM(s.own);
-  // Panes join without a step: the outer ring is one tone all round, the same in every variant.
-  s.each((x, y) => (EDGE(x, y) === 0 ? 0 : undefined));
-  // The light falls from the upper left, so the bevel is lit above and on the left, and dark below and on the right.
-  for (const [lit, upright] of [[true, false], [true, true], [false, false], [false, true]] as const) {
-    const lengths = [...WORN];
-    let k = 1; // from the corner where both sides are lit, or both dark
-    while (lengths.length > 0) {
-      const [length] = lengths.splice(Math.floor(lengths.length * r()), 1);
-      for (let i = 0; i < length!; i++, k++) {
-        const along = lit ? k : LAST - k, across = lit ? 1 : LAST - 1;
-        s.set(upright ? across : along, upright ? along : across, lit ? 1 : 2);
-      }
-      k += 2 + Math.floor(3 * r());
-    }
+  // The light falls from the upper left: the frame is lit above and on the left, and dark below and on the right. It is
+  // the same in every variant.
+  s.each((x, y) => (EDGE(x, y) > 0 ? undefined : x + y === LAST ? 0 : x + y < LAST ? 1 : 2));
+  // A touch of putty in the two corners where both sides are lit, or both dark.
+  for (const [x, y, v] of [[1, 1, 1], [2, 1, 0], [1, 2, 0]] as const) {
+    s.set(x, y, v);
+    s.set(LAST - x, LAST - y, v === 1 ? 2 : 0);
   }
   for (const [x, y, length] of GLINTS[s.variant]!) for (let i = 0; i < length; i++) s.set(x - i, y + i, 3);
 });

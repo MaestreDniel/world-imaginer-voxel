@@ -368,7 +368,7 @@ function packedIce(s: Sheet): void {
   });
 }
 
-const ICE: Ramp = [[120, 162, 238], [138, 178, 250], [145, 183, 252], [153, 189, 253], [180, 211, 255], [226, 240, 255]];
+const ICE: Ramp = [[120, 162, 238], [138, 178, 250], [145, 183, 252], [153, 189, 253], [180, 211, 255]];
 
 /** Lake ice: a smooth pale sheet with slanted reflections; one variant has a white crack, the others trapped air. */
 function ice(s: Sheet): void {
@@ -398,17 +398,17 @@ function ice(s: Sheet): void {
   });
 }
 
-/** The white crack: it rises to the right in three runs, whitest in the middle, and splits once at each bend. */
+/**
+ * The white crack: a hairline that rises to the right in three runs, near the slant of the reflections, and closes for a
+ * moment at the first bend. Whiter, across that slant and forked, it was one figure that showed again all over a wall.
+ */
 function iceCrack(s: Sheet, r: () => number): void {
-  let x = 7, y = 22, lie = -0.9;
-  const mark = (a: number, b: number, v: number): void => { if (EDGE(a, b) >= 3) s.set(a, b, v); };
+  let x = 7, y = 23;
   for (let run = 0; run < 3; run++) {
-    // The twig leaves on the outer side of the bend.
-    if (run > 0) WALK(x, y, lie + (run === 1 ? -0.4 : 0.6), 3 + r(), 0.1, r, (a, b) => mark(a, b, 4));
-    lie = (run === 1 ? -0.25 : -0.95) + 0.3 * (r() - 0.5);
+    const lie = (run === 1 ? -0.4 : -0.95) + 0.3 * (r() - 0.5);
     let ex = x, ey = y;
-    WALK(x, y, lie, 6 + 2 * r(), 0.05, r, (a, b, t) => {
-      mark(a, b, run === 1 && t < 0.7 ? 5 : 4);
+    WALK(x, y, lie, 5 + 2 * r(), 0.05, r, (a, b, t) => {
+      if ((run > 0 || t < 0.7) && EDGE(a, b) >= 3) s.set(a, b, 4);
       ex = a; ey = b;
     });
     x = ex; y = ey;

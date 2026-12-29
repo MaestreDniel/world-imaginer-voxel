@@ -191,16 +191,33 @@ describe('the built blocks: glass, ladder, torches (SP8a task 11b)', () => {
     }
     expect([s(16, 7), s(4, 11), s(27, 11)]).toEqual([false, true, true]);
   });
-  test('glass: a closed frame of one tone, at least 80 % clear', () => {
-    for (let v = 0; v < 3; v++) {
+  test('glass: a closed frame one pixel wide, lit above and on the left, dark below and on the right, at least 80 % clear', () => {
+    const tiles = paintTile('glass');
+    const at = (v: number, x: number, y: number) => [...tiles[v]!.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 4)];
+    const touches = ['1,1', '2,1', '1,2', '30,30', '29,30', '30,29'];
+    for (let v = 0; v < tiles.length; v++) {
       const s = solid('glass', v);
       let clear = 0;
-      const ring = new Set<string>();
+      const second: string[] = [];
+      const [lit, dark] = [new Set<string>(), new Set<string>()];
       all((x, y) => {
         if (!s(x, y)) clear++;
-        if (x % 31 === 0 || y % 31 === 0) ring.add(paintTile('glass')[v]!.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 4).join());
+        const deep = Math.min(x, y, 31 - x, 31 - y);
+        if (deep === 0) {
+          expect(s(x, y), `variant ${v}: the frame at ${x},${y}`).toBe(true);
+          // Any variant meets any other: a side's pixels are the same in all of them.
+          expect(at(v, x, y), `variant ${v}: the frame at ${x},${y}`).toEqual(at(0, x, y));
+        }
+        if (deep === 1 && s(x, y)) second.push(`${x},${y}`);
       });
-      expect(ring.size, `variant ${v}`).toBe(1);
+      for (let k = 1; k < 31; k++) {
+        for (const c of [at(v, k, 0), at(v, 0, k)]) lit.add(c.join());
+        for (const c of [at(v, k, 31), at(v, 31, k)]) dark.add(c.join());
+      }
+      expect(second.filter((p) => !touches.includes(p)), `variant ${v}: the second ring`).toEqual([]);
+      expect([lit.size, dark.size], `variant ${v}: one tone a side`).toEqual([1, 1]);
+      const [l, d] = [at(v, 1, 0), at(v, 1, 31)];
+      for (let c = 0; c < 3; c++) expect(l[c]! - d[c]!, `variant ${v}: light against dark, channel ${c}`).toBeGreaterThan(24);
       expect(clear / 1024, `variant ${v}`).toBeGreaterThanOrEqual(0.8);
     }
   });

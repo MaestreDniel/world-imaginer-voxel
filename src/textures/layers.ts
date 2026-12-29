@@ -69,7 +69,8 @@ const ROWS: Readonly<Record<TileName, Row>> = {
   oak_log: { family: 'built', variants: 3 },
   oak_log_turned: { family: 'built', variants: 3, target: 'oak_log' },
   bricks: { family: 'built', variants: 3 },
-  glass: { family: 'built', variants: 3, cutout: true },
+  // Its copies meet, but the frame's dark side lies against the next one's lit side: that step is the drawing.
+  glass: { family: 'built', variants: 3, cutout: true, edges: 'none' },
   ladder: { family: 'built', variants: 1, cutout: true, edges: 'y' },
   oak_log_end: { family: 'built', variants: 3, target: LOG_END_COLOR },
   torch: { family: 'built', variants: 1, cutout: true, edges: 'none', maxColours: 16, target: [169, 125, 64] },
@@ -77,7 +78,8 @@ const ROWS: Readonly<Record<TileName, Row>> = {
   torch_top: { family: 'built', variants: 1, cutout: true, edges: 'none', target: [250, 214, 90] },
 
   coarse_dirt: { family: 'ground', variants: 3, turns: true },
-  podzol_top: { family: 'ground', variants: 3, turns: true, target: 'podzol' },
+  // Not the block's flat colour, which looked olive once painted: the approved sketch's mean, a reddish brown.
+  podzol_top: { family: 'ground', variants: 3, turns: true, target: [97, 64, 31] },
   mud: { family: 'ground', variants: 3, turns: true },
   clay: { family: 'ground', variants: 3, turns: true },
   calcite: { family: 'ground', variants: 3, turns: true },
