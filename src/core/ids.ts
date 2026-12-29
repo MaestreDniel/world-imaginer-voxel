@@ -9,18 +9,19 @@
  * SP7b (fluids that move when you edit). SP7b was split on 2026-11-28 into SP7b (the water is seen falling), SP7c (the
  * water moves when you touch it) and SP7d (the generated water fronts). SP7c was split on 2026-12-04 into SP7c (the water
  * moves when you touch it) and SP7e (lava and the tools meet the water). SP7d was split on 2026-12-15 into SP7d (simpler
- * water, lighter measurement) and SP7f (the generated water fronts).
+ * water, lighter measurement) and SP7f (the generated water fronts). SP8a was split on 2026-12-28 into SP8a (textures) and
+ * SP8d (block shapes).
  */
 export type SubProjectId =
   | 'SP0' | 'SP1' | 'SP2a' | 'SP2b' | 'SP3a' | 'SP3b' | 'SP3c' | 'SP3d' | 'SP3e' | 'SP4a' | 'SP4b'
   | 'SP4c' | 'SP5a' | 'SP5b' | 'SP5c' | 'SP6a' | 'SP6b' | 'SP7a' | 'SP7b' | 'SP7c' | 'SP7d' | 'SP7e' | 'SP7f' | 'SP8a'
-  | 'SP8b' | 'SP8c' | 'SP9' | 'SP10' | 'SP11' | 'SP12';
+  | 'SP8b' | 'SP8c' | 'SP8d' | 'SP9' | 'SP10' | 'SP11' | 'SP12';
 
 /** Every sub-project in master §10 order. */
 export const SUB_PROJECTS: readonly SubProjectId[] = [
   'SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c',
-  'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a', 'SP8b', 'SP8c', 'SP9',
-  'SP10', 'SP11', 'SP12',
+  'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a', 'SP8b', 'SP8c', 'SP8d',
+  'SP9', 'SP10', 'SP11', 'SP12',
 ];
 
 /**
@@ -31,10 +32,10 @@ export const SUB_PROJECTS: readonly SubProjectId[] = [
  * spec §14.1). SP7a (water in the generated world) started on 2026-11-17 (SP7a spec §15.1). SP7b (the water is seen
  * falling) started on 2026-11-28 (SP7b spec §15.1). SP7c (the water moves when you touch it) started on 2026-12-05 (SP7c
  * spec §15.1). SP7d (simpler water, lighter measurement) started on 2026-12-15 (SP7d spec §13). SP7f (whole water fronts)
- * joined in its block 2 push and is the current SP (SP7f spec §14); SP7e (lava, and the tools meet the water) started on
- * 2026-12-25 (SP7e spec §15).
+ * joined in its block 2 push (SP7f spec §14); SP7e (lava, and the tools meet the water) started on 2026-12-25 (SP7e spec
+ * §15). SP8a (textures) started on 2026-12-29 and is the current SP (SP8a spec §13).
  */
-export const CURRENT_SP: SubProjectId = 'SP7f';
+export const CURRENT_SP: SubProjectId = 'SP8a';
 
 /**
  * Every metric id of master spec §6.4 (E1-E7 expanded; C7-C9 are SP6a's, its spec §10.1, §13 item 18; A5 SP7a's, its spec

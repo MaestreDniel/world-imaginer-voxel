@@ -23,9 +23,10 @@ export const DET_FILES: ReadonlySet<string> = new Set(['metrics/sp1Goldens.ts', 
   'metrics/pointDigest.ts', 'metrics/sp6aGoldens.ts', 'metrics/sp6bGoldens.ts', 'metrics/sp7aGoldens.ts', 'metrics/sp7eGoldens.ts']);
 /**
  * Directories outside core/ and gen/ that follow the core determinism rules: the block registry, whose ids and tables
- * are hashed into goldens (SP3a spec §2.5). The rest of world/ (the store) keeps the ND bans only.
+ * are hashed into goldens (SP3a spec §2.5), and the textures, whose tiles are the same bytes in every engine (SP8a spec
+ * §2.4). The rest of world/ (the store) keeps the ND bans only.
  */
-const DET_DIRS = ['world/blocks/'];
+const DET_DIRS = ['world/blocks/', 'textures/'];
 /**
  * Modules whose hot loops must not read imported bindings (vitest turns them into getters; SP1 spec §1.8, SP2a spec §8):
  * SP4a adds the light and mesh jobs and the padded copies they run on (its spec §9.3 bench rows, Task P1).

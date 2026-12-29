@@ -15,10 +15,15 @@ describe('started sub-projects', () => {
     expect(CURRENT_SP).toBe(currentSpOf(STARTED_SPS));
   });
 
-  test('SP7e has started, after SP7f; the current SP is SP7f, the last of the started prefix (SP7e spec §15)', () => {
-    expect(STARTED_SPS).toEqual(['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7f', 'SP7e']);
-    expect(CURRENT_SP).toBe('SP7f');
-    expect(currentSpOf(STARTED_SPS)).toBe('SP7f');
+  test('SP8a has started and is the current SP (SP8a spec §13)', () => {
+    expect(STARTED_SPS.slice(-3)).toEqual(['SP7f', 'SP7e', 'SP8a']);
+    expect(CURRENT_SP).toBe('SP8a');
+    expect(currentSpOf(STARTED_SPS)).toBe('SP8a');
+  });
+
+  test('SP8d (block shapes) needs SP8a and SP5a, and SP9 needs SP8d', () => {
+    expect(SP_DEPS.SP8d).toEqual(['SP8a', 'SP5a']);
+    expect(SP_DEPS.SP9).toContain('SP8d');
   });
 
   test('currentSpOf stops at the first unstarted SP (SP4a alongside SP3c, SP3d and SP3e)', () => {
@@ -31,10 +36,10 @@ describe('started sub-projects', () => {
     expect(currentSpOf([...upTo3b, 'SP4a', 'SP3c', 'SP3d', 'SP3e'])).toBe('SP4a');
   });
 
-  test('SP_DEPS covers all 30 sub-projects and SP_ORDER follows it', () => {
+  test('SP_DEPS covers all 31 sub-projects and SP_ORDER follows it', () => {
     expect(SP_ORDER).toEqual([
       'SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c',
-      'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a', 'SP8b', 'SP8c', 'SP9', 'SP10', 'SP11', 'SP12',
+      'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a', 'SP8b', 'SP8c', 'SP8d', 'SP9', 'SP10', 'SP11', 'SP12',
     ]);
     // SP7b was split into SP7b, SP7c and SP7d, in that order (SP7b spec §15.1); SP7c into SP7c and SP7e, SP7e after SP7d
     // (SP7c spec §15.1); SP7d into SP7d and SP7f, SP7f after SP7e (SP7d spec §13).

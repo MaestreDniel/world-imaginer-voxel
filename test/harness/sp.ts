@@ -28,7 +28,8 @@ export const SP_DEPS: Readonly<Record<SubProjectId, readonly SubProjectId[]>> = 
   SP8a: ['SP4a'],
   SP8b: ['SP7a', 'SP8a'],
   SP8c: ['SP7a', 'SP5a'],
-  SP9: ['SP8b', 'SP8a'],
+  SP8d: ['SP8a', 'SP5a'],
+  SP9: ['SP8b', 'SP8a', 'SP8d'],
   SP10: ['SP9'],
   SP11: ['SP10'],
   SP12: ['SP11'],
@@ -40,7 +41,7 @@ export const SP_ORDER = Object.keys(SP_DEPS) as SubProjectId[];
  * Append-only list of started sub-projects. Each SP appends its id in its first commit, or, when its rows cannot pass
  * before its behaviour lands, in the push that lands it (SP7f's, its spec §14). Part of the locked governance state.
  */
-export const STARTED_SPS: readonly SubProjectId[] = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7f', 'SP7e'];
+export const STARTED_SPS: readonly SubProjectId[] = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7f', 'SP7e', 'SP8a'];
 
 export function spIndex(sp: SubProjectId): number {
   return SP_ORDER.indexOf(sp);
