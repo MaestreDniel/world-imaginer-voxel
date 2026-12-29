@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
-import { TILE_NAMES } from '../../src/core/tiles';
+import { describe, expect, test } from 'vitest';
+import { TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { TILE_INFO } from '../../src/textures/layers';
+import { paintTile } from '../../src/textures/paint';
 import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
 import { isStandIn, PAINTERS } from '../../src/textures/painters/index';
@@ -53,4 +54,23 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
 test('every tile has a painter, and no other name; `missing` is not a stand-in', () => {
   expect(Object.keys(PAINTERS).sort()).toEqual([...TILE_NAMES].sort());
   expect(isStandIn('missing')).toBe(false);
+});
+
+describe('wool, dripstone, obsidian (SP8a task 13)', () => {
+  const look = TILE_NAMES.filter((t) => TILE_INFO[t].family === 'look');
+  test('every tile is painted', () => expect(look.filter(isStandIn)).toEqual([]));
+  test('the wools share one drawing', () => {
+    const shape = (t: TileName) => paintTile(t).map((p) => {
+      const seen = new Map<string, number>();
+      return Array.from({ length: 1024 }, (_, i) => { const c = p.subarray(4 * i, 4 * i + 3).join(); if (!seen.has(c)) seen.set(c, seen.size); return seen.get(c); });
+    });
+    const white = shape('white_wool');
+    for (const t of ['red_wool', 'gray_wool', 'yellow_wool'] as const) expect(shape(t), t).toEqual(white);
+  });
+  test('felt is almost smooth: its lightest and darkest pixels stay close', () => {
+    for (const t of look.filter((n) => n.endsWith('_wool'))) for (const p of paintTile(t)) {
+      const g = Array.from({ length: 1024 }, (_, i) => p[4 * i + 1]!);
+      expect(Math.max(...g) - Math.min(...g), t).toBeLessThanOrEqual(48);
+    }
+  });
 });

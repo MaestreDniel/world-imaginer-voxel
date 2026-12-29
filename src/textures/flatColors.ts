@@ -3,13 +3,13 @@
  * (`ui/crossSection/voxels.ts`) and the 3D flat-colour array (`render/textureArray.ts`). These are the SP3c terrain
  * palette (SP3c spec §2.1, §6), pairwise ≥ 24 apart in summed |ΔRGB| (SP3c spec §8), with packed_ice an ice blue
  * [100, 146, 226] (was [142, 180, 250]: 155 from the sky colour instead of 55). Air has no entry. SP5a appends its
- * 25 types (SP5a spec §1.3): Minecraft's average colours, each ≥ 24 from every other type, the sky, water, lava and
- * unknown; where a candidate clashed with an older colour, the new one moved (cobblestone from stone, bricks from
- * terracotta, ladder from dirt, oak_log from coarse_dirt, gray_wool from mud, light_gray_wool from gravel, black_wool
- * from bedrock). SP6b appends its 7 cave-biome types (SP6b spec §4), each ≥ 24 from every other type, the sky, water,
- * lava and unknown; the abyss's rock stays darker than deepslate. SP7e appends obsidian (SP7e spec §11), 30 from
- * abyss_stone, its nearest. SP8a replaces the flat colours with painted textures; this table stays as the average
- * colour (SP11's LOD).
+ * 25 types (SP5a spec §1.3), each ≥ 24 from every other type, the sky, water, lava and unknown. The nine that are not
+ * wool keep their values, which began as Minecraft's average colours; where one clashed with an older colour, the new
+ * one moved (cobblestone from stone, bricks from terracotta, ladder from dirt, oak_log from coarse_dirt). The 16 wools
+ * are SP8a's own colours (SP8a spec §2.2), natural dyes on fleece. SP6b appends its 7 cave-biome types (SP6b spec §4),
+ * each ≥ 24 from every other type, the sky, water, lava and unknown; the abyss's rock stays darker than deepslate. SP7e
+ * appends obsidian (SP7e spec §11), 30 from abyss_stone, its nearest. SP8a replaces the flat colours with painted
+ * textures; this table stays as the average colour (SP11's LOD), and as each painted tile's target.
  */
 
 /** An sRGB colour, 0-255 per channel. */
@@ -52,22 +52,22 @@ const ENTRIES: readonly (readonly [string, FlatColor])[] = [
   ['wall_torch', [236, 186, 72]],
   ['ladder', [150, 116, 60]],
   ['ice', [145, 183, 253]],
-  ['white_wool', [233, 236, 236]],
-  ['orange_wool', [240, 118, 19]],
-  ['magenta_wool', [189, 68, 179]],
-  ['light_blue_wool', [58, 175, 217]],
-  ['yellow_wool', [248, 197, 39]],
-  ['lime_wool', [112, 185, 25]],
-  ['pink_wool', [237, 141, 172]],
-  ['gray_wool', [52, 66, 76]],
-  ['light_gray_wool', [160, 160, 154]],
-  ['cyan_wool', [21, 137, 145]],
-  ['purple_wool', [121, 42, 172]],
-  ['blue_wool', [53, 57, 157]],
-  ['brown_wool', [118, 70, 36]],
-  ['green_wool', [85, 110, 28]],
-  ['red_wool', [161, 39, 35]],
-  ['black_wool', [16, 16, 20]],
+  ['white_wool', [242, 234, 216]],
+  ['orange_wool', [234, 128, 54]],
+  ['magenta_wool', [168, 52, 118]],
+  ['light_blue_wool', [122, 170, 198]],
+  ['yellow_wool', [222, 190, 50]],
+  ['lime_wool', [156, 180, 62]],
+  ['pink_wool', [222, 142, 150]],
+  ['gray_wool', [112, 110, 118]],
+  ['light_gray_wool', [186, 182, 170]],
+  ['cyan_wool', [48, 134, 126]],
+  ['purple_wool', [106, 62, 130]],
+  ['blue_wool', [46, 78, 134]],
+  ['brown_wool', [98, 59, 39]],
+  ['green_wool', [60, 104, 66]],
+  ['red_wool', [180, 48, 44]],
+  ['black_wool', [24, 17, 12]],
   // SP6b's cave-biome types (SP6b spec §4), in state order.
   ['moss_block', [78, 112, 52]],
   ['dripstone_block', [150, 120, 96]],
