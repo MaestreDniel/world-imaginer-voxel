@@ -497,6 +497,39 @@ describe('the terrain shader places, varies and turns the tiles (SP8a spec §4.3
     }
   });
 
+  test('a crossed plant is shifted after its tile\'s position is taken, and placed on screen again (SP8a spec §4.6)', () => {
+    for (const v of VARIANTS) for (const m of [SYSTEMS[v].terrainCutout, SYSTEMS[v].ghost]) {
+      const src = m.vertexShader;
+      const at = `${v} ${m.name}`;
+      const start = src.indexOf('if (pkS_face(data) >= 6u) {');
+      expect(start, at).toBeGreaterThan(src.indexOf('vTexPos = worldPos4.xyz;'));
+      const end = src.indexOf('}', start);
+      for (const later of ['vViewPos = ', 'vWorldPos = ', 'if (xrayOn > 0.5) gl_Position = COLLAPSED;']) {
+        expect(src.indexOf(later), `${at}: ${later}`).toBeGreaterThan(end);
+      }
+      // Placed once as every vertex is, then again where the shift has moved it.
+      const placed = 'gl_Position = projectionMatrix * mvPos4;';
+      expect(src.slice(0, start).split('gl_Position = '), at).toHaveLength(2);
+      const block = src.slice(start, end);
+      expect(block.split('gl_Position = '), at).toHaveLength(2);
+      expect(block.indexOf('worldPos4.xz += '), at).toBeGreaterThan(0);
+      expect(block.indexOf('mvPos4 = viewMatrix * worldPos4;'), at).toBeGreaterThan(block.indexOf('worldPos4.xz += '));
+      expect(block.indexOf(placed), at).toBeGreaterThan(block.indexOf('mvPos4 = viewMatrix * worldPos4;'));
+      // The shift is `crossShift`'s: the same hash, at height 0, with the origin added.
+      expect(block, at).toContain('ivec2 at = ivec2(floor(worldPos4.xz)) + ivec2(originMod.xz);');
+      expect(block, at).toContain('uint h = cellHash(ivec3(at.x, 0, at.y) & 1023);');
+      expect(block, at).toContain('worldPos4.xz += (vec2(float(h & 255u), float((h >> 8u) & 255u)) / 255.0 - 0.5) / 2.0;');
+      expect(src, at).toContain('uint cellHash(ivec3 c) {');
+      expect(src, at).toContain(`h *= ${HASH_M1}u;`);
+      expect(src, at).toContain(`h *= ${HASH_M2}u;`);
+      expect(src, at).toContain('uniform vec3 originMod;');
+    }
+  });
+
+  test('a sheet shows its tile once from corner to corner, upright', () => {
+    expect(TERRAIN_FRAGMENT).toContain('face >= 6u ? vec2((fract(vTexPos.x) - 0.125) * (4.0 / 3.0), -vTexPos.y)');
+  });
+
   test('a turn shows the picture turnTile makes, for each of the four', () => {
     const line = 'vec2 turned(vec2 v, uint q) { return q == 0u ? v : q == 1u ? vec2(v.y, -v.x) : q == 2u ? -v : vec2(-v.y, v.x); }';
     const sample = TURN_MODE === 'grad'

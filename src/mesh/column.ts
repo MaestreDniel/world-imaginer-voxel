@@ -2,8 +2,8 @@
  * The column mesh payload (SP4a spec §5.8, D12): one `meshColumn` result, the 24 sections of a column in shared
  * buffers with one row per non-empty (section, pass). The renderer wraps subarrays per row; each row is master §2.5's
  * `SectionMesh`. This module holds the type, its structural check and the assembly, `meshColumnPayload`: per section
- * the trivial-section rule (§5.1), else the padded copy, `meshSolid`, `meshBoxes` (SP5a spec §1.3), `fluidDepths` and
- * `meshFluid` (ruling P24), SP6a's `meshXray` (the X-ray's pass 3, its spec §5.1) and `connectivity15` (§5.7). The job's
+ * the trivial-section rule (§5.1), else the padded copy, `meshSolid`, `meshBoxes` (SP5a spec §1.3), `meshCross` (SP8a
+ * spec §4.6), `fluidDepths` and `meshFluid` (ruling P24), SP6a's `meshXray` (the X-ray's pass 3, its spec §5.1) and `connectivity15` (§5.7). The job's
  * two levers (SP4b spec §3.13, D27): the nine views are fetched once per column, and a section `fluidDepths` finds dry
  * skips `meshFluid`. SP7b (spec §4.1, D21): for the spring offsets a MESH request's `revealDone` leaves not done, the
  * voxels the nine reveal tables list carry reveal keys into `meshFluid`, and the payload lists their quads and the front
@@ -20,6 +20,7 @@ import { copyPaddedSection, createPaddedSection, PAD_VOXELS, padIndex, type Padd
 import { meshBoxes } from './boxes';
 import { createMeshBuilder, type MeshBuilder, type MeshPass, type MeshView } from './builder';
 import { connectivity15 } from './connectivity';
+import { meshCross } from './cross';
 import { createRevealQuadList, fluidDepths, meshFluid, type RevealQuadList, type RevealSection } from './fluid';
 import { DEFAULT_MESH_TABLES, meshSolid, type MeshOptions } from './greedy';
 import { meshXray } from './xray';
@@ -34,6 +35,7 @@ const isFluid = hasFluid;
 const COPY_PADDED = copyPaddedSection;
 const MESH_SOLID = meshSolid;
 const MESH_BOXES = meshBoxes;
+const MESH_CROSS = meshCross;
 const MESH_FLUID = meshFluid;
 const MESH_XRAY = meshXray;
 const TABLES = DEFAULT_MESH_TABLES;
@@ -59,6 +61,9 @@ export const MESH_PASS_OPAQUE = 0;
 export const MESH_PASS_CUTOUT = 1;
 export const MESH_PASS_TRANSLUCENT = 2;
 export const MESH_PASS_XRAY = 3;
+
+/** How far the vertex shader may shift a crossed plant (`crossShift`: a quarter of a block on x and on z), in blocks. */
+const CROSS_REACH = Math.SQRT2 / 4;
 
 /** Int32s per row of `ColumnMeshPayload.rows`: sy, pass, vertexStart, vertexCount, indexStart, indexCount. */
 export const ROW_INTS = 6;
@@ -352,9 +357,10 @@ function reserve(c: ColumnBuffers, vertices: number, indices: number): void {
 
 /**
  * Appends one pass of a section as a row: its vertices and indices (already relative to the pass's first vertex) and
- * its bounding sphere in section-local blocks, centred on the vertices' AABB with the half diagonal as radius.
+ * its bounding sphere in section-local blocks, centred on the vertices' AABB with the half diagonal as radius, plus
+ * `reach`, how far the shader may move them.
  */
-function appendRow(c: ColumnBuffers, sy: number, pass: MeshPass, v: MeshView): void {
+function appendRow(c: ColumnBuffers, sy: number, pass: MeshPass, v: MeshView, reach: number): void {
   reserve(c, v.vertices, v.indices);
   c.position.set(v.position, 4 * c.vertices);
   c.data.set(v.data, c.vertices);
@@ -384,7 +390,7 @@ function appendRow(c: ColumnBuffers, sy: number, pass: MeshPass, v: MeshView): v
   c.spheres[4 * r] = (x0 + x1) / 16;
   c.spheres[4 * r + 1] = (y0 + y1) / 16;
   c.spheres[4 * r + 2] = (z0 + z1) / 16;
-  c.spheres[4 * r + 3] = f32Up(Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) / 16);
+  c.spheres[4 * r + 3] = f32Up(Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) / 16 + reach);
   c.vertices += v.vertices;
   c.indices += v.indices;
   c.rowCount = r + 1;
@@ -623,7 +629,7 @@ function revealArrays(s: MeshScratch, revealDone: number, rows: Int32Array): Rev
 /**
  * The mesh payload of the centre column of `nb` (SP4a spec §5.8), whose 3 × 3 holds final sets (the job checks they are
  * Published). `versions` is read first, before any copy. Per section: a trivial one (`isTrivial`) gets connectivity
- * 0x7FFF or 0 and no rows; any other is copied into the padded view and meshed (`meshSolid`, `meshBoxes`, then
+ * 0x7FFF or 0 and no rows; any other is copied into the padded view and meshed (`meshSolid`, `meshBoxes`, `meshCross`, then
  * `fluidDepths` and, when the section holds fluid, `meshFluid` with `o.fluidKeyMask`, then SP6a's `meshXray` into pass 3), with
  * `connectivity15` and one row per non-empty pass, in (sy, pass) order. The column has one position, one data and one
  * index buffer, indices relative to each row's `vertexStart`. Every array of the payload is a fresh, exact, unshared copy (ruling P27): `s` is reused by the next
@@ -661,6 +667,9 @@ export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: Mes
     const listed = reveal !== null && fillRevealListed(s) ? s.revealListed : null;
     MESH_SOLID(s.padded, o, s.builder, TABLES, listed);
     MESH_BOXES(s.padded, o, s.builder, TABLES, listed);
+    const still = s.builder.quads(MESH_PASS_CUTOUT);
+    MESH_CROSS(s.padded, o, s.builder, TABLES);
+    const plants = s.builder.quads(MESH_PASS_CUTOUT) > still;
     list.n = 0;
     if (FLUID_DEPTHS(once, sy, s.depth)) MESH_FLUID(s.padded, s.depth, s.builder, TABLES, o.fluidKeyMask ?? 0, reveal);
     MESH_XRAY(s.padded, s.builder);
@@ -668,7 +677,7 @@ export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: Mes
     for (const pass of PASSES) {
       const v = s.builder.view(pass);
       if (v.indices === 0) continue;
-      appendRow(c, sy, pass, v);
+      appendRow(c, sy, pass, v, plants && pass === MESH_PASS_CUTOUT ? CROSS_REACH : 0);
       if (list.n > 0) listRow(s.listed, list, pass, c.rowCount - 1);
     }
   }

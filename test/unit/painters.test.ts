@@ -229,3 +229,25 @@ describe('leaves (SP8a task 19)', () => {
     }
   });
 });
+
+describe('the crossed plants (SP8a task 20)', () => {
+  /** The least and the most of the sheet that a plant covers, and its clear rows at the top. */
+  const PLANTS = [['short_grass', 0.25, 0.45, 4], ['fern', 0.25, 0.45, 4], ['dandelion', 0.2, 0.4, 0], ['poppy', 0.2, 0.4, 0]] as const;
+  const drawn = (p: Uint8Array, x: number, y: number) => p[4 * (32 * y + x) + 3] === 255;
+  const across = Array.from({ length: 32 }, (_, x) => x);
+  test('every tile is painted', () => expect(PLANTS.map(([t]) => t).filter(isStandIn)).toEqual([]));
+  test.each(PLANTS)('%s covers its share, keeps its top rows clear and stands on the ground', (t, least, most, rows) => {
+    for (const [v, p] of paintTile(t).entries()) {
+      const share = p.filter((a, i) => i % 4 === 3 && a === 255).length / 1024;
+      expect(share, `variant ${v}`).toBeGreaterThanOrEqual(least);
+      expect(share, `variant ${v}`).toBeLessThanOrEqual(most);
+      for (let y = 0; y < rows; y++) expect(across.some((x) => drawn(p, x, y)), `variant ${v}, row ${y}`).toBe(false);
+      expect(across.some((x) => drawn(p, x, 31)), `variant ${v}, the ground`).toBe(true);
+    }
+  });
+  test('no plant is cut off at the sheet\'s sides: their columns are clear', () => {
+    for (const [t] of PLANTS) for (const [v, p] of paintTile(t).entries()) {
+      expect(across.filter((y) => drawn(p, 0, y) || drawn(p, 31, y)), `${t} variant ${v}`).toEqual([]);
+    }
+  });
+});

@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { createMeshBuilder, type MeshPass } from '../mesh/builder';
 import { meshBoxes } from '../mesh/boxes';
+import { meshCross } from '../mesh/cross';
 import { meshSolid, type MeshOptions } from '../mesh/greedy';
 import { LAVA_COLOR, type FlatColor } from '../textures/flatColors';
 import { FLUID_LAVA, FLUID_NONE, WATER_SOURCE, fluidType } from '../world/blocks/fluid';
@@ -23,7 +24,7 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
  *   clipboard's own index). Each cell is copied into a `PaddedSection` with its one-voxel border from the neighbouring
  *   cells and air outside the clipboard; every voxel's light is `0xF0` (sky 15, block 0, as above the world,
  *   `world/store/padded.ts`) and its fluid byte 0: the blocks' mesh takes no fluid, so a block beside water shows its
- *   face through it. `meshSolid` and `meshBoxes` (AO on) write the cell's opaque and cutout quads; both passes are
+ *   face through it. `meshSolid`, `meshBoxes` and `meshCross` (AO on) write the cell's opaque and cutout quads; both passes are
  *   appended into one growable geometry, positions widened to Uint16 in 1/8-block units (the cell's offset added, as
  *   RegionMesh's region-local positions, `regionMesh.ts`), `data` copied and the indices rebased. A cell whose 16³
  *   holds only air states meshes no blocks (its faces would all be its own voxels'). Its fluids follow, below. Over
@@ -311,6 +312,7 @@ export function createGhost(m: MaterialSystem): Ghost {
     builder.reset();
     meshSolid(padded, OPTIONS, builder);
     meshBoxes(padded, OPTIONS, builder);
+    meshCross(padded, OPTIONS, builder);
     let cellQuads = 0;
     for (const p of PASSES) cellQuads += builder.view(p).vertices / 4;
     if (cellQuads === 0) return;
