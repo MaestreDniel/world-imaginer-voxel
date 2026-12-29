@@ -241,7 +241,8 @@
  * pictures are committed in `assets/sp7e/`. `--links sp7e` runs these links and readings alone, with or without
  * --shots, and no other step: the whole `--shots` run no longer fits in 6 GB. SP8a's 17 links (`SP8A_POSES`, SP8a spec
  * §9, §11) run only by `--links sp8a`, after the `textures` step: `gallery.png` and `SP8A_SHOTS`, at noon; four of them
- * edit the world (`SP8A_ACTIONS`) and have readings (`SP8A_READINGS`), checked with or without --shots.
+ * edit the world (`SP8A_ACTIONS`) and have readings (`SP8A_READINGS`), checked with or without --shots. The committed
+ * pictures (`assets/sp8a/`) were taken by the same steps on the laptop's Iris Xe, headless; this file draws on SwiftShader.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
@@ -2556,36 +2557,37 @@ export const SP7E_SHOTS: readonly string[] = SP7E_POSE_IDS.flatMap((id) => (SP7E
  * world's `seen` at each action's voxel, its readings, its sequence and shots; a unit test keeps them equal to it).
  *
  * First six places the player knows from older links, now with painted blocks. `meadow` is the known spawn view; the
- * others are `currentRiver`, the entrance as its shot sees it (from above: the pose itself shows the lip's grass) and
- * SP6b's lush cave, dripstone cave and abyss, all but the entrance at their own links' corners. Not SP6b's biome border:
- * its eye now opens in lava, and the picture is all orange.
+ * others are SP7e's river from over the water (`currentRiver` itself opens under it), the entrance as its shot sees it
+ * (from above: the pose itself shows the lip's grass) and SP6b's lush cave, dripstone cave and abyss at their own links'
+ * corners. Not SP6b's biome border: its eye now opens in lava, and the picture is all orange.
  *
  * Then task 24a's eleven, each eye at its own corner:
- * - `borderSavanna`, `borderTaiga`, `borderForest`: two biomes' grass side by side, seen from 45 to 60 blocks up. The
- *   savanna's is a new place: Task 17's (5120, 4864) stays too humid to reach the savanna's olive;
+ * - `borderSavanna`, `borderTaiga`, `borderForest`: two biomes' grass side by side, seen from 45 to 60 blocks up: the
+ *   colour changes across the view too, where the haze is the same. All three are new places: Task 17's savanna
+ *   (5120, 4864) stays too humid to reach the olive, and its other two changed colour only as the haze does;
  * - `hillside`: grass sides 7 to 14 blocks away and again 60 to 100 away;
  * - `leavesWater`, `plants`: a flat meadow, a pool with leaves in and beside it, and a row of each plant;
  * - `glassFlow`: two springs in a hillside, the wall before one fall, the other bare beside it;
  * - `abyssTorch`: an abyss cave with next to no light in view (one sliver of wall is lit from behind a corner);
- * - `packedIce`: a ridge 36 blocks from the plan's place, where the ground is stone and snow;
+ * - `packedIce`: a ridge 38 blocks from the plan's place, where the ground is stone and snow, against the upper sky;
  * - `badlands`: the panorama's place; `savannaAfar`: Task 17's.
  */
 export const SP8A_POSES = {
   meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
-  river: sp7ePose('currentRiver'),
+  river: { x: 64, y: 67, z: 467, yaw: 320, pitch: -12, profile: 'default' },
   entrance: { ...entranceShotPose(), profile: 'default' },
   lush: sp6bPose('lush'),
   dripstone: sp6bPose('dripstone'),
   abyss: sp6bPose('abyss'),
   borderSavanna: { x: 5952, y: 155, z: 2240, yaw: 350, pitch: -20, profile: 'default' },
-  borderTaiga: { x: 256, y: 157, z: 512, yaw: 90, pitch: -20, profile: 'default' },
-  borderForest: { x: -2944, y: 145, z: -4416, yaw: 45, pitch: -20, profile: 'default' },
+  borderTaiga: { x: -3616, y: 154, z: -3296, yaw: 150, pitch: -22, profile: 'default' },
+  borderForest: { x: -3136, y: 133, z: -4288, yaw: 0, pitch: -22, profile: 'default' },
   hillside: { x: -32, y: 75.6, z: 392, yaw: 330, pitch: -5, profile: 'default' },
   leavesWater: { x: -70, y: 74, z: 494, yaw: 340, pitch: -35, profile: 'default' },
-  plants: { x: -73, y: 72.6, z: 491, yaw: 0, pitch: -32, profile: 'default' },
+  plants: { x: -73, y: 73.4, z: 490, yaw: 0, pitch: -42, profile: 'default' },
   glassFlow: { x: 5341, y: 72, z: 5228, yaw: 190, pitch: -8, profile: 'default' },
   abyssTorch: { x: -1258, y: -36.88, z: 1526, yaw: 210, pitch: -5, profile: 'default' },
-  packedIce: { x: 5152, y: 123, z: -880, yaw: 0, pitch: 10, profile: 'default' },
+  packedIce: { x: 5156, y: 122, z: -883, yaw: 10, pitch: 28, profile: 'default' },
   badlands: { x: -1248, y: 146, z: 2056, yaw: 315, pitch: -10, profile: 'default' },
   savannaAfar: { x: -352, y: 167, z: -480, yaw: 0, pitch: -15, profile: 'default' },
 } as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
@@ -8606,7 +8608,7 @@ interface LinkShotSet<Id extends string> {
   /** What a link does; one not named does nothing. */
   readonly actions: Readonly<Partial<Record<Id, readonly Sp7eAction[]>>>;
   readonly sequences: Readonly<Partial<Record<Id, readonly number[]>>>;
-  /** What must hold at each link, checked at its simulated second (SP7e spec §20). */
+  /** What must hold at a link, checked at its simulated second (SP7e spec §20); one not named has no reading. */
   readonly readings?: Readonly<Partial<Record<Id, readonly Sp7eReading[]>>>;
   /** The links whose frames are read, and for how many seconds (`SP7E_FRAMES_S`). */
   readonly framesS?: Readonly<Partial<Record<Id, number>>>;
@@ -8799,14 +8801,14 @@ async function checkReading(t: Smoke, what: string, reading: Sp7eReading, i: num
 }
 
 /**
- * A set's review shots (SP7d's `SP7D_SHOTS`, SP7d spec §12.1; SP7f's `SP7F_SHOTS`, SP7f spec §12), with --shots only,
+ * A set's review shots (SP7d's, SP7d spec §12.1; SP7f's, SP7f spec §12; SP7e's; SP8a's, SP8a spec §9), with --shots only,
  * `simShots`' form: each link on a page of its own at its place (`set.query`: RD 12, the capture mode), night vision
  * stored for `set.nightVision` (Fancy stored for every link), the stream settled at RD 12 and the reveals ended
  * (`REVEALS_IDLE`, within `set.revealsIdleMs`); then its action replayed (each edit or take at its `afterS` after the
  * first, `linkActions`; a reply other than `sp7dReplies`' 'ok', or a take on a permanent body not refused
  * `'permanent'`, fails) and a shot at each second of its sequence after the first edit (`set.sequences`), else one 2 s
  * after its action (or at once, with none), every time on the link's simulated clock (`simSecondsAt`). A set with
- * `readings` (SP7e's, SP7e spec §20) checks each at its own second, with the values the page took then
+ * `readings` (SP7e's, SP7e spec §20; SP8a's, for the links that edit) checks each at its own second, with the values the page took then
  * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); it runs
  * without --shots too, and then takes no picture and records the frame times of `set.framesS`' links before and from
  * their action. The stored settings are put back as read (an absent tier deleted).
