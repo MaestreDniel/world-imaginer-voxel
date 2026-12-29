@@ -1,0 +1,36 @@
+/* The texture gallery (`?textures`; SP8a spec §5). styles.css keeps the document at the window's height without a
+   scrollbar, for the world page; here the document itself scrolls. A neutral grey, so the tiles' colours read true. The
+   toolbar starts at the 1,312 px column's edge. */
+html:has(.gallery), body:has(.gallery), #app:has(.gallery) { height: auto; }
+html:has(.gallery) { --gallery-side: clamp(14px, 2vw, 32px); scroll-padding-top: 1rem; }
+body:has(.gallery) { overflow: visible; background: #17181b; }
+.gallery { color: #ece9e2; font: 15px/1.35 system-ui, sans-serif; }
+.gallery h1 { font-size: 21px; font-weight: 650; }
+.gallery h2 { margin: 28px 0 4px; font-size: 21px; font-weight: 650; }
+.gallery h3 { margin-bottom: 12px; font-size: 18px; font-weight: 650; }
+.gallery h4 { margin-bottom: 6px; font-size: 14px; font-weight: 400; }
+.gallery h4, .gallery figcaption, .gallery-toolbar p, .gallery-field span { color: #b0ada4; }
+.gallery figcaption { margin-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
+.gallery canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+.gallery-toolbar { display: flex; flex-wrap: wrap; gap: 10px 40px; align-items: end; padding: 12px max(var(--gallery-side), 50% - 656px + var(--gallery-side)); border-bottom: 1px solid #44474f; background: #17181b; }
+.gallery-state { flex: 1 1 24rem; min-width: 0; overflow-wrap: anywhere; }
+.gallery-toolbar #gallery-status { color: #ece9e2; }
+.gallery-field span { display: block; margin-bottom: 4px; font-size: 14px; }
+.gallery-field select { min-height: 40px; max-width: 100%; padding: 7px 10px; border: 1px solid #767a84; background: #2b2d33; color: inherit; font: inherit; }
+.gallery main { max-width: 1312px; margin: 0 auto; padding: 0 var(--gallery-side) 48px; }
+.gallery-block { padding: 20px 0 24px; border-bottom: 1px solid #2f3138; }
+.gallery-tile { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: flex-start; }
+.gallery-tile + .gallery-tile { margin-top: 24px; }
+.gallery-tile > *, .gallery-small > * { min-width: 0; }
+/* The tile's 32 pixels at 8 ×, 3 × and, for the wall's 160, 2 ×; every level at the size of a variant. */
+.gallery-face { width: 256px; }
+.gallery-variant, .gallery-level { width: 96px; }
+.gallery-wall { width: 320px; }
+.gallery-small { display: grid; gap: 20px; }
+.gallery-strip { display: flex; flex-wrap: wrap; gap: 12px 8px; }
+.gallery-error { flex-basis: 100%; color: #ff8a80; }
+/* Where the toolbar takes little of the window it stays, so the climate can be changed beside the grass. */
+@media (min-width: 1000px) and (min-height: 700px) {
+  html:has(.gallery) { scroll-padding-top: 7rem; }
+  .gallery-toolbar { position: sticky; top: 0; z-index: 1; }
+}

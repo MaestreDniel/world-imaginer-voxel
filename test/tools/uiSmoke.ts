@@ -13,6 +13,8 @@
  *
  * The page is 1400 × 900 CSS px at DPR 1. The steps, in order, each with its checks:
  * - selftest: `?selftest=1` matches every golden in a real module worker, and its IndexedDB section passes the KV contract;
+ * - textures: `?textures` (SP8a spec §5) paints every tile, each matches `test/textures.lock.json`, and no page error
+ *   comes; at 360 × 740 (`PHONE_VIEWPORT`, put back to `VIEWPORT`) the page is no wider than the window;
  * - load: `?map` at seed 42, the default profile and view (0, 0, 64 blocks/px) settles its first preview;
  * - number: `rivers.gorgeDepth` typed in the Parameters tab;
  * - knot: a knot of `shape.offset` dragged in the spline drawer (one undo step; the statistics refresh);
@@ -64,7 +66,7 @@
  *   around the window (16 blocks/px) draws ≥ 2 colours; archipelago's `biome` layer there holds ocean and land colours;
  * - the 3D world (SP4a spec §9.6), on pages of their own:
  *   - start (SP5b spec §6.5): bare `/` shows the worlds menu's start screen (`START_BUTTONS`: New world, Load world,
- *     Settings, and the Map and Selftest links), nothing loading and no page error (`start.png`); `/#<seed 7's hash>`
+ *     Settings, and the Map, Selftest and Textures links), nothing loading and no page error (`start.png`); `/#<seed 7's hash>`
  *     reads the same (a `#` hash changes nothing);
  *   - world: `/?rd=4` shows no start screen and reveals (`window.__wiWorld.revealed`, set by the page), with no page
  *     error (`world.png`); the canvas's `data-renderer` is the page's choice (`expectedRenderer`: RegionBatch where the
@@ -193,6 +195,7 @@
  * line, the drawer at its tallest, the pointer on a top voxel — floating_islands' on the ground under an island), then
  * `preset-archipelago-map.png` (`biome`) and `preset-floating_islands-islandMask.png` (`islandMask`): 4096 × 4096
  * blocks centred on the window at 16 blocks/px, a 256 × 256 px clip of the map.
+ * The `textures` step saves `gallery.png` (the whole page) and `gallery-phone.png` (the window at 360 × 740).
  * The 3D steps save `start.png`, `world.png`, `world-mesh.png`, `world-mesh-water.png`, `stream.png`,
  * `stream-mesh.png`, `review-overlay-full.png` and `review-overlay-split.png` (SP4c spec §8.7, 1920 × 1080) into DIR as
  * they run, with --shots only; so do the saved-world steps with SP5b's seven (`SP5B_SHOTS`, spec §6.7, 1400 × 900):
@@ -306,6 +309,9 @@ export function selftestAllMatch(summary: string, count: number): boolean {
 export const KV_CONTRACT_CASES = 10;
 /** The IndexedDB section's line is written and no longer reads `running…`. */
 export const KV_SELFTEST_DONE = `(() => { const e = document.querySelector('#selftest-kv'); return e !== null && !e.textContent.endsWith('running…'); })()`;
+
+/** The window of a small phone, at which the gallery must not scroll sideways (SP8a spec §5). */
+export const PHONE_VIEWPORT = { width: 360, height: 740 } as const;
 
 /** True when the selftest page's IndexedDB line reports all `count` contract cases passing. */
 export function kvSelftestPassed(line: string, count: number): boolean {
@@ -616,7 +622,8 @@ export function presetProblems(text: string, expected: { readonly name: string; 
 // ---------------------------------------------------------------- the Density tab steps (SP3d spec §6)
 
 /**
- * Every step in its order: a step title is `<id>: <what>`, and the runner checks that the ids come in this order. The
+ * Every step in its order: a step title is `<id>: <what>`, and the runner checks that the ids come in this order. SP8a's
+ * `textures` (SP8a spec §5) runs beside `selftest`, on a page of its own. The
  * Density steps run after `rule` and before `console`, on the mountain page the rule step opened, so the earlier
  * history and "4 modified" checks are untouched; SP3e's `preset profiles` step (its own id: `presets` is the preset-file
  * step) follows them on pages of its own. SP4a's 3D steps `start`, `world` and `world-mesh` (spec §9.6) come next, on
@@ -630,7 +637,7 @@ export function presetProblems(text: string, expected: { readonly name: string; 
  * page of its own); `console` stays last, the closing step main() runs after `runSmoke` (ruling P52).
  */
 export const SMOKE_STEPS = [
-  'selftest', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
+  'selftest', 'textures', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
   'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
   'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
   'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
@@ -943,13 +950,14 @@ export function walkSnapOk(feet: FeetRead | null, height: number | null, water: 
 
 // ---------------------------------------------------------------- the saved-world steps (SP5b spec §6.5)
 
-/** The worlds menu's start screen (`ui/worldsMenu.ts`, SP5b spec §1.1): its three buttons and two links (a unit test mounts it). */
+/** The worlds menu's start screen (`ui/worldsMenu.ts`, SP5b spec §1.1): its three buttons and three links (a unit test mounts it). */
 export const START_BUTTONS: ReadonlyArray<{ readonly id: string; readonly text: string; readonly href: string | null }> = [
   { id: 'start-new', text: 'New world', href: null },
   { id: 'start-load', text: 'Load world', href: null },
   { id: 'start-settings', text: 'Settings', href: null },
   { id: 'start-map', text: 'Map', href: '?map' },
   { id: 'start-selftest', text: 'Selftest', href: '?selftest=1' },
+  { id: 'start-textures', text: 'Textures', href: '?textures' },
 ];
 
 /**
@@ -3754,6 +3762,13 @@ class Page {
     writeFileSync(path, Buffer.from(String(r['data']), 'base64'));
   }
 
+  /** A PNG of the whole document, however far it scrolls. */
+  async wholePage(): Promise<Buffer> {
+    const size = await this.eval<{ width: number; height: number }>(`(() => { const e = document.documentElement; return { width: e.clientWidth, height: e.scrollHeight }; })()`);
+    const r = await this.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, ...size, scale: 1 } });
+    return Buffer.from(String(r['data']), 'base64');
+  }
+
   /** The viewport as a PNG and as its RGBA pixels (decoded by the page's browser), read back from one capture. */
   async capture(): Promise<{ readonly png: Buffer; readonly width: number; readonly height: number; readonly rgba: Uint8Array }> {
     const r = await this.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
@@ -3851,6 +3866,21 @@ async function runSmoke(t: Smoke): Promise<void> {
   const tall = await p.eval<{ scroll: number; client: number }>(`(() => { const e = document.querySelector('.selftest-page'); return { scroll: e.scrollHeight, client: e.clientHeight }; })()`);
   t.check(tall.scroll > tall.client && await wheelScrolls(p, '.selftest-page', VIEWPORT.width / 2, VIEWPORT.height / 2),
     `selftest: the page (${tall.scroll} px in ${tall.client} px) scrolls under the wheel`, tall);
+
+  t.step('textures: ?textures');
+  const errorsBefore = t.errors.length;
+  await p.goto(`${p.base}?textures`, `document.getElementById('gallery-status') !== null`);
+  await p.until(`document.querySelector('#gallery-status[data-state="done"]') !== null`, 'every tile painted', 60000);
+  const gallery = await p.eval<string>(`document.getElementById('gallery-status').textContent`);
+  t.check(gallery === 'All tiles match the record', `textures: ${gallery}`, gallery);
+  t.record(await p.eval<string>(`document.getElementById('gallery-times').textContent`));
+  if (t.shots !== null) t.save('gallery.png', await p.wholePage());
+  await setViewport(p, PHONE_VIEWPORT.width, PHONE_VIEWPORT.height);
+  const wide = await p.eval<number>('document.documentElement.scrollWidth');
+  t.check(wide <= PHONE_VIEWPORT.width, `textures: at ${PHONE_VIEWPORT.width} px the page is ${wide} px wide`, wide);
+  if (t.shots !== null) t.save('gallery-phone.png', (await p.capture()).png);
+  await setViewport(p, VIEWPORT.width, VIEWPORT.height);
+  t.check(t.errors.length === errorsBefore, 'textures: no page error', t.errors.slice(errorsBefore));
 
   t.step('load: ?map at seed 42, default profile, view (0, 0, 64 blocks/px)');
   await p.goto(`${p.base}?map#${mapHash(START)}`, MAP_READY);

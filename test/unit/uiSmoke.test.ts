@@ -387,7 +387,7 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
 
   test('the steps run in SMOKE_STEPS order: the Density steps after rule, then preset profiles (SP3e), then start, world and world-mesh (SP4a), then SP4b\'s stream, then SP4c\'s overlay and overlay-mesh, then SP5a\'s build and walk, then SP5b\'s menus, save, crash, two tabs, export/import, places, modify and settings-world, then SP5c\'s select, then SP6a\'s caves, then SP7a\'s water, then SP7b\'s reveal, then SP7c\'s sim before console (SP3d spec §6, SP3e spec §8, SP4a spec §9.6, SP4b spec §8.6, SP4c spec §8.6, SP5a spec §6.4, SP5b spec §6.5, SP5c spec §10.8, SP6a spec §10.9, SP7a spec §13.9, SP7b spec §13.6, SP7c spec §13.1, ruling P52)', () => {
     expect(SMOKE_STEPS).toEqual([
-      'selftest', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
+      'selftest', 'textures', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
       'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
       'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
       'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
@@ -395,6 +395,7 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
     expect(SMOKE_STEPS.slice(SMOKE_STEPS.indexOf('walk'), SMOKE_STEPS.indexOf('console') + 1)).toEqual([
       'walk', 'menus', 'save', 'crash', 'two tabs', 'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
     ]);
+    expect(SMOKE_STEPS.indexOf('textures')).toBe(SMOKE_STEPS.indexOf('selftest') + 1);
     expect(SMOKE_STEPS.indexOf('density tab')).toBe(SMOKE_STEPS.indexOf('rule') + 1);
     expect(SMOKE_STEPS.indexOf('start')).toBe(SMOKE_STEPS.indexOf('preset profiles') + 1);
     expect(SMOKE_STEPS.indexOf('world')).toBe(SMOKE_STEPS.indexOf('start') + 1);
@@ -409,6 +410,7 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
     expect(SMOKE_STEPS.indexOf('reveal')).toBe(SMOKE_STEPS.indexOf('water') + 1);
     expect(SMOKE_STEPS.indexOf('sim')).toBe(SMOKE_STEPS.indexOf('reveal') + 1);
     expect(SMOKE_STEPS.indexOf('sim')).toBe(SMOKE_STEPS.indexOf('console') - 1);
+    expect(stepId('textures: ?textures')).toBe('textures');
     expect(stepId('sim: lakeRim broken, a ticked post, the HUD\'s sim line')).toBe('sim');
     expect(stepId('select: a house, Q, Ctrl+C, Ctrl+V, one turn')).toBe('select');
     expect(stepId('caves: X, PageDown, Home, L; the Caves tab, Cave slice, a cave parameter live')).toBe('caves');
@@ -1392,9 +1394,9 @@ describe('UI smoke test: the saved-world steps (SP5b spec §6.5)', () => {
     return { menu, navigate };
   }
 
-  test('`start` reads the menu\'s five ids: the three buttons and the two links, with their texts (SP5b spec §1.1)', () => {
+  test('`start` reads the menu\'s six ids: the three buttons and the three links, with their texts (SP5b spec §1.1)', () => {
     const { menu } = mountMenu();
-    expect(START_BUTTONS.map((b) => b.id)).toEqual(['start-new', 'start-load', 'start-settings', 'start-map', 'start-selftest']);
+    expect(START_BUTTONS.map((b) => b.id)).toEqual(['start-new', 'start-load', 'start-settings', 'start-map', 'start-selftest', 'start-textures']);
     for (const b of START_BUTTONS) {
       const e = dom.el(b.id);
       expect(e.textContent, b.id).toBe(b.text);

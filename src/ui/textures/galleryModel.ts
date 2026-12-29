@@ -95,7 +95,17 @@ export function wallPixels(t: TileName, w: number, h: number, climate: ClimatePo
   return out;
 }
 
-/** The tiles whose fingerprint differs from the recorded one (`test/textures.lock.json`), or that it lacks. */
+/**
+ * The tiles whose fingerprint differs from the recorded one (`test/textures.lock.json`), that it lacks, or whose painter
+ * throws; never `missing`, which the lock leaves out.
+ */
 export function changedTiles(lock: { readonly tiles?: Readonly<Record<string, string>> }): TileName[] {
-  return TILE_NAMES.filter((t) => lock.tiles?.[t] !== tileFingerprint(t));
+  return TILE_NAMES.filter((t) => {
+    if (t === 'missing') return false;
+    try {
+      return lock.tiles?.[t] !== tileFingerprint(t);
+    } catch {
+      return true;
+    }
+  });
 }

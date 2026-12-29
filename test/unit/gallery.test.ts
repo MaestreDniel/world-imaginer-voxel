@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cellHash, turnsOf, variantOf } from '../../src/core/placement';
 import { TILE_NAMES } from '../../src/core/tiles';
 import { CLIMATE_POINTS } from '../../src/textures/climateColors';
@@ -7,9 +7,11 @@ import { paintTile, tileFingerprint } from '../../src/textures/paint';
 import { turnTile } from '../../src/textures/painters/core/sheet';
 import { tilePixels } from '../../src/ui/common/tilePixels';
 import { changedTiles, galleryBlocks, galleryFocus, wallPixels } from '../../src/ui/textures/galleryModel';
+import { mountGalleryPage } from '../../src/ui/textures/galleryPage';
 import { REGISTRY } from '../../src/world/blocks/index';
+import { installDom } from './fixtures/domShim';
 
-// The gallery at `/?textures` (SP8a spec §5): what it shows, without a DOM.
+// The gallery at `/?textures` (SP8a spec §5): what it shows, without a DOM, then the page.
 
 describe('the gallery\'s model', () => {
   test('every block type but air is there once, then lava', () => {
@@ -63,4 +65,85 @@ describe('tilePixels', () => {
     expect([...tilePixels('grass_side', px(95, 159, 53, 255), null)]).toEqual([95, 159, 53, 255]);
   });
   test('a cutout tile keeps its holes', () => expect(tilePixels('glass', px(180, 216, 221, 0), null)[3]).toBe(0));
+});
+
+describe('the gallery\'s page', () => {
+  let dom: ReturnType<typeof installDom>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    dom = installDom();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const mount = (search = 'textures') => mountGalleryPage(dom.body as unknown as HTMLElement, new URLSearchParams(search));
+  /** The `putImageData` calls on the canvases of one block's section, or of the page. */
+  const puts = (key?: string): number =>
+    (key === undefined ? dom.body : dom.el(`gallery-${key}`)).querySelectorAll('canvas').reduce((n, c) => n + c.canvasCalls.putImageData, 0);
+
+  test('mounting makes one section per block, under its group, and paints nothing before the first step', () => {
+    const page = mount();
+    expect(dom.body.querySelectorAll('section').map((s) => s.id)).toEqual(galleryBlocks().map((b) => `gallery-${b.key}`));
+    expect(dom.body.querySelectorAll('h2').map((h) => h.textContent)).toEqual(['Building', 'Wool', 'Terrain', 'Fluids']);
+    expect(dom.el('gallery-climate').options.map((o) => o.value)).toEqual(CLIMATE_POINTS.map((p) => p.name));
+    expect(puts()).toBe(0);
+    vi.advanceTimersToNextTimer();
+    expect(puts()).toBeGreaterThan(0);
+    page.dispose();
+  });
+
+  test('after all steps every picture is drawn and the status says that the tiles match', () => {
+    const page = mount();
+    vi.runAllTimers();
+    const status = dom.el('gallery-status');
+    expect(status.dataset.state).toBe('done');
+    expect(status.textContent).toBe('All tiles match the record');
+    expect(dom.el('gallery-times').textContent).toMatch(/^Painted in \d+ ms\. Slowest: \w+ [\d.]+ ms, \w+ [\d.]+ ms, \w+ [\d.]+ ms$/);
+    expect(dom.body.querySelectorAll('canvas').filter((c) => c.canvasCalls.putImageData !== 1)).toEqual([]);
+    page.dispose();
+  });
+
+  test('choosing the savanna redraws the grass block and not the stone', () => {
+    const page = mount();
+    vi.runAllTimers();
+    const before = { grass: puts('grass_block'), stone: puts('stone') };
+    const climate = dom.el('gallery-climate');
+    climate.value = 'Savanna';
+    climate.dispatchEvent(new Event('change'));
+    expect(puts('grass_block')).toBeGreaterThan(before.grass);
+    expect(puts('stone')).toBe(before.stone);
+    page.dispose();
+  });
+
+  test('`?textures=<key>` scrolls to that block', () => {
+    const page = mount('textures=stone');
+    expect(dom.el('gallery-stone').scrolledIntoView).toHaveLength(1);
+    expect(dom.el('gallery-dirt').scrolledIntoView).toHaveLength(0);
+    page.dispose();
+  });
+
+  test('dispose() leaves no timer', () => {
+    const page = mount();
+    vi.advanceTimersToNextTimer();
+    expect(vi.getTimerCount()).toBe(1);
+    page.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('a painter that throws shows its message in its section, and the rest go on', async () => {
+    // Fresh modules: `paintTile` keeps what it painted for the tests above.
+    vi.resetModules();
+    const { PAINTERS } = await import('../../src/textures/painters/index');
+    vi.spyOn(PAINTERS, 'stone').mockImplementation(() => { throw new Error('no stone today'); });
+    const fresh = await import('../../src/ui/textures/galleryPage');
+    const page = fresh.mountGalleryPage(dom.body as unknown as HTMLElement, new URLSearchParams('textures'));
+    vi.runAllTimers();
+    expect(dom.el('gallery-stone').textContent).toContain('no stone today');
+    expect(puts('stone')).toBe(0);
+    expect(puts('dirt')).toBeGreaterThan(0);
+    expect(dom.el('gallery-status').textContent).toBe('Differ from the record: stone');
+    page.dispose();
+  });
 });
