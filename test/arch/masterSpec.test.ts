@@ -6919,7 +6919,7 @@ describe('master spec amendments (SP8a §13)', () => {
   });
 
   test('§6.3\'s painter tests follow the SP8a spec §2.4', () => {
-    expect(line('- **Painters** ')).toBe('- **Painters** (the SP8a spec §2.4, for every tile and variant; amended by SP8a): a fingerprint of the bytes; mean within 10/255 per channel of the tile\'s target, and within 12/255 in linear light; the variants\' means ≤ 2/255 apart and their pixels ≥ 1/255 apart on average; the step across any edge ≤ 1.2 × the mean step inside plus half a level, for turned tiles after each quarter turn too; ≤ 12 colours a tile, 16 where two materials meet; one variant is enough for torch and ladder.');
+    expect(line('- **Painters** ')).toBe('- **Painters** (the SP8a spec §2.4, for every tile and variant but for the exceptions named there; amended by SP8a): a fingerprint of the bytes; mean within 10/255 per channel of the tile\'s target, and within 12/255 in linear light; the variants\' means ≤ 2/255 apart and their pixels ≥ 1/255 apart on average; the step across any edge ≤ 1.2 × the mean step inside plus half a level, for turned tiles after each quarter turn too; ≤ 12 colours a tile, 16 where two materials meet; one variant is enough for torch and ladder.');
     for (const old of ['≤ 6 palette colours', 'mean |Δ| ≥ 4/255']) expect(text, old).not.toContain(old);
   });
 
