@@ -205,3 +205,27 @@ describe('the built blocks: glass, ladder, torches (SP8a task 11b)', () => {
     }
   });
 });
+
+describe('leaves (SP8a task 19)', () => {
+  const leaves = paintTile('oak_leaves');
+  test('the tile is painted', () => expect(isStandIn('oak_leaves')).toBe(false));
+  test('leaves cover 80 to 92 of 100 pixels, in 8 to 12 colours', () => {
+    for (const [v, p] of leaves.entries()) {
+      const share = p.filter((a, i) => i % 4 === 3 && a === 255).length / 1024;
+      expect(share, `variant ${v}`).toBeGreaterThanOrEqual(0.8);
+      expect(share, `variant ${v}`).toBeLessThanOrEqual(0.92);
+      expect(coloursOf(p, true), `variant ${v}`).toBeGreaterThanOrEqual(8);
+      expect(coloursOf(p, true), `variant ${v}`).toBeLessThanOrEqual(12);
+    }
+  });
+  test('what touches the edge is the same in every variant, the gaps further in are not', () => {
+    // A clear pixel holds its own variant's mean colour, so only its hole is compared.
+    const at = (p: Uint8Array, i: number) => (p[4 * i + 3] === 0 ? 'clear' : p.subarray(4 * i, 4 * i + 3).join());
+    const ring = Array.from({ length: 1024 }, (_, i) => i).filter((i) => i < 32 || i >= 992 || i % 32 === 0 || i % 32 === 31);
+    const holes = leaves.map((p) => Array.from({ length: 1024 }, (_, i) => p[4 * i + 3] === 0));
+    for (const v of [1, 2]) {
+      expect(ring.map((i) => at(leaves[v]!, i)), `variant ${v}`).toEqual(ring.map((i) => at(leaves[0]!, i)));
+      expect(holes[v]!.filter((h, i) => h !== holes[0]![i]).length, `variant ${v}`).toBeGreaterThan(100);
+    }
+  });
+});

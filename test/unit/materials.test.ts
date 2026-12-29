@@ -209,6 +209,16 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
     }
   });
 
+  test('the cutout pass is drawn a hair nearer, so a leaf wins over the water on its plane (SP8a spec §4.6); the opaque pass and the ghost are not', () => {
+    for (const v of VARIANTS) {
+      const m = SYSTEMS[v];
+      expect(m.terrainCutout.polygonOffset, v).toBe(true);
+      expect(m.terrainCutout.polygonOffsetFactor, v).toBe(-1 / 8);
+      expect(m.terrainCutout.polygonOffsetUnits, v).toBe(-1);
+      for (const other of [m.terrainOpaque, m.ghost]) expect(other.polygonOffset, `${v} ${other.name}`).toBe(false);
+    }
+  });
+
   test('ao and smoothLight become defines of the terrain and water materials', () => {
     const on = system('batch', true, true);
     const off = system('batch', false, false);

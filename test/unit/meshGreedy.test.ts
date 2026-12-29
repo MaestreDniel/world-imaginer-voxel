@@ -3,7 +3,8 @@
  * smooth light's integer rounding, the two-key greedy merge, the real padding below and above the world, and the
  * builder's growable buffers. SP5a (spec §1.3): box states are left to `meshBoxes`, and cutout cubes are culled
  * against water and lava and glass against ice. SP7b (spec §4.2, D30; Spec correction 7): with a reveal mesh's listed
- * mask, a cutout face (and a box face) toward a listed fluid voxel is kept. Sections are hand-built with
+ * mask, a cutout face (and a box face) toward a listed fluid voxel is kept. SP8a (spec §4.6): leaves draw one face
+ * between two, all six towards a fluid, and glass and ice none towards them. Sections are hand-built with
  * `fixtures/padded.ts`; one test copies them from a store.
  */
 import { describe, expect, test } from 'vitest';
@@ -15,8 +16,8 @@ import { AO_FACTORS, DEFAULT_MESH_TABLES, flipDiagonal, LAVA_LAYER, meshSolid, t
 import { unpackFluid, unpackSolid, type SolidFields } from '../../src/mesh/packing';
 import { FACE_LAYER, LAYER_BITS } from '../../src/mesh/tiles';
 import { FIRST_LAYER, mayTurn, TILE_INFO } from '../../src/textures/layers';
-import { AIR, DIRT, FERN, GLASS, GRASS_BLOCK, ICE, LADDER, REGISTRY, SAND, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
-import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DIRT, FERN, GLASS, GRASS_BLOCK, ICE, LADDER, OAK_LEAVES, REGISTRY, SAND, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { FLUID_WATER, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
 import { copyPaddedSection, createPaddedSection, padIndex, type PaddedSection } from '../../src/world/store/padded';
@@ -350,7 +351,7 @@ describe('meshSolid', () => {
     }
   });
 
-  test('injected cutout table: leaves against leaves are drawn, cutout pass 1', () => {
+  test('leaves against leaves: one face between two', () => {
     // DIRT becomes cutout leaves, SAND a cutout non-leaves block (glass-like); both full cubes.
     const pass = new Uint8Array(DEFAULT_MESH_TABLES.pass);
     pass[DIRT] = PASS_CUTOUT;
@@ -363,18 +364,67 @@ describe('meshSolid', () => {
     expect(ll.passes[0]).toHaveLength(0);
     expect(ll.passes[2]).toHaveLength(0);
     const llFaces = allUnitFaces(ll.passes[1]);
-    expect(llFaces).toHaveLength(12);
+    expect(llFaces).toHaveLength(11);
     expect(llFaces).toContain('8,8,8,1');
-    expect(llFaces).toContain('9,8,8,3');
+    expect(llFaces).not.toContain('9,8,8,3');
     for (const q of ll.passes[1]) for (const w of q.words) expect(fieldsOf(w).layer).toBe(layerOf(DIRT, faceOf(q)));
-    // The same non-leaves cutout block hides the faces between; different cutout blocks show them.
+    // The same non-leaves cutout block hides the faces between; towards a leaf only the leaf shows its own.
     expect(allUnitFaces(two('GG').passes[1])).toHaveLength(10);
-    expect(allUnitFaces(two('GL').passes[1])).toHaveLength(12);
+    const gl = allUnitFaces(two('GL').passes[1]);
+    expect(gl).toHaveLength(11);
+    expect(gl).not.toContain('8,8,8,1');
+    expect(gl).toContain('9,8,8,3');
     // An opaque stone's face against leaves is drawn (pass 0); the leaves' face against the stone is not.
     const sl = two('SL');
     expect(allUnitFaces(sl.passes[0])).toContain('8,8,8,1');
     expect(allUnitFaces(sl.passes[1])).not.toContain('9,8,8,3');
     expect(allUnitFaces(sl.passes[1])).toHaveLength(5);
+
+    // The registry's own leaves, by the default tables: the pair's one face looks east, up or south.
+    const oak = (map: string) => allUnitFaces(mesh(paddedFromMap(map, { L: OAK_LEAVES })).passes[1]);
+    for (const [name, map, kept, dropped] of [
+      ['west to east', '@ 8 8 8\nLL', '8,8,8,1', '9,8,8,3'],
+      ['one above the other', '@ 8 8 8\nL\n@ 8 9 8\nL', '8,8,8,4', '8,9,8,5'],
+      ['north to south', '@ 8 8 8\nL\nL', '8,8,8,2', '8,8,9,0'],
+    ] as const) {
+      const faces = oak(map);
+      expect(faces, name).toHaveLength(11);
+      expect(faces, name).toContain(kept);
+      expect(faces, name).not.toContain(dropped);
+    }
+  });
+
+  test('glass and ice draw nothing towards a leaf, the leaf draws its own', () => {
+    for (const [name, other] of [['glass', GLASS], ['ice', ICE]] as const) {
+      // The leaf at (8, 8, 8), the other block on each of its six sides.
+      for (let f = 0; f < 6; f++) {
+        const [nx, ny, nz] = NORMAL[f]!;
+        const p = paddedFromMap(`@ 8 8 8\nL\n@ ${8 + nx} ${8 + ny} ${8 + nz}\nG`, { L: OAK_LEAVES, G: other });
+        const faces = allUnitFaces(mesh(p).passes[1]);
+        const leaf = faces.filter((k) => k.startsWith('8,8,8,'));
+        expect(leaf, `${name}, face ${f}: the leaf`).toHaveLength(6);
+        expect(faces.length - leaf.length, `${name}, face ${f}: the ${name}`).toBe(5);
+        expect(faces, `${name}, face ${f}`).not.toContain(`${8 + nx},${8 + ny},${8 + nz},${f < 4 ? (f + 2) % 4 : 9 - f}`);
+      }
+    }
+  });
+
+  test('a leaf keeps its whole face towards a fluid', () => {
+    for (const [name, fluid] of [
+      ['a water source', WATER_SOURCE], ['water of level 7', packFluid(FLUID_WATER, 7)],
+      ['falling water', packFluid(FLUID_WATER, 0, true)], ['lava', LAVA_SOURCE],
+    ] as const) {
+      const p = paddedFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? OAK_LEAVES : AIR), () => 0xF0,
+        (x, y, z) => (x === 9 && y === 8 && z === 8 ? fluid : 0));
+      const set = new Uint8Array(p.blocks.length);
+      set[padIndex(9, 8, 8)] = 1;
+      for (const [mask, listed] of [['no mask', null], ['a zero mask', new Uint8Array(p.blocks.length)], ['a listed voxel', set]] as const) {
+        const b = createMeshBuilder();
+        meshSolid(p, ON, b, DEFAULT_MESH_TABLES, listed);
+        const faces = allUnitFaces(quadsOf(b.view(1)));
+        expect(faces, `${name}, ${mask}`).toEqual([0, 1, 2, 3, 4, 5].map((f) => `8,8,8,${f}`));
+      }
+    }
   });
 
   test('a torch state emits nothing from meshSolid (every SHAPE box state is meshBoxes\')', () => {
@@ -607,32 +657,37 @@ describe('cutout faces beside a hidden flow (SP7b spec §4.2, D30; Spec correcti
     meshSolid(p, ON, b, T, mask);
     return quadsOf(b.view(1));
   };
-  const KEPT = ['8,8,8,1', '15,8,4,1', '8,8,10,1', '15,8,6,1'];
+  /** The leaves' faces towards the fluids, drawn whatever the mask, and the glass's, drawn towards a listed one alone. */
+  const LEAF = ['8,8,8,1', '15,8,4,1'];
+  const KEPT = ['8,8,10,1', '15,8,6,1'];
 
   test('a leaves and a glass block beside a listed fluid voxel keep their face toward it, inside the section and across its +x border', () => {
     const faces = allUnitFaces(meshWith(listed));
-    for (const k of KEPT) expect(faces, k).toContain(k);
+    for (const k of [...LEAF, ...KEPT]) expect(faces, k).toContain(k);
   });
 
-  test('with the offset done (no mask, or no bit set) both faces are culled as today, byte for byte', () => {
+  test('with the offset done (no mask, or no bit set) the glass is culled as today, byte for byte, and the leaves keep their faces (SP8a spec §4.6)', () => {
     const none = meshWith(null);
+    for (const k of LEAF) expect(allUnitFaces(none), k).toContain(k);
     for (const k of KEPT) expect(allUnitFaces(none), k).not.toContain(k);
     expect(meshWith(new Uint8Array(p.blocks.length))).toEqual(none);
     // The kept faces are the only difference.
     expect(allUnitFaces(meshWith(listed))).toEqual([...allUnitFaces(none), ...KEPT].sort());
   });
 
-  test('an unlisted fluid neighbour still culls; the same-block and glass rules are unchanged', () => {
+  test('an unlisted fluid neighbour still culls glass; the same-block and glass rules are unchanged', () => {
     const faces = allUnitFaces(meshWith(listed));
     expect(faces).not.toContain('8,8,12,1');
     expect(faces).not.toContain('3,8,3,1');
     expect(faces).not.toContain('4,8,3,3');
-    // Leaves against leaves still draw (the injected table), with or without the mask.
+    // Leaves against leaves still draw their one face (the injected table), with or without the mask.
     const leaves = paddedFromMap('@ 8 8 8\nLL', { L: DIRT });
     for (const mask of [null, listed]) {
       const b = createMeshBuilder();
       meshSolid(leaves, ON, b, T, mask);
-      expect(allUnitFaces(quadsOf(b.view(1)))).toContain('8,8,8,1');
+      const pair = allUnitFaces(quadsOf(b.view(1)));
+      expect(pair).toContain('8,8,8,1');
+      expect(pair).not.toContain('9,8,8,3');
     }
   });
 
