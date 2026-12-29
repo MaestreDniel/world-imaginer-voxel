@@ -37,7 +37,9 @@
  *   the sim flags its own edits.
  * - Step 6, the final heightmaps of aux A (`finalHeightmaps.ts`, §3.2), over the final blocks and fluid: the proto's
  *   sections, the settled ones and the overlay's rebuilt ones (`nb.final` is null below Decorated), so WORLD_SURFACE
- *   and MOTION_BLOCKING count the waterfalls. `tintTH` stays 0 (SP8a writes it) and no proto is freed.
+ *   and MOTION_BLOCKING count the waterfalls. No proto is freed.
+ * - The tint of aux A (`writeTint`, SP8a spec §4.5): `tintTH` holds temperature and humidity per block column, the third
+ *   byte 0, with a diff or without. It moves no block and is saved nowhere, so `decorate` keeps its stage version.
  * `resetSeedMemo` and `seedMemoStatsInto` are the seed memo's test hooks.
  * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries,
  * far reads and voxels no entry names). freeze_top_layer (SP8b) is a later step. Never commits: the caller does
@@ -49,6 +51,7 @@ import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter
 import { NO_FLUID } from '../../world/blocks/fluid';
 import { isPassable } from '../../world/blocks/fluidRules';
 import { EMIT, FLUID_MODE } from '../../world/blocks/index';
+import { writeTint } from '../column/tintSampler';
 import type { GenContext } from '../context';
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../fluids/reveal';
 import {
@@ -59,6 +62,7 @@ import { writeFinalHeightmaps } from './finalHeightmaps';
 
 const COL_KEY = colKey;
 const WRITE_HEIGHTMAPS = writeFinalHeightmaps;
+const WRITE_TINT = writeTint;
 const EMITS = EMIT;
 const Y_MIN = MIN_Y;
 const DRY = NO_FLUID;
@@ -575,6 +579,7 @@ export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: Colum
       if (emitting) w.setDiffFlag();
     }
     WRITE_HEIGHTMAPS(blockAt, fluidAt, w.aux());
+    WRITE_TINT(ctx, nb.cx, nb.cz, w.aux().tintTH);
   } finally {
     // Holds no slot view past the run.
     SECTION_BLOCKS.length = 0;

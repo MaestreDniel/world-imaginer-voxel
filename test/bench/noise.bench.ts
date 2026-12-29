@@ -28,6 +28,7 @@ import { columnPoint } from '../../src/gen/column/columnPoint';
 import { buildColumnSample, newColumnSample, type ColumnSample } from '../../src/gen/column/columnStage';
 import { columnCaveBiomes, newAquiferStepInputs, terrainAquiferDebug, type AquiferStepInputs } from '../../src/gen/pipeline/terrainStage';
 import { decorateStage, decorateStatsInto } from '../../src/gen/pipeline/decorateStage';
+import { writeTint } from '../../src/gen/column/tintSampler';
 import { aquiferColumn, aquiferOf, createAquiferScratch } from '../../src/gen/fluids/aquifer';
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
@@ -105,6 +106,7 @@ const MESH_XRAY = meshXray;
 const CAVE_BIOMES = columnCaveBiomes;
 const AQUIFER = aquiferColumn;
 const DECORATE = decorateStage;
+const WRITE_TINT = writeTint;
 const ARRIVAL = arrivalTable;
 const START_WALK = startWalk;
 const STEP_WALK = stepWalk;
@@ -940,6 +942,18 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   if (runs('decorate.column')) expect(dc2, 'decorate.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + decCols.length);
   // SP7d §6.1: reveal.table without decorate.column (a filter) still reads each column's stats: one untimed call each.
   else if (runs('reveal.table')) for (let k = 0; k < decCols.length; k++) decorateCall();
+  // SP8a §4.5: decorate.tint — D's tint sampler alone (`writeTint`, inside decorate.column's time too): one evaluation is
+  // the next of decorate.column's columns, cyclic, into one buffer. It reads no store and no column cache, so nothing is
+  // set up for it. Recorded; only the ratio gated.
+  if (runs('decorate.tint')) {
+    const tint = new Uint8Array(768);
+    let tc = 0;
+    await measure('decorate.tint', 1, () => {
+      const [x, z] = decCols[tc++ % decCols.length]!;
+      WRITE_TINT(decGen, x, z, tint);
+      sink += tint[0]!;
+    }, undefined, () => { tc = 0; });
+  }
   // SP7f §6.5, §15: decorate.heavy — D on the caves regions' heavy columns, one printed line per region against
   // DECORATE_P99_MAX_MS, no row and no gate: the quick tier's cave_heavy and amplified regions (`BENCH_HEAVY=all`: all
   // twelve). Per region, T on the whole of it (its interior grown by 2), one untimed D, then each interior column's D

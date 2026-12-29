@@ -17,8 +17,10 @@
  * SP7b (spec §3.3, §3.5, D19): D's step 2b, the reveal table of the springs found in the window: the springs and entries
  * `decorateStatsInto` reports on `SETTLE_WINDOWS[0]`'s spring column, and no slot (`REC_REVEAL` −1) for a column with no
  * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
+ * SP8a (spec §4.5): D writes `tintTH`, the bytes of T and H of the column sample.
  */
 import { beforeAll, describe, expect, test } from 'vitest';
+import { climateByte } from '../../src/core/climateByte';
 import { MIN_Y, SETTLE_RADIUS } from '../../src/core/constants';
 import { WINDOW_HALF } from '../../src/core/coords';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -26,6 +28,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { STAGES } from '../../src/core/stage/registry';
 import { hex64, fnv1a64Bytes } from '../../src/core/hash';
 import { decorateStage, decorateStatsInto, resetSeedMemo, seedMemoStatsInto } from '../../src/gen/pipeline/decorateStage';
+import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
 import { createSettleScratch, seedSectionsOf, settleWindow, type SettleFar, type SettleSource } from '../../src/gen/fluids/settle';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { writeFinalHeightmaps } from '../../src/gen/pipeline/finalHeightmaps';
@@ -237,8 +240,13 @@ describe('decorateStage and fillColumnD (SP4a spec §3.1)', () => {
     expect([...a.lightBlocking]).toEqual([...a.worldSurface]);
   });
 
-  test('tintTH all 0', () => {
-    expect(s.final(CX, CZ)!.aux()!.tintTH.every((v) => v === 0)).toBe(true);
+  test('tintTH holds T and H of the column sample, the third byte 0', () => {
+    const tint = s.final(CX, CZ)!.aux()!.tintTH;
+    const c = buildColumnSample(ctx, CX, CZ, newColumnSample());
+    for (let i = 0; i < 256; i++) {
+      const [x, z] = [16 * CX + (i & 15), 16 * CZ + (i >> 4)];
+      expect([...tint.subarray(3 * i, 3 * i + 3)]).toEqual([climateByte(readField(c, 'T', x, z)), climateByte(readField(c, 'H', x, z)), 0]);
+    }
   });
 
   test("STAGES' decorate version is 3 (SP7a's settle 2; SP7f's 5 × 5 settle, its spec §6.7)", () => {

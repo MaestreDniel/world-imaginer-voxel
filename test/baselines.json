@@ -135,6 +135,10 @@
       "nsPerEval": 1128527,
       "ratio": 1772070.761
     },
+    "decorate.tint": {
+      "nsPerEval": 22601,
+      "ratio": 35516.476
+    },
     "reveal.table": {
       "nsPerEval": 43863,
       "ratio": 68902.339
