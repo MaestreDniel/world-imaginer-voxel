@@ -8,7 +8,7 @@
  * 1. the part's conditions (`checkConditions`): the load before the display, whose probe `measureChrome.ts` refuses on a
  *    busy machine, and the clock last. The load is waited for (`Probe.settle`), as the part before this one leaves it
  *    high, and again after the clock, which busies the processor for 32 s;
- * 2. the part's commands one after another, stopping at the first red one; after each, `RUNS/<id>-<commit>-<time>.json`
+ * 2. the part's commands one after another, stopping at the first red one (L7's go on, `goesOn`); after each, `RUNS/<id>-<commit>-<time>.json`
  *    is written again with what is known so far, the artifacts it wrote are copied beside it, and the file is written once
  *    more with the copies;
  * 3. one line in `RUNS/ledger.jsonl`.
@@ -36,6 +36,8 @@ export interface LaptopPart {
   readonly length: string;
   /** The plain commands; H is added when they run (`throughH`). */
   readonly commands: readonly string[];
+  /** The commands after a red one run too, each telling something of its own; the part is red all the same. */
+  readonly goesOn?: true;
   readonly needs: readonly Condition[];
   /** The files the commands write, from the repository's root: a run keeps its own copy of each one it wrote. */
   readonly artifacts: readonly string[];
@@ -120,9 +122,9 @@ export const PARTS: readonly LaptopPart[] = [
   // The script adds the sentinel unit L0-L6 by itself, so the file names both.
   chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '9 to 16 min', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
   {
-    id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s; SP8a\'s not timed yet',
+    id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s, 12 min for SP8a\'s',
     // The second set runs on the build the first one made.
-    commands: [`${SMOKE} --links sp7e`, `${SMOKE} --skip-build --links sp8a`], needs: ['memory', 'load'], artifacts: [],
+    commands: [`${SMOKE} --links sp7e`, `${SMOKE} --skip-build --links sp8a`], needs: ['memory', 'load'], artifacts: [], goesOn: true,
   },
   {
     id: 'L8', what: 'the older bundle\'s check', length: 'about 20 s', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
@@ -227,11 +229,12 @@ export function displayProblem(output: string, code: number): string {
 
 /**
  * Runs `part` in `o.root`: null when a condition failed (said on stderr; nothing runs and nothing is written), else the
- * run's ledger entry. The commands run one after another and stop at the first that does not end with 0. The result is
- * created before the first command and written again after each; an artifact whose modification time a command changed is
- * then copied beside it, also when that command ended red, and the result is written once more. A copy that fails is
- * named in `copyErrors` and on stderr, and ends the part as not ok. The ledger's line comes last. `o.dirty` (whether
- * tracked files have changes) is asked when the part begins; the result and the ledger's line hold the answer.
+ * run's ledger entry. The commands run one after another and stop at the first that does not end with 0 (a part that
+ * `goesOn` runs them all). The result is created before the first command and written again after each; an artifact
+ * whose modification time a command changed is then copied beside it, also when that command ended red, and the result
+ * is written once more. A copy that fails is named in `copyErrors` and on stderr, and ends the part as not ok. The
+ * ledger's line comes last. `o.dirty` (whether tracked files have changes) is asked when the part begins; the result
+ * and the ledger's line hold the answer.
  */
 export function runPart(part: LaptopPart, o: {
   readonly probe: Probe; readonly commit: string; readonly dirty: () => boolean; readonly now: () => Date;
@@ -282,8 +285,8 @@ export function runPart(part: LaptopPart, o: {
       }
     }
     save('w');
-    ok = code === 0 && copyErrors.length === 0;
-    if (!ok) break;
+    ok = ok && code === 0 && copyErrors.length === 0;
+    if (!ok && part.goesOn !== true) break;
   }
   const entry: LedgerEntry = { id: part.id, commit: o.commit, dirty, at: started.toISOString(), ok, seconds: secondsSince(started), result };
   appendLedgerIn(o.root, entry);
