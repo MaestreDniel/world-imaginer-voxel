@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { crossShift } from '../../src/core/placement';
 import { TILE_ID, type TileName } from '../../src/core/tiles';
 import { FLAT_COLORS } from '../../src/textures/flatColors';
 import { TILE_INFO, type TileInfo } from '../../src/textures/layers';
@@ -8,6 +9,7 @@ import {
   SOUND_GRAVEL, SOUND_LEAVES, SOUND_NONE, SOUND_SAND, SOUND_SNOW, SOUND_STONE, SOUND_WOOD, SOUND_WOOL, TINT_FOLIAGE,
   TINT_GRASS, TINT_NONE,
 } from '../../src/world/blocks/kinds';
+import { aimBox, CROSS_HEIGHT } from '../../src/world/blocks/aimBoxes';
 import { BLOCK_DEFS } from '../../src/world/blocks/defs';
 import {
   AIR, BEDROCK, BLACK_WOOL, BLUE_WOOL, BRICKS, BROWN_TERRACOTTA, BROWN_WOOL, CALCITE, CARVABLE, CLAY, COARSE_DIRT,
@@ -326,6 +328,25 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
       expect(FLAT_COLORS.get(name), name).toEqual(want[name]!.target);
       expect(TILE_INFO[name as TileName], name).toEqual(want[name]);
     }
+  });
+
+  test('CROSS_HEIGHT (SP8a spec §4.6): the four plants\' heights in eighths, and 0 for every other state', () => {
+    const want: Record<string, number> = { short_grass: 7, fern: 7, dandelion: 8, poppy: 8 };
+    expect(CROSS_HEIGHT).toHaveLength(MAX_STATES);
+    for (let s = 0; s < MAX_STATES; s++) expect(CROSS_HEIGHT[s], `state ${s}`).toBe(s < R.stateCount ? want[R.stateKey(s)] ?? 0 : 0);
+  });
+
+  test('aimBox: a plant\'s box follows its shift, a torch keeps its own, a cube has none', () => {
+    const d = new Float64Array(2);
+    const b = new Float64Array(6);
+    for (const [x, z] of [[0, 0], [5, -9], [-1025, 1023]] as const) {
+      crossShift(x, z, d);
+      expect(aimBox(FERN, x, z, b)).toBe(true);
+      expect([...b]).toEqual([1 + 8 * d[0]!, 0, 1 + 8 * d[1]!, 7 + 8 * d[0]!, 7, 7 + 8 * d[1]!]);
+    }
+    expect(aimBox(TORCH, 5, -9, b)).toBe(true);
+    expect([...b]).toEqual([3, 0, 3, 5, 5, 5]);
+    expect([STONE, OAK_LEAVES, AIR].map((s) => aimBox(s, 0, 0, b))).toEqual([false, false, false]);
   });
 
   test('every EMIT in the registry is 0 or 14', () => {

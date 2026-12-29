@@ -10,7 +10,9 @@ import { wakeSet } from '../../src/sim/localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { withFluid } from '../../src/world/blocks/fluidRules';
-import { AIR, FLUID_MODE, LADDER, OBSIDIAN, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import {
+  AIR, DANDELION, FERN, FLUID_MODE, LADDER, OAK_LEAVES, OBSIDIAN, POPPY, SHORT_GRASS, STONE, TORCH, WALL_TORCH,
+} from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import {
   bigLakeRim, bucketPlain, engineWorld, fourColumnCave, gatherPlane, lakeRimWide, longSpringStair, pluggedLakeSpill, runScenario, seamStair,
@@ -1676,11 +1678,12 @@ describe('SP7d fixtures (spec §10.2)', () => {
   });
 });
 
-describe('moving water takes torches out (SP7e spec §6.5)', () => {
+describe('moving water takes torches and plants out (SP7e spec §6.5, SP8a spec §4.6)', () => {
   test('withFluid: a displaced state gives way to a fluid, any other keeps it', () => {
     const W = packFluid(FLUID_WATER, 3);
     expect(withFluid(TORCH << 8, W)).toBe((AIR << 8) | W);
     expect(withFluid(WALL_TORCH << 8, W)).toBe((AIR << 8) | W);
+    expect(withFluid(FERN << 8, W)).toBe((AIR << 8) | W);
     expect(withFluid(TORCH << 8, 0)).toBe(TORCH << 8);
     expect(withFluid((LADDER << 8) | W, 0)).toBe(LADDER << 8);
     expect(withFluid(LADDER << 8, W)).toBe((LADDER << 8) | W);
@@ -1758,16 +1761,19 @@ describe('moving water takes torches out (SP7e spec §6.5)', () => {
   ];
 
   describe.each(WAYS)('$name', ({ run }) => {
-    test.each([['torch', TORCH], ['wall_torch', WALL_TORCH]])('takes a %s out: its voxel is air with water', (_, state) => {
+    test.each([
+      ['torch', TORCH], ['wall_torch', WALL_TORCH],
+      ['short_grass', SHORT_GRASS], ['fern', FERN], ['dandelion', DANDELION], ['poppy', POPPY],
+    ])('takes a %s out: its voxel is air with water', (_, state) => {
       const { w, at } = run(state);
       expect(isWater(fluidAt(w, ...at)), 'the water came').toBe(true);
       expect(w.value(...at) >> 8).toBe(AIR);
     });
 
-    test('leaves a ladder standing, waterlogged', () => {
-      const { w, at } = run(LADDER);
+    test.each([['a ladder', LADDER], ['oak leaves', OAK_LEAVES]])('leaves %s standing, waterlogged', (_, state) => {
+      const { w, at } = run(state);
       expect(isWater(fluidAt(w, ...at)), 'the water came').toBe(true);
-      expect(w.value(...at) >> 8).toBe(LADDER);
+      expect(w.value(...at) >> 8).toBe(state);
     });
   });
 
