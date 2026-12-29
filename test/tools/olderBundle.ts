@@ -6,12 +6,13 @@
  * Run it with `node test/tools/laptopParts.ts L8`, or alone under H: `node test/tools/olderBundle.ts [--prove-red]`. In order:
  * 1. it refuses to start when a file the build reads is changed or untracked; it builds this checkout, and the older
  *    commit in a worktree of its own (a fresh temporary directory, removed at the end);
- * 2. this build creates a world, writes small lava walled in obsidian and water into it, waits for a save that holds a
- *    pending tick, exports it, imports the file as a second world, and opens and closes that one;
+ * 2. this build creates a world, writes small lava walled in obsidian, water and one block of SP8a's leaves, which the
+ *    older build does not know, into it, waits for a save that holds a pending tick, exports it, imports the file as a
+ *    second world, and opens and closes that one;
  * 3. the six stores are read whole from a page of the origin that runs no app code (`NO_APP`);
  * 4. the older build, on the same port and profile: Load world lists both with `REFUSAL` and Delete only, and
  *    `/?world=<id>` of each goes back to the start screen with the same notice. Nothing in a row is clicked;
- * 5. the stores are read again: every hash is equal. The record goes to `RECORD`, green or red.
+ * 5. the stores are read again: every hash is equal. The record goes to `OLDER_RECORD`, green or red.
  *
  * `--prove-red` shows that the check can fail: after 3 it sets the first world's `schemaVersion` back to 7 and reads the
  * stores again, so that what differs at the end is the older build's doing. It must end red, and writes no record.
@@ -34,8 +35,8 @@ import {
 /** What `main` serves before SP8a: schema 7, export file version 2. SP7e's record was read against 6f64dcac, schema 6. */
 export const OLDER_COMMIT = '2461a186';
 
-/** The record, from the repository's root. */
-const RECORD = 'docs/superpowers/specs/assets/sp7e/older-bundle.json';
+/** The record's id and its file, from the repository's root. SP7e's, read against its own older build, stays in `assets/sp7e/`. */
+export const OLDER_RECORD = { id: 'sp8a.older-bundle', file: 'docs/superpowers/specs/assets/sp8a/older-bundle.json' } as const;
 /** What a build reads: one of these changed or untracked, and the bundle is not the commit's. */
 const BUILD_INPUTS = ['src', 'public', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'tsconfig.base.json', 'tsconfig.worker.json'] as const;
 /** A file both builds serve as it is; a path that does not exist would answer with the app. */
@@ -55,6 +56,8 @@ const SCHEMA_OLDER = 7;
 const REFUSAL = 'This world could not be opened: made by a newer version of world-imaginer-voxel';
 
 const OBSIDIAN = 65;
+/** The first state that `OLDER_COMMIT` does not have. */
+const OAK_LEAVES = 66;
 /** Air with a full lava block that has bit 7 (small lava). */
 const SMALL_LAVA = 0xA0;
 /** The edits' height above the ground: the water has far to fall, so its ticks are pending when the world is saved. */
@@ -78,8 +81,9 @@ interface NewWorld { readonly how: 'opened' | 'imported'; readonly id: string; r
 
 /**
  * What the new world gets around (x, y, z), in the air, in writing order: small lava at (x, y, z) in a cup of obsidian,
- * its floor and its four walls set first, so that it can neither fall nor share before the save; and water three blocks
- * east, which falls straight down two blocks from the lava, so that they never touch and the lava never hardens.
+ * its floor and its four walls set first, so that it can neither fall nor share before the save; water three blocks east,
+ * which falls straight down two blocks from the lava, so that they never touch and the lava never hardens; and leaves
+ * three blocks west, which touch neither.
  */
 export function builtVoxels(x: number, y: number, z: number): readonly BuiltVoxel[] {
   const cup = [[0, -1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]] as const;
@@ -87,6 +91,7 @@ export function builtVoxels(x: number, y: number, z: number): readonly BuiltVoxe
     ...cup.map(([dx, dy, dz]): BuiltVoxel => [x + dx, y + dy, z + dz, OBSIDIAN, 0]),
     [x, y, z, 0, SMALL_LAVA],
     [x + 3, y, z, 0, SMOKE_FULL_BUCKET],
+    [x - 3, y, z, OAK_LEAVES, 0],
   ];
 }
 
@@ -314,15 +319,15 @@ async function makeWorlds(t: Tab, base: string, downloads: string, c: Checks): P
     for (const [x, y, z, state, fluid] of ${JSON.stringify(builtVoxels(...at))}) out.push(await __wiTest.edit(x, y, z, state, fluid));
     return out;
   })()`);
-  c.check(edits.every((r) => r === 'ok'), 'small lava walled in obsidian, and water away from it, are written', edits);
+  c.check(edits.every((r) => r === 'ok'), 'small lava walled in obsidian, and water and leaves away from it, are written', edits);
   let saved: ReturnType<typeof savedColumns> = { values: [], ticks: 0 };
   for (const t0 = Date.now(); saved.ticks === 0 && Date.now() - t0 < SAVED_TICK_MS; await sleep(100)) {
     const flushed = await t.eval<{ ok: boolean }>('__wiTest.flushNow()');
     if (!flushed.ok) throw new Error('flushNow() did not commit');
     saved = savedColumns(await readStores(t), opened);
   }
-  c.check(saved.ticks > 0 && saved.values.includes(OBSIDIAN * 256) && saved.values.includes(SMALL_LAVA),
-    `the save holds the obsidian, the small lava and ${saved.ticks} pending tick(s)`, saved);
+  c.check(saved.ticks > 0 && [OBSIDIAN * 256, OAK_LEAVES * 256, SMALL_LAVA].every((v) => saved.values.includes(v)),
+    `the save holds the obsidian, the leaves, the small lava and ${saved.ticks} pending tick(s)`, saved);
   const hash = await t.eval<string>('__wiTest.worldHash()');
   c.check(/^[0-9a-f]{16}$/.test(hash), `the save reads back whole (worldHash ${hash})`);
 
@@ -461,7 +466,8 @@ async function main(argv: readonly string[]): Promise<number> {
     for (const w of worlds) {
       console.log(`  ${w.how} ${w.id}: ${columnsText(before, w.id)}`);
       c.check(w.schemaVersion === SCHEMA_NOW, `the ${w.how} world's record says schema ${w.schemaVersion}, ${w.stateTableLength} states`);
-      c.check(savedColumns(before, w.id).values.includes(OBSIDIAN * 256), `the ${w.how} world holds obsidian`);
+      const { values } = savedColumns(before, w.id);
+      c.check(values.includes(OBSIDIAN * 256) && values.includes(OAK_LEAVES * 256), `the ${w.how} world holds obsidian and leaves`);
     }
     if (proveRed) {
       console.log(`--prove-red: ${opened} is set back to schema ${SCHEMA_OLDER}; what differs below is the older build's doing`);
@@ -501,12 +507,12 @@ async function main(argv: readonly string[]): Promise<number> {
     if (!proveRed) {
       const equal = STORES.every((s) => stores[s]!.hashBefore === stores[s]!.hashAfter);
       const record = {
-        id: 'sp7e.older-bundle', date: new Date().toISOString().slice(0, 10), head, olderCommit: OLDER_COMMIT, chrome: version, worlds, older: rows, direct, stores, equal, pageErrors,
+        id: OLDER_RECORD.id, date: new Date().toISOString().slice(0, 10), head, olderCommit: OLDER_COMMIT, chrome: version, worlds, older: rows, direct, stores, equal, pageErrors,
       };
-      const file = join(ROOT, RECORD);
+      const file = join(ROOT, OLDER_RECORD.file);
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
-      console.log(`wrote ${RECORD}`);
+      console.log(`wrote ${OLDER_RECORD.file}`);
     }
     console.log(`\nolder bundle: ${c.failed === 0 ? 'green' : `RED, ${c.failed} check(s) failed`}`);
     return c.failed === 0 ? 0 : 1;
