@@ -3,7 +3,7 @@
  * and `updated`, and `wiworldHash` equal), the hash's independence from the gzip bytes, each column's bytes and header
  * genKey kept, D15's refusals writing nothing, an undecodable record skipped and counted, the normaliser on the
  * imported `state` and `history`, and Review Focus 3: a file from another `stateTable` and an older generator. SP7e
- * (§12.1): the file's number 2, 1 still read, and an import at schema 7 with migrated parameters and today's table; and
+ * (§12.1): the file's number 2, 1 still read, and an import at today's schema, 8 since SP8a, with migrated parameters and today's table; and
  * §12.3: a file from before SP7e has its lava made small inside the import, columns and history.
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -27,6 +27,7 @@ import { REGISTRY } from '../../src/world/blocks';
 import { FLUID_FINITE, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { gv8DensityTrees, gv8SurfaceTrees } from '../harness/gv8Trees';
 import { gv9SurfaceTrees } from '../harness/gv9Trees';
+import { readerAt } from '../harness/schemaReader';
 import { sp6aTrees } from '../harness/sp6aTrees';
 
 const S = (key: string): number => REGISTRY.parseStateKey(key);
@@ -124,8 +125,8 @@ const headerText = (d: WorldDump, over: Record<string, unknown> = {}): string =>
 const recordsOf = (d: WorldDump) => d.cols.map((c) => ({ cx: colKeyCx(c.key), cz: colKeyCz(c.key), bytes: c.bytes }));
 
 /** The menu's Import over `kv`: `readWiworld`, then one `writeAll` when it reads. */
-async function importInto(kv: MemoryKV, file: Blob | Uint8Array, newId = 'imported') {
-  const r = await readWiworld(file, STATE_BOUNDS, newId, NOW);
+async function importInto(kv: MemoryKV, file: Blob | Uint8Array, newId = 'imported', read = readWiworld) {
+  const r = await read(file, STATE_BOUNDS, newId, NOW);
   if (r.ok) expect((await createSaves(kv).writeAll(r.dump)).status).toBe('complete');
   return r;
 }
@@ -149,8 +150,8 @@ describe('.wiworld export → import (SP5b spec §2.4, D15, D23, E2)', () => {
     expect(back!.state).toEqual({ ...src.state, worldId: 'imported', updated: NOW });
     expect(back!.history).toEqual({ ...src.history!, worldId: 'imported' });
     expect(back!.cols).toEqual(src.cols);
-    // Equal because the source is at schema 7: an import raises an older header, which the hash reads (SP7e §12.1).
-    expect(src.world.schemaVersion).toBe(7);
+    // Equal because the source is at schema 8: an import raises an older header, which the hash reads (SP7e §12.1).
+    expect(src.world.schemaVersion).toBe(8);
     expect(wiworldHash(back!)).toBe(wiworldHash(src));
     expect(wiworldHash(r.dump)).toBe(wiworldHash(src));
     // The hash is not blind: another place changes it.
@@ -335,12 +336,12 @@ describe('.wiworld and lava placed in older worlds (SP7e spec §12.3)', () => {
     return (await createSaves(kv).readAll('imported'))!;
   }
 
-  test('a file without the field: the import turns its lava small, in the columns and in the history, and the record says lavaSim 1 and number 7', async () => {
+  test('a file without the field: the import turns its lava small, in the columns and in the history, and the record says lavaSim 1 and number 8', async () => {
     // A world SP7f saved: its bit-7-clear water is permanent and stays.
     const old = lavaDump(LAVA_SOURCE, WATER_SOURCE, { fluidSim: 1 });
     const want = lavaDump(SMALL, WATER_SOURCE, { fluidSim: 1, lavaSim: 1 });
     const back = await imported({ ...old, world: { ...old.world, schemaVersion: 6 } });
-    expect([back.world.fluidSim, back.world.lavaSim, back.world.schemaVersion]).toEqual([1, 1, 7]);
+    expect([back.world.fluidSim, back.world.lavaSim, back.world.schemaVersion]).toEqual([1, 1, 8]);
     expect(back.history).toStrictEqual({ ...want.history!, worldId: 'imported' });
     // The bytes hold each column's genKey and ticks: only the lava's values moved.
     expect(back.cols).toEqual(want.cols);
@@ -531,27 +532,49 @@ describe('.wiworld refusals and repairs (SP5b spec §2.4, D15, §2.1)', () => {
     return m.value;
   }
 
-  test('an import writes schema 7, migrated parameters and today\'s table together', async () => {
+  test('an import writes schema 8, migrated parameters and today\'s table together', async () => {
     const src = sourceDump();
-    // Production's exports today, numbered 6: 6 → 7 changes no parameter, so only the number and the table move.
-    const today: WorldRecord = { ...src.world, schemaVersion: 6 };
-    for (const header of [gv7World(src, sp6aTrees().amplified), gv8World(src), gv9World(src), today]) {
+    // SP7f's exports, numbered 6, and SP7e's, 7: neither step changes a parameter, so only the number and the table move.
+    const sp7f: WorldRecord = { ...src.world, schemaVersion: 6 };
+    const sp7e: WorldRecord = { ...src.world, schemaVersion: 7 };
+    for (const header of [gv7World(src, sp6aTrees().amplified), gv8World(src), gv9World(src), sp7f, sp7e]) {
       // The file's table is one state short of today's, so the import writes a longer one.
       const world: WorldRecord = { ...header, stateTable: todayStateTable().slice(0, -1) };
       const kv = createMemoryKV();
       expect((await importInto(kv, await writeWiworld({ world, state: src.state, history: null, cols: [] }))).ok).toBe(true);
       const stored = (await createSaves(kv).readAll('imported'))!.world;
       const migrated = migratedParams(header);
-      expect(canonicalJSON(migrated) === canonicalJSON(header.params), `schema ${header.schemaVersion}`).toBe(header === today);
-      expect(stored.schemaVersion).toBe(7);
+      expect(canonicalJSON(migrated) === canonicalJSON(header.params), `schema ${header.schemaVersion}`).toBe(header === sp7f || header === sp7e);
+      expect(stored.schemaVersion).toBe(8);
       expect(stored.params).toEqual(migrated);
       expect(stored.stateTable).toEqual(todayStateTable());
-      // A reader whose current version is 6, a build from before SP7e, refuses it.
-      expect(migrate(stored.params, stored.schemaVersion, MIGRATIONS.slice(0, 5)).ok).toBe(false);
+      // A reader whose current version is 6, a build from before SP7e, or 7, one from before SP8a, refuses it.
+      for (const steps of [5, 6]) expect(migrate(stored.params, stored.schemaVersion, MIGRATIONS.slice(0, steps)).ok).toBe(false);
     }
   });
 
-  test('a GV7 file (its record schema 3, the full params as SP6a wrote them) imports at schema 7 through the 3 → 4 migration: SP6a\'s amplified tree becomes today\'s with today\'s noodles; an edited tree keeps its stored 0.11 and 64 (R31, R32; Task 58)', async () => {
+  test('a reader at schema 7, a build from before SP8a, refuses this build\'s file as made by a newer version and writes nothing; it reads a file of its own number (SP8a)', async () => {
+    const src = sourceDump();
+    const file = async (world: WorldRecord): Promise<Uint8Array> => new Uint8Array(await (await writeWiworld({ ...src, world })).arrayBuffer());
+    const [now, own] = [await file(src.world), await file({ ...src.world, schemaVersion: 7 })];
+    vi.resetModules();
+    vi.doMock('../../src/core/params/migrate', async (original) => readerAt(7, await original()));
+    try {
+      const old = await import('../../src/persist/wiworld');
+      expect(old.WIWORLD_VERSION, 'the file\'s own number does not refuse it').toBe(WIWORLD_VERSION);
+      const kv = createMemoryKV();
+      const write = vi.spyOn(kv, 'write');
+      expect(await importInto(kv, now, 'imported', old.readWiworld)).toEqual({ ok: false, reason: 'Made by a newer version of world-imaginer-voxel' });
+      expect(write).not.toHaveBeenCalled();
+      const r = await importInto(kv, own, 'imported', old.readWiworld);
+      expect(r.ok && r.dump.world.schemaVersion).toBe(7);
+    } finally {
+      vi.doUnmock('../../src/core/params/migrate');
+      vi.resetModules();
+    }
+  });
+
+  test('a GV7 file (its record schema 3, the full params as SP6a wrote them) imports at schema 8 through the 3 → 4 migration: SP6a\'s amplified tree becomes today\'s with today\'s noodles; an edited tree keeps its stored 0.11 and 64 (R31, R32; Task 58)', async () => {
     const src = sourceDump();
     const edited = sp6aTrees().amplified as { root: { b: { x: Record<string, any> } } };
     edited.root.b.x['v'] = -10;
@@ -564,7 +587,7 @@ describe('.wiworld refusals and repairs (SP5b spec §2.4, D15, §2.1)', () => {
       const r = await importInto(createMemoryKV(), await writeWiworld({ ...src, world }));
       expect(r.ok).toBe(true);
       if (!r.ok) return;
-      expect([r.dump.world.schemaVersion, canonicalJSON(r.dump.world.params)]).toEqual([7, canonicalJSON(migratedParams(world))]);
+      expect([r.dump.world.schemaVersion, canonicalJSON(r.dump.world.params)]).toEqual([8, canonicalJSON(migratedParams(world))]);
       const p = loadParams(r.dump.world);
       if (!p.ok) throw new Error(JSON.stringify(p.issues));
       expect(p.value.caves.noodles).toEqual(noodles);
@@ -573,26 +596,26 @@ describe('.wiworld refusals and repairs (SP5b spec §2.4, D15, §2.1)', () => {
     }
   });
 
-  test('a GV8 file (its record schema 4, a default world whose params are a schema-4 document with the GV8 default trees) imports at schema 7 through the 4 → 5 migration with the live trees by identity (SP6b D29, spec §14.4)', async () => {
+  test('a GV8 file (its record schema 4, a default world whose params are a schema-4 document with the GV8 default trees) imports at schema 8 through the 4 → 5 migration with the live trees by identity (SP6b D29, spec §14.4)', async () => {
     const src = sourceDump();
     const world = gv8World(src);
     const r = await importInto(createMemoryKV(), await writeWiworld({ ...src, world }));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect([r.dump.world.profile, r.dump.world.schemaVersion, canonicalJSON(r.dump.world.params)]).toEqual(['default', 7, canonicalJSON(migratedParams(world))]);
+    expect([r.dump.world.profile, r.dump.world.schemaVersion, canonicalJSON(r.dump.world.params)]).toEqual(['default', 8, canonicalJSON(migratedParams(world))]);
     const p = loadParams(r.dump.world);
     if (!p.ok) throw new Error(JSON.stringify(p.issues));
     expect(p.value.density.defs).toBe(resolveProfile(r.dump.world.profile).density.defs);
     expect(p.value.surface.rules).toBe(resolveProfile(r.dump.world.profile).surface.rules);
   });
 
-  test('a GV9 file (its record schema 5, a default world whose params are a schema-5 document with the GV9 default surface tree) imports at schema 7 through the 5 → 6 migration with the live tree by identity (SP7a D34, spec §15.4)', async () => {
+  test('a GV9 file (its record schema 5, a default world whose params are a schema-5 document with the GV9 default surface tree) imports at schema 8 through the 5 → 6 migration with the live tree by identity (SP7a D34, spec §15.4)', async () => {
     const src = sourceDump();
     const world = gv9World(src);
     const r = await importInto(createMemoryKV(), await writeWiworld({ ...src, world }));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect([r.dump.world.profile, r.dump.world.schemaVersion, canonicalJSON(r.dump.world.params)]).toEqual(['default', 7, canonicalJSON(migratedParams(world))]);
+    expect([r.dump.world.profile, r.dump.world.schemaVersion, canonicalJSON(r.dump.world.params)]).toEqual(['default', 8, canonicalJSON(migratedParams(world))]);
     const p = loadParams(r.dump.world);
     if (!p.ok) throw new Error(JSON.stringify(p.issues));
     expect(p.value.surface.rules).toBe(resolveProfile(r.dump.world.profile).surface.rules);

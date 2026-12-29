@@ -671,7 +671,7 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     expect((await sim.load(openRequest(SAVES_DB, parsed.world, state, { worldId: stale, done: [], undone: [] }).load)).type).toBe('loaded');
     // The open wrote today's schema number and kept the genKey (SP7e spec §12.1).
     const written = () => kv.dump('worlds').map(([, v]) => v as WorldRecord).find((w) => w.id === stale)!;
-    expect([written().schemaVersion, written().genKey]).toEqual([7, 'f'.repeat(16)]);
+    expect([written().schemaVersion, written().genKey]).toEqual([8, 'f'.repeat(16)]);
     const sent = olderGeneratorRecord(parsed.world, todayKey('default'));
     expect(sent).not.toBeNull();
     sim.record(sent!);
@@ -681,7 +681,7 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     await flush();
     expect(row(stale).textContent).toContain(OLDER);
     expect(await sim.flush({ ...state, updated: 7 }, null)).toMatchObject({ ok: true });
-    expect([written().schemaVersion, written().genKey]).toEqual([7, todayKey('default')]);
+    expect([written().schemaVersion, written().genKey]).toEqual([8, todayKey('default')]);
     sim.dispose();
     dom.document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => expect(row(stale).textContent).not.toContain(OLDER));
@@ -1060,9 +1060,9 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
 
   test('Export names the file `exportFileName`; Import adds the world with `Imported \'name\'`', async () => {
     const kv = createMemoryKV();
-    // At schema 7, both fluid fields there: `wiworldHash` reads the header, and an import raises an older one (SP7e
+    // At schema 8, both fluid fields there: `wiworldHash` reads the header, and an import raises an older one (SP7e
     // §12.1, §12.3).
-    const id = await saved(kv, 'Alpha/Beta?', { updated: 5, places: 2, schemaVersion: 7 });
+    const id = await saved(kv, 'Alpha/Beta?', { updated: 5, places: 2, schemaVersion: 8 });
     expect((await kv.write([{ op: 'put', store: 'diffs', key: [id, colKey(1, 2)], value: encodeColumnDiff(oneVoxel(S('stone')), [1, 2]) }])).status).toBe('complete');
     mount(kv);
     await openLoad();

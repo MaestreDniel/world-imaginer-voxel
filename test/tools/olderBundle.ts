@@ -13,7 +13,7 @@
  *    `/?world=<id>` of each goes back to the start screen with the same notice. Nothing in a row is clicked;
  * 5. the stores are read again: every hash is equal. The record goes to `RECORD`, green or red.
  *
- * `--prove-red` shows that the check can fail: after 3 it sets the first world's `schemaVersion` back to 6 and reads the
+ * `--prove-red` shows that the check can fail: after 3 it sets the first world's `schemaVersion` back to 7 and reads the
  * stores again, so that what differs at the end is the older build's doing. It must end red, and writes no record.
  *
  * Exit 0 when every check passes, 1 when one fails or the run stops. Plain Node (type stripping), so this file imports
@@ -31,8 +31,8 @@ import {
   VIEWPORT, WORLD_RD, type GuardedCdp,
 } from './uiSmoke.ts';
 
-/** What `main` serves before SP7e: schema 6, export file version 1. */
-export const OLDER_COMMIT = '6f64dcac';
+/** What `main` serves before SP8a: schema 7, export file version 2. SP7e's record was read against 6f64dcac, schema 6. */
+export const OLDER_COMMIT = '2461a186';
 
 /** The record, from the repository's root. */
 const RECORD = 'docs/superpowers/specs/assets/sp7e/older-bundle.json';
@@ -46,13 +46,13 @@ const STORES = ['worlds', 'state', 'history', 'diffs', 'meta', 'historySteps'] a
 type StoreName = (typeof STORES)[number];
 
 /** This build's `SCHEMA_VERSION`, and the older one's. */
-const SCHEMA_NOW = 7;
-const SCHEMA_OLDER = 6;
+const SCHEMA_NOW = 8;
+const SCHEMA_OLDER = 7;
 /**
- * The older build's notice for a schema number above its own: `migrate`'s issue as its `invalidParamsReason` words it, the
- * path and the code. The issue's message, "cannot migrate from version 7 (current 6)", is not shown anywhere.
+ * The older build's notice for a schema number above its own, as its `invalidParamsReason` words it. `migrate`'s message,
+ * "cannot migrate from version 8 (current 7)", is not shown anywhere.
  */
-const REFUSAL = 'This world could not be opened: invalid params (<root> MIGRATION_FAILED)';
+const REFUSAL = 'This world could not be opened: made by a newer version of world-imaginer-voxel';
 
 const OBSIDIAN = 65;
 /** Air with a full lava block that has bit 7 (small lava). */

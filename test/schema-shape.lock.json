@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "leaves": {
     "aquifer.abyssMargin": "number",
     "aquifer.barrierBand": "number",

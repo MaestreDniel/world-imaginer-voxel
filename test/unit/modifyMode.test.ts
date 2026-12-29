@@ -397,7 +397,7 @@ describe('the automatic backup: `beforeApply` (SP5b spec §3.6, D11, D26)', () =
     expect(r.copies[0]!.newWorld.genKey).not.toBe('0123456789abcdef');
   });
 
-  test('the backup of a world opened at schema 6 says 7 (the kept record; SP7e spec §12.1)', async () => {
+  test('the backup of a world opened at schema 6 says 8 (the kept record; SP7e spec §12.1)', async () => {
     const stored = (s: SessionState): WorldRecord => ({ ...newWorldRecord('w1', 'My world', s, 1), schemaVersion: 6 });
     const r = backupRig({ kept: (s) => openRequest('wi10', stored(s), STATE, writeRecord(HISTORY)).kept });
     r.mode.set(true);
@@ -405,7 +405,7 @@ describe('the automatic backup: `beforeApply` (SP5b spec §3.6, D11, D26)', () =
     r.session.set('climate.scaleMul', 2);
     r.emit();
     await r.to(600);
-    expect(r.copies.map((c) => c.newWorld.schemaVersion)).toEqual([7]);
+    expect(r.copies.map((c) => c.newWorld.schemaVersion)).toEqual([8]);
   });
 
   test('no entries → no backup and the latch stays clear; a later change after building makes the copy (Point 1)', async () => {

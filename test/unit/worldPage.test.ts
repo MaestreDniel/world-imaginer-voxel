@@ -111,6 +111,7 @@ import { gv9SurfaceTrees } from '../harness/gv9Trees';
 import { inProcessSimWorker } from '../harness/inProcessSim';
 import { openPersistWorld } from '../harness/persistWorld';
 import { genRegion } from '../harness/region';
+import { readerAt } from '../harness/schemaReader';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { AUTOSAVE_MS, snapshotState } from '../../src/ui/world/autosave';
@@ -3488,8 +3489,8 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     expect(p.ok && o.session.state.params).toEqual(p.ok ? p.value : null);
     expect(hex64(genKey([1, 2], stageHashes(o.session.state.params)))).toBe(key);
     expect(o.load).toEqual({ db: 'wi10', worldId: ID, flushSeq: 4, genKey: key, updated: 9_000, stateTable: todayStateTable(), rewrite: { world: currentSchema(record()), history: null }, fluidSim: false, lavaSim: false });
-    // The fixture is at schema 2: the open writes it at 7 (SP7e spec §12.1).
-    expect(o.load.rewrite!.world.schemaVersion).toBe(7);
+    // The fixture is at schema 2: the open writes it at 8 (SP7e spec §12.1).
+    expect(o.load.rewrite!.world.schemaVersion).toBe(8);
     // A record without `fluidSim` and `lavaSim` is an old save's (SP7c D38, SP7e §12.3): the kept record carries both from the open.
     expect(o.kept).toEqual({ ...currentSchema(record()), fluidSim: 1, lavaSim: 1 });
     expect(o.notices).toEqual([]);
@@ -3538,7 +3539,7 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     expect([...r.opened.historyIds.stored]).toEqual([0]);
   });
 
-  test('`openRequest`: an equal table at today\'s schema → no rewrite; a prefix → today\'s record and no history; another → both; each rewrite at 7 with migrated params', () => {
+  test('`openRequest`: an equal table at today\'s schema → no rewrite; a prefix → today\'s record and no history; another → both; each rewrite at 8 with migrated params', () => {
     const state = { ...newState(ID, STATE_BOUNDS), flushSeq: 2, updated: 5 };
     const history: HistoryRecord = { worldId: ID, done: [], undone: [] };
     const today = currentSchema(record());
@@ -3558,7 +3559,7 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     expect(m.value).not.toEqual(record().params);
-    for (const { load } of [prefix, other]) expect([load.rewrite!.world.schemaVersion, load.rewrite!.world.params]).toEqual([7, m.value]);
+    for (const { load } of [prefix, other]) expect([load.rewrite!.world.schemaVersion, load.rewrite!.world.params]).toEqual([8, m.value]);
   });
 
   describe('the schema number at the open (SP7e spec §12.1)', () => {
@@ -3566,13 +3567,24 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     const history: HistoryRecord = { worldId: ID, done: [], undone: [] };
     /** A world SP7f saved: today's table, number 6. */
     const stored = record({ schemaVersion: 6, fluidSim: 1 });
+    /** A world SP7e saved: number 7. */
+    const sp7e: WorldRecord = { ...currentSchema(record({ fluidSim: 1, lavaSim: 1 })), schemaVersion: 7 };
 
-    test('an equal table at number 6 is written at the open, with 7', () => {
-      const { load, kept } = openRequest('wi10', stored, state, history);
-      expect(load.rewrite).toEqual({ world: { ...currentSchema(stored) }, history: null });
-      expect(load.rewrite!.world.schemaVersion).toBe(7);
-      expect(kept.schemaVersion).toBe(7);
+    test.each([['6', stored], ['7', sp7e]])('an equal table at number %s is written at the open, with 8', (_number, world) => {
+      const { load, kept } = openRequest('wi10', world, state, history);
+      expect(load.rewrite).toEqual({ world: { ...world, schemaVersion: 8 }, history: null });
+      expect(kept.schemaVersion).toBe(8);
       expect(openRequest('wi10', load.rewrite!.world, state, history).load.rewrite).toBeNull();
+    });
+
+    test('a world SP7e saved, its table without SP8a\'s five states, opens with its params and genKey as they were (SP8a)', () => {
+      const old = { ...sp7e, stateTable: todayStateTable().slice(0, 66) };
+      const { load, kept } = openRequest('wi10', old, state, history);
+      expect(load.rewrite).toEqual({ world: { ...old, schemaVersion: 8, stateTable: todayStateTable() }, history: null });
+      expect([load.genKey, kept.params]).toEqual([old.genKey, old.params]);
+      const params = loadParams(kept);
+      expect(params).toEqual(loadParams(old));
+      expect(params.ok && olderGenerator(kept, params.value)).toBe(false);
     });
 
     test('a rewrite for the number alone keeps the stored `fluidSim`, missing included: the columns of a save from before SP7c are still to migrate', () => {
@@ -3584,10 +3596,35 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
       expect(openRequest('wi10', stored, state, history).load.rewrite!.world.fluidSim).toBe(1);
     });
 
-    test('a reader whose current version is 6 refuses the opened record', () => {
+    test.each([6, 7])('a reader whose current version is %i refuses the opened record', (current) => {
       const w = openRequest('wi10', stored, state, history).load.rewrite!.world;
-      const r = migrate(w.params, w.schemaVersion, MIGRATIONS.slice(0, 5));
-      expect(r.ok ? null : r.issues[0]!.message).toBe('cannot migrate from version 7 (current 6)');
+      const r = migrate(w.params, w.schemaVersion, MIGRATIONS.slice(0, current - 1));
+      expect(r.ok ? null : r.issues[0]!.message).toBe(`cannot migrate from version 8 (current ${current})`);
+    });
+
+    test('a page at schema 7, a build from before SP8a, refuses the opened world and leaves the store as it was; it opens one of its own number (SP8a)', async () => {
+      const { kv } = await created(openRequest('wi10', sp7e, state, history).load.rewrite!.world);
+      const leaves = { sy: Uint8Array.of(8), idx: Uint16Array.of(77), value: Uint32Array.of(REGISTRY.parseStateKey('oak_leaves') << 8) };
+      expect((await kv.write([{ op: 'put', store: 'diffs', key: [ID, colKey(0, 0)], value: encodeColumnDiff(leaves, [0, 0]) }])).status).toBe('complete');
+      const before = everything(kv);
+      const write = vi.spyOn(kv, 'write');
+      vi.resetModules();
+      vi.doMock('../../src/core/params/migrate', async (original) => readerAt(7, await original()));
+      try {
+        const old = await import('../../src/ui/world/worldPage');
+        const open = (store: MemoryKV) => old.openSavedWorld({ locks: free.locks, open: () => Promise.resolve(store), db: 'wi10', id: ID, bounds: STATE_BOUNDS, random });
+        expect(await open(kv)).toEqual(unreadable('made by a newer version of world-imaginer-voxel'));
+        expect(write).not.toHaveBeenCalled();
+        expect(everything(kv)).toEqual(before);
+        await jobs();
+        expect(free.held()).toBe(0);
+        const r = await open((await created(sp7e)).kv);
+        expect(r.ok && r.opened.kept.schemaVersion).toBe(7);
+        if (r.ok) r.opened.lock.release();
+      } finally {
+        vi.doUnmock('../../src/core/params/migrate');
+        vi.resetModules();
+      }
     });
 
     test('the sim writes the number before it answers `loaded`, and touches no column', async () => {
@@ -3826,7 +3863,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     expect(olderGeneratorRecord(currentSchema(record()), today)).toEqual(currentSchema(record({ genKey: today, generatorVersion: GENERATOR_VERSION, paramsHash: todayHash })));
   });
 
-  test('`olderGeneratorRecord` of a kept record at 5: 7, with migrated params (SP7e spec §12.1)', () => {
+  test('`olderGeneratorRecord` of a kept record at 5: 8, with migrated params (SP7e spec §12.1)', () => {
     // The GV9 default surface tree, which 5 → 6 maps to today's.
     const params = { ...fixture().params, surface: { ...(fixture().params['surface'] as JsonObject), rules: gv9SurfaceTrees().default as JsonObject } };
     const kept = record({ schemaVersion: 5, params });
@@ -3834,7 +3871,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     if (!m.ok) throw new Error('fixture');
     expect(m.value).not.toEqual(params);
     const sent = olderGeneratorRecord(kept, today)!;
-    expect([sent.schemaVersion, sent.genKey]).toEqual([7, today]);
+    expect([sent.schemaVersion, sent.genKey]).toEqual([8, today]);
     expect(sent.params).toEqual(m.value);
   });
 

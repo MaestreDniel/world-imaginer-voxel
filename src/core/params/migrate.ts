@@ -11,7 +11,7 @@ export interface JsonObject {
 
 export type Migration = (doc: JsonObject) => JsonObject;
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -173,8 +173,10 @@ function sp7aTrees(doc: JsonObject): JsonObject {
  * with rule 4's under-water branches; an edited tree is kept, and density trees are untouched.
  * 6 → 7 (SP7e spec §12.1): the identity — the number is a guard, not a change of the parameters: a build from before
  * SP7e refuses a world numbered 7, where it would turn obsidian into air and delete the columns it cannot decode.
+ * 7 → 8 (SP8a design §4.8): the identity, the same guard: a build from before SP8a would turn the leaves and the four
+ * plants into air.
  */
-export const MIGRATIONS: readonly Migration[] = [(doc) => doc, builtInTrees, sp6aNoodles, sp6bTrees, sp7aTrees, (doc) => doc];
+export const MIGRATIONS: readonly Migration[] = [(doc) => doc, builtInTrees, sp6aNoodles, sp6bTrees, sp7aTrees, (doc) => doc, (doc) => doc];
 
 /** Upgrades a document from `from` to migrations.length + 1 (SP1 spec §4.6). */
 export function migrate(doc: JsonObject, from: number, migrations: readonly Migration[] = MIGRATIONS): Result<JsonObject> {
