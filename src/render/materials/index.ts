@@ -8,7 +8,9 @@ import { SKY_FRAGMENT, SKY_VERTEX } from './glsl/sky.glsl';
 import { DECODE_DEBUG_FRAGMENT, decodeDebugVertex, TERRAIN_FRAGMENT, terrainVertex } from './glsl/terrain.glsl';
 import { WATER_FRAGMENT, waterVertex } from './glsl/water.glsl';
 import { XRAY_FRAGMENT, xrayVertex } from './glsl/xray.glsl';
-import { createSharedUniforms, ghostUniforms, skyDomeUniforms, terrainUniforms, waterUniforms, xrayUniforms } from './uniforms';
+import {
+  createSharedUniforms, ghostUniforms, originModOf, skyDomeUniforms, terrainUniforms, waterUniforms, xrayUniforms,
+} from './uniforms';
 
 /**
  * Materials v1 (SP4a spec §6.4-§6.6, master §4.6): terrain (opaque and cutout), water (Fast and Fancy in one program,
@@ -56,6 +58,11 @@ export interface MaterialSystem {
    * they moved a step); allocates nothing (SP4b spec §3.10, SP6a spec §6.2).
    */
   setFrameUniforms(f: FrameState): void;
+  /**
+   * Writes the floating origin (x, y, z), in blocks, modulo 1,024 for the terrain and the ghost, so each block keeps its
+   * variant and its turn when the origin moves (SP8a spec §4.3); allocates nothing.
+   */
+  setOrigin(x: number, y: number, z: number): void;
   /** Writes the ghost's `ghostTurns` uniform, its quarter turns `q` (0-3); allocates nothing (SP5c spec §6.2). */
   setGhostTurns(q: number): void;
   /**
@@ -199,6 +206,9 @@ export function createMaterialSystem(s: MaterialSettings, albedo: DataArrayTextu
       sunDirectionInto(f.t, sun);
       u.sunDir.value.set(sun[0]!, sun[1]!, sun[2]!);
       lightmap.update(dayFactor(f.t), duskFactor(f.t), f.brightness, f.nightVision);
+    },
+    setOrigin(x, y, z) {
+      u.originMod.value.set(originModOf(x), originModOf(y), originModOf(z));
     },
     setGhostTurns(q) {
       turns.value = q;

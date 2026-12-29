@@ -1,20 +1,26 @@
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { AdditiveBlending, Color, DoubleSide, GLSL3, NoColorSpace, SRGBColorSpace, type ShaderMaterial } from 'three';
+import { AdditiveBlending, Color, DoubleSide, GLSL3, NoColorSpace, SRGBColorSpace, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, test } from 'vitest';
 import { skyColors, sunDirection } from '../../src/daynight/dayNight';
 import { FLUID_FOG_GLSL, FOG_GLSL } from '../../src/render/materials/glsl/common.glsl';
-import { TILE_ID } from '../../src/core/tiles';
+import { cellHash, HASH_M1, HASH_M2 } from '../../src/core/placement';
+import { TILE_ID, TILE_NAMES } from '../../src/core/tiles';
 import { LAVA_LAYER } from '../../src/mesh/greedy';
+import { FLAG_RANDOM_ROTATE, LAYER_BITS } from '../../src/mesh/tiles';
+import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { packingGlsl } from '../../src/render/materials/glsl/packing.glsl';
 import { GHOST_LIGHT_FLOOR, glslFloat, TERRAIN_FRAGMENT, terrainVertex } from '../../src/render/materials/glsl/terrain.glsl';
 import { createMaterialSystem, fogRange, type MaterialSystem, type MaterialVariant } from '../../src/render/materials/index';
-import { GHOST_ALPHA, XRAY_FLUID_MIX } from '../../src/render/materials/uniforms';
+import { GHOST_ALPHA, originModOf, XRAY_FLUID_MIX } from '../../src/render/materials/uniforms';
 import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../../src/render/xrayPalette';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 import type { FrameState } from '../../src/render/frameState';
 import { createFlatColorArray } from '../../src/render/textureArray';
-import { FIRST_LAYER } from '../../src/textures/layers';
+import { FIRST_LAYER, LAYER_COUNT, LAYER_TILE, mayTurn, TILE_INFO } from '../../src/textures/layers';
+import { TURN_MODE } from '../../src/textures/look';
+import { buildTiles, flatTiles } from '../../src/textures/paint';
+import { turnTile } from '../../src/textures/painters/core/sheet';
 import {
   FLUID_FOG_L_LAVA, FLUID_FOG_L_WATER, FLUID_FOG_SHARPNESS, FLUID_FOG_TINT,
 } from '../../src/render/fogMath';
@@ -297,7 +303,8 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
   });
 
   test('the face shade follows kinds.ts face ids: N/S 0.8, E/W 0.6, up 1, down 0.5', () => {
-    expect(SYSTEMS.batch.terrainOpaque.fragmentShader).toContain('const float FACE_SHADE[6] = float[6](0.8, 0.6, 0.8, 0.6, 1.0, 0.5);');
+    // Then the two sheets of a crossed plant, 6 and 7, unshaded (SP8a spec §4.6).
+    expect(SYSTEMS.batch.terrainOpaque.fragmentShader).toContain('const float FACE_SHADE[8] = float[8](0.8, 0.6, 0.8, 0.6, 1.0, 0.5, 1.0, 1.0);');
     expect(SYSTEMS.batch.terrainOpaque.vertexShader).toContain('const float AO_FACTOR[4] = float[4](1.0, 0.8, 0.6, 0.45);');
   });
 
@@ -319,15 +326,19 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
 
   test('lava (SP7a spec §6.3, D26): the terrain vertex shader lowers a vertex by flags · 8/9 only under the LAVA_LAYER test, as the water shader by cornerDrop', () => {
     expect(LAVA_LAYER).toBe(FIRST_LAYER[TILE_ID.lava]);
-    const lower = `if (pkS_layer(data) == ${LAVA_LAYER}u) p.y -= float(pkS_flags(data)) * (8.0 / 9.0);`;
+    const lava = `bool lava = pkS_layer(data) == ${LAVA_LAYER}u;`;
+    const lower = 'if (lava) p.y -= float(flags) * (8.0 / 9.0);';
     for (const v of VARIANTS) {
       expect(terrainVertex(v)).toContain(lower);
       for (const m of [SYSTEMS[v].terrainOpaque, SYSTEMS[v].terrainCutout, SYSTEMS[v].ghost]) {
         const src = m.vertexShader;
-        // The one subtraction, under the layer test, before the placement reads p.
+        // The one subtraction, under the layer test, before the placement reads p; the flags are read once.
         expect(src.split('* (8.0 / 9.0)')).toHaveLength(2);
         expect(src.split('pkS_flags(data)')).toHaveLength(2);
+        expect(src).toContain('uint flags = pkS_flags(data);');
         const at = src.indexOf(lower);
+        expect(src.indexOf(lava)).toBeGreaterThanOrEqual(0);
+        expect(at).toBeGreaterThan(src.indexOf(lava));
         expect(at).toBeGreaterThan(src.indexOf('vec3 p = position;'));
         expect(src.indexOf('vec4 local = vec4(p, 1.0);')).toBeGreaterThan(at);
         expect(src).not.toContain('vec4 local = vec4(position, 1.0);');
@@ -346,6 +357,135 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
     ALBEDO.addEventListener('dispose', () => disposed.push('albedo'));
     m.dispose();
     expect(disposed.sort()).toEqual(['decodeDebug', 'ghost', 'lightmap', 'sky', 'terrainCutout', 'terrainOpaque', 'water', 'xray']);
+  });
+});
+
+describe('the terrain shader places, varies and turns the tiles (SP8a spec §4.3)', () => {
+  const TERRAIN = (m: MaterialSystem): ShaderMaterial[] => [m.terrainOpaque, m.terrainCutout, m.ghost];
+
+  test('Review Focus 2: a block keeps its hash when the floating origin moves, also below zero', () => {
+    for (const world of [-1, -1025, 511, 512, 1535]) for (const origin of [-1024, 0, 512, 1024]) {
+      const local = world - origin;
+      expect(cellHash(local + originModOf(origin), 70, local + originModOf(origin)), `${world} from ${origin}`).toBe(cellHash(world, 70, world));
+    }
+    expect([-1024, -512, 0, 512, 1536].map(originModOf)).toEqual([0, 512, 0, 512, 512]);
+  });
+
+  test('the GLSL holds the constants of core/placement.ts', () => {
+    expect(TERRAIN_FRAGMENT).toContain(`h *= ${HASH_M1}u;`);
+    expect(TERRAIN_FRAGMENT).toContain(`h *= ${HASH_M2}u;`);
+    expect(TERRAIN_FRAGMENT).toContain('(ivec3(floor(vTexPos - n / 16.0)) + ivec3(originMod)) & 1023');
+  });
+
+  test('setOrigin writes one Vector3 in place, on every terrain material and the ghost', () => {
+    for (const v of VARIANTS) {
+      const m = system(v);
+      const u = m.terrainOpaque.uniforms['originMod']!;
+      const at = u.value as Vector3;
+      expect(at).toBeInstanceOf(Vector3);
+      expect(at.toArray()).toEqual([0, 0, 0]);
+      for (const t of TERRAIN(m)) {
+        expect(t.uniforms['originMod'], `${v} ${t.name}`).toBe(u);
+        expect(t.fragmentShader, `${v} ${t.name}`).toContain('uniform vec3 originMod;');
+      }
+      m.setOrigin(-512, 1024, 1536);
+      expect(at.toArray()).toEqual([512, 0, 512]);
+      m.setOrigin(1024, -1536, -2048);
+      expect(at.toArray()).toEqual([0, 512, 0]);
+      expect(u.value).toBe(at);
+    }
+  });
+
+  test('the vertex shader hands on the word\'s variants and tint, the turn only where the mesher allows it and never on lava, and the position', () => {
+    for (const v of VARIANTS) {
+      const src = terrainVertex(v);
+      const body = src.slice(src.indexOf('void main() {'));
+      expect(body).toContain('  vVariants = pkS_variants(data);\n');
+      expect(body).toContain('  vTint = pkS_tint(data);\n');
+      expect(body).toContain(`  vTurn = !lava && (flags & ${FLAG_RANDOM_ROTATE}u) != 0u ? 1u : 0u;\n`);
+      expect(body).toContain('  vTexPos = worldPos4.xyz;\n');
+      // Both stages declare every one of them the same way.
+      for (const name of ['vLayer', 'vFace', 'vVariants', 'vTurn', 'vTint']) {
+        expect(src, name).toContain(`flat out uint ${name};`);
+        expect(TERRAIN_FRAGMENT, name).toContain(`flat in uint ${name};`);
+      }
+      expect(src).toContain('out highp vec3 vTexPos;');
+      expect(TERRAIN_FRAGMENT).toContain('in highp vec3 vTexPos;');
+    }
+    // The bit is the one the mesher sets.
+    for (const t of TILE_NAMES) {
+      const flags = LAYER_BITS[FIRST_LAYER[TILE_ID[t]]!]! >>> PACK_LAYOUT.solid.flags.offset & 15;
+      expect((flags & FLAG_RANDOM_ROTATE) !== 0, t).toBe(mayTurn(t));
+    }
+  });
+
+  test('a turn shows the picture turnTile makes, for each of the four', () => {
+    const line = 'vec2 turned(vec2 v, uint q) { return q == 0u ? v : q == 1u ? vec2(v.y, -v.x) : q == 2u ? -v : vec2(-v.y, v.x); }';
+    const sample = TURN_MODE === 'grad'
+      ? 'textureGrad(albedo, vec3(turned(p, turn), layer), turned(dFdx(p), turn), turned(dFdy(p), turn))'
+      : 'texture(albedo, vec3(p, layer + float((vVariants + 1u) * turn)))';
+    expect(TERRAIN_FRAGMENT).toContain(`vec4 base = ${sample};`);
+    expect(TERRAIN_FRAGMENT.split('(albedo, ')).toHaveLength(2);
+    expect(TERRAIN_FRAGMENT.includes(line)).toBe(TURN_MODE === 'grad');
+    // The line in JS.
+    const turned = ([x, y]: readonly [number, number], q: number): [number, number] =>
+      (q === 0 ? [x, y] : q === 1 ? [y, -x] : q === 2 ? [-x, -y] : [-y, x]);
+    const rgba = new Uint8Array(32 * 32 * 4);
+    for (let i = 0; i < 1024; i++) rgba.set([i & 255, i >> 8, 7, 255], 4 * i);
+    /** The texel of a repeating tile at (u, v), in blocks. */
+    const texel = (t: number): number => Math.floor((t - Math.floor(t)) * 32);
+    for (let q = 0; q < 4; q++) {
+      const seen = new Uint8Array(rgba.length);
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+        const [u, w] = turned([(x + 0.5) / 32, (y + 0.5) / 32], q);
+        const from = 4 * (32 * texel(w) + texel(u));
+        seen.set(rgba.subarray(from, from + 4), 4 * (32 * y + x));
+      }
+      expect(seen, `${q} turns`).toEqual(turnTile(rgba, q));
+    }
+  });
+
+  test('Review Focus 4: an opaque tile\'s alpha never goes under 128, and 128 is no tint', () => {
+    for (const { levels } of [buildTiles(), flatTiles()]) levels.forEach((level, k) => {
+      const texels = (32 >> k) ** 2;
+      for (let l = 0; l < LAYER_COUNT; l++) {
+        if (TILE_INFO[TILE_NAMES[LAYER_TILE[l]!]!].cutout) continue;
+        for (let i = 0; i < texels; i++) if (level[4 * (l * texels + i) + 3]! < 128) throw new Error(`layer ${l} level ${k}`);
+      }
+    });
+    expect(resolveGhost(TERRAIN_FRAGMENT, true)).toContain('clamp((base.a * 255.0 - 128.0) / 127.0, 0.0, 1.0)');
+  });
+
+  test('the tint\'s weight: the mask on opaque blocks and on the ghost, 1 on the cutout material, 0 without a tint', () => {
+    const whole = '#ifdef CUTOUT\n  weight = 1.0;\n#endif\n';
+    const none = '  if (vTint == 0u) weight = 0.0;\n';
+    const mask = '  float weight = clamp((base.a * 255.0 - 128.0) / 127.0, 0.0, 1.0);\n';
+    expect(resolveGhost(TERRAIN_FRAGMENT, false)).toContain(mask + whole + none);
+    const ghost = resolveGhost(TERRAIN_FRAGMENT, true);
+    expect(ghost).not.toContain('weight = 1.0;');
+    expect(ghost.indexOf(none)).toBeGreaterThan(ghost.indexOf(mask));
+    // Until the tint texture comes, every tint is 1.
+    expect(TERRAIN_FRAGMENT).toContain('vec3 tintFactor(ivec2 xz) {\n  return vec3(1.0);\n}');
+  });
+
+  test('Review Focus 4: the ghost swaps the two barks on up and down faces, for odd turns only', () => {
+    const line = '  if (face >= 4u && (ghostTurns & 1u) == 1u) first = first == LOG ? LOG_TURNED : first == LOG_TURNED ? LOG : first;\n';
+    expect(resolveGhost(TERRAIN_FRAGMENT, true).split(line)).toHaveLength(2);
+    expect(resolveGhost(TERRAIN_FRAGMENT, false)).not.toMatch(/\bLOG/);
+    const LOG = FIRST_LAYER[TILE_ID.oak_log]!;
+    const LOG_TURNED = FIRST_LAYER[TILE_ID.oak_log_turned]!;
+    const END = FIRST_LAYER[TILE_ID.oak_log_end]!;
+    expect(TERRAIN_FRAGMENT).toContain(`const uint LOG = ${LOG}u;`);
+    expect(TERRAIN_FRAGMENT).toContain(`const uint LOG_TURNED = ${LOG_TURNED}u;`);
+    // The line in JS.
+    const swap = (layer: number, face: number, q: number): number =>
+      (face >= 4 && (q & 1) === 1 ? (layer === LOG ? LOG_TURNED : layer === LOG_TURNED ? LOG : layer) : layer);
+    for (let face = 0; face < 6; face++) for (let q = 0; q < 4; q++) {
+      const swaps = (face === FACE_UP || face === FACE_DOWN) && (q === 1 || q === 3);
+      expect(swap(LOG, face, q), `face ${face}, ${q} turns`).toBe(swaps ? LOG_TURNED : LOG);
+      expect(swap(LOG_TURNED, face, q), `face ${face}, ${q} turns`).toBe(swaps ? LOG : LOG_TURNED);
+      expect(swap(END, face, q), `face ${face}, ${q} turns`).toBe(END);
+    }
   });
 });
 
@@ -397,9 +537,10 @@ describe('the ghost material (SP5c spec §6.2, D25)', () => {
     expect(at, 'the remap').toBeGreaterThanOrEqual(0);
     const after = body.slice(at + remap.length);
     expect(after, 'no use of the unturned face after the remap').not.toContain('vFace');
-    const shade = after.indexOf('FACE_SHADE[min(face, 5u)]');
-    expect(shade, 'the face shade reads the turned face').toBeGreaterThanOrEqual(0);
-    expect(after).toContain('vec3 color = base.rgb * FACE_SHADE[min(face, 5u)] * vAo * max(lightmapAt(vBlock, vSky), vec3(0.6));');
+    const tint = after.indexOf('vec3 color = base.rgb * mix(vec3(1.0), tintFactor(cell.xz), weight);');
+    expect(tint, 'the tint').toBeGreaterThanOrEqual(0);
+    const shade = after.indexOf('  color *= FACE_SHADE[face] * vAo * max(lightmapAt(vBlock, vSky), vec3(0.6));');
+    expect(shade, 'the face shade reads the turned face, after the tint').toBeGreaterThan(tint);
     expect(after).toContain('gl_FragColor = vec4(applyFog(color, vViewPos, vWorldPos), ghostAlpha);');
     expect(after).not.toContain('), 1.0);');
     // Still the cutout: transparent texels are discarded.
@@ -420,7 +561,11 @@ describe('the ghost material (SP5c spec §6.2, D25)', () => {
     const fluidFog = [FLUID_FOG_GLSL, '  if (eyeFluid > 0.5) return fluidFog(color, length(viewPos));\n'];
     for (const added of fluidFog) expect(plain.split(added), 'SP7a\'s fluid fog, once').toHaveLength(2);
     expect(plain).not.toMatch(/ghost/i);
-    expect(plain).not.toContain('uint face');
+    // The face as it was meshed, under the name the rest reads.
+    const own = '  uint face = vFace;\n';
+    expect(plain.split(own), 'the face, once').toHaveLength(2);
+    expect(plain.slice(plain.indexOf(own) + own.length)).not.toContain('vFace');
+    expect(plain).toContain('  color *= FACE_SHADE[face] * vAo * lightmapAt(vBlock, vSky);');
     expect(TERRAIN_FRAGMENT).toContain('#ifdef GHOST');
     for (const v of VARIANTS) {
       for (const m of [SYSTEMS[v].terrainOpaque, SYSTEMS[v].terrainCutout]) {

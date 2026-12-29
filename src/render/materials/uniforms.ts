@@ -1,5 +1,6 @@
 import { Color, SRGBColorSpace, Vector3, type DataArrayTexture, type DataTexture, type IUniform } from 'three';
 import { HEIGHT, MIN_Y } from '../../core/constants';
+import { PLACEMENT_PERIOD } from '../../core/placement';
 import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../xrayPalette';
 
 /**
@@ -10,6 +11,8 @@ import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../xrayPalett
 export interface SharedUniforms {
   /** The flat-colour array (`render/textureArray.ts`), sRGB. */
   readonly albedo: IUniform<DataArrayTexture>;
+  /** The floating origin modulo 1,024 (`originModOf` on each axis), which turns scene cells into the world's (SP8a spec §4.3). */
+  readonly originMod: IUniform<Vector3>;
   /** The lightmap (`render/lightmap.ts`), linear. */
   readonly lightmap: IUniform<DataTexture>;
   /** The fog's start and end in blocks from the eye, `fogRange` (SP4b spec §6.3). */
@@ -53,10 +56,16 @@ export interface SharedUniforms {
   readonly fluidFogLava: IUniform<Color>;
 }
 
+/** The origin's coordinate `v` modulo 1,024, 0 … 1,023 also below zero: a block's look repeats that often (`core/placement.ts`). */
+export function originModOf(v: number): number {
+  return ((v % PLACEMENT_PERIOD) + PLACEMENT_PERIOD) % PLACEMENT_PERIOD;
+}
+
 /** Shared uniforms over `albedo` and the lightmap texture, at full day until the first `setFrameUniforms`. */
 export function createSharedUniforms(albedo: DataArrayTexture, lightmap: DataTexture): SharedUniforms {
   return {
     albedo: { value: albedo },
+    originMod: { value: new Vector3() },
     lightmap: { value: lightmap },
     fogStart: { value: 0 },
     fogEnd: { value: 1 },
@@ -120,7 +129,7 @@ function litUniforms(u: SharedUniforms): Uniforms {
 
 /** The terrain's uniforms without the X-ray toggle: the ghost's base (it is never collapsed, SP6a spec §5.3). */
 function terrainBaseUniforms(u: SharedUniforms): Uniforms {
-  return { ...litUniforms(u), albedo: u.albedo };
+  return { ...litUniforms(u), albedo: u.albedo, originMod: u.originMod };
 }
 
 /** Terrain's uniforms (opaque and cutout share them all): the base and the X-ray toggle its vertex shader collapses on. */

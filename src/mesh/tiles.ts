@@ -18,7 +18,7 @@ const LAYOUT = PACK_LAYOUT;
 const SOLID = LAYOUT.solid;
 
 /** The `randomRotate` bit of `flags`: the shader may turn the tile, a quarter turn by block. */
-const FLAG_RANDOM_ROTATE = 4;
+export const FLAG_RANDOM_ROTATE = 4;
 
 /** Per state and face (`6 · state + face`), the first layer of the tile the face shows; `MAX_STATES` × 6 entries. */
 export const FACE_LAYER: Uint16Array = Uint16Array.from(TEX, (tile) => FIRST[tile]!);

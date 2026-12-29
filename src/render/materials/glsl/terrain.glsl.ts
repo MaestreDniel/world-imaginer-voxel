@@ -1,13 +1,20 @@
 /**
  * The terrain shaders (SP4a spec §6.4, master §4.6) and the decode-debug shaders of the spike's exactness test (§1.2).
- * Terrain: albedo(layer) × faceShade × AO × lightmap(block, sky), then the fog, then three's colour-space chunk; no
+ * Terrain: tile × tint × faceShade × AO × lightmap(block, sky), then the fog, then three's colour-space chunk; no
  * Lambert and no sun term. The defines `TERRAIN_AO`, `SMOOTH_LIGHT`, `CUTOUT` and `GHOST` (SP5c) come from the material.
  * SP6a (spec §5.3): the vertex shader collapses every vertex while the X-ray is on (`xrayOn` 1), under `#ifndef
  * GHOST`, so the ghost (the same source with `GHOST`) is never collapsed. SP7a (spec §6.3, D26): a `LAVA_LAYER` vertex
  * holds its corner drop in `flags`, so the vertex shader lowers it by `flags` ninths of a block, as the water shader
  * does by `cornerDrop`.
+ * SP8a (spec §4.3): the fragment shader takes the tile's coordinates and the block's cell from the position, and picks
+ * the variant and the quarter turn from a hash of the cell, the GLSL twin of `core/placement.ts`.
  */
+import { HASH_M1, HASH_M2, PLACEMENT_PERIOD } from '../../../core/placement';
+import { TILE_ID } from '../../../core/tiles';
 import { LAVA_LAYER } from '../../../mesh/greedy';
+import { FLAG_RANDOM_ROTATE } from '../../../mesh/tiles';
+import { FIRST_LAYER } from '../../../textures/layers';
+import { TURN_MODE } from '../../../textures/look';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../../world/blocks/kinds';
 import type { MaterialVariant } from '../index';
 import {
@@ -33,6 +40,43 @@ export const FACE_SHADE: readonly number[] = (() => {
   return s;
 })();
 
+/** The unit normal by face id, as GLSL; none for the two sheets of a crossed plant, 6 and 7. */
+const FACE_NORMAL: readonly string[] = (() => {
+  const n: string[] = new Array<string>(8).fill('vec3(0.0)');
+  n[FACE_NORTH] = 'vec3(0.0, 0.0, -1.0)';
+  n[FACE_SOUTH] = 'vec3(0.0, 0.0, 1.0)';
+  n[FACE_EAST] = 'vec3(1.0, 0.0, 0.0)';
+  n[FACE_WEST] = 'vec3(-1.0, 0.0, 0.0)';
+  n[FACE_UP] = 'vec3(0.0, 1.0, 0.0)';
+  n[FACE_DOWN] = 'vec3(0.0, -1.0, 0.0)';
+  return n;
+})();
+
+/** `cellHash` of `core/placement.ts`; `c` is already taken & 1023. */
+const CELL_HASH_GLSL = `uint cellHash(ivec3 c) {
+  uint h = uint(c.x) | uint(c.y) << 10u | uint(c.z) << 20u;
+  h ^= h >> 16u;
+  h *= ${HASH_M1}u;
+  h ^= h >> 15u;
+  h *= ${HASH_M2}u;
+  h ^= h >> 16u;
+  return h;
+}
+`;
+
+/**
+ * The tile read at `p` (SP8a spec §6): 'grad' turns the coordinates, and the gradients with them, so the level of detail
+ * is the unturned tile's; 'layers' reads the layer stored ready-turned. The tile repeats, so −u stands for 1 − u, and one
+ * turn, (u, v) → (v, 1 − u), shows `turnTile(rgba, 1)`.
+ */
+const GRAD = TURN_MODE === 'grad';
+const TURNED_GLSL = GRAD
+  ? 'vec2 turned(vec2 v, uint q) { return q == 0u ? v : q == 1u ? vec2(v.y, -v.x) : q == 2u ? -v : vec2(-v.y, v.x); }\n'
+  : '';
+const TILE_SAMPLE = GRAD
+  ? 'textureGrad(albedo, vec3(turned(p, turn), layer), turned(dFdx(p), turn), turned(dFdy(p), turn))'
+  : 'texture(albedo, vec3(p, layer + float((vVariants + 1u) * turn)))';
+
 /** The AO factor by `ao2` (SP4a spec §5.3, 09's table). */
 const AO_FACTOR = [1, 0.8, 0.6, 0.45] as const;
 
@@ -43,9 +87,10 @@ const AO_FACTOR = [1, 0.8, 0.6, 0.45] as const;
 export const GHOST_LIGHT_FLOOR = 0.6;
 
 /**
- * The terrain vertex shader: decodes the solid `data` word; layer and face flat, sky, block and AO interpolated; a
- * lava vertex (`LAVA_LAYER`) lowered by its `flags` ninths (positions are in 1/8-block units, so a ninth is 8/9; SP7a
- * spec §6.3). Without `GHOST`, every vertex is collapsed while the X-ray is on (SP6a spec §5.3).
+ * The terrain vertex shader: decodes the solid `data` word; layer, face, variants − 1, "may be turned" and tint flat,
+ * sky, block and AO interpolated; a lava vertex (`LAVA_LAYER`) lowered by its `flags` ninths (positions are in 1/8-block
+ * units, so a ninth is 8/9; SP7a spec §6.3), and so never turned. `vTexPos` is where the tile and the block's cell are
+ * read. Without `GHOST`, every vertex is collapsed while the X-ray is on (SP6a spec §5.3).
  */
 export function terrainVertex(variant: MaterialVariant): string {
   return `${vertexHead(variant)}${LIGHT_INTERP_GLSL}
@@ -54,15 +99,24 @@ ${packingGlsl()}
 in uint data;
 flat out uint vLayer;
 flat out uint vFace;
+flat out uint vVariants;
+flat out uint vTurn;
+flat out uint vTint;
 LIGHT_INTERP out float vSky;
 LIGHT_INTERP out float vBlock;
 out float vAo;
 out vec3 vViewPos;
 out vec3 vWorldPos;
+out highp vec3 vTexPos;
 ${floatArray('AO_FACTOR', AO_FACTOR)}
 void main() {
   vLayer = pkS_layer(data);
   vFace = pkS_face(data);
+  vVariants = pkS_variants(data);
+  vTint = pkS_tint(data);
+  uint flags = pkS_flags(data);
+  bool lava = pkS_layer(data) == ${LAVA_LAYER}u;
+  vTurn = !lava && (flags & ${FLAG_RANDOM_ROTATE}u) != 0u ? 1u : 0u;
   vSky = float(pkS_sky(data));
   vBlock = float(pkS_block(data));
 #ifdef TERRAIN_AO
@@ -71,8 +125,9 @@ void main() {
   vAo = 1.0;
 #endif
   vec3 p = position;
-  if (pkS_layer(data) == ${LAVA_LAYER}u) p.y -= float(pkS_flags(data)) * (8.0 / 9.0);
-${vertexPlace(variant, 'p')}  vViewPos = mvPos4.xyz;
+  if (lava) p.y -= float(flags) * (8.0 / 9.0);
+${vertexPlace(variant, 'p')}  vTexPos = worldPos4.xyz;
+  vViewPos = mvPos4.xyz;
   vWorldPos = worldPos4.xyz;
 #ifndef GHOST
   if (xrayOn > 0.5) gl_Position = COLLAPSED;
@@ -84,40 +139,78 @@ ${vertexPlace(variant, 'p')}  vViewPos = mvPos4.xyz;
 /**
  * The terrain fragment shader, shared by both variants; `CUTOUT` discards texels with alpha below 0.5.
  *
+ * Where a block stands decides its look (SP8a spec §4.3). Its cell is the position a sixteenth of a block inwards, since
+ * a face lies between two cells, plus the floating origin modulo 1,024 (`originMod`), so a rebase changes nothing. The
+ * in-face coordinates run on across a merged quad and are never wrapped by hand, which would show a seam at every block.
+ * An opaque tile's alpha is its tint mask, 128 for none and 255 for all of it; a cutout tile's is its hole, so the
+ * cutout material tints whole texels.
+ *
  * `GHOST` (SP5c spec §6.2, D25; with `CUTOUT`) is the selection tool's ghost: the mesh is turned by its object's
  * rotation, so the side face ids it was meshed with are remapped by the `ghostTurns` uniform (0-3; north → east →
- * south → west for each clockwise turn, up and down unchanged) before `FACE_SHADE`; its light is floored at
- * `GHOST_LIGHT_FLOOR` and its alpha is the `ghostAlpha` uniform. Every ghost line sits inside `#ifdef GHOST`: without it
- * the source is the terrain's, unchanged.
+ * south → west for each clockwise turn, up and down unchanged) before anything reads the face; a lying log's two barks
+ * change places on up and down faces for odd turns; its light is floored at `GHOST_LIGHT_FLOOR` and its alpha is the
+ * `ghostAlpha` uniform. It draws opaque tiles too, so its tint always follows the mask. Every ghost line sits inside
+ * `#ifdef GHOST`: without it the source is the terrain's, unchanged.
  */
 export const TERRAIN_FRAGMENT = `${FRAGMENT_OUTPUT}${LIGHT_INTERP_GLSL}
 uniform sampler2DArray albedo;
+uniform vec3 originMod;
 #ifdef GHOST
 uniform float ghostAlpha;
 uniform uint ghostTurns;
+const uint LOG = ${FIRST_LAYER[TILE_ID.oak_log]}u;
+const uint LOG_TURNED = ${FIRST_LAYER[TILE_ID.oak_log_turned]}u;
 #endif
 ${LIGHTMAP_GLSL}${SKY_GLSL}${FOG_GLSL}
 flat in uint vLayer;
 flat in uint vFace;
+flat in uint vVariants;
+flat in uint vTurn;
+flat in uint vTint;
 LIGHT_INTERP in float vSky;
 LIGHT_INTERP in float vBlock;
 in float vAo;
 in vec3 vViewPos;
 in vec3 vWorldPos;
-${floatArray('FACE_SHADE', FACE_SHADE)}
+in highp vec3 vTexPos;
+${floatArray('FACE_SHADE', [...FACE_SHADE, 1, 1])}
+const vec3 FACE_NORMAL[8] = vec3[8](${FACE_NORMAL.join(', ')});
+${CELL_HASH_GLSL}${TURNED_GLSL}vec3 tintFactor(ivec2 xz) {
+  return vec3(1.0);
+}
 void main() {
-  vec4 base = texture(albedo, vec3(0.5, 0.5, float(vLayer)));
 #ifdef GHOST
   uint face = vFace < 4u ? (vFace + ghostTurns) % 4u : vFace;
+#else
+  uint face = vFace;
 #endif
+  vec3 n = FACE_NORMAL[face];
+  ivec3 cell = (ivec3(floor(vTexPos - n / 16.0)) + ivec3(originMod)) & ${PLACEMENT_PERIOD - 1};
+  uint h = cellHash(cell);
+  vec2 p = face >= 4u ? vTexPos.xz : (face & 1u) == 1u ? vec2(vTexPos.z, -vTexPos.y) : vec2(vTexPos.x, -vTexPos.y);
+  uint first = vLayer;
+#ifdef GHOST
+  if (face >= 4u && (ghostTurns & 1u) == 1u) first = first == LOG ? LOG_TURNED : first == LOG_TURNED ? LOG : first;
+#endif
+  float layer = float(first + ((h & 0xffffu) * (vVariants + 1u) >> 16u));
+  uint turn = vTurn * (h >> 30u);
+  vec4 base = ${TILE_SAMPLE};
 #ifdef CUTOUT
   if (base.a < 0.5) discard;
 #endif
+  float weight = clamp((base.a * 255.0 - 128.0) / 127.0, 0.0, 1.0);
+#ifndef GHOST
+#ifdef CUTOUT
+  weight = 1.0;
+#endif
+#endif
+  if (vTint == 0u) weight = 0.0;
+  vec3 color = base.rgb * mix(vec3(1.0), tintFactor(cell.xz), weight);
 #ifdef GHOST
-  vec3 color = base.rgb * FACE_SHADE[min(face, 5u)] * vAo * max(lightmapAt(vBlock, vSky), vec3(${glslFloat(GHOST_LIGHT_FLOOR)}));
+  color *= FACE_SHADE[face] * vAo * max(lightmapAt(vBlock, vSky), vec3(${glslFloat(GHOST_LIGHT_FLOOR)}));
   gl_FragColor = vec4(applyFog(color, vViewPos, vWorldPos), ghostAlpha);
 #else
-  vec3 color = base.rgb * FACE_SHADE[min(vFace, 5u)] * vAo * lightmapAt(vBlock, vSky);
+  color *= FACE_SHADE[face] * vAo * lightmapAt(vBlock, vSky);
   gl_FragColor = vec4(applyFog(color, vViewPos, vWorldPos), 1.0);
 #endif
   #include <colorspace_fragment>

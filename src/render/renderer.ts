@@ -858,6 +858,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
     // The camera in scene coordinates, relative to the floating origin (ruling P17).
     sections.sortTranslucent(camera.position.x, camera.position.y, camera.position.z);
     materials.setFrameUniforms(state);
+    materials.setOrigin(origin.x, origin.y, origin.z);
     xray.syncRadius();
     toolCalls = toolDrawCallsOf(world);
     xrayDraws.reset();
