@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { AdditiveBlending, Color, DoubleSide, GLSL3, NoColorSpace, SRGBColorSpace, type ShaderMaterial } from 'three';
 import { describe, expect, test } from 'vitest';
 import { skyColors, sunDirection } from '../../src/daynight/dayNight';
 import { FLUID_FOG_GLSL, FOG_GLSL } from '../../src/render/materials/glsl/common.glsl';
+import { TILE_ID } from '../../src/core/tiles';
 import { LAVA_LAYER } from '../../src/mesh/greedy';
 import { packingGlsl } from '../../src/render/materials/glsl/packing.glsl';
 import { GHOST_LIGHT_FLOOR, glslFloat, TERRAIN_FRAGMENT, terrainVertex } from '../../src/render/materials/glsl/terrain.glsl';
@@ -14,6 +14,7 @@ import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../../src/ren
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 import type { FrameState } from '../../src/render/frameState';
 import { createFlatColorArray } from '../../src/render/textureArray';
+import { FIRST_LAYER } from '../../src/textures/layers';
 import {
   FLUID_FOG_L_LAVA, FLUID_FOG_L_WATER, FLUID_FOG_SHARPNESS, FLUID_FOG_TINT,
 } from '../../src/render/fogMath';
@@ -74,9 +75,6 @@ function resolveGhost(src: string, ghost: boolean): string {
   expect(frames, 'every conditional block is closed').toEqual([]);
   return out.join('\n');
 }
-
-/** SHA-256 and length of `TERRAIN_FRAGMENT` before SP5c's ghost (SP5a's, at 37ebbb1). */
-const SP5A_TERRAIN_FRAGMENT = { sha256: 'cd91f3ef8ae9954e51b46c26a51b63e9e60b8882298b7b46704a9b590d7c8285', length: 2375 };
 
 describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
   test('every material is a GLSL3 ShaderMaterial', () => {
@@ -303,29 +301,24 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
     expect(SYSTEMS.batch.terrainOpaque.vertexShader).toContain('const float AO_FACTOR[4] = float[4](1.0, 0.8, 0.6, 0.45);');
   });
 
-  test('the terrain shaders unpack frame (the generated unpack names it) and the fragment GLSL contains the frame discard on vFrame under CUTOUT', () => {
-    expect(packingGlsl()).toContain('uint pkS_frame(uint d) { return (d >> PK_S_FRAME_OFFSET) & PK_S_FRAME_MASK; }');
+  test('the solid word\'s last bits are the tile\'s variants (SP8a spec §4.2): no shader reads a frame, and CUTOUT discards by alpha alone', () => {
+    expect(packingGlsl()).toContain('pkS_variants');
+    expect(packingGlsl()).not.toContain('pkS_frame');
     for (const v of VARIANTS) {
+      for (const [name, m] of Object.entries(all(SYSTEMS[v]))) {
+        expect(m.vertexShader + m.fragmentShader, `${v} ${name}`).not.toMatch(/vFrame|pkS_frame/);
+      }
       for (const m of [SYSTEMS[v].terrainOpaque, SYSTEMS[v].terrainCutout]) {
-        expect(m.vertexShader).toContain('flat out uint vFrame;');
-        expect(m.vertexShader).toContain('vFrame = pkS_frame(data);');
         const src = m.fragmentShader;
-        expect(src).toContain('flat in uint vFrame;');
         const start = src.indexOf('#ifdef CUTOUT');
-        const cutout = src.slice(start, blockEnd(src, start));
-        expect(cutout).toContain('if (base.a < 0.5) discard;');
-        expect(cutout).toContain('if (vFrame != 0u) {');
-        // The two in-face coordinates of the block-aligned world position (the floating origin is a multiple of 512).
-        expect(cutout).toContain('vec3 cell = fract(vWorldPos);');
-        expect(cutout).toContain('vec2 inFace = vFace == 4u || vFace == 5u ? cell.xz : vFace == 1u || vFace == 3u ? cell.zy : cell.xy;');
-        expect(cutout).toContain('if (all(greaterThanEqual(inFace, vec2(0.0625))) && all(lessThanEqual(inFace, vec2(0.9375)))) discard;');
-        expect(src.indexOf('vFrame != 0u')).toBe(src.lastIndexOf('vFrame != 0u'));
+        expect(src.slice(start, blockEnd(src, start))).toBe('#ifdef CUTOUT\n  if (base.a < 0.5) discard;\n');
+        expect(src.split('discard')).toHaveLength(2);
       }
     }
   });
 
   test('lava (SP7a spec §6.3, D26): the terrain vertex shader lowers a vertex by flags · 8/9 only under the LAVA_LAYER test, as the water shader by cornerDrop', () => {
-    expect(LAVA_LAYER).toBe(67);
+    expect(LAVA_LAYER).toBe(FIRST_LAYER[TILE_ID.lava]);
     const lower = `if (pkS_layer(data) == ${LAVA_LAYER}u) p.y -= float(pkS_flags(data)) * (8.0 / 9.0);`;
     for (const v of VARIANTS) {
       expect(terrainVertex(v)).toContain(lower);
@@ -390,7 +383,7 @@ describe('the ghost material (SP5c spec §6.2, D25)', () => {
     expect(off.defines).toEqual({ CUTOUT: '', GHOST: '' });
   });
 
-  test('its fragment source remaps the face before both uses (the glass frame\'s in-face coordinates and FACE_SHADE), writes alpha from ghostAlpha and floors the light at 0.6', () => {
+  test('its fragment source remaps the face before FACE_SHADE, writes alpha from ghostAlpha and floors the light at 0.6', () => {
     expect(GHOST_LIGHT_FLOOR).toBe(0.6);
     // North → east → south → west for each clockwise turn: the side faces are 0-3 in that order, up and down above.
     expect([FACE_NORTH, FACE_EAST, FACE_SOUTH, FACE_WEST]).toEqual([0, 1, 2, 3]);
@@ -404,16 +397,13 @@ describe('the ghost material (SP5c spec §6.2, D25)', () => {
     expect(at, 'the remap').toBeGreaterThanOrEqual(0);
     const after = body.slice(at + remap.length);
     expect(after, 'no use of the unturned face after the remap').not.toContain('vFace');
-    const inFace = after.indexOf('vec2 inFace = face == 4u || face == 5u ? cell.xz : face == 1u || face == 3u ? cell.zy : cell.xy;');
     const shade = after.indexOf('FACE_SHADE[min(face, 5u)]');
-    expect(inFace, 'the glass frame reads the turned face').toBeGreaterThanOrEqual(0);
-    expect(shade, 'the face shade reads the turned face').toBeGreaterThan(inFace);
+    expect(shade, 'the face shade reads the turned face').toBeGreaterThanOrEqual(0);
     expect(after).toContain('vec3 color = base.rgb * FACE_SHADE[min(face, 5u)] * vAo * max(lightmapAt(vBlock, vSky), vec3(0.6));');
     expect(after).toContain('gl_FragColor = vec4(applyFog(color, vViewPos, vWorldPos), ghostAlpha);');
     expect(after).not.toContain('), 1.0);');
-    // Still the cutout: transparent texels and the inside of glass's frame are discarded.
+    // Still the cutout: transparent texels are discarded.
     expect(after).toContain('if (base.a < 0.5) discard;');
-    expect(after).toContain('if (all(greaterThanEqual(inFace, vec2(0.0625))) && all(lessThanEqual(inFace, vec2(0.9375)))) discard;');
     // The remap in JS: q clockwise turns take each side face q steps along north → east → south → west.
     const turned = (face: number, q: number): number => (face < 4 ? (face + q) % 4 : face);
     expect(turned(FACE_NORTH, 1)).toBe(FACE_EAST);
@@ -424,14 +414,11 @@ describe('the ghost material (SP5c spec §6.2, D25)', () => {
     expect(turned(FACE_DOWN, 3)).toBe(FACE_DOWN);
   });
 
-  test('the source with GHOST undefined equals today\'s TERRAIN_FRAGMENT (no ghost code outside #ifdef GHOST), so the terrain materials are unchanged', () => {
+  test('the source with GHOST undefined has no ghost code, and the terrain materials share the one source without the define', () => {
     const plain = resolveGhost(TERRAIN_FRAGMENT, false);
-    // SP7a's fluid fog (its spec §8: FLUID_FOG_GLSL in FOG_GLSL and applyFog's branch) is the one change since SP5a.
+    // SP7a's fluid fog (its spec §8: FLUID_FOG_GLSL in FOG_GLSL and applyFog's branch).
     const fluidFog = [FLUID_FOG_GLSL, '  if (eyeFluid > 0.5) return fluidFog(color, length(viewPos));\n'];
     for (const added of fluidFog) expect(plain.split(added), 'SP7a\'s fluid fog, once').toHaveLength(2);
-    const sp5a = fluidFog.reduce((src, added) => src.replace(added, ''), plain);
-    expect(sp5a.length).toBe(SP5A_TERRAIN_FRAGMENT.length);
-    expect(createHash('sha256').update(sp5a).digest('hex')).toBe(SP5A_TERRAIN_FRAGMENT.sha256);
     expect(plain).not.toMatch(/ghost/i);
     expect(plain).not.toContain('uint face');
     expect(TERRAIN_FRAGMENT).toContain('#ifdef GHOST');

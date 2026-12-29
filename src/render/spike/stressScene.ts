@@ -1,5 +1,6 @@
 import { MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, NO_REVEAL, ROW_INTS, type ColumnMeshPayload } from '../../mesh/column';
-import { packFluid, packSolid } from '../../mesh/packing';
+import { PACK_LAYOUT, packFluid, packSolid } from '../../mesh/packing';
+import { FACE_LAYER, LAYER_BITS } from '../../mesh/tiles';
 import { REGISTRY } from '../../world/blocks/index';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../world/blocks/kinds';
 
@@ -11,7 +12,7 @@ import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from
  * - draws 1,100-1,900 quads (median 1,500, about 0.73 M in all, master §2.6's median), split between its sections;
  * - on 30 % of the columns, has one water row (pass 2) inside one of its non-trivial sections.
  * Quads are greedy-like: axis-aligned faces of 1-16 by 1-16 blocks, wound to face outward, with every packed field
- * of both `data` variants exercised (layers are real non-air states) and water tops at the voxel top (ruling P25).
+ * of both `data` variants exercised (layers are the first layers of real tiles, with their variants) and water tops at the voxel top (ruling P25).
  * Each row's sphere contains its vertices. The payloads own exact, separate buffers, as `meshColumnPayload`'s do.
  */
 
@@ -46,9 +47,10 @@ function disc(): Array<[number, number]> {
   return out.sort((a, b) => a[0] ** 2 + a[1] ** 2 - (b[0] ** 2 + b[1] ** 2) || Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
 }
 
-/** Every non-air state id: the solid quads' layers (layer = state until SP8a, spec §6.3). */
-const SOLID_LAYERS: readonly number[] = Array.from({ length: REGISTRY.stateCount }, (_, s) => s)
-  .filter((s) => REGISTRY.typeName(REGISTRY.STATE_TYPE[s]!) !== 'air');
+/** The solid quads' layers: every layer some face of a non-air state shows (SP8a spec §4.2). */
+const SOLID_LAYERS: readonly number[] = [...new Set(Array.from({ length: REGISTRY.stateCount }, (_, s) => s)
+  .filter((s) => REGISTRY.typeName(REGISTRY.STATE_TYPE[s]!) !== 'air')
+  .flatMap((s) => Array.from(FACE_LAYER.subarray(6 * s, 6 * s + 6))))];
 
 /** Face normals by `kinds.ts` face id. */
 const NORMAL: Readonly<Record<number, readonly [number, number, number]>> = {
@@ -198,7 +200,7 @@ function column(seed: number, cx: number, cz: number): ColumnMeshPayload {
         for (let k = 0; k < 4; k++) {
           data[vq + k] = packSolid({
             layer, face, ao: Math.floor(r() * 4), sky: Math.min(15, Math.max(0, sky + Math.floor(r() * 5) - 2)),
-            block: Math.floor(r() * 16), tint, flags, frame: 0,
+            block: Math.floor(r() * 16), tint, flags, variants: LAYER_BITS[layer]! >>> PACK_LAYOUT.solid.variants.offset,
           });
         }
       }

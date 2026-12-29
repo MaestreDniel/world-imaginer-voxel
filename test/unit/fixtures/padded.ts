@@ -1,9 +1,13 @@
 import { AIR } from '../../../src/world/blocks/index';
 import type { MeshView } from '../../../src/mesh/builder';
+import { FACE_LAYER } from '../../../src/mesh/tiles';
 import { createPaddedSection, PAD, padIndex, type PaddedSection } from '../../../src/world/store/padded';
 
 /** A per-voxel value at section-local (x, y, z), each −1 … 16 (the padded view's border included). */
 export type VoxelFn = (x: number, y: number, z: number) => number;
+
+/** The layer a solid word holds for face `face` of `state`: the first layer of the tile that face shows (SP8a spec §4.2). */
+export const layerOf = (state: number, face: number): number => FACE_LAYER[6 * state + face]!;
 
 const LO = -1;
 const HI = PAD - 1;

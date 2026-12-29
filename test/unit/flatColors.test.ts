@@ -1,18 +1,16 @@
 import { NearestFilter, SRGBColorSpace } from 'three';
 import { describe, expect, test } from 'vitest';
-import { LAVA_LAYER, LOG_END_LAYER } from '../../src/mesh/greedy';
-import { createFlatColorArray, flatColorLayers, LOG_END_COLOR } from '../../src/render/textureArray';
+import { TILE_NAMES } from '../../src/core/tiles';
+import { createFlatColorArray, LOG_END_COLOR } from '../../src/render/textureArray';
 import { FLAT_COLORS, LAVA_COLOR } from '../../src/textures/flatColors';
+import { LAYER_COUNT, LAYER_TILE, TILE_INFO } from '../../src/textures/layers';
 import { VOXEL_COLORS } from '../../src/ui/crossSection/voxels';
-import { AIR, PACKED_ICE, REGISTRY } from '../../src/world/blocks/index';
+import { REGISTRY } from '../../src/world/blocks/index';
 
 type Rgb = readonly [number, number, number];
 const dist = (a: Rgb, b: Rgb): number => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 /** The registry's block type names: every type but air (ruling P13). */
 const BLOCK_NAMES = REGISTRY.TYPE_NAMES.filter((n) => n !== 'air');
-/** One type name per state id, s = 0 … stateCount − 1. */
-const NAME_OF_STATE = Array.from({ length: REGISTRY.stateCount }, (_, s) => REGISTRY.TYPE_NAMES[REGISTRY.STATE_TYPE[s]!]!);
-const layer = (data: Uint8Array, s: number): number[] => Array.from(data.subarray(4 * s, 4 * s + 4));
 
 describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
   test('packed_ice is [100, 146, 226]', () => {
@@ -79,42 +77,31 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
   });
 });
 
-describe('the flat-colour texture array (SP4a spec §6.3, D14)', () => {
-  test('flatColorLayers: layer = state id, RGBA; packed_ice ice blue, a missing name magenta', () => {
-    const data = flatColorLayers(NAME_OF_STATE);
-    expect(data).toBeInstanceOf(Uint8Array);
-    expect(data.length).toBe(4 * REGISTRY.stateCount);
-    expect(layer(data, PACKED_ICE)).toEqual([100, 146, 226, 255]);
-    for (let s = 0; s < REGISTRY.stateCount; s++) {
-      if (s !== AIR) expect(layer(data, s), NAME_OF_STATE[s]).toEqual([...FLAT_COLORS.get(NAME_OF_STATE[s]!)!, 255]);
-    }
-    expect(layer(flatColorLayers(['stone', 'no_such_block']), 1)).toEqual([255, 0, 255, 255]);
-  });
-
-  test('createFlatColorArray: 1 × 1 × (stateCount + 2), sRGB, nearest, no mipmaps; air (never meshed) is magenta', () => {
+describe('the flat-colour texture array (SP4a spec §6.3, D14; SP8a spec §4.1)', () => {
+  test('createFlatColorArray: 32 × 32 × LAYER_COUNT, sRGB, nearest, no mipmaps', () => {
     const t = createFlatColorArray();
-    expect(t.image.width).toBe(1);
-    expect(t.image.height).toBe(1);
-    expect(t.image.depth).toBe(REGISTRY.stateCount + 2);
+    expect([t.image.width, t.image.height, t.image.depth]).toEqual([32, 32, LAYER_COUNT]);
+    expect((t.image.data as Uint8Array).length).toBe(4 * 32 * 32 * LAYER_COUNT);
     expect(t.colorSpace).toBe(SRGBColorSpace);
     expect(t.magFilter).toBe(NearestFilter);
     expect(t.minFilter).toBe(NearestFilter);
     expect(t.generateMipmaps).toBe(false);
-    const data = t.image.data as Uint8Array;
-    expect(layer(data, PACKED_ICE)).toEqual([100, 146, 226, 255]);
-    expect(layer(data, AIR)).toEqual([255, 0, 255, 255]);
-    // Layers 0 … stateCount − 1 stay one per state (layer = state).
-    expect(Array.from(data.subarray(0, 4 * REGISTRY.stateCount))).toEqual(Array.from(flatColorLayers(NAME_OF_STATE)));
   });
 
-  test('the array has 68 layers; layer 66\'s colour is the log end\'s, layer 67 lava\'s (SP5a spec §1.3, SP7e spec §11)', () => {
-    const t = createFlatColorArray();
-    expect(t.image.depth).toBe(68);
-    expect([LOG_END_LAYER, LAVA_LAYER]).toEqual([66, 67]);
-    const data = t.image.data as Uint8Array;
-    expect(data.length).toBe(4 * 68);
-    expect(layer(data, LOG_END_LAYER)).toEqual([...LOG_END_COLOR, 255]);
-    expect(layer(data, LAVA_LAYER)).toEqual([...LAVA_COLOR, 255]);
+  test('every texel of a layer is its tile\'s target; alpha 255 for grass_top and cutout tiles, 128 for the rest', () => {
+    const data = createFlatColorArray().image.data as Uint8Array;
+    const bad: string[] = [];
+    for (let l = 0; l < LAYER_COUNT; l++) {
+      const name = TILE_NAMES[LAYER_TILE[l]!]!;
+      const { target, cutout } = TILE_INFO[name];
+      const want = [...target, name === 'grass_top' || cutout ? 255 : 128].join();
+      for (let i = 0; i < 32 * 32; i++) {
+        const at = 4 * (32 * 32 * l + i);
+        const got = data.subarray(at, at + 4).join();
+        if (got !== want) bad.push(`${name}, layer ${l}, texel ${i}: ${got}, not ${want}`);
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([]);
   });
 
   test('the log end is lighter than oak_log on every channel and ≥ 24 from every type, the sky, water, lava and unknown', () => {

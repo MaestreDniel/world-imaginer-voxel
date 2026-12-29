@@ -60,8 +60,8 @@
  * Lava (SP5a spec §1.3; SP7a spec §6.3, D9, D26): a lava voxel draws a face against a neighbour that does not occlude
  * it and is not lava (so also against glass, ice and the box states, whose faces toward it are culled; against water
  * from its bottom to its corners), and toward lava a side strip as water's, into the opaque pass (0) with the solid
- * word: `LAVA_LAYER`, water's smooth light, AO, tint and frame 0, and in `flags` each vertex's corner drop (0 … 8
- * ninths below the voxel's top, by the same §6.1 rule for lava: a source among sources at 8/9, drop 1), which the
+ * word: `LAVA_LAYER` and its variants, water's smooth light, AO and tint 0, and in `flags` each vertex's corner drop
+ * (0 … 8 ninths below the voxel's top, by the same §6.1 rule for lava: a source among sources at 8/9, drop 1), which the
  * terrain vertex shader subtracts for that layer as the water shader does `cornerDrop`. Positions stay at full height;
  * flat tops merge greedily, sloped tops only where coplanar, with water's split (as water's). Its block light 15 makes
  * it bright through the lightmap. The face tables, the corner light, the merge loop and the corner positions are
@@ -87,6 +87,7 @@ import type { MeshBuilder, MeshPass } from './builder';
 import { AXIS_N, AXIS_U, AXIS_V, OPPOSITE, ORIGIN, SIGN, STRIDE, cornerLight, mergeSlice, quadCorners, type QuadSink } from './faces';
 import { DEFAULT_MESH_TABLES, LAVA_LAYER, type MeshOptions, type MeshTables } from './greedy';
 import { PACK_LAYOUT } from './packing';
+import { LAYER_BITS } from './tiles';
 
 // Imported values are read through top-level aliases: vitest's bench mode turns every read of an import binding into
 // a tracked getter, which the per-face loops below would pay thousands of times per section (SP4a Task P1).
@@ -121,6 +122,8 @@ const MERGE_SLICE = mergeSlice;
 const QUAD_CORNERS = quadCorners;
 const TABLES = DEFAULT_MESH_TABLES;
 const LAYOUT = PACK_LAYOUT;
+const BITS_OF_LAYER = LAYER_BITS;
+const LAVA_TILE = LAVA_LAYER;
 const ALWAYS = REVEAL_ALWAYS;
 const NEVER = REVEAL_NEVER;
 const Y_MIN = MIN_Y;
@@ -133,9 +136,9 @@ const DEPTH_SHIFT = FLUID.depth.offset;
 const TINT_SHIFT = FLUID.tint.offset;
 const DROP_SHIFT = FLUID.cornerDrop.offset;
 
-/** Lava's words (the solid layout, SP5a spec §1.3): the lava layer, the face, the light and the corner drop in `flags`. */
+/** Lava's words (the solid layout, SP5a spec §1.3): its layer and variants, the face, the light, the corner drop in `flags`. */
 const SOLID = LAYOUT.solid;
-const LAVA_BASE = LAVA_LAYER;
+const LAVA_BASE = (LAVA_TILE | BITS_OF_LAYER[LAVA_TILE]!) >>> 0;
 const S_FACE_SHIFT = SOLID.face.offset;
 const S_SKY_SHIFT = SOLID.sky.offset;
 const S_BLOCK_SHIFT = SOLID.block.offset;

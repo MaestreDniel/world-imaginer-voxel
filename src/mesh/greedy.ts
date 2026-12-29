@@ -16,28 +16,30 @@
  *   opaque with `fullFaces` 63: `ao2 = (s1 ∧ s2) ? 3 : s1 + s2 + c`, its factor `AO_FACTORS[ao2]`;
  * - **smooth light** per vertex and channel: `⌊(2·sum + n) / (2n)⌋` over the face voxel F and the non-opaque edge
  *   and corner voxels, the corner skipped when both edges are opaque (round half up, integers only);
- * - **merge:** per axis and slice, a 16 × 16 mask of two u32 keys, `(layer, tint, flags, face, ao×4)` and
+ * - **merge:** per axis and slice, a 16 × 16 mask of two u32 keys, `(layer, tint, face, ao×4, pass)` and
  *   `(sky×4, block×4)`; faces merge only when both keys are equal, so a merged quad's interpolated values are exact;
  * - **diagonal** (plan, project 09's rule, `09-density-terrain/src/mesher.ts:330-332`): a quad splits along v1-v3 when
  *   `AO_FACTORS[ao2 v1] + AO_FACTORS[ao2 v3] > AO_FACTORS[ao2 v0] + AO_FACTORS[ao2 v2]`, else along v0-v2.
  *
- * With `ao` off every `ao2` is 0; with `smoothLight` off every vertex carries F's light. `layer` is the state id,
- * `tint` is `TINT[state]` and `flags` 0 (SP4a spec §5.5); SP5a (spec §1.3, provisional until SP8a's `FACE_TEX`): the
- * two faces of an `oak_log` state along its axis take `LOG_END_LAYER`, `frame` is 1 for `glass`, and the mesh pass is
- * the state's (key A keeps the state, so logs of different axes never merge). The face tables, the corner light, the
- * merge loop and the corner positions are `mesh/faces.ts`'s, shared with `mesh/fluid.ts`.
+ * With `ao` off every `ao2` is 0; with `smoothLight` off every vertex carries F's light. `layer` is the first layer of
+ * the tile the face shows (`FACE_LAYER`), `flags` and `variants` follow from it (`LAYER_BITS`; both `mesh/tiles.ts`,
+ * SP8a spec §4.2), `tint` is `TINT[state]` and the mesh pass is the state's. Key A holds the layer and the pass, not the
+ * state, so two states that show one tile merge. The face tables, the corner light, the merge loop and the corner
+ * positions are `mesh/faces.ts`'s, shared with `mesh/fluid.ts`.
  */
-import { FULL_FACES, GLASS, ICE, PASS, REGISTRY, SHAPE, TINT } from '../world/blocks/index';
+import { FULL_FACES, GLASS, ICE, PASS, SHAPE, TINT } from '../world/blocks/index';
 import { FLUID_LAVA, FLUID_WATER, fluidType } from '../world/blocks/fluid';
 import { ALL_FACES, PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX } from '../world/blocks/kinds';
 import type { PaddedSection } from '../world/store/padded';
 import type { MeshBuilder, MeshPass } from './builder';
 import { AXIS_N, AXIS_U, AXIS_V, OPPOSITE, ORIGIN, SIGN, STRIDE, cornerLight, mergeSlice, quadCorners, type QuadSink } from './faces';
 import { PACK_LAYOUT } from './packing';
+import { FACE_LAYER, LAYER_BITS } from './tiles';
+
+export { LAVA_LAYER } from './tiles';
 
 // Imported values are read through top-level aliases: vitest's bench mode turns every read of an import binding into
 // a tracked getter, which the per-face loops below would pay thousands of times per section (SP4a Task P1).
-const REG = REGISTRY;
 const PASS_OF = PASS;
 const FULL_FACES_OF = FULL_FACES;
 const TINT_OF = TINT;
@@ -62,23 +64,8 @@ const CORNER_LIGHT = cornerLight;
 const MERGE_SLICE = mergeSlice;
 const QUAD_CORNERS = quadCorners;
 const LAYOUT = PACK_LAYOUT;
-
-/**
- * The texture layers after the states' (SP5a spec §1.3): layers 0 … `stateCount` − 1 are one per state, then the log
- * end and still lava. Computed from the registry, so a state appended later never shares a layer with them (58 and 59
- * in SP5a).
- */
-export const LOG_END_LAYER: number = REG.stateCount;
-export const LAVA_LAYER: number = REG.stateCount + 1;
-
-/** Per state, the axis (0 x, 1 y, 2 z, as `AXIS_N`) whose two faces take `LOG_END_LAYER`; 3 for every other state. */
-const LOG_AXIS = ((): Uint8Array => {
-  const out = new Uint8Array(REG.stateCount).fill(3);
-  ['x', 'y', 'z'].forEach((axis, a) => {
-    out[REG.parseStateKey(`oak_log[axis=${axis}]`)] = a;
-  });
-  return out;
-})();
+const FACE_LAYER_OF = FACE_LAYER;
+const BITS_OF_LAYER = LAYER_BITS;
 
 /** The per-state tables the mesher reads (the registry's `PASS`, `FULL_FACES` and `TINT`, or injected ones). */
 export interface MeshTables {
@@ -90,6 +77,8 @@ export interface MeshTables {
    * leaves also render faces against leaves"). Absent: no leaves (SP4a's world has none; SP8a supplies the table).
    */
   readonly leaves?: Uint8Array;
+  /** Per state and face (`6 · state + face`), the layer it shows. Absent: `FACE_LAYER`; tests give invented states theirs. */
+  readonly faceLayer?: Uint16Array;
 }
 
 /** The registry's own tables (never written). */
@@ -124,14 +113,13 @@ const AO_SHIFT = SOLID.ao.offset;
 const SKY_SHIFT = SOLID.sky.offset;
 const BLOCK_SHIFT = SOLID.block.offset;
 const TINT_SHIFT = SOLID.tint.offset;
-const FRAME_BIT = 1 << SOLID.frame.offset;
-const LOG_END = LOG_END_LAYER;
 const FULL = ALL;
 
-/** Key A's bits: layer 0-9, tint 10-12, flags 13-16, face 17-19, ao2 of v0 … v3 20-27, and bit 31 "a face here". */
+/** Key A's bits: layer 0-9, tint 10-12, face 17-19, ao2 of v0 … v3 20-27, bit 28 "cutout", and bit 31 "a face here". */
 const KA_TINT = 10;
 const KA_FACE = 17;
 const KA_AO = 20;
+const KA_CUTOUT = 1 << 28;
 const KA_PRESENT = 0x80000000;
 const LAYER_MASK = 0x3FF;
 
@@ -158,9 +146,10 @@ export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
   const full = t.fullFaces;
   const tint = t.tint;
   const leaves = t.leaves;
+  const faceLayer = t.faceLayer ?? FACE_LAYER_OF;
   /** 1 when the state is opaque for AO, smooth light and connectivity (PASS opaque, `fullFaces` 63), else 0. */
   const solid = (s: number): number => (pass[s] === OPAQUE && full[s] === FULL ? 1 : 0);
-  const sink: QuadSink = (f, d, i, j, w, h, ka, kb) => emit(f, d, i, j, w, h, ka, kb, b, pass);
+  const sink: QuadSink = (f, d, i, j, w, h, ka, kb) => emit(f, d, i, j, w, h, ka, kb, b);
   for (let f = 0; f < 6; f++) {
     const sa = STRIDES[AX_N[f]!];
     const su = STRIDES[AX_U[f]!];
@@ -189,8 +178,9 @@ export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
             if ((ft === WATER || ft === LAVA) && (listed === null || listed[q] === 0)) continue;
           }
           MASK_B[m] = CORNER_LIGHT(light, blocks, solid, o, q, su, sv, VERTS);
-          MASK_A[m] = (KA_PRESENT | s | tint[s]! << KA_TINT | faceBits | (VERTS[0]! & 3) << KA_AO
-            | (VERTS[1]! & 3) << (KA_AO + 2) | (VERTS[2]! & 3) << (KA_AO + 4) | (VERTS[3]! & 3) << (KA_AO + 6)) >>> 0;
+          MASK_A[m] = (KA_PRESENT | faceLayer[6 * s + f]! | tint[s]! << KA_TINT | faceBits | (VERTS[0]! & 3) << KA_AO
+            | (VERTS[1]! & 3) << (KA_AO + 2) | (VERTS[2]! & 3) << (KA_AO + 4) | (VERTS[3]! & 3) << (KA_AO + 6)
+            | (ps === CUTOUT ? KA_CUTOUT : 0)) >>> 0;
           any = true;
         }
       }
@@ -200,22 +190,21 @@ export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
 }
 
 /**
- * Writes one merged quad: corners in 1/8 units, the four data words from the keys, and its diagonal. Key A holds the
- * state: its face along a log's axis takes the log-end layer, glass sets `frame`, and the pass is the state's.
+ * Writes one merged quad: corners in 1/8 units, the four data words from the keys (the layer with its `LAYER_BITS`), and
+ * its diagonal, into the pass key A names.
  */
-function emit(f: number, d: number, i: number, j: number, w: number, h: number, ka: number, kb: number, b: MeshBuilder, pass: Uint8Array): void {
+function emit(f: number, d: number, i: number, j: number, w: number, h: number, ka: number, kb: number, b: MeshBuilder): void {
   QUAD_CORNERS(f, d, i, j, w, h, CORNERS);
-  const s = ka & LAYER_MASK;
-  const layer = LOG_AXIS[s] === AX_N[f] ? LOG_END : s;
-  const base = (layer | f << FACE_SHIFT | (ka >>> KA_TINT & 7) << TINT_SHIFT | (s === GLASS_STATE ? FRAME_BIT : 0)) >>> 0;
+  const layer = ka & LAYER_MASK;
+  const base = (layer | BITS_OF_LAYER[layer]! | f << FACE_SHIFT | (ka >>> KA_TINT & 7) << TINT_SHIFT) >>> 0;
   const a0 = ka >>> KA_AO & 3;
   const a1 = ka >>> (KA_AO + 2) & 3;
   const a2 = ka >>> (KA_AO + 4) & 3;
   const a3 = ka >>> (KA_AO + 6) & 3;
-  WORDS[0] = base | a0 << AO_SHIFT | (kb & 15) << SKY_SHIFT | (kb >>> 16 & 15) << BLOCK_SHIFT;
-  WORDS[1] = base | a1 << AO_SHIFT | (kb >>> 4 & 15) << SKY_SHIFT | (kb >>> 20 & 15) << BLOCK_SHIFT;
-  WORDS[2] = base | a2 << AO_SHIFT | (kb >>> 8 & 15) << SKY_SHIFT | (kb >>> 24 & 15) << BLOCK_SHIFT;
-  WORDS[3] = base | a3 << AO_SHIFT | (kb >>> 12 & 15) << SKY_SHIFT | (kb >>> 28 & 15) << BLOCK_SHIFT;
-  const mp: MeshPass = pass[s] === CUTOUT ? 1 : 0;
+  WORDS[0] = (base | a0 << AO_SHIFT | (kb & 15) << SKY_SHIFT | (kb >>> 16 & 15) << BLOCK_SHIFT) >>> 0;
+  WORDS[1] = (base | a1 << AO_SHIFT | (kb >>> 4 & 15) << SKY_SHIFT | (kb >>> 20 & 15) << BLOCK_SHIFT) >>> 0;
+  WORDS[2] = (base | a2 << AO_SHIFT | (kb >>> 8 & 15) << SKY_SHIFT | (kb >>> 24 & 15) << BLOCK_SHIFT) >>> 0;
+  WORDS[3] = (base | a3 << AO_SHIFT | (kb >>> 12 & 15) << SKY_SHIFT | (kb >>> 28 & 15) << BLOCK_SHIFT) >>> 0;
+  const mp: MeshPass = (ka & KA_CUTOUT) !== 0 ? 1 : 0;
   b.quad(mp, CORNERS, WORDS, flipDiagonal(a0, a1, a2, a3));
 }

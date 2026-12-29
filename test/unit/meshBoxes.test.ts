@@ -4,16 +4,18 @@
  * `SHAPE` cube state or a voxel holding water or lava, AO 1 and the voxel's own light.
  */
 import { describe, expect, test } from 'vitest';
+import { TILE_NAMES } from '../../src/core/tiles';
 import { meshBoxes } from '../../src/mesh/boxes';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { DEFAULT_MESH_TABLES, type MeshOptions } from '../../src/mesh/greedy';
 import { unpackSolid } from '../../src/mesh/packing';
+import { LAYER_TILE, mayTurn, TILE_INFO } from '../../src/textures/layers';
 import { AIR, GLASS, LADDER, REGISTRY, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { SHAPE_BOX } from '../../src/world/blocks/kinds';
 import { BOXES, boxOf } from '../../src/world/blocks/provisionalBoxes';
 import { padIndex, type PaddedSection } from '../../src/world/store/padded';
-import { paddedFrom, quadsOf, type ReadQuad, type VoxelFn } from './fixtures/padded';
+import { layerOf, paddedFrom, quadsOf, type ReadQuad, type VoxelFn } from './fixtures/padded';
 
 const ON: MeshOptions = { ao: true, smoothLight: true };
 const NORMAL: ReadonlyArray<readonly [number, number, number]> = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
@@ -127,7 +129,13 @@ describe('meshBoxes', () => {
       const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
       expect(n.map((c) => Math.sign(c) + 0), `face ${f} winding`).toEqual(NORMAL[f]);
       for (const w of q.words) {
-        expect(unpackSolid(w)).toEqual({ layer: TORCH, face: f, ao: 0, sky: 9, block: 14, tint: DEFAULT_MESH_TABLES.tint[TORCH], flags: 0, frame: 0 });
+        // The flags and variants are the face's tile's: the top and the bottom show other tiles than the sides.
+        const layer = layerOf(TORCH, f);
+        const tile = TILE_NAMES[LAYER_TILE[layer]!]!;
+        expect(unpackSolid(w)).toEqual({
+          layer, face: f, ao: 0, sky: 9, block: 14, tint: DEFAULT_MESH_TABLES.tint[TORCH],
+          flags: mayTurn(tile) ? 4 : 0, variants: TILE_INFO[tile].variants - 1,
+        });
       }
     }
   });
