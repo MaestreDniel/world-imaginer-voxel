@@ -769,6 +769,8 @@ export const MAP_NARROW_WIDTH = 850;
 export const OVERLAY_SHOTS = { full: 'review-overlay-full.png', split: 'review-overlay-split.png' } as const;
 /** How long the map has to draw its tiles after the first M, without any edit (the replayed source, spec §4.2). */
 export const OVERLAY_TILES_MS = 5000;
+/** How long the map's arrow has to show once the tiles do: it waits for rendered frames, few a second in SwiftShader. */
+export const OVERLAY_ARROW_MS = 5000;
 /** How long the HUD's revealed count has to grow again after a teleport. */
 export const OVERLAY_REVEAL_MS = 10_000;
 /** How long the world has to settle (the stale count back to 0) after a live edit. */
@@ -5062,9 +5064,14 @@ async function overlayOpenAndTeleport(t: Smoke, what: string, shot: string | nul
   } catch (e) {
     t.check(false, `${what}: tiles drawn within ${OVERLAY_TILES_MS / 1000} s without an edit`, e instanceof Error ? e.message : String(e));
   }
-  // The arrow redraws at most 30 times a second: one more frame for it.
-  await sleep(200);
-  const arrow = await p.eval<{ share: number; white: number }>(MAP_DRAWN);
+  // The arrow waits for a rendered frame. The read that finds it is the one judged: the view takes its last height about
+  // now, which blanks the canvas until its next frame, so a second read could find it empty.
+  const arrowBy = Date.now() + OVERLAY_ARROW_MS;
+  let arrow = await p.eval<{ share: number; white: number }>(MAP_DRAWN);
+  while (arrow.white < 20 && Date.now() < arrowBy) {
+    await sleep(50);
+    arrow = await p.eval<{ share: number; white: number }>(MAP_DRAWN);
+  }
   t.check(arrow.white >= 20, `${what}: the arrow is drawn at the camera, the view's centre (${arrow.white} white px)`, arrow);
   // The drawer has no tab bar while closed: the panel's "Edit in Density" link opens it (`openTree`, SP3d spec §1.1).
   if (!(await p.eval<boolean>(DENSITY_SHOWN))) {

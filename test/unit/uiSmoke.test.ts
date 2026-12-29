@@ -38,7 +38,7 @@ import {
   expectedRenderer, HUD_POLL_MS, hudMoved, hudOnce, parseHud, STREAM_HOLD_MS, STREAM_MIN_MOVE, STREAM_RD, STREAM_RD_MS, STREAM_REVEAL_MS, STREAM_RUNS, streamQuery,
   type HudRead,
   LANDING_ABOVE as SMOKE_LANDING_ABOVE, LANDING_MAX_Y as SMOKE_LANDING_MAX_Y, listenerDiff, listenerKey, listenersLeakFree, OVERLAY_APPLY_MS, OVERLAY_NARROW_WIDTH, CAVES_NARROW_VIEWPORT, MAP_NARROW_WIDTH, PAGE_SCROLLS, PANES_APART, SIDE_TAB_HIT, SLICE_IN_VIEW, TOOL_DISPOSE_REMOVES, TOOL_FREE_SESSION_LISTENERS, toolDisposeClean,
-  OVERLAY_REVEAL_MS, OVERLAY_RUNS, OVERLAY_SHOTS, OVERLAY_TILES_MS, OVERLAY_VIEWPORT, overlayQuery, parseHudStale, hudStaleRowOk, previewMs, smokeLandingY, SETTINGS_KEY as SMOKE_SETTINGS_KEY,
+  OVERLAY_ARROW_MS, OVERLAY_REVEAL_MS, OVERLAY_RUNS, OVERLAY_SHOTS, OVERLAY_TILES_MS, OVERLAY_VIEWPORT, overlayQuery, parseHudStale, hudStaleRowOk, previewMs, smokeLandingY, SETTINGS_KEY as SMOKE_SETTINGS_KEY,
   storedMapMode, TELEPORT_EAST_PX, teleportTarget, WORLD_MAP_BPP as SMOKE_WORLD_MAP_BPP,
   acrossFace, BUILD_QUERY, JUMP_MIN_RISE, PALETTE_SWATCHES, parseHudEdits, SMOKE_FACE, SMOKE_STATE, SMOKE_WATER_SOURCE, TORCH_MIN_LIGHT, WALK_GROUND_MS,
   WALK_HOLD_MS, WALK_MIN_MOVE, WALK_PATH_BLOCKS, WALK_QUERY, walkCorridor, walkSnapOk,
@@ -1137,7 +1137,7 @@ describe('UI smoke test: the overlay steps (SP4c spec §8.6)', () => {
     // The smoke's own viewport is unchanged.
     expect(VIEWPORT).toEqual({ width: 1400, height: 900 });
     expect(OVERLAY_SHOTS).toEqual({ full: 'review-overlay-full.png', split: 'review-overlay-split.png' });
-    expect([OVERLAY_TILES_MS, OVERLAY_REVEAL_MS, OVERLAY_APPLY_MS]).toEqual([5000, 10_000, 30_000]);
+    expect([OVERLAY_TILES_MS, OVERLAY_ARROW_MS, OVERLAY_REVEAL_MS, OVERLAY_APPLY_MS]).toEqual([5000, 5000, 10_000, 30_000]);
   });
 
   test('the landing literals are teleport.ts\'s (24 above the surface or the water, at most 400); smokeLandingY is landingY with null water for −∞', () => {
