@@ -36,8 +36,8 @@ const DRAWING: Partial<Record<TileName, number>> = {
   coarse_dirt: 1402, podzol_top: 463, mud: 216, clay: 1555,
   podzol_side: 606, red_sand: 874, red_sandstone: 1236, red_sandstone_top: 1935,
   calcite: 1029, bedrock: 920, packed_ice: 9233, ice: 717, lava: 2962,
-  terracotta: 4, white_terracotta: 206, orange_terracotta: 871, yellow_terracotta: 412, brown_terracotta: 196,
-  red_terracotta: 303, light_gray_terracotta: 409,
+  terracotta: 1082, white_terracotta: 539, orange_terracotta: 1213, yellow_terracotta: 1464, brown_terracotta: 60,
+  red_terracotta: 1446, light_gray_terracotta: 471,
 };
 
 /** Every variant of the tile, drawn on its own sheet. */

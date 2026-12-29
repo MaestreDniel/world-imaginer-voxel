@@ -420,28 +420,63 @@ const FIRED: readonly Tone[] = [[-0.07, -1], [-0.035, -1], [-0.015, 0], [0, 0], 
 
 /** Fired clay, almost smooth: short lines left by the fingers that come and go, a pinhole or two. */
 function firedClay(s: Sheet): void {
-  s.each((x, y) => {
-    const v = s.field(x, y, 3, 8, 1, 'all') + 0.4 * s.field(x, y, 6, 16, 2, 'all'), stain = s.field(x, y, 3, 7, 3, 'all');
-    return v < -0.45 ? 2 : v > 0.45 ? 4 : stain < -0.4 ? 6 : stain > 0.4 ? 7 : 3;
-  });
-  // Six level grooves. Each sways a row, fades out and comes back; where it is deep, its lower lip catches the light.
-  const place = STREAM(s.shared + 9);
-  for (let k = 0; k < 6; k++) {
-    const row = 2.6 + (k * SIDE) / 6 + 3.4 * (place() - 0.5);
-    for (let x = 0; x < SIDE; x++) {
-      const depth = s.field(x, 0, 3, 1, 40 + k, 'x');
-      if (depth <= 0.05) continue;
-      const y = Math.max(1, Math.min(SIDE - 3, Math.round(row + 0.9 * s.field(x, 0, 3, 1, 30 + k, 'x'))));
-      s.set(x, y, depth > 0.45 ? 1 : 2);
-      if (depth > 0.2) s.set(x, y + 1, depth > 0.6 ? 5 : 4);
+  // The wet hand wiped the wall: low flat smears, one over another, each a shade off the body.
+  s.px.fill(3);
+  STAMP(s, SITES(s, { gap: 3.4, band: 1.6, turned: false, sx: 2.6, salt: 21 }), (r, put, at) => {
+    const kind = r(), tone = kind < 0.3 ? 2 : kind < 0.6 ? 4 : kind < 0.8 ? 6 : 7;
+    const long = 3.5 + 3.5 * r(), high = 0.9 + 1.2 * r(), lean = 0.24 * (r() - 0.5);
+    for (let j = -4; j <= 4; j++) for (let i = -8; i <= 8; i++) {
+      const u = i / long, v = (j - lean * i) / high;
+      if (u * u + v * v <= 1) put(at.x + i, at.y + j, tone);
     }
+  });
+  // Six level grooves, unevenly apart. In some a touch of the finger crosses the joint, alike in every block; the others
+  // are each block's own, and stand up to a row off, or the grooves would draw courses on a wall.
+  const common = STREAM(s.shared + 22), own = STREAM(s.own + 22);
+  const steps = Array.from({ length: 6 }, () => 1 + 0.7 * common()), all = steps.reduce((sum, v) => sum + v, 0);
+  let down = 0;
+  steps.forEach((step, k) => {
+    const row = 2 + Math.floor((27 * (down + 0.5 * step)) / all);
+    down += step;
+    const before = 3 + Math.floor(9 * common()), after = 2 + Math.floor(8 * common()), press = 0.55 + 0.45 * common();
+    const crosses = common() < 0.55;
+    if (crosses) touch(s, k, row, SIDE - before, before + after, press);
+    const end = crosses ? SIDE - before - 2 : 29;
+    for (let x = (crosses ? after + 2 : 3) + Math.floor(9 * own()); x < end - 4; x += 3 + Math.floor(9 * own())) {
+      const long = Math.min(6 + Math.floor(11 * own()), end - x);
+      touch(s, k, Math.max(3, Math.min(26, row + Math.floor(3 * own()) - 1)), x, long, 0.3 + 0.7 * own());
+      x += long;
+    }
+  });
+  pinholes(s);
+}
+
+/** One touch of a finger along groove `k`: it bites soon, then lifts slowly, and pushes up a lip under its deep part. */
+function touch(s: Sheet, k: number, row: number, from: number, long: number, press: number): void {
+  for (let i = 0; i < long; i++) {
+    const x = (from + i) % SIDE, t = (i + 0.5) / long;
+    const depth = press * (t < 0.25 ? 4 * t : (4 / 3) * (1 - t)) + 0.25 * s.field(x, k, 5, 6, 23, 'x');
+    if (depth < 0.12) continue;
+    const y = row + (s.field(x, k, 2, 6, 24, 'x') > 0.15 ? 1 : 0); // the sway
+    s.set(x, y, depth > 0.36 ? 1 : 2);
+    if (depth > 0.28) s.set(x, y + 1, depth > 0.52 ? 5 : 4);
   }
-  const r = STREAM(s.own + 11);
-  for (let k = 0; k <= (s.variant & 1); k++) {
-    const x = 5 + Math.floor(22 * r()), y = 5 + Math.floor(22 * r());
+}
+
+/** A pinhole or two where a bubble burst in the fire, on smooth clay if there is any; the rim under it is lit. */
+function pinholes(s: Sheet): void {
+  const r = STREAM(s.own + 25);
+  const smooth = (x: number, y: number): boolean => [-1, 0, 1, 2].every((j) => [-1, 0, 1].every((i) => {
+    const v = s.get(x + i, y + j);
+    return v !== 1 && v !== 5;
+  }));
+  const places = SITES(s, { gap: 8, band: 6, turned: false, salt: 26 }).filter((at) => !at.shared)
+    .map((at) => [Math.round(at.x), Math.round(at.y)] as const);
+  const clear = places.filter(([x, y]) => smooth(x, y));
+  (clear.length > 0 ? clear : places).slice(0, r() < 0.5 ? 1 : 2).forEach(([x, y]) => {
     s.set(x, y, 0);
-    s.set(x + 1, y + 1, 5);
-  }
+    s.set(x, y + 1, 5);
+  });
 }
 
 /** The one painter of the seven terracottas: the drawing comes from the tile's name, the tones from its block's colour. */
