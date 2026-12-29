@@ -148,8 +148,10 @@ const abyssShale = painted(SHALE, 387, (s) => {
 
 // ---------------------------------------------------------------- slabs
 
+type Point = readonly [x: number, y: number];
+
 interface Slabs {
-  /** The slabs' centres as they lie well inside: first the shared ones, a quarter turn apart, then the variant's own. */
+  /** The slabs' centres as they lie well inside: first the shared ones, then the variant's own. */
   readonly list: readonly Site[];
   /** The same centres as the rim sees them. */
   readonly rim: readonly Site[];
@@ -160,9 +162,9 @@ interface Slabs {
 }
 
 /** Straight-sided cells. On the rim they are the same in every variant; further in, each variant moves the shared centres by up to `stray` pixels. */
-function slabsOf(s: Sheet, gap: number, band: number, stray: number): Slabs {
+function slabsOf(s: Sheet, places: readonly Site[], stray: number): Slabs {
   const DEEP = 9;
-  const places = SITES(s, { gap, band }), r = STREAM(s.own + 17);
+  const r = STREAM(s.own + 17);
   const moves = places.map(() => [between(r, -stray, stray), between(r, -stray, stray)] as const);
   const moved = Array.from({ length: DEEP + 1 }, (_, d) => places.map((at, i): Site =>
     at.shared ? { ...at, x: at.x + (moves[i]![0] * d) / DEEP, y: at.y + (moves[i]![1] * d) / DEEP } : at));
@@ -175,90 +177,108 @@ function slabsOf(s: Sheet, gap: number, band: number, stray: number): Slabs {
   return { list: moved[DEEP]!, rim: places, of, split };
 }
 
-// The flat face of one of those leaves, with the outlines of the next ones under it.
-const abyssShaleTop = painted(SHALE, 147, (s) => {
-  s.each(() => 2);
-  /** A plate with four to six straight sides at unequal distances; its outline is thin and broken. */
-  const plate = (tone: number, least: number, most: number) => (r: Chance, put: Put, { x, y }: Site): void => {
-    const sides = 4 + Math.floor(3 * r()), phase = TAU * r(), grain = Math.floor(r() * 65536), reach = Math.ceil(1.4 * most);
-    const walls = Array.from({ length: sides }, (_, i) => {
-      const angle = phase + (TAU * (i + between(r, -0.25, 0.25))) / sides;
-      return [COS(angle), SIN(angle), between(r, least, most), r()] as const;
-    });
-    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
-      let left = Infinity, side = 0; // pixels to the nearest side
-      walls.forEach(([cos, sin, far], i) => {
-        const d = far - dx * cos - dy * sin;
-        if (d < left) { left = d; side = i; }
-      });
-      if (left < 0) continue;
-      // Some sides are inked, some only darker, and each has gaps.
-      const [cos, sin, , pick] = walls[side]!, run = Math.floor((dx * sin - dy * cos + 40) / 3);
-      put(x + dx, y + dy, left < 1 && UNIT(grain, side, run) < 0.72 ? (pick < 0.4 ? 0 : pick < 0.8 ? 1 : 2) : tone);
-    }
-  };
-  STAMP(s, SITES(s, { gap: 11, band: 5 }).filter((at) => at.shared), plate(3, 8, 13));
-  // Two of the variant's own over them, one paler and one darker.
-  SITES(s, { gap: 7, band: 6, salt: 5 }).filter((at) => !at.shared).slice(0, 2).forEach((at, i) => STAMP(s, [at], plate(i === 0 ? 4 : 2, 4, 10)));
-  // Faint silt on the plates, and a few ochre flecks.
-  s.each((x, y) => {
-    const v = s.get(x, y);
-    return v > 2 && s.field(x, y, 9, 9, 4) > 0.5 ? v - 1 : undefined;
-  });
-  STAMP(s, SITES(s, { gap: 9, band: 2, salt: 9 }).filter((at) => !at.shared), (r, put, { x, y }) => {
-    const v = r() < 0.6 ? 7 : 5;
-    put(x, y, v);
-    if (r() < 0.6) put(x + 1, y, v);
-  });
-});
+/** From a slab's centre to a pixel, the short way around the wrap. */
+function offCentre(at: Site, x: number, y: number): Point {
+  const [cx, cy] = TURN(at.x, at.y, at.q);
+  return [x - cx - SIDE * Math.round((x - cx) / SIDE), y - cy - SIDE * Math.round((y - cy) / SIDE)];
+}
 
-/** The abyss's rock: big slabs around `tone`, each painted with twelve long smoky strokes that all go one way. */
+/** What the strokes of one slab have in common: how far they lie from the rock's tone, their heading and curl, and the side towards which the soot thins. */
+interface Smoke { readonly depth: number; readonly heading: number; readonly curl: number; readonly thin: number }
+
+/**
+ * The abyss's rock: big slabs of about `tone`, each smoked by twelve long strokes. A stroke lies around any pixel of its
+ * slab, never crosses into the next one, and is paler the further it lies towards the side where the soot thins.
+ */
 function abyssGround(s: Sheet, tone: number, rust: number): Slabs {
-  const slabs = slabsOf(s, 11.5, 7.5, 5);
+  const SHARED = 4, ALL = 12;
+  const slabs = slabsOf(s, SITES(s, { gap: 11.5, band: 7.5 }), 5);
   s.each(() => tone);
-  /** The strokes `first` to `last` of one slab. */
-  const smoke = (at: Site, slab: number, first: number, last: number, base: number): void => STAMP(s, [at], (r, put) => {
-    const heading = TAU * UNIT(slabs.list[slab]!.seed, 7), cos = COS(heading), sin = SIN(heading);
+  /** `count` strokes of a slab; its pixels, its centre and what they share are as they lie before the turn of `at`. */
+  const smoke = (
+    at: Site, slab: number, pixels: readonly Point[], centre: Site, count: number, { depth, heading, curl, thin }: Smoke,
+  ): void => STAMP(s, [at], (r, put) => {
     const inside: Put = (x, y, v) => {
       const [a, b] = TURN(Math.round(x), Math.round(y), at.q);
       if (slabs.of[SIDE * (b & 31) + (a & 31)] === slab) put(x, y, v);
     };
-    for (let k = first; k < last; k++) {
-      const aside = (((k * 5) % 12) - 5.5) * 1.6 + between(r, -0.8, 0.8), ahead = between(r, -6, 6);
-      const b = {
-        x: at.x + ahead * cos - aside * sin, y: at.y + ahead * sin + aside * cos,
-        angle: heading + between(r, -0.16, 0.16), length: between(r, 8, 17), width: between(r, 1.8, 4.2), bend: between(r, -0.03, 0.03),
-      };
-      const shade = r();
-      stroke(r, inside, b, r() < rust ? [1, 6, 6, 6] : [0, 1, 2, 3, 4, 5], Math.max(1, base + (shade < 0.25 ? -1 : shade < 0.75 ? 0 : 1)), 0.5);
+    for (let k = 0; k < count; k++) {
+      // One pixel out of each of `count` equal parts of the slab, so the strokes spread over all of it.
+      const [x, y] = pixels[Math.floor(((k + r()) / count) * pixels.length)]!;
+      const [dx, dy] = offCentre(centre, x, y);
+      const pale = (dx * COS(thin) + dy * SIN(thin)) / 11 + between(r, -0.4, 0.4);
+      const b = { x, y, angle: heading + between(r, -0.1, 0.1), length: between(r, 8, 17), width: between(r, 1.8, 4.2), bend: curl };
+      // Rust that every block repeats would draw a grid, so all of it is among the variant's own strokes.
+      if (!at.shared && r() < 1.4 * rust) stroke(r, inside, b, [1, 6], 1, 0.4);
+      else stroke(r, inside, b, [0, 1, 2, 3, 4, 5], Math.max(1, Math.round(tone + depth + pale)), 0.4);
     }
   });
+  const smokeOf = (seed: number, q: number, depth: number): Smoke =>
+    ({ depth, heading: TAU * (UNIT(seed, 21) + q / 4), curl: 0.05 * (UNIT(seed, 22) - 0.5), thin: TAU * (UNIT(seed, 23) + q / 4) });
+  const pixelsOf = (belongs: (x: number, y: number) => boolean): readonly Point[] =>
+    Array.from({ length: SIDE * SIDE }, (_, i): Point => [i % SIDE, i >> 5]).filter(([x, y]) => belongs(x, y));
   slabs.list.forEach((at, slab) => {
-    const base = tone + (slab % 2);
-    if (!at.shared) return smoke(at, slab, 0, 12, base);
-    // Five strokes that every variant shares, at the slab's place on the rim, and seven of the variant's own.
-    smoke(slabs.rim[slab]!, slab, 0, 5, tone);
-    smoke({ ...at, shared: false, seed: s.own + 31 * slab + 1 }, slab, 5, 12, base);
+    const alone = { x: at.x, y: at.y, q: 0, seed: s.own + 31 * slab + 1, shared: false };
+    const pixels = pixelsOf((x, y) => slabs.of[SIDE * y + x] === slab && EDGE(x, y) > 1);
+    smoke(alone, slab, pixels, at, at.shared ? ALL - SHARED : ALL, smokeOf(at.seed, at.q, between(STREAM(s.own + slab), -0.6, 0.7)));
   });
+  // Over them, along the rim, the strokes that every variant has: those of one slab, at each of its quarter turns.
+  const rim = pixelsOf((x, y) => EDGE(x, y) < 3 && NEAREST_TWO(slabs.rim, x, y)[0] === 0);
+  slabs.rim.forEach((at, slab) => { if (at.shared) smoke(at, slab, rim, { ...at, q: 0 }, SHARED, smokeOf(at.seed, 0, 0)); });
   return slabs;
 }
 
-/** Hairline splits between the slabs, open here and closed there, and a cold pale lip along some of every second slab. */
-function hairlines(s: Sheet, { of, split }: Slabs): void {
+/**
+ * The splits between the slabs, `reach` wide, open here and closed there. Every second slab has a flank that catches the
+ * light: where a split runs along it, the slab's outermost pixels are a cold pale lip.
+ */
+function splits(s: Sheet, { of, split, list }: Slabs, reach: (x: number, y: number) => number): void {
+  const ink = new Uint8Array(SIDE * SIDE);
   s.each((x, y) => {
-    const i = SIDE * y + x, run = s.field(x, y, 5, 5, 11), gap = split[i]! + 0.4 * s.field(x, y, 8, 8, 12);
-    if (gap < 0.9 && run > -0.2) return run > 0.05 ? 0 : 1;
-    if (gap < 2 && run > 0.2 && of[i]! % 2 === 1 && EDGE(x, y) > 1) return run > 0.4 ? 7 : 5;
-    return undefined;
+    const run = s.field(x, y, 7, 7, 11);
+    if (split[SIDE * y + x]! >= reach(x, y) || run < -0.2) return undefined;
+    ink[SIDE * y + x] = 1;
+    return run < 0.05 ? 1 : 0;
   });
+  s.each((x, y) => {
+    const slab = of[SIDE * y + x]!;
+    if (slab % 2 === 0 || ink[SIDE * y + x] === 1 || EDGE(x, y) < 2) return undefined;
+    const [dx, dy] = offCentre(list[slab]!, x, y), far = Math.sqrt(dx * dx + dy * dy) + 0.001, lit = TAU * UNIT(s.own, slab, 24);
+    const outwards = SIDE * (y + Math.round(dy / far)) + x + Math.round(dx / far);
+    if (dx * COS(lit) + dy * SIN(lit) < 0.3 * far || ink[outwards] === 0) return undefined;
+    const run = s.field(x, y, 6, 6, 13);
+    return run > 0.3 ? 7 : run > -0.25 ? 5 : undefined;
+  });
+}
+
+/**
+ * A broken line along a path, one point every half pixel: straight legs of about `leg` pixels, whose corners stand up to
+ * `sway` pixels off the path. It keeps to the path at its start, and at its end when `home` is set.
+ */
+function broken(r: Chance, path: (t: number) => Point, length: number, leg: number, sway: number, home: boolean): readonly Point[] {
+  const corners: Point[] = [path(0)];
+  for (let along = leg; along < length - (home ? 0.5 * leg : 0); along += leg * between(r, 0.7, 1.3)) {
+    const [ax, ay] = path(along / length - 0.02), [bx, by] = path(along / length + 0.02);
+    const dx = bx - ax, dy = by - ay, free = Math.min(1, along / 5, home ? (length - along) / 5 : 1);
+    const off = (free * between(r, -sway, sway)) / Math.sqrt(dx * dx + dy * dy);
+    corners.push([(ax + bx) / 2 - dy * off, (ay + by) / 2 + dx * off]);
+  }
+  corners.push(path(1));
+  const line: Point[] = [];
+  for (let i = 1; i < corners.length; i++) {
+    const [ax, ay] = corners[i - 1]!, [bx, by] = corners[i]!;
+    const steps = Math.max(1, Math.ceil(2 * Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))));
+    for (let k = i === 1 ? 0 : 1; k <= steps; k++) line.push([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps]);
+  }
+  return line;
 }
 
 const ABYSS: Ramp = [[13, 9, 22], [21, 18, 32], [29, 26, 41], [38, 35, 50], [49, 46, 62], [65, 61, 80], [47, 36, 45], [96, 92, 114]];
 
 // Rock black as soot, split into big slabs, long smoky strokes all one way in each slab; hairline splits, a cold pale
 // lip here and there.
-const abyssStone = painted(ABYSS, 321, (s) => {
-  hairlines(s, abyssGround(s, 2, 0.12));
+const abyssStone = painted(ABYSS, 1471, (s) => {
+  splits(s, abyssGround(s, 2, 0.12), () => 0.9);
   if (s.variant !== 1) return;
   const r = STREAM(s.own + 3);
   const pixels: [number, number, number][] = [];
@@ -271,139 +291,129 @@ const abyssStone = painted(ABYSS, 321, (s) => {
 
 // ---------------------------------------------------------------- the vein
 
-type Point = readonly [x: number, y: number];
 /** Where the vein crosses each side: the pixel by its middle that a quarter turn takes to the next side's. */
 const NORTH: Point = [15, 0], EAST: Point = [31, 15], SOUTH: Point = [16, 31], WEST: Point = [0, 16];
 
-/** A bent road through the points, in steps of about a third of a pixel. */
-function road(r: Chance, points: readonly Point[], rough: number): readonly Point[] {
-  let p = points;
-  for (let k = 0, sway = rough; k < 3; k++, sway /= 2) {
-    const finer: Point[] = [p[0]!];
-    for (let i = 1; i < p.length; i++) {
-      const [ax, ay] = p[i - 1]!, [bx, by] = p[i]!, dx = bx - ax, dy = by - ay, long = Math.sqrt(dx * dx + dy * dy);
-      const off = long > 3 ? (between(r, -sway, sway) * Math.min(1, long / 9)) / long : 0;
-      finer.push([(ax + bx) / 2 - dy * off, (ay + by) / 2 + dx * off], [bx, by]);
-    }
-    p = finer;
-  }
-  const line: Point[] = [];
-  for (let i = 1; i < p.length; i++) {
-    const [ax, ay] = p[i - 1]!, [bx, by] = p[i]!, steps = Math.ceil(3 * Math.max(Math.abs(bx - ax), Math.abs(by - ay), 0.1));
-    for (let k = 0; k < steps; k++) line.push([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps]);
-  }
-  line.push(p[p.length - 1]!);
-  return line;
-}
+/** The step from a pixel of the outer ring straight into the tile. */
+const inwards = ([x, y]: Point): Point => (x === 0 ? [1, 0] : x === SIDE - 1 ? [-1, 0] : y === 0 ? [0, 1] : [0, -1]);
 
 // The same rock with a vein of violet mineral that swells and thins.
-const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 80, 158], [156, 122, 204]], 319, (s) => {
-  hairlines(s, abyssGround(s, 2, 0.12));
+const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 80, 158], [156, 122, 204]], 538, (s) => {
+  splits(s, abyssGround(s, 2, 0.12), () => 0.9);
   const r = STREAM(s.own + 5);
-  const near = (x: number, y: number): Point => [x + between(r, -2, 2), y + between(r, -2, 2)];
-  /** The brightest violet wins. */
-  const dab = (x: number, y: number, v: number): void => {
-    const a = Math.round(x), b = Math.round(y);
-    if (EDGE(a, b) >= 0 && s.get(a, b) < v) s.set(a, b, v);
+  /** Mineral over rock, and richer mineral over poorer; on the outer two pixels only the poorest. */
+  const mineral = (x: number, y: number, v: number): void => {
+    const a = Math.round(x), b = Math.round(y), rich = EDGE(a, b) < 2 ? 8 : v;
+    if (EDGE(a, b) >= 0 && s.get(a, b) < rich) s.set(a, b, rich);
   };
-  /** Draws a road that swells around `swell` (0 … 1 along it). */
-  const vein = (points: readonly Point[], swell: number, rough: number): readonly Point[] => {
-    const line = road(r, points, rough);
+  /** A vein from side to side: it enters and leaves square to them, is pulled `a` and then `b` pixels aside, and swells into two lumps. */
+  const vein = (from: Point, to: Point, a: number, b: number): readonly Point[] => {
+    const [ix, iy] = inwards(from), [jx, jy] = inwards(to), reach = between(r, 9, 12);
+    const p1: Point = [from[0] + reach * ix - a * iy, from[1] + reach * iy + a * ix];
+    const p2: Point = [to[0] + reach * jx - b * jy, to[1] + reach * jy + b * jx];
+    const line = broken(r, (t) => {
+      const u = 1 - t, k0 = u * u * u, k1 = 3 * u * u * t, k2 = 3 * u * t * t, k3 = t * t * t;
+      return [k0 * from[0] + k1 * p1[0] + k2 * p2[0] + k3 * to[0], k0 * from[1] + k1 * p1[1] + k2 * p2[1] + k3 * to[1]];
+    }, 36, 3.6, 1.7, true);
+    const lumps = [[between(r, 0.22, 0.4), between(r, 1.1, 1.4)], [between(r, 0.6, 0.78), between(r, 0.6, 1)]] as const;
     line.forEach(([x, y], i) => {
-      const off = Math.abs(i / line.length - swell), rim = EDGE(Math.round(x), Math.round(y));
-      dab(x, y, rim < 2 ? 8 : off < 0.12 ? 11 : off < 0.26 ? 10 : 9);
-      if (rim < 3) return;
-      if (off < 0.16) dab(x, y + 1, off < 0.07 ? 10 : 9);
-      if (off < 0.05) dab(x, y - 1, 9);
+      const t = i / (line.length - 1);
+      const girth = Math.max(...lumps.map(([place, size]) => size * (1 - Math.abs(t - place) / 0.25)));
+      const [ax, ay] = line[Math.max(0, i - 2)]!, [bx, by] = line[Math.min(line.length - 1, i + 2)]!;
+      const long = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) + 0.001;
+      for (let side = -1; side <= 1; side++) {
+        const left = girth - 0.75 * Math.abs(side); // what is left of the lump this far from its middle
+        if (side !== 0 && left <= 0) continue;
+        mineral(x - (side * (by - ay)) / long, y + (side * (bx - ax)) / long, left > 0.9 ? 11 : left > 0.35 ? 10 : 9);
+      }
     });
     return line;
   };
-  /** A rib leaves the road at a sharp angle, bends back towards its heading and thins out. */
+  /** A rib: a thread of mineral that leaves the vein at `t`, to one side, and grows poorer until it ends. */
   const rib = (line: readonly Point[], t: number, side: 1 | -1, length: number): void => {
-    const i = Math.max(6, Math.min(line.length - 7, Math.floor(t * line.length)));
-    let [x, y] = line[i]!;
-    const [ax, ay] = line[i - 6]!, [bx, by] = line[i + 6]!, long = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) + 0.001;
-    const fx = (bx - ax) / long, fy = (by - ay) / long;
-    let turn = side * between(r, 0.8, 1.2);
-    for (let along = 0; along < length; along += 0.4) {
-      if (EDGE(Math.round(x), Math.round(y)) < 3) return;
-      dab(x, y, along < 0.35 * length ? 10 : along < 0.7 * length ? 9 : 8);
-      const cos = COS(turn), sin = SIN(turn);
-      x += 0.4 * (fx * cos - fy * sin);
-      y += 0.4 * (fx * sin + fy * cos);
-      turn -= side * 0.035;
-    }
+    const i = Math.floor(t * (line.length - 1)), [x, y] = line[i]!, [ax, ay] = line[i - 5]!, [bx, by] = line[i + 5]!;
+    const long = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) + 0.001, turn = side * between(r, 1.1, 1.5);
+    const fx = ((bx - ax) * COS(turn) - (by - ay) * SIN(turn)) / long, fy = ((bx - ax) * SIN(turn) + (by - ay) * COS(turn)) / long;
+    const thread = broken(r, (u) => [x + u * length * fx, y + u * length * fy], length, 3, 1.2, false);
+    thread.forEach(([a, b], k) => {
+      if (EDGE(Math.round(a), Math.round(b)) > 2) mineral(a, b, 10 - Math.floor((3 * k) / thread.length));
+    });
   };
-  /** A stub no road takes: it fades out within five pixels. */
-  const stub = ([x, y]: Point, dx: number, dy: number): void => {
-    for (let k = 0; k < 4; k++) if (k < 3 || r() < 0.5) dab(x + k * dx + (k > 1 ? dy : 0), y + k * dy + (k > 1 ? dx : 0), 8);
+  /** Where no vein of this variant crosses a side, the next block's may: its end fades out within five pixels. */
+  const stub = (from: Point): void => {
+    const [ix, iy] = inwards(from), lean = r() < 0.5 ? -1 : 1, length = r() < 0.5 ? 3 : 4;
+    for (let k = 0; k < length; k++) mineral(from[0] + k * ix - (k > 2 ? lean * iy : 0), from[1] + k * iy + (k > 2 ? lean * ix : 0), 8);
   };
   if (s.variant === 0) {
-    const main = vein([WEST, near(7, 11), near(15, 8), near(24, 13), EAST], 0.42, 4);
-    rib(main, 0.5, 1, between(r, 9, 12));
-    rib(main, 0.72, -1, between(r, 6, 9));
+    const line = vein(WEST, EAST, -between(r, 14, 20), between(r, 4, 10));
+    rib(line, 0.36, 1, between(r, 8, 11));
+    rib(line, 0.64, -1, between(r, 5, 8));
   } else if (s.variant === 1) {
-    const main = vein([WEST, near(6, 20), near(13, 24), near(22, 21), EAST], 0.64, 4);
-    rib(main, 0.32, -1, between(r, 8, 12));
+    rib(vein(WEST, EAST, between(r, 14, 20), between(r, 10, 16)), 0.55, 1, between(r, 7, 10));
   } else {
-    const low = vein([WEST, near(8, 18), near(12, 25), SOUTH], 0.35, 3);
-    vein([NORTH, near(18, 7), near(24, 11), EAST], 0.55, 3);
-    rib(low, 0.6, -1, between(r, 6, 9));
+    vein(WEST, SOUTH, -between(r, 2, 8), between(r, -3, 5));
+    vein(NORTH, EAST, between(r, -3, 5), -between(r, 2, 8));
   }
-  if (s.variant < 2) { stub(NORTH, 0, 1); stub(SOUTH, 0, -1); }
+  if (s.variant < 2) { stub(NORTH); stub(SOUTH); }
 });
 
 // The abyss's rock after a quake: the same slabs, warmer and duller, split by black jagged cracks that fork, open and close.
 const crackedAbyssStone = painted(
-  [[12, 8, 17], [27, 22, 29], [40, 35, 39], [51, 46, 48], [62, 56, 58], [79, 71, 70], [58, 43, 42], [99, 89, 86]], 125,
+  [[12, 8, 17], [27, 22, 29], [40, 35, 39], [51, 46, 48], [62, 56, 58], [79, 71, 70], [58, 43, 42], [99, 89, 86]], 385,
   (s) => {
-    const { split } = abyssGround(s, 3, 0.18);
-    // 0 whole rock, 1 a crack's thin side, 2 its black heart.
-    const open = new Uint8Array(SIDE * SIDE);
-    s.each((x, y) => {
-      const i = SIDE * y + x, run = s.field(x, y, 5, 5, 11), gap = split[i]! + 1.1 * s.field(x, y, 10, 10, 12);
-      const wide = 0.9 + 0.9 * run;
-      if (run > -0.3 && gap < wide) open[i] = gap < 0.6 * wide ? 2 : 1;
-      return undefined;
-    });
+    splits(s, abyssGround(s, 3, 0.18), (x, y) => 1.35 + 0.7 * s.field(x, y, 6, 6, 14));
     const r = STREAM(s.own + 7);
-    /** One jagged crack: it swerves to alternate sides of its heading and ends two pixels from the edge. */
-    const crack = (x: number, y: number, heading: number, length: number, wide: boolean, fork: boolean): void => {
-      let side = r() < 0.5 ? 1 : -1, angle = heading + side * between(r, 0.2, 0.6), next = between(r, 2, 4), forked = !fork;
-      for (let along = 0; along < length; along += 0.5) {
-        const a = Math.round(x), b = Math.round(y);
-        if (EDGE(a, b) < 2) return;
-        open[SIDE * b + a] = 2;
-        if (wide && along < 0.6 * length) {
-          const i = Math.abs(SIN(angle)) > 0.7 ? SIDE * b + a + 1 : SIDE * (b + 1) + a;
-          open[i] = Math.max(open[i]!, along < 0.3 * length ? 2 : 1);
-        }
-        if (along > next) {
-          side = -side;
-          angle = heading + side * between(r, 0.25, 0.75);
-          next = along + between(r, 2, 4.5);
-          if (!forked && along > 3) { forked = true; crack(x, y, heading + side * between(r, 0.9, 1.3), 0.5 * length, false, false); }
-        }
-        x += 0.5 * COS(angle);
-        y += 0.5 * SIN(angle);
-      }
+    const black: Point[] = [], lip: [number, number, number][] = [];
+    /** One crack, with its worn lip on the side `flank`; a wide one gapes to the other side for 60 % of its way. 0 is a bare, thin one. */
+    const crack = (from: Point, heading: number, length: number, flank: 1 | -1 | 0, wide: boolean): readonly Point[] => {
+      const cos = COS(heading), sin = SIN(heading), wear = Math.floor(65536 * r());
+      const line = broken(r, (t) => [from[0] + t * length * cos, from[1] + t * length * sin], length, 3, 1.6, false);
+      line.forEach(([x, y], i) => {
+        black.push([x, y]);
+        if (wide && i < 0.6 * line.length) black.push([x + flank * sin, y - flank * cos]);
+        const worn = UNIT(wear, i >> 3);
+        if (flank !== 0 && worn < 0.6) lip.push([x - flank * sin, y + flank * cos, worn < 0.3 ? 7 : 5]);
+      });
+      return line;
     };
-    const first = TAU * r();
+    const first = TAU * r(), mx = between(r, 12, 19), my = between(r, 12, 19);
     for (let k = 0; k < 3; k++) {
-      const heading = first + 2.1 * k, off = between(r, 1.5, 4);
-      crack(15.5 + off * COS(heading), 15.5 + off * SIN(heading), heading + between(r, -0.4, 0.4), between(r, 9, 15), k < 2, k < 2);
+      const heading = first + 2.1 * k, flank = r() < 0.5 ? 1 : -1, length = between(r, 9, 15);
+      const line = crack([mx + COS(heading), my + SIN(heading)], heading, length, flank, k < 2);
+      // The branch leaves on the side without the lip.
+      if (k < 2) crack(line[Math.floor(between(r, 0.3, 0.5) * line.length)]!, heading - flank * between(r, 0.6, 1), between(r, 5, 8), 0, false);
     }
-    const at = (x: number, y: number): number => open[SIDE * (y & 31) + (x & 31)]!;
-    s.each((x, y) => {
-      const here = at(x, y);
-      if (here > 0) return here === 2 ? 0 : 1;
-      // The worn lip, on one side only, and never on the rim: there it would not survive a turn.
-      if (EDGE(x, y) < 1 || at(x, y - 1) + at(x - 1, y) === 0 || at(x, y + 1) + at(x + 1, y) > 0) return undefined;
-      const run = s.field(x, y, 5, 5, 13);
-      return run > 0.35 ? 7 : run > -0.1 ? 5 : undefined;
-    });
+    const put: Put = (x, y, v) => { if (EDGE(Math.round(x), Math.round(y)) >= 2) s.set(Math.round(x), Math.round(y), v); };
+    for (const [x, y, v] of lip) put(x, y, v);
+    for (const [x, y] of black) put(x, y, 0);
   },
 );
+
+// ---------------------------------------------------------------- the leaf's face
+
+// The flat face of one of those leaves, with the outlines of the next ones under it.
+const abyssShaleTop = painted(SHALE, 850, (s) => {
+  const OLIVE = 6, OCHRE = 7;
+  // Four plates run on over the block's edges, where they are the same in every variant; one or two of its own lie between them.
+  const around = SITES(s, { gap: 10.5, band: 7 }).filter((at) => at.shared).slice(0, 4);
+  const amid = SITES(s, { gap: 9, band: 6.5, salt: 3 }).filter((at) => !at.shared).slice(0, 2);
+  const { of, split } = slabsOf(s, [...around, ...amid], 5);
+  // A darker or a paler plate in every block would draw a grid, so one variant has the pale one, one the dark one, and the
+  // rest differ only in hue, as the silt on the four does.
+  const own = [[OCHRE, OLIVE], [4, OLIVE], [2, OCHRE]][s.variant]!;
+  s.each((x, y) => {
+    const i = SIDE * y + x, run = s.field(x, y, 8, 8, 11), silt = s.field(x, y, 6, 6, 12);
+    const plate = own[of[i]! - 4] ?? (silt > 0.35 ? OCHRE : silt < -0.35 ? OLIVE : 3);
+    // An outline is ink, thinner ink, a chipped pale edge, or worn away.
+    return split[i]! < 1 && run > -0.35 ? (run > 0.25 ? 0 : run > -0.15 ? 1 : 4) : plate;
+  });
+  // A few ochre flecks.
+  STAMP(s, SITES(s, { gap: 9, band: 2, salt: 9 }).filter((at) => !at.shared), (r, put, { x, y }) => {
+    const v = r() < 0.6 ? 7 : 5;
+    put(x, y, v);
+    if (r() < 0.6) put(x + 1, y, v);
+  });
+});
 
 // Cold powder lying in soft drifts, almost without contrast, with a few cinders and paler flakes sunk in it.
 const abyssAsh = painted(
