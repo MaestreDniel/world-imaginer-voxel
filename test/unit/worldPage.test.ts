@@ -8855,12 +8855,19 @@ describe('the painted tiles, and the way out when they fail (SP8a spec §4.4)', 
 
   test('a failure\'s notice joins the saved world\'s, as a warning; the captures and the enter bench show none', () => {
     expect(TEXTURES_FAILED_NOTICE).toBe('The block pictures could not be painted, so blocks show plain colours. Reload to try again.');
-    expect(mount).toContain('if (!installTiles(world, painted.tiles) && !q.shot && !q.enterBench) savedNotices.push(TEXTURES_FAILED_NOTICE);');
+    expect(mount).toContain('const shownTiles = installTiles(world, painted.tiles) ? painted.tiles : null;');
+    expect(mount).toContain('if (shownTiles === null && !q.shot && !q.enterBench) savedNotices.push(TEXTURES_FAILED_NOTICE);');
     expect(mount).toContain('for (const text of savedNotices) notices.show(text, { kind: \'warn\' });');
     // The flight and the bench return before the notices exist.
     const shown = mount.indexOf('for (const text of savedNotices)');
     expect(mount.indexOf('opts.flight({')).toBeLessThan(shown);
     expect(mount.indexOf('bench.done({')).toBeLessThan(shown);
+  });
+
+  test('the hotbar and the inventory share one set of pictures, of the tiles that the world shows (SP8a spec §2.1)', () => {
+    expect(mount).toContain('const icons = createTileIcons(shownTiles);');
+    expect(mount).toContain('mountBuildHud(host, { hotbar, hud, locked: () => document.pointerLockElement === canvas, icons });');
+    expect(mount).toContain('mountPalette(host, { hotbar, requestLock, onClose: () => {}, icons });');
   });
 
   test('the renderer is told when it runs in software, where the tiles keep anisotropy 1', () => {

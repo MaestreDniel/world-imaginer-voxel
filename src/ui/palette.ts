@@ -1,7 +1,7 @@
 /**
  * The creative palette (SP5a spec §4.4, D10): an overlay like the help, over the paused world and above the hotbar.
  * A search box (not focused at opening), then every placeable block in four groups, Building, Wool and Terrain (§1.1's categories, each type in registry order)
- * and Fluids (the water, lava and empty buckets); a click on a swatch writes the hotbar's active slot, and hovering one
+ * and Fluids (the water, lava and empty buckets), a block as its painted picture (SP8a spec §2.1); a click on a swatch writes the hotbar's active slot, and hovering one
  * names it in the line under the grid; under that line a link opens the texture gallery (`?textures`, SP8a spec §5) in a
  * new tab, so the world stays open. The search keeps the swatches whose display name holds the typed text, ignoring
  * case, and hides the groups left empty. Text only through `textContent`; no `confirm` or `alert`.
@@ -19,7 +19,8 @@ import { resolveKey } from '../player/keymap';
 import { REGISTRY } from '../world/blocks/index';
 import { CATEGORY, CATEGORY_ORDER, CATEGORY_VALUES, PLACEABLE } from '../world/blocks/tags';
 import { el } from './common/dom';
-import { swatchColor } from './world/buildHud';
+import type { TileIcons } from './common/tileIcons';
+import { paintSwatch } from './world/buildHud';
 
 export type PaletteGroup = 'building' | 'wool' | 'terrain' | 'fluids';
 
@@ -74,7 +75,7 @@ function slotKey(slot: Slot): string {
   return 'empty_bucket';
 }
 
-export function mountPalette(host: HTMLElement, o: { hotbar: Hotbar; requestLock(): void; onClose(): void }): Palette {
+export function mountPalette(host: HTMLElement, o: { hotbar: Hotbar; requestLock(): void; onClose(): void; icons?: TileIcons }): Palette {
   let isOpen = false;
   // The overlay covers the world as the help does, so no click reaches the canvas (whose click takes the lock); it
   // draws nothing itself, so the hotbar shows through around the panel, which holds the content.
@@ -105,7 +106,7 @@ export function mountPalette(host: HTMLElement, o: { hotbar: Hotbar; requestLock
     b.id = `palette-slot-${key}`;
     b.type = 'button';
     b.dataset.slot = key;
-    b.style.background = swatchColor(slot);
+    paintSwatch(b, slot, o.icons);
     b.setAttribute('aria-label', slotName(slot));
     b.addEventListener('click', () => o.hotbar.assign(slot));
     b.addEventListener('mouseenter', () => {

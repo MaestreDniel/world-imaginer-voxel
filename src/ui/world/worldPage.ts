@@ -220,6 +220,7 @@ import { renderErrorScreen } from '../capabilityReport';
 import { el } from '../common/dom';
 import { installShortcuts } from '../common/keys';
 import type { NoticeOptions, Notices } from '../common/notice';
+import { createTileIcons } from '../common/tileIcons';
 import { createUrlWriter, oversizeNotice } from '../common/urlWriter';
 import { createFrameStats } from '../frameStats';
 import { mountHelp, type Help } from '../help';
@@ -5174,7 +5175,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     if (state !== 'loading') return;
     stats.paintMs = painted.ms;
     // Without them the flat colours stay (SP8a spec §4.4); the captures and the enter bench show no notice.
-    if (!installTiles(world, painted.tiles) && !q.shot && !q.enterBench) savedNotices.push(TEXTURES_FAILED_NOTICE);
+    const shownTiles = installTiles(world, painted.tiles) ? painted.tiles : null;
+    if (shownTiles === null && !q.shot && !q.enterBench) savedNotices.push(TEXTURES_FAILED_NOTICE);
     await world.compile();
     if (state !== 'loading') return;
     // A saved world's pose enters the query slot in place of `?y`, `?yaw` and `?pitch` (SP5b spec §3.4 step 5, D4).
@@ -6170,7 +6172,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // record's, which the autosave saves (SP5b spec §3.4 step 6); an unsaved world's is remembered in this browser (D29).
     let worldHotbar: HotbarRecord = saved !== null ? saved.state.hotbar : STATE_BOUNDS.normalizeHotbar(null);
     const hotbar = createHotbar(saved !== null ? hotbarStorage(() => worldHotbar, (h) => { worldHotbar = h; }) : storage);
-    const buildHud = mountBuildHud(host, { hotbar, hud, locked: () => document.pointerLockElement === canvas });
+    // The blocks' pictures, of the tiles that the world shows; without them the squares are flat, as the blocks are (SP8a spec §2.1).
+    const icons = createTileIcons(shownTiles);
+    const buildHud = mountBuildHud(host, { hotbar, hud, locked: () => document.pointerLockElement === canvas, icons });
     teardown.push(() => buildHud.dispose());
 
     // Every setting applies live (SP4b spec §5); an rd change goes through the RD control, which saves it. The Settings
@@ -6230,7 +6234,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       }
     };
     // The creative palette (SP5a spec §4.4, D10): E opens it; its own E requests the lock back, a click around its panel too.
-    const palette: Palette = mountPalette(host, { hotbar, requestLock, onClose: () => {} });
+    const palette: Palette = mountPalette(host, { hotbar, requestLock, onClose: () => {}, icons });
     paletteRef = palette;
     teardown.push(() => palette.dispose());
     // Saved places (SP5b spec §3.7, D12): a saved world's, from its `state` record, kept by the autosave (below); B's
