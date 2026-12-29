@@ -28,7 +28,7 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
   });
 
   test('every registry block type except air has an entry, and nothing else does', () => {
-    expect(BLOCK_NAMES).toHaveLength(57);
+    expect(BLOCK_NAMES).toHaveLength(62);
     expect([...FLAT_COLORS.keys()].sort()).toEqual([...BLOCK_NAMES].sort());
     expect(FLAT_COLORS.has('air')).toBe(false);
     // Lava is no type (air plus a fluid byte): its colour lives outside the table (SP5a spec §1.3).
@@ -42,7 +42,7 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
       ['abyss_ash', [92, 88, 86]],
     ];
     for (const [name, c] of sp6b) expect(FLAT_COLORS.get(name), name).toEqual(c);
-    expect([...FLAT_COLORS.keys()].slice(-8, -1)).toEqual(sp6b.map(([n]) => n));
+    expect([...FLAT_COLORS.keys()].slice(-13, -6)).toEqual(sp6b.map(([n]) => n));
     const others: [string, Rgb][] = [
       ...FLAT_COLORS, ['sky', VOXEL_COLORS.sky], ['water', VOXEL_COLORS.water], ['lava', LAVA_COLOR], ['unknown', VOXEL_COLORS.unknown],
     ];
@@ -56,8 +56,8 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
     }
   });
 
-  test('obsidian is [32, 16, 52], the last entry; every pair of colours is ≥ 24 apart, its nearest abyss_stone at 30 (SP7e spec §11)', () => {
-    expect([...FLAT_COLORS].at(-1)).toEqual(['obsidian', [32, 16, 52]]);
+  test('obsidian is [32, 16, 52]; every pair of colours is ≥ 24 apart, its nearest abyss_stone at 30 (SP7e spec §11)', () => {
+    expect(FLAT_COLORS.get('obsidian')).toEqual([32, 16, 52]);
     const all: [string, Rgb][] = [
       ...FLAT_COLORS, ['sky', VOXEL_COLORS.sky], ['water', VOXEL_COLORS.water], ['lava', LAVA_COLOR], ['unknown', VOXEL_COLORS.unknown],
     ];

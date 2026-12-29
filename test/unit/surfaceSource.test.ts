@@ -165,8 +165,8 @@ describe('validateRulesSource: the default tree and the ref form (SP3d spec §1.
       expect(check(block(key)), key).toEqual(want);
       if (want.length === 0) solid++;
     }
-    // Air, torch, the 4 wall_torch and the 4 ladder states have COLLIDE none (SP5a spec §1.1).
-    expect(solid).toBe(REGISTRY.stateCount - 10);
+    // Air, torch, the 4 wall_torch and the 4 ladder states have COLLIDE none (SP5a spec §1.1), and SP8a's 4 plants (SP8a spec §4.6).
+    expect(solid).toBe(REGISTRY.stateCount - 14);
   });
 
   test('the sp3c.surface.ops fixture\'s block states all collide (its tree passes tier 2)', () => {

@@ -15,7 +15,7 @@ import { AO_FACTORS, DEFAULT_MESH_TABLES, flipDiagonal, LAVA_LAYER, meshSolid, t
 import { unpackFluid, unpackSolid, type SolidFields } from '../../src/mesh/packing';
 import { FACE_LAYER, LAYER_BITS } from '../../src/mesh/tiles';
 import { FIRST_LAYER, mayTurn, TILE_INFO } from '../../src/textures/layers';
-import { AIR, DIRT, GLASS, GRASS_BLOCK, ICE, LADDER, REGISTRY, SAND, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { AIR, DIRT, FERN, GLASS, GRASS_BLOCK, ICE, LADDER, REGISTRY, SAND, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
@@ -385,6 +385,12 @@ describe('meshSolid', () => {
       const m = mesh(paddedFromMap('@ 8 8 8\nB', { B: s }));
       expect(m.passes.map((q) => q.length), REGISTRY.stateKey(s)).toEqual([0, 0, 0]);
     }
+  });
+
+  test('meshSolid draws nothing for a crossed plant, and hides no face behind it', () => {
+    const g = mesh(paddedFromMap('@ 8 8 8\nFS', { F: FERN, S: STONE }), ON);
+    expect(g.passes[1]).toEqual([]);
+    expect(allUnitFaces(g.passes[0])).toHaveLength(6);
   });
 
   /** Glass or ice at (8, 8, 8) and, east of it at (9, 8, 8), the state `east` holding the fluid byte `fluid`. */

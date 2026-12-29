@@ -1,7 +1,7 @@
 /**
  * The block registry of the game (SP3a spec §2.2): `REGISTRY = buildRegistry(BLOCK_DEFS)`, its per-state tables as
- * plain exports (hot code aliases them: `const OPAQ = OPACITY;`) and the state ids of the SP3a, SP3c and SP5a types and
- * of SP7e's obsidian.
+ * plain exports (hot code aliases them: `const OPAQ = OPACITY;`) and the state ids of the SP3a, SP3c and SP5a types, of
+ * SP7e's obsidian and of SP8a's five.
  * The tables are never written after the build.
  */
 import { BLOCK_DEFS } from './defs';
@@ -88,3 +88,10 @@ export const BROWN_WOOL: number = REGISTRY.parseStateKey('brown_wool');
 export const GREEN_WOOL: number = REGISTRY.parseStateKey('green_wool');
 export const RED_WOOL: number = REGISTRY.parseStateKey('red_wool');
 export const BLACK_WOOL: number = REGISTRY.parseStateKey('black_wool');
+
+/** State ids of SP8a's blocks with holes (SP8a spec §4.6), 66 … 70 in `BLOCK_DEFS` order. */
+export const OAK_LEAVES: number = REGISTRY.parseStateKey('oak_leaves');
+export const SHORT_GRASS: number = REGISTRY.parseStateKey('short_grass');
+export const FERN: number = REGISTRY.parseStateKey('fern');
+export const DANDELION: number = REGISTRY.parseStateKey('dandelion');
+export const POPPY: number = REGISTRY.parseStateKey('poppy');

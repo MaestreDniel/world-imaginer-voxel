@@ -6,7 +6,8 @@
  * §1.1): 33 states, ids 25 … 57, none carvable or replaceable, with their full property sets (a locked type never
  * gains one). SP6b appends its cave-biome types (SP6b spec §4, D36): 7 terrain types without properties, state ids
  * 58 … 64, opaque full cubes, carvable, `EMIT` 0. SP7e appends `obsidian` (SP7e spec §11), state 65: an
- * opaque full cube, not carvable, which the generator never places.
+ * opaque full cube, not carvable, which the generator never places. SP8a appends the blocks with holes (SP8a spec
+ * §4.6), states 66 … 70: oak leaves and four crossed plants, placed by hand only.
  *
  * `FACE_TEX` holds tile ids (`core/tiles.ts`, SP8a spec §4.1): most types show the tile of their own name on all six
  * faces, and air shows `missing`. `test/textures.lock.json` locks the faces. `SOUND` none is air's only (never played).
@@ -49,6 +50,17 @@ const cube = (name: string, sound: Sound, faceTex: FaceTex = ownTile(name)): Blo
   name,
   opacity: 15, pass: 'opaque', shape: 'cube', fullFaces: 63, emit: 0, carvable: false, replaceable: false,
   collide: 'cube', fluidMode: 'block', tint: 'none', sound, faceTex,
+});
+
+/**
+ * A plant of two crossed sheets (SP8a spec §4.6): `OPACITY` 0, `PASS` cutout, `SHAPE` cross, `FULL_FACES` 0, `EMIT` 0,
+ * `CARVABLE` and `REPLACEABLE` false, `COLLIDE` none, `FLUID_MODE` displace (flowing water washes it away), `SOUND`
+ * grass, `FACE_TEX` its own tile.
+ */
+const plant = (name: string, tint: Tint): BlockDef => ({
+  name,
+  opacity: 0, pass: 'cutout', shape: 'cross', fullFaces: 0, emit: 0, carvable: false, replaceable: false,
+  collide: 'none', fluidMode: 'displace', tint, sound: 'grass', faceTex: ownTile(name),
 });
 
 /** A block facing away from the wall it hangs on, default north (SP5a spec §1.1). */
@@ -162,4 +174,14 @@ export const BLOCK_DEFS: readonly BlockDef[] = Object.freeze([
   terrain('abyss_ash', 'abyss', 'none'),
   // SP7e's rock where water meets standing lava (SP7e spec §10.1, §11), state 65.
   cube('obsidian', 'stone'),
+  // SP8a's blocks with holes (SP8a spec §4.6), states 66 … 70. Water can stand in a leaf's voxel (master §2.2, `hold`).
+  {
+    name: 'oak_leaves',
+    opacity: 1, pass: 'cutout', shape: 'cube', fullFaces: 0, emit: 0, carvable: false, replaceable: false,
+    collide: 'cube', fluidMode: 'hold', tint: 'foliage', sound: 'leaves', faceTex: TILE.oak_leaves,
+  },
+  plant('short_grass', 'grass'),
+  plant('fern', 'grass'),
+  plant('dandelion', 'none'),
+  plant('poppy', 'none'),
 ]);

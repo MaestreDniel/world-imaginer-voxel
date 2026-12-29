@@ -6,6 +6,7 @@ import { standIn as flat, type Painter } from './core/standIn';
 import { GROUND } from './ground';
 import { HILL } from './hill';
 import { LOOK } from './look';
+import { PLANTS } from './plants';
 
 export { standIn, type Painter } from './core/standIn';
 
@@ -15,12 +16,13 @@ const CAVE_PAINTERS = CAVE;
 const BUILT_PAINTERS = BUILT;
 const GROUND_PAINTERS = GROUND;
 const LOOK_PAINTERS = LOOK;
+const PLANT_PAINTERS = PLANTS;
 
 /** `missing` is meant to be flat: its target is magenta, and it waits for no painter. */
 const BASE: Readonly<Record<'missing', Painter>> = { missing: (tile) => STAND_IN(tile) };
 
 export const PAINTERS: Readonly<Record<TileName, Painter>> = {
-  ...BASE, ...HILL_PAINTERS, ...CAVE_PAINTERS, ...BUILT_PAINTERS, ...GROUND_PAINTERS, ...LOOK_PAINTERS,
+  ...BASE, ...HILL_PAINTERS, ...CAVE_PAINTERS, ...BUILT_PAINTERS, ...GROUND_PAINTERS, ...LOOK_PAINTERS, ...PLANT_PAINTERS,
 };
 
 /** Whether the tile still waits for its painter. */

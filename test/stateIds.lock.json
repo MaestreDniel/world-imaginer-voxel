@@ -64,5 +64,10 @@
   "cracked_abyss_stone": 62,
   "abyss_shale": 63,
   "abyss_ash": 64,
-  "obsidian": 65
+  "obsidian": 65,
+  "oak_leaves": 66,
+  "short_grass": 67,
+  "fern": 68,
+  "dandelion": 69,
+  "poppy": 70
 }
