@@ -191,7 +191,7 @@ const stoneDepth = (side: 'floor' | 'ceiling', offset: number, addSurfaceDepth: 
  * floating rocks over peaks above y 180 (§4.1). Gated by `stoneDepth{floor, 4, +SD}` (so the tree keeps its fast path
  * and `maxSurfaceDepth` = 4 + SD_MAX), it yields: grass on the top voxel (first, so thin islands are grass-topped), stone
  * on the bottom three voxels (the underside), dirt within the position's surface depth, and stone for the rest of the
- * skin, so the ground biome's palette never reaches an island. 17 nodes, colliding states only (tier 2's NOT_SOLID).
+ * skin, so the ground biome's palette never reaches an island. 17 nodes, solid states only (tier 2's NOT_SOLID).
  * It has no `skyOpen`: under D21 (b) it applies to every run, a stacked island's included (§4.5).
  */
 const ISLANDS_BRANCH: JsonValue = cond({ kind: 'yAbove', minY: ISLAND_RUN_MIN_BOTTOM, runTop: true },
