@@ -3,43 +3,15 @@
   "faces": {
     "stone": "stone",
     "bedrock": "bedrock",
-    "grass_block": [
-      "grass_side",
-      "grass_side",
-      "grass_side",
-      "grass_side",
-      "grass_top",
-      "dirt"
-    ],
+    "grass_block": ["grass_side", "grass_side", "grass_side", "grass_side", "grass_top", "dirt"],
     "dirt": "dirt",
     "coarse_dirt": "coarse_dirt",
-    "podzol": [
-      "podzol_side",
-      "podzol_side",
-      "podzol_side",
-      "podzol_side",
-      "podzol_top",
-      "dirt"
-    ],
+    "podzol": ["podzol_side", "podzol_side", "podzol_side", "podzol_side", "podzol_top", "dirt"],
     "mud": "mud",
     "sand": "sand",
     "red_sand": "red_sand",
-    "sandstone": [
-      "sandstone",
-      "sandstone",
-      "sandstone",
-      "sandstone",
-      "sandstone_top",
-      "sandstone_top"
-    ],
-    "red_sandstone": [
-      "red_sandstone",
-      "red_sandstone",
-      "red_sandstone",
-      "red_sandstone",
-      "red_sandstone_top",
-      "red_sandstone_top"
-    ],
+    "sandstone": ["sandstone", "sandstone", "sandstone", "sandstone", "sandstone_top", "sandstone_top"],
+    "red_sandstone": ["red_sandstone", "red_sandstone", "red_sandstone", "red_sandstone", "red_sandstone_top", "red_sandstone_top"],
     "gravel": "gravel",
     "clay": "clay",
     "calcite": "calcite",
@@ -54,73 +26,17 @@
     "red_terracotta": "red_terracotta",
     "light_gray_terracotta": "light_gray_terracotta",
     "oak_planks": "oak_planks",
-    "oak_log[axis=y]": [
-      "oak_log",
-      "oak_log",
-      "oak_log",
-      "oak_log",
-      "oak_log_end",
-      "oak_log_end"
-    ],
-    "oak_log[axis=x]": [
-      "oak_log_turned",
-      "oak_log_end",
-      "oak_log_turned",
-      "oak_log_end",
-      "oak_log_turned",
-      "oak_log_turned"
-    ],
-    "oak_log[axis=z]": [
-      "oak_log_end",
-      "oak_log_turned",
-      "oak_log_end",
-      "oak_log_turned",
-      "oak_log",
-      "oak_log"
-    ],
+    "oak_log[axis=y]": ["oak_log", "oak_log", "oak_log", "oak_log", "oak_log_end", "oak_log_end"],
+    "oak_log[axis=x]": ["oak_log_turned", "oak_log_end", "oak_log_turned", "oak_log_end", "oak_log_turned", "oak_log_turned"],
+    "oak_log[axis=z]": ["oak_log_end", "oak_log_turned", "oak_log_end", "oak_log_turned", "oak_log", "oak_log"],
     "cobblestone": "cobblestone",
     "bricks": "bricks",
     "glass": "glass",
-    "torch": [
-      "torch",
-      "torch",
-      "torch",
-      "torch",
-      "torch_top",
-      "oak_planks"
-    ],
-    "wall_torch[facing=north]": [
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "torch_top",
-      "oak_planks"
-    ],
-    "wall_torch[facing=east]": [
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "torch_top",
-      "oak_planks"
-    ],
-    "wall_torch[facing=south]": [
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "torch_top",
-      "oak_planks"
-    ],
-    "wall_torch[facing=west]": [
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "wall_torch",
-      "torch_top",
-      "oak_planks"
-    ],
+    "torch": ["torch", "torch", "torch", "torch", "torch_top", "oak_planks"],
+    "wall_torch[facing=north]": ["wall_torch", "wall_torch", "wall_torch", "wall_torch", "torch_top", "oak_planks"],
+    "wall_torch[facing=east]": ["wall_torch", "wall_torch", "wall_torch", "wall_torch", "torch_top", "oak_planks"],
+    "wall_torch[facing=south]": ["wall_torch", "wall_torch", "wall_torch", "wall_torch", "torch_top", "oak_planks"],
+    "wall_torch[facing=west]": ["wall_torch", "wall_torch", "wall_torch", "wall_torch", "torch_top", "oak_planks"],
     "ladder[facing=north]": "ladder",
     "ladder[facing=east]": "ladder",
     "ladder[facing=south]": "ladder",
@@ -143,25 +59,11 @@
     "red_wool": "red_wool",
     "black_wool": "black_wool",
     "moss_block": "moss_block",
-    "dripstone_block": [
-      "dripstone_block",
-      "dripstone_block",
-      "dripstone_block",
-      "dripstone_block",
-      "dripstone_top",
-      "dripstone_top"
-    ],
+    "dripstone_block": ["dripstone_block", "dripstone_block", "dripstone_block", "dripstone_block", "dripstone_top", "dripstone_top"],
     "abyss_stone": "abyss_stone",
     "abyss_stone_veined": "abyss_stone_veined",
     "cracked_abyss_stone": "cracked_abyss_stone",
-    "abyss_shale": [
-      "abyss_shale",
-      "abyss_shale",
-      "abyss_shale",
-      "abyss_shale",
-      "abyss_shale_top",
-      "abyss_shale_top"
-    ],
+    "abyss_shale": ["abyss_shale", "abyss_shale", "abyss_shale", "abyss_shale", "abyss_shale_top", "abyss_shale_top"],
     "abyss_ash": "abyss_ash",
     "obsidian": "obsidian"
   },
