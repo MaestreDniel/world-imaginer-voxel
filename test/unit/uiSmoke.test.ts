@@ -140,6 +140,7 @@ import {
   feetReading, readingHolds, readingVoxels, SP7E_ACTIONS, SP7E_AT, SP7E_NIGHT_VISION, SP7E_POSE_IDS, SP7E_POSES, SP7E_READINGS, SP7E_SEQUENCES, SP7E_SHOTS,
   framesText, recordFrames, SP7E_FRAMES_S, sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchFrames, watchReadings, type LinkFrames, type Sp7ePoseId,
   type Sp7eReading,
+  SP8A_NIGHT_VISION, SP8A_POSE_IDS, SP8A_POSES, sp8aShotFile, sp8aShotQuery, type CaveExamplePose,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
 import { SIM_TPS } from '../../src/core/constants';
@@ -3901,7 +3902,7 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
   test('--links sp7e runs that set alone, --shots takes its pictures too; each PNG is committed in assets/sp7e at 1400 × 900', () => {
     expect(parseArgs(['--links', 'sp7e'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp7e' });
     expect(parseArgs(['--skip-build', '--links', 'sp7e', '--shots', '/tmp/x'])).toEqual({ build: false, profileDir: null, shots: '/tmp/x', links: 'sp7e' });
-    expect(() => parseArgs(['--links', 'sp7d'])).toThrow(/--links takes sp7e, not sp7d/);
+    expect(() => parseArgs(['--links', 'sp7d'])).toThrow(/--links takes sp7e or sp8a, not sp7d/);
     expect(() => parseArgs(['--links'])).toThrow(/--links needs a value/);
     expect([sp7eShotFile('torchCorridor', 5.5), sp7eShotFile('currentFall', null)]).toEqual(['review-torch-corridor-5.5s.png', 'review-current-fall.png']);
     expect(SP7E_SHOTS).toEqual(SP7E_POSE_IDS.flatMap((id) => readSp7e().poses[id]!.shots));
@@ -4134,5 +4135,49 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect(first).toMatchObject({ done: false, meshes: 0 });
     expect(steps).toEqual([]);
     expect(FakeWorker.prototype.postMessage).toBe(real);
+  });
+});
+
+describe('SP8a\'s review links (SP8a spec §9)', () => {
+  const src = readFileSync(new URL('../tools/uiSmoke.ts', import.meta.url), 'utf8');
+
+  test('--links sp8a runs that set alone', () => {
+    expect(parseArgs(['--links', 'sp8a'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp8a' });
+  });
+
+  test('the SP8a links: six places the player knows, each one picture', () => {
+    expect(Object.keys(SP8A_POSES)).toEqual(['meadow', 'river', 'entrance', 'lush', 'dripstone', 'abyss']);
+    expect(SP8A_NIGHT_VISION).toEqual(['lush', 'dripstone', 'abyss']);
+    expect(sp8aShotFile('meadow')).toBe('review-textures-meadow.png');
+  });
+
+  test('each place is an older link\'s, at that link\'s own corner; its page is that place at noon in the capture mode', () => {
+    expect(SP8A_POSES).toEqual({
+      meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
+      river: sp7ePose('currentRiver'),
+      entrance: { ...reviewPose('entrance'), profile: 'default' },
+      lush: sp6bPose('lush'),
+      dripstone: sp6bPose('dripstone'),
+      abyss: sp6bPose('biomeBorder'),
+    });
+    for (const id of SP8A_POSE_IDS) {
+      const pose: CaveExamplePose = SP8A_POSES[id];
+      const url = new URL(`/${sp8aShotQuery(id)}`, 'http://127.0.0.1');
+      expect(decodeMapState(url.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: 'default' });
+      const q = parseWorldQuery(url.searchParams);
+      const [x, z] = pose.at ?? [0, 0];
+      expect([q.at, q.y, q.yaw, q.pitch, q.rd, q.renderer, q.shot, q.time, url.searchParams.get('wiTest')], id)
+        .toEqual([{ x, z }, pose.y, pose.yaw, pose.pitch, SHOT_RD, 'batch', true, 12, '1']);
+    }
+  });
+
+  test('the gallery\'s step runs before the SP8a links, so one command gives its picture too', () => {
+    const start = src.indexOf('async function runLinks(');
+    const run = src.slice(start, src.indexOf('\n}\n', start));
+    const gallery = run.indexOf("if (links === 'sp8a') await runTextures(t);");
+    expect(gallery).toBeGreaterThan(-1);
+    expect(run.indexOf('t.step(')).toBeGreaterThan(gallery);
+    expect(run).toContain("case 'sp8a': return linkShots(t, SP8A_LINK_SET);");
+    expect(src).toContain('  await runTextures(t);\n');
   });
 });

@@ -239,11 +239,12 @@
  * does to the feet (that one under the pointer lock: "not tested here" when headless Chrome does not grant it).
  * Without --shots, `lavaSmall`'s frame times and column meshes a second are recorded too (`SP7E_FRAMES_S`). Their
  * pictures are committed in `assets/sp7e/`. `--links sp7e` runs these links and readings alone, with or without
- * --shots, and no other step: the whole `--shots` run no longer fits in 6 GB.
+ * --shots, and no other step: the whole `--shots` run no longer fits in 6 GB. SP8a's six places (`SP8A_POSES`, SP8a spec
+ * §9) run only by `--links sp8a`, after the `textures` step: `gallery.png` and `review-textures-<place>.png`, at noon.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
- * Options: --skip-build, --profile-dir DIR, --shots DIR, --links sp7e. The exit code is 0 only when every check passes.
+ * Options: --skip-build, --profile-dir DIR, --shots DIR, --links sp7e|sp8a. The exit code is 0 only when every check passes.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -2546,6 +2547,39 @@ export function sp7eShotFile(pose: Sp7ePoseId, t: number | null): string {
 /** SP7e's review shots (spec §20, 1400 × 900, committed in `assets/sp7e/`), per link in order: its sequence, else one. */
 export const SP7E_SHOTS: readonly string[] = SP7E_POSE_IDS.flatMap((id) => (SP7E_SEQUENCES[id] ?? [null]).map((t) => sp7eShotFile(id, t)));
 
+// ---------------------------------------------------------------- SP8a's review links (SP8a spec §9)
+
+/**
+ * SP8a's review poses at seed '42': six places the player knows from older links, now with painted blocks. `meadow` is
+ * the known spawn view; the others are `currentRiver`, the entrance, SP6b's lush and dripstone caves and its biome border
+ * (plain cave looking into the abyss), each at its own link's corner.
+ */
+export const SP8A_POSES = {
+  meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
+  river: sp7ePose('currentRiver'),
+  entrance: { ...reviewPose('entrance'), profile: 'default' },
+  lush: sp6bPose('lush'),
+  dripstone: sp6bPose('dripstone'),
+  abyss: sp6bPose('biomeBorder'),
+} as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
+export type Sp8aPoseId = keyof typeof SP8A_POSES;
+/** The SP8a poses in the plan's order. */
+export const SP8A_POSE_IDS = Object.keys(SP8A_POSES) as readonly Sp8aPoseId[];
+
+/** The links shot with night vision: the caves. */
+export const SP8A_NIGHT_VISION: readonly Sp8aPoseId[] = ['lush', 'dripstone', 'abyss'];
+
+/** The query of an SP8a link's page in the smoke, `sp7eShotQuery`'s form, at noon (the capture mode's own clock is 08:00). */
+export function sp8aShotQuery(id: Sp8aPoseId): string {
+  const pose = SP8A_POSES[id];
+  return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1&shot=1&time=12`, profileHash(pose.profile));
+}
+
+/** A link's picture: `review-textures-<link>.png`. */
+export function sp8aShotFile(id: Sp8aPoseId): string {
+  return `review-textures-${id}.png`;
+}
+
 /** The voxels a reading reads: its one, or its box's (`contacts`: and one more on every side), y ascending, then z, then x; none for `feet`. */
 export function readingVoxels(r: Sp7eReading): Array<[number, number, number]> {
   if (r.kind === 'feet') return [];
@@ -3335,12 +3369,12 @@ export interface SmokeArgs {
   readonly profileDir: string | null;
   /** Where the spec §12 screenshots go; null: none. */
   readonly shots: string | null;
-  /** The one set of review links to run in place of every step (`--links sp7e`); null: the whole smoke. */
+  /** The one set of review links to run in place of every step (`--links sp7e`, `--links sp8a`); null: the whole smoke. */
   readonly links: LinkSetName | null;
 }
 
 /** The sets of review links `--links` runs alone. */
-export const LINK_SET_NAMES = ['sp7e'] as const;
+export const LINK_SET_NAMES = ['sp7e', 'sp8a'] as const;
 export type LinkSetName = (typeof LINK_SET_NAMES)[number];
 
 export function parseArgs(argv: readonly string[]): SmokeArgs {
@@ -3935,24 +3969,9 @@ async function saveGallery(t: Smoke): Promise<void> {
   await p.eval('(scrollTo(0, 0), true)');
 }
 
-async function runSmoke(t: Smoke): Promise<void> {
+/** The `textures` step: the gallery at `/?textures`, with its pictures under --shots; alone before SP8a's links (`runLinks`). */
+async function runTextures(t: Smoke): Promise<void> {
   const p = t.page;
-
-  t.step('selftest: ?selftest=1');
-  await p.goto(`${p.base}?selftest=1`, `document.querySelector('h2 + div') !== null`);
-  await p.until(`/^[✓✗]/.test(document.querySelector('h2 + div').textContent)`, 'selftest summary', 180000);
-  const summary = await p.eval<string>(`document.querySelector('h2 + div').textContent`);
-  const goldens = goldenCount(readFileSync(join(ROOT, 'test/goldens.json'), 'utf8'));
-  t.check(selftestAllMatch(summary, goldens), `selftest: ${summary} (test/goldens.json holds ${goldens})`, summary);
-  await p.until(KV_SELFTEST_DONE, 'selftest IndexedDB contract', 30000);
-  const kv = await p.eval<string>(`document.querySelector('#selftest-kv').textContent`);
-  const kvFailures = await p.eval<string[]>(`[...document.querySelectorAll('#selftest-kv + ul li')].map((li) => li.textContent)`);
-  t.check(kvSelftestPassed(kv, KV_CONTRACT_CASES), `selftest: ${kv} (KV_CONTRACT holds ${KV_CONTRACT_CASES})`, [kv, ...kvFailures].join('; '));
-  // Ruling R14: the page, taller than the window with its goldens, scrolls under the wheel.
-  const tall = await p.eval<{ scroll: number; client: number }>(`(() => { const e = document.querySelector('.selftest-page'); return { scroll: e.scrollHeight, client: e.clientHeight }; })()`);
-  t.check(tall.scroll > tall.client && await wheelScrolls(p, '.selftest-page', VIEWPORT.width / 2, VIEWPORT.height / 2),
-    `selftest: the page (${tall.scroll} px in ${tall.client} px) scrolls under the wheel`, tall);
-
   t.step('textures: ?textures');
   const errorsBefore = t.errors.length;
   await p.goto(`${p.base}?textures`, `document.getElementById('gallery-status') !== null`);
@@ -3976,6 +3995,27 @@ async function runSmoke(t: Smoke): Promise<void> {
   const found = await p.eval<string[]>(`[...document.querySelectorAll('.gallery-card')].filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.id)`);
   t.check(sameJson(found, ['gallery-card-oak_log']), 'textures: a search for oak_log leaves its card alone on the page', found);
   t.check(t.errors.length === errorsBefore, 'textures: no page error', t.errors.slice(errorsBefore));
+}
+
+async function runSmoke(t: Smoke): Promise<void> {
+  const p = t.page;
+
+  t.step('selftest: ?selftest=1');
+  await p.goto(`${p.base}?selftest=1`, `document.querySelector('h2 + div') !== null`);
+  await p.until(`/^[✓✗]/.test(document.querySelector('h2 + div').textContent)`, 'selftest summary', 180000);
+  const summary = await p.eval<string>(`document.querySelector('h2 + div').textContent`);
+  const goldens = goldenCount(readFileSync(join(ROOT, 'test/goldens.json'), 'utf8'));
+  t.check(selftestAllMatch(summary, goldens), `selftest: ${summary} (test/goldens.json holds ${goldens})`, summary);
+  await p.until(KV_SELFTEST_DONE, 'selftest IndexedDB contract', 30000);
+  const kv = await p.eval<string>(`document.querySelector('#selftest-kv').textContent`);
+  const kvFailures = await p.eval<string[]>(`[...document.querySelectorAll('#selftest-kv + ul li')].map((li) => li.textContent)`);
+  t.check(kvSelftestPassed(kv, KV_CONTRACT_CASES), `selftest: ${kv} (KV_CONTRACT holds ${KV_CONTRACT_CASES})`, [kv, ...kvFailures].join('; '));
+  // Ruling R14: the page, taller than the window with its goldens, scrolls under the wheel.
+  const tall = await p.eval<{ scroll: number; client: number }>(`(() => { const e = document.querySelector('.selftest-page'); return { scroll: e.scrollHeight, client: e.clientHeight }; })()`);
+  t.check(tall.scroll > tall.client && await wheelScrolls(p, '.selftest-page', VIEWPORT.width / 2, VIEWPORT.height / 2),
+    `selftest: the page (${tall.scroll} px in ${tall.client} px) scrolls under the wheel`, tall);
+
+  await runTextures(t);
 
   t.step('load: ?map at seed 42, default profile, view (0, 0, 64 blocks/px)');
   await p.goto(`${p.base}?map#${mapHash(START)}`, MAP_READY);
@@ -8456,14 +8496,15 @@ function sp7dReplies(actions: readonly Sp7dAction[]): string[] {
 }
 
 /**
- * A set of review links `linkShots` shoots (SP7d's, SP7f's, SP7e's): the checks' label, the links in order, each link's
- * shot page, action, sequence and file, the links shot with night vision and, for a set that has them, its readings.
+ * A set of review links `linkShots` shoots (SP7d's, SP7f's, SP7e's, SP8a's): the checks' label, the links in order, each
+ * link's shot page, action, sequence and file, the links shot with night vision and, for a set that has them, its readings.
  */
 interface LinkShotSet<Id extends string> {
   readonly label: string;
   readonly ids: readonly Id[];
   readonly query: (id: Id) => string;
-  readonly actions: Readonly<Record<Id, readonly Sp7eAction[]>>;
+  /** What a link does; one not named does nothing. */
+  readonly actions: Readonly<Partial<Record<Id, readonly Sp7eAction[]>>>;
   readonly sequences: Readonly<Partial<Record<Id, readonly number[]>>>;
   /** What must hold at each link, checked at its simulated second (SP7e spec §20). */
   readonly readings?: Readonly<Record<Id, readonly Sp7eReading[]>>;
@@ -8491,6 +8532,12 @@ const SP7F_LINK_SET: LinkShotSet<Sp7fPoseId> = {
 const SP7E_LINK_SET: LinkShotSet<Sp7ePoseId> = {
   label: 'SP7e links', ids: SP7E_POSE_IDS, query: sp7eShotQuery, actions: SP7E_ACTIONS, sequences: SP7E_SEQUENCES, readings: SP7E_READINGS, framesS: SP7E_FRAMES_S,
   nightVision: SP7E_NIGHT_VISION, file: sp7eShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
+};
+
+/** SP8a's review links as `linkShots` shoots them (SP8a spec §9): the places as generated, one picture each. */
+export const SP8A_LINK_SET: LinkShotSet<Sp8aPoseId> = {
+  label: 'SP8a links', ids: SP8A_POSE_IDS, query: sp8aShotQuery, actions: {}, sequences: {},
+  nightVision: SP8A_NIGHT_VISION, file: sp8aShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
 /** The values (`state << 8 | fluid`, −1 off the loaded area) of a reading's voxels now, in `readingVoxels`' order. */
@@ -8677,7 +8724,7 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
       await holds(t, REVEALS_IDLE, `${set.label}: the reveals ended at ${id}`, set.revealsIdleMs, () => p.eval('__wiTest.revealActive()'));
       await sleep(night ? 1600 : 500);
       await dismissSlow(p);
-      const actions = set.actions[id];
+      const actions = set.actions[id] ?? [];
       const sequence = set.sequences[id];
       const shotTimes = sequence ?? [actions.length === 0 ? 0 : (actions.at(-1)!.afterS + 2)];
       const readings = set.readings?.[id] ?? [];
@@ -8771,13 +8818,15 @@ async function runSim(t: Smoke): Promise<void> {
   t.check(t.errors.length === errors0, 'sim: no page error during the shots', t.errors.slice(errors0));
 }
 
-/** `--links`: that set's review links alone, with their readings (and, under --shots, their pictures). */
+/** `--links`: that set's review links alone, with their readings (and, under --shots, their pictures); SP8a's after the gallery. */
 async function runLinks(t: Smoke, links: LinkSetName): Promise<void> {
+  if (links === 'sp8a') await runTextures(t);
   t.step(`sim: the review links of ${links} alone (--links)`);
   // The settings are stored on the page's own origin, so a page of it is opened first.
   await t.page.goto(t.page.base, `document.readyState === 'complete'`);
   switch (links) {
     case 'sp7e': return linkShots(t, SP7E_LINK_SET);
+    case 'sp8a': return linkShots(t, SP8A_LINK_SET);
   }
 }
 

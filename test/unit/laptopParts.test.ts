@@ -155,11 +155,11 @@ describe('the table', () => {
 });
 
 test('the result has its own name', () => expect(resultPath('LA', '7e84dedc00112233', new Date(2026, 11, 26, 9, 5, 7)))
-  .toBe('.superpowers/sp7e/runs/LA-7e84dedc-20261226-090507.json'));
+  .toBe('.superpowers/sp8a/runs/LA-7e84dedc-20261226-090507.json'));
 
 describe('runPart', () => {
   const COMMIT = '7e84dedc00112233';
-  const RUNS = '.superpowers/sp7e/runs';
+  const RUNS = '.superpowers/sp8a/runs';
   const FIRST = `${RUNS}/L1-7e84dedc-20261226-090507`;
   const SECOND = `${RUNS}/L1-7e84dedc-20261226-090508`;
   const part = (o: Partial<LaptopPart> = {}): LaptopPart => ({ id: 'L1', what: 'a part', length: 'a second', commands: ['one'], needs: ['ac', 'clock'], artifacts: [], ...o });

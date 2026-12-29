@@ -68,7 +68,7 @@ export interface LedgerEntry {
 }
 
 /** Where the results, the copies and the ledger go, from the repository's root (untracked). */
-const RUNS = '.superpowers/sp7e/runs';
+const RUNS = '.superpowers/sp8a/runs';
 
 const MEMORY_MIN_MB = 6_000;
 const LOAD_MAX = 1;
