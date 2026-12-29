@@ -1,10 +1,11 @@
 /**
  * Per-type block tags (SP5a spec §1.1; master §2.2): `PLACEABLE`, `CATEGORY`, `SLIPPERY`, `CLIMBABLE`, `REACTION_ROCK`
- * (SP7e spec §6.3) and the display name, indexed by type id (not by state). The tables are built once from the type
- * names and never written after; they are no registry table, so the SP3a registry digest (`metrics/sp3aGoldens.ts`),
- * which hashes a fixed table list, does not change.
+ * (SP7e spec §6.3) and the display name, indexed by type id (not by state), and `LEAVES`, by state. The tables are
+ * built once from the type names and never written after; they are no registry table, so the SP3a registry digest
+ * (`metrics/sp3aGoldens.ts`), which hashes a fixed table list, does not change.
  */
 import { REGISTRY } from './index';
+import { MAX_STATES } from './registry';
 
 /** The palette category (`CATEGORY`); a code is the value's index. */
 export const CATEGORY_VALUES = Object.freeze(['none', 'building', 'wool', 'terrain'] as const);
@@ -19,11 +20,13 @@ export const CATEGORY_ORDER: readonly ['building', 'wool', 'terrain'] = Object.f
 const REG = REGISTRY;
 const NAMES = REG.TYPE_NAMES;
 const TYPE_COUNT = REG.typeCount;
+const STATES = MAX_STATES;
 
 /** Types the player cannot pick from the palette or the hotbar: air, and the wall torch (a torch placed on a side). */
 const NOT_PLACEABLE: ReadonlySet<string> = new Set(['air', 'wall_torch']);
 const BUILDING: ReadonlySet<string> = new Set(['oak_planks', 'oak_log', 'cobblestone', 'bricks', 'glass', 'torch', 'ladder']);
 const WOOL_SUFFIX = '_wool';
+const LEAVES_SUFFIX = '_leaves';
 const SLIPPERY_NAMES: ReadonlySet<string> = new Set(['ice', 'packed_ice']);
 const CLIMBABLE_NAMES: ReadonlySet<string> = new Set(['ladder']);
 const REACTION_ROCK_NAMES: ReadonlySet<string> = new Set(['cobblestone', 'stone', 'obsidian']);
@@ -42,6 +45,8 @@ export const CLIMBABLE = new Uint8Array(TYPE_COUNT);
 const reactionRock = new Uint8Array(TYPE_COUNT);
 /** 1 for the rock that water and lava make where they meet: cobblestone, stone and obsidian (SP7e spec §6.3, §10.1). */
 export const REACTION_ROCK: Readonly<Uint8Array> = reactionRock;
+/** By state, for the mesher: 1 for a state of a type whose name ends in `_leaves` (SP8a spec §4.6). */
+export const LEAVES = new Uint8Array(STATES);
 const DISPLAY_NAMES: string[] = [];
 
 for (let t = 0; t < TYPE_COUNT; t++) {
@@ -55,6 +60,8 @@ for (let t = 0; t < TYPE_COUNT; t++) {
   const spaced = name.replace(/_/g, ' ');
   DISPLAY_NAMES.push(spaced.charAt(0).toUpperCase() + spaced.slice(1));
 }
+
+for (let s = 0; s < REG.stateCount; s++) LEAVES[s] = NAMES[REG.STATE_TYPE[s]!]!.endsWith(LEAVES_SUFFIX) ? 1 : 0;
 
 /** The type name with `_` as a space and its first letter upper case: "Oak planks", "Light blue wool". */
 export function displayName(typeId: number): string {

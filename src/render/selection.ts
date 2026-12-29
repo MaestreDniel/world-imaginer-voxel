@@ -1,7 +1,5 @@
 import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments } from 'three';
-import { SHAPE } from '../world/blocks/index';
-import { SHAPE_BOX } from '../world/blocks/kinds';
-import { boxOf } from '../world/blocks/provisionalBoxes';
+import { aimBox } from '../world/blocks/aimBoxes';
 
 /**
  * The block outline (SP5a spec §3.5, D8): a black `LineSegments` box around the aimed block, enlarged by
@@ -143,19 +141,17 @@ export function createVolumeBox(colour = SELECTION_YELLOW): VolumeBox {
   };
 }
 
-const SHAPE_ = SHAPE;
-const BOX_ = SHAPE_BOX;
-const BOX_OF = boxOf;
-/** The current box state's box, in eighths. */
-const box = new Uint8Array(6);
+const AIM_BOX = aimBox;
+/** The aimed state's box, in eighths. */
+const box = new Float64Array(6);
 
 /**
  * The outline's bounds for the aimed voxel (x, y, z) holding `state`, in world blocks, written into `out` (x0, y0, z0,
- * x1, y1, z1): a `SHAPE` box state's provisional box (the stick of a torch, the plate of a ladder, D8), the whole cell
- * otherwise. Allocates nothing.
+ * x1, y1, z1): the box it is aimed at by (`aimBox`: the stick of a torch, the plate of a ladder, D8; a plant's, shifted
+ * as it is drawn, SP8a spec §4.6), the whole cell when it has none. Allocates nothing.
  */
 export function outlineBounds(state: number, x: number, y: number, z: number, out: Float64Array): void {
-  if (SHAPE_[state] === BOX_ && BOX_OF(state, box)) {
+  if (AIM_BOX(state, x, z, box)) {
     out[0] = x + box[0]! / 8;
     out[1] = y + box[1]! / 8;
     out[2] = z + box[2]! / 8;

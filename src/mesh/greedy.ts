@@ -5,7 +5,7 @@
  *   face is drawn against a non-occluder, a cutout face against a non-occluder that is a different block, except that
  *   leaves also draw their faces against the same leaves (master §4.4). Opaque faces go to pass 0, cutout to pass 1;
  *   PASS none and translucent states are not meshed here (water is `mesh/fluid.ts`'s, and SP4a has no translucent
- *   state), nor are `SHAPE` box states (`mesh/boxes.ts`'s; SP5a spec §1.3);
+ *   state), nor are `SHAPE` box states (`mesh/boxes.ts`'s; SP5a spec §1.3) and cross states (plants; SP8a spec §4.6);
  * - **cutout against water, lava and ice** (SP5a spec §1.3, D12): a cutout face (glass, ice) is not drawn against a
  *   voxel holding water or lava, whose own face is drawn there (both materials are double-sided, so two coplanar faces
  *   would flicker); a glass face is not drawn against ice, while ice's face against glass is; in a reveal mesh (SP7b
@@ -29,7 +29,7 @@
  */
 import { FULL_FACES, GLASS, ICE, PASS, SHAPE, TINT } from '../world/blocks/index';
 import { FLUID_LAVA, FLUID_WATER, fluidType } from '../world/blocks/fluid';
-import { ALL_FACES, PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX } from '../world/blocks/kinds';
+import { ALL_FACES, PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX, SHAPE_CROSS } from '../world/blocks/kinds';
 import type { PaddedSection } from '../world/store/padded';
 import type { MeshBuilder, MeshPass } from './builder';
 import { AXIS_N, AXIS_U, AXIS_V, OPPOSITE, ORIGIN, SIGN, STRIDE, cornerLight, mergeSlice, quadCorners, type QuadSink } from './faces';
@@ -45,6 +45,7 @@ const FULL_FACES_OF = FULL_FACES;
 const TINT_OF = TINT;
 const SHAPE_OF = SHAPE;
 const BOX = SHAPE_BOX;
+const CROSS = SHAPE_CROSS;
 const GLASS_STATE = GLASS;
 const ICE_STATE = ICE;
 const WATER = FLUID_WATER;
@@ -136,9 +137,9 @@ const WORDS = new Uint32Array(4);
 
 /**
  * Meshes the opaque and cutout cube faces of the padded section `p` into `b` (passes 0 and 1), adding to what `b` holds
- * (SP4a spec §5.2-§5.5; SP5a spec §1.3: box states are `meshBoxes`'). `listed` (SP7b spec §4.2, D30; the mesh job's
- * `MeshScratch.revealListed`, 18³ by `padIndex`, or null): where it is 1, a cutout face toward that voxel skips its
- * fluid clause; the same-block rule and the glass/ice rule are unchanged.
+ * (SP4a spec §5.2-§5.5; SP5a spec §1.3: box states are `meshBoxes`'; SP8a spec §4.6: crossed plants are skipped).
+ * `listed` (SP7b spec §4.2, D30; the mesh job's `MeshScratch.revealListed`, 18³ by `padIndex`, or null): where it is 1, a
+ * cutout face toward that voxel skips its fluid clause; the same-block rule and the glass/ice rule are unchanged.
  */
 export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = DEFAULT_MESH_TABLES, listed: Uint8Array | null = null): void {
   const { blocks, light, fluid } = p;
@@ -166,7 +167,7 @@ export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
           const v = ORIGIN_AT + d * sa + i * su + j * sv;
           const s = blocks[v]!;
           const ps = pass[s];
-          if ((ps !== OPAQUE && ps !== CUTOUT) || SHAPE_OF[s] === BOX) continue;
+          if ((ps !== OPAQUE && ps !== CUTOUT) || SHAPE_OF[s] === BOX || SHAPE_OF[s] === CROSS) continue;
           const q = v + normal;
           const ns = blocks[q]!;
           if (pass[ns] === OPAQUE && (full[ns]! & oppBit) !== 0) continue;

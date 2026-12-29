@@ -42,13 +42,14 @@ describe('paletteGroups: the creative palette\'s content (SP5a spec §4.4, D10; 
     expect(groups[3]!.items).toEqual(BUCKETS);
   });
 
-  test('`\'wool\'` keeps only the Wool group; `\'oak\'` keeps Oak planks and Oak log; `\'zzz\'` nothing', () => {
+  test('`\'wool\'` keeps only the Wool group; `\'oak\'` keeps Oak planks, Oak log and Oak leaves; `\'zzz\'` nothing', () => {
     const wool = paletteGroups('wool');
     expect(wool.map((g) => g.group)).toEqual(['wool']);
     expect(wool[0]!.items).toHaveLength(16);
     const oak = paletteGroups('oak');
-    expect(oak.map((g) => g.group)).toEqual(['building']);
+    expect(oak.map((g) => g.group)).toEqual(['building', 'terrain']);
     expect(oak[0]!.items.map(typeOf)).toEqual(['oak_planks', 'oak_log']);
+    expect(oak[1]!.items.map(typeOf)).toEqual(['oak_leaves']);
     expect(paletteGroups('zzz')).toEqual([]);
     // Case-insensitive, over the display name ("Light blue wool", "Water bucket").
     expect(paletteGroups('OAK')).toEqual(oak);
@@ -188,8 +189,8 @@ describe('mountPalette: the overlay (SP5a spec §4.4, D10)', () => {
       search.dispatchEvent(new Event('input'));
     };
     type('Oak');
-    expect(swatches().map((b) => b.dataset.slot)).toEqual(['oak_planks', 'oak_log']);
-    expect(dom.el('world-palette').querySelectorAll('h3').map((h) => h.textContent)).toEqual(['Building']);
+    expect(swatches().map((b) => b.dataset.slot)).toEqual(['oak_planks', 'oak_log', 'oak_leaves']);
+    expect(dom.el('world-palette').querySelectorAll('h3').map((h) => h.textContent)).toEqual(['Building', 'Terrain']);
     type('zzz');
     expect(swatches()).toEqual([]);
     type('');

@@ -2,11 +2,12 @@
  * The block raycast (SP5a spec §3.5, D8): an Amanatides-Woo DDA from the eye along the look (`lookVectorInto`), up to
  * `REACH_WALK` blocks walking or `REACH_FLY` flying, over the store's view-free reads (`blockAt`, `fluidAt`), inside
  * the frame's second read section. Three modes:
- * - `'block'` (break, place, pick) passes through air and fluids and hits any other state: a `SHAPE` box state where
- *   the ray meets its provisional box (`world/blocks/provisionalBoxes.ts`, §1.3; a ray past the box goes on), any
- *   other state where the ray enters its cell.
+ * - `'block'` (break, place, pick) passes through air and fluids and hits any other state: a state with a box of its
+ *   own (a torch, a ladder, a crossed plant: `world/blocks/aimBoxes.ts`) where the ray meets that box (one past the
+ *   box goes on), any other state where the ray enters its cell. A plant may lean 1/8 of a block out of its voxel, and
+ *   a ray that meets only that sliver misses it.
  * - `'fluid'` (the empty bucket, §4.2) stops at the first voxel with fluid before any block (a waterlogged ladder
- *   included, the whole cell) and misses at the first other non-air state, a box state where the ray meets its box.
+ *   included, the whole cell) and misses at the first other non-air state, one with a box where the ray meets its box.
  * - `'pour'` (a full bucket, SP7e spec §7.6) is `'block'`, except that the first voxel with lava ends the ray too, hit
  *   as `'fluid'` hits it, so the bucket pours on top of a pool and not at its floor. With the eye in a voxel of lava
  *   (its whole cell, not the lava's surface) it passes through lava as through water.
@@ -19,10 +20,10 @@
  * passes its ray in an array (`castRayFrom`).
  */
 import { MIN_Y } from '../core/constants';
+import { aimBox } from '../world/blocks/aimBoxes';
 import { FLUID_LAVA, fluidType, hasFluid } from '../world/blocks/fluid';
-import { AIR, SHAPE } from '../world/blocks/index';
-import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, SHAPE_BOX } from '../world/blocks/kinds';
-import { boxOf } from '../world/blocks/provisionalBoxes';
+import { AIR } from '../world/blocks/index';
+import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../world/blocks/kinds';
 import type { VoxelStore } from '../world/store/store';
 
 /** Blocks of reach walking and flying (SP5a spec §3.5). */
@@ -55,15 +56,13 @@ export function createRayHit(): RayHit {
 }
 
 const AIR_ = AIR;
-const SHAPE_ = SHAPE;
-const BOX_ = SHAPE_BOX;
-const BOX_OF = boxOf;
+const AIM_BOX = aimBox;
 const HAS_FLUID = hasFluid;
 const FLUID_TYPE = fluidType;
 const LAVA_ = FLUID_LAVA;
 const FLOOR = MIN_Y;
-/** The box of the current box state, in eighths (`boxOf`'s output). */
-const box = new Uint8Array(6);
+/** The box of the current state, in eighths (`aimBox`'s output). */
+const box = new Float64Array(6);
 /** The face `boxEntry` found, beside its returned distance. */
 let boxFace = 0;
 
@@ -210,9 +209,10 @@ export function castRayFrom(
       if (fluidMode ? HAS_FLUID(fluid) : FLUID_TYPE(fluid) === LAVA_) return setHit(out, x, y, z, face, t, ox, oy, oz, dx, dy, dz, s);
     }
     if (s !== AIR_) {
-      if (SHAPE_[s] === BOX_ && BOX_OF(s, box)) {
+      if (AIM_BOX(s, x, z, box)) {
         const tb = boxEntry(ray, x, y, z, startFace);
-        if (tb >= 0 && tb <= reach) {
+        // Inside this cell: where a plant leans out of it, the next cell's block is in front.
+        if (tb >= 0 && tb <= reach && tb <= tx && tb <= ty && tb <= tz) {
           return fluidMode ? out : setHit(out, x, y, z, boxFace, tb, ox, oy, oz, dx, dy, dz, s);
         }
       } else {

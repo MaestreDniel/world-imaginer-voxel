@@ -9,7 +9,9 @@ import {
   acrossInto, bodyOf, breakAt, BUCKET_LAVA, BUCKET_WATER, emptyBucketAt, pickAt, placeAt, type BodyBox, type Slot,
 } from '../../src/player/interaction';
 import { REACH_FLY, castRay, createRayHit, type RayHit } from '../../src/player/raycast';
-import { AIR, BEDROCK, GLASS, LADDER, REGISTRY, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import {
+  AIR, BEDROCK, DANDELION, FERN, GLASS, LADDER, OAK_LEAVES, POPPY, REGISTRY, SHORT_GRASS, STONE, TORCH, WALL_TORCH,
+} from '../../src/world/blocks/index';
 import { FLUID_FINITE, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 
@@ -348,6 +350,48 @@ describe('pickAt (SP5a spec §4.2)', () => {
     expect(pickAt(hitOf(r, 1, 68, 0, FACE_EAST))).toBe('oak_log');
     expect(pickAt(hitOf(r, 2, 68, 0, FACE_EAST))).toBe('ladder');
     expect(pickAt(createRayHit())).toBeNull();
+  });
+});
+
+describe('SP8a\'s plants and leaves (SP8a spec §4.6)', () => {
+  const PLANTS = [['short_grass', SHORT_GRASS, 67], ['fern', FERN, 68], ['dandelion', DANDELION, 69], ['poppy', POPPY, 70]] as const;
+  const body = bodyOf('walk', 0.5, 69 + 1.62, 0.5, box());
+
+  test.each(PLANTS)('%s: placed on stone\'s top as its own state with no fluid, into the body and on a wall\'s side too; into water null', (name, state, id) => {
+    expect(state).toBe(id);
+    const r = canned().set(0, 68, 0, STONE);
+    const onTop = { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(id), expect: value(AIR) };
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), block(name), 0, FAR, r, always)).toEqual(onTop);
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), block(name), 0, body, r, always)).toEqual(onTop);
+    // No support rule: it hangs on a wall's side.
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_EAST), block(name), 0, FAR, r, always)).toEqual(
+      { x: 1, y: 68, z: 0, op: 'set', looseFluid: true, value: value(id), expect: value(AIR) });
+    r.set(0, 69, 0, AIR, WATER_SOURCE).set(1, 68, 0, AIR, packFluid(1, 5));
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), block(name), 0, FAR, r, always)).toBeNull();
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_EAST), block(name), 0, FAR, r, always)).toBeNull();
+  });
+
+  test.each(PLANTS)('%s: breaking it gives air, picking it its type name', (name, state) => {
+    const r = canned().set(0, 69, 0, state);
+    expect(breakAt(hitOf(r, 0, 69, 0, FACE_UP), r)).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(AIR), expect: value(state) });
+    expect(pickAt(hitOf(r, 0, 69, 0, FACE_UP))).toBe(name);
+  });
+
+  test('oak leaves into water keep the water; into the body null', () => {
+    const r = canned().set(0, 68, 0, STONE);
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), block('oak_leaves'), 0, body, r, always)).toBeNull();
+    r.set(0, 69, 0, AIR, WATER_SOURCE);
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), block('oak_leaves'), 0, FAR, r, always)).toEqual(
+      { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(OAK_LEAVES, WATER_SOURCE), expect: value(AIR, WATER_SOURCE) });
+  });
+
+  test('a block aimed at a fern\'s top goes into the voxel above it', () => {
+    const r = canned().set(0, 68, 0, STONE).set(0, 69, 0, FERN);
+    // Straight down the voxel's middle, which the box holds at any shift.
+    const h = castRay(r, 0.5, 72.5, 0.5, 0, -1, 0, REACH_FLY, 'block', createRayHit());
+    expect([h.hit, h.x, h.y, h.z, h.face, h.py]).toEqual([true, 0, 69, 0, FACE_UP, 69 + 7 / 8]);
+    expect(placeAt(h, block('stone'), 0, FAR, r, always)).toEqual(
+      { x: 0, y: 70, z: 0, op: 'set', looseFluid: true, value: value(STONE), expect: value(AIR) });
   });
 });
 

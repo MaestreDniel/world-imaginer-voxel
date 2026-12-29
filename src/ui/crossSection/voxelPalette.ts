@@ -93,6 +93,12 @@ export const VOXEL_COLORS = {
   abyss_ash: flat('abyss_ash'),
   // SP7e's obsidian (SP7e spec §11).
   obsidian: flat('obsidian'),
+  // SP8a's blocks with holes (SP8a spec §4.6), in state order.
+  oak_leaves: flat('oak_leaves'),
+  short_grass: flat('short_grass'),
+  fern: flat('fern'),
+  dandelion: flat('dandelion'),
+  poppy: flat('poppy'),
 } as const satisfies Record<string, Rgb>;
 
 const COLOR_OF_TYPE: Readonly<Record<string, Rgb | undefined>> = VOXEL_COLORS;
