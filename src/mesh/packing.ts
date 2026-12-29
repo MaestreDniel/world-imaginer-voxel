@@ -5,9 +5,11 @@
  *
  * - solid (opaque and cutout): `layer` 0-9, `face` 10-12, `ao` 13-14, `sky` 15-18, `block` 19-22, `tint` 23-25,
  *   `flags` 26-29 (emissive, waving, randomRotate, upper; for `LAVA_LAYER` the vertex's corner drop, 0 … 8 ninths of a
- *   block below the voxel's top, which the terrain vertex shader subtracts; SP7a spec §6.3, D26), `variants` 30-31 (the
- *   tile's variants − 1; SP8a spec §4.2); `layer` is the tile's first layer, and `randomRotate` says it may be turned
- *   (`mesh/tiles.ts`);
+ *   block below the voxel's top, which the terrain vertex shader subtracts; SP7a spec §6.3, D26; on the box states
+ *   emissive says that its face's shade does not darken a flame, and upper that a side stands half an eighth further
+ *   along +x or +z, while on an underside the two move it half an eighth along x and z; SP8a spec §4.6),
+ *   `variants` 30-31 (the tile's variants − 1; SP8a spec §4.2); `layer` is the tile's first layer, and `randomRotate`
+ *   says it may be turned (`mesh/tiles.ts`);
  * - fluid: `layer` 0-9, `face` 10-12, `sky` 13-16, `block` 17-20, `depth` 21-24, `tint` 25-27, `cornerDrop` 28-31
  *   (ninths of a block below the voxel's top);
  * - xray (SP6a spec §5.1, D23; the X-ray pass, `mesh/xray.ts`): the position as the solid word's, then `face` 0-2,

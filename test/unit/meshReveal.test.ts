@@ -755,14 +755,14 @@ describe('cutout faces beside a hidden flow (SP7b spec §4.2, D30; Spec correcti
     const faces = cutoutFaces(mesh(s, 0));
     for (const k of KEPT) expect(faces, k).toContain(k);
     expect(faces).not.toContain(`5,70,12,${FACE_EAST}`);
-    // Three glass faces kept or culled, the torch's six, the unlisted glass's five: 6 + 6 + 6 + 5.
-    expect(faces).toHaveLength(23);
+    // Three glass faces kept or culled, the torch's eight pieces, the unlisted glass's five: 6 + 6 + 8 + 5.
+    expect(faces).toHaveLength(25);
   });
 
   test('with the offsets done both faces are culled as today (the payload byte-identical to the one without tables); with only K\'s offset done, the border glass keeps its face', () => {
     const done = mesh(s, ALL_DONE);
     for (const k of KEPT) expect(cutoutFaces(done), k).not.toContain(k);
-    expect(cutoutFaces(done)).toHaveLength(20);
+    expect(cutoutFaces(done)).toHaveLength(22);
     const plain = handStore((x, y, z) => BLOCKS.get(at(x, y, z)) ?? (y <= 60 ? STONE : AIR), FLUID, new Map());
     expect(bytesOf(done)).toEqual(bytesOf(mesh(plain, 0)));
     const kDone = cutoutFaces(mesh(s, 1 << OFFSET));

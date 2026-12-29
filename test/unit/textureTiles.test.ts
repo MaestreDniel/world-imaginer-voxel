@@ -61,8 +61,9 @@ test('targets', () => {
   expect(TILE_INFO.oak_log_end.target).toEqual(LOG_END_COLOR);
   expect(TILE_INFO.lava.target).toEqual(LAVA_COLOR);
   expect(TILE_INFO.grass_side.target).toEqual([106, 109, 54]);
+  expect(TILE_INFO.podzol_top.target).toEqual([97, 64, 31]);
   expect(TILE_INFO.podzol_side.target).toEqual([116, 82, 53]);
-  expect(TILE_INFO.torch.target).toEqual([169, 125, 64]);
-  expect(TILE_INFO.wall_torch.target).toEqual([169, 125, 64]);
-  expect(TILE_INFO.torch_top.target).toEqual([250, 214, 90]);
+  expect(TILE_INFO.torch.target).toEqual([178, 133, 70]);
+  expect(TILE_INFO.wall_torch.target).toEqual([178, 133, 70]);
+  expect(TILE_INFO.torch_top.target).toEqual([204, 164, 92]);
 });

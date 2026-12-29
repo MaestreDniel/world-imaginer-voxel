@@ -104,6 +104,19 @@ test('Review Focus 5: between the texels too, levels 1 to 3 draw the share of le
   }
 });
 
+test('a framed pane keeps one whole line at each joint down to 8 × 8, and its share at 16 × 16', () => {
+  paintTile('glass').forEach((rgba, v) => {
+    const levels = mipLevels(rgba, true);
+    for (const k of [1, 2]) {
+      const side = 32 >> k;
+      const drawn = (x: number, y: number): boolean => levels[k]![4 * (side * y + x) + 3]! >= 128;
+      const line = Array.from({ length: side }, (_, i) => i);
+      expect(line.every((i) => drawn(i, 0) && drawn(0, i)), `variant ${v}, level ${k}: top and left`).toBe(true);
+    }
+    expect(Math.abs(drawnShare(levels[1]!) - drawnShare(rgba)), `variant ${v}: share`).toBeLessThanOrEqual(0.01);
+  });
+});
+
 test('opaque: the 1 × 1 level is the linear mean of the tile, ± 1; a mask of 128 stays 128', () => {
   const rgba = new Uint8Array(4096);
   const sum = [0, 0, 0];

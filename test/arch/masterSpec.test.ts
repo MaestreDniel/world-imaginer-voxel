@@ -3866,7 +3866,7 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(block[3], 'lava as built').toBe('- Lava (SP7a) stays in the opaque pass with the solid word (`LAVA_LAYER`): its corners, side strips and split follow the rules above for lava (a source at 8/9), and its sides against water run from its bottom to its corners; lava\'s drops in the solid word\'s `flags` nibble for `LAVA_LAYER`, one per vertex, which the terrain vertex shader subtracts (`flags`·8/9 in 1/8-block units) as the water shader subtracts `cornerDrop`.');
     expect(block[4]).toBe('- Still surfaces merge greedily (about 0.06 quads per face).');
     const vertex = text.split('\n').find((l) => l.startsWith('  - opaque/cutout: `layer10'));
-    expect(vertex, 'the solid word\'s flags name the lava drop').toBe('  - opaque/cutout: `layer10 | face3 | ao2 | sky4 | block4 | tint3 | flags4 (emissive, waving, randomRotate, upper; for `LAVA_LAYER` the vertex\'s corner drop, SP7a) | variants2 (variants − 1)`;');
+    expect(vertex, 'the solid word\'s flags name the lava drop').toBe('  - opaque/cutout: `layer10 | face3 | ao2 | sky4 | block4 | tint3 | flags4 (emissive, waving, randomRotate, upper; for `LAVA_LAYER` the vertex\'s corner drop, SP7a; for the box states emissive is a flame that its face\'s shade does not darken and upper a side half an eighth further along +x or +z, on an underside the two half an eighth along x and z, SP8a, its spec §4.6) | variants2 (variants − 1)`;');
   });
 
   test('§4.4\'s face visibility: a lowered fluid top is drawn under an occluder, a source drawn full (SP7a spec §6.2; rulings R27 item 3; SP7b\'s ceiling-full)', () => {

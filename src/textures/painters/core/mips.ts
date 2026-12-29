@@ -9,10 +9,14 @@ const SIDE = N;
 /** From this alpha on a pixel of a cutout tile is drawn. */
 const DRAWN = 128;
 
+/** The least side of a level that draws a pane's frame whole; on a smaller one the frame would cover the pane. */
+const FRAMED_FROM = 8;
+
 /**
  * The tile's six levels, 32 × 32 to 1 × 1, the first the tile itself. Each comes from the one before, unrounded, two by
  * two pixels at a time. On a cutout tile a pixel's colour counts by its alpha, so clear pixels darken nothing, and every
- * level draws the same share of its pixels as the first, so thin shapes neither vanish nor fill in.
+ * level draws the same share of its pixels as the first, so thin shapes neither vanish nor fill in. A framed pane may
+ * draw more at 8 × 8 (`keepShare`).
  */
 export function mipLevels(rgba: Uint8Array, cutout: boolean): readonly Uint8Array[] {
   // Four numbers a pixel: r·w, g·w and b·w in linear light, and the averaged alpha; w = alpha / 255, or 1.
@@ -33,6 +37,7 @@ export function mipLevels(rgba: Uint8Array, cutout: boolean): readonly Uint8Arra
   /** What a pixel of weight 0 takes: the tile's mean covered colour. */
   const mean = total.map((sum) => (weight > 0 ? BYTE(sum / weight) : 0));
   const share = drawn / (SIDE * SIDE);
+  const framed = cutout && 2 * share < 1 && ringDrawn(rgba);
 
   const levels = [rgba];
   for (let m = SIDE / 2; m >= 1; m /= 2) {
@@ -47,21 +52,34 @@ export function mipLevels(rgba: Uint8Array, cutout: boolean): readonly Uint8Arra
       for (let c = 0; c < 3; c++) out[p + c] = w > 0 ? BYTE(next[p + c]! / w) : mean[c]!;
       out[p + 3] = Math.round(next[p + 3]!);
     }
-    if (cutout) keepShare(next, out, share);
+    if (cutout) keepShare(next, out, share, framed && m >= FRAMED_FROM);
     levels.push(out);
     above = next;
   }
   return levels;
 }
 
+/** Whether every outermost pixel of the tile is drawn. */
+function ringDrawn(rgba: Uint8Array): boolean {
+  for (let i = 0; i < SIDE; i++) {
+    for (const p of [i, SIDE * (SIDE - 1) + i, SIDE * i, SIDE * i + SIDE - 1]) if (rgba[4 * p + 3]! < DRAWN) return false;
+  }
+  return true;
+}
+
 /**
  * Writes the alphas of one level into `out`: 255 on the rounded share of its pixels, those of most alpha, the first of
  * equals, and 0 on the others. Nothing between: the GPU blends neighbours before the shader discards under one half, so
  * a pixel kept at just 128 would vanish beside a clear one.
+ *
+ * On a framed pane the top row and the left column come first and are always whole. The share has no room for all four
+ * sides, and panes stand side by side, so one line at each joint still draws the grid.
  */
-function keepShare(next: Float64Array, out: Uint8Array, share: number): void {
-  const pixels = next.length / 4;
-  const order = Array.from({ length: pixels }, (_, i) => i).sort((i, j) => next[4 * j + 3]! - next[4 * i + 3]! || i - j);
-  const keep = Math.round(share * pixels);
+function keepShare(next: Float64Array, out: Uint8Array, share: number, framed: boolean): void {
+  const pixels = next.length / 4, m = Math.sqrt(pixels);
+  const line = (i: number): number => (framed && (i < m || i % m === 0) ? 1 : 0);
+  const order = Array.from({ length: pixels }, (_, i) => i)
+    .sort((i, j) => line(j) - line(i) || next[4 * j + 3]! - next[4 * i + 3]! || i - j);
+  const keep = Math.max(Math.round(share * pixels), framed ? 2 * m - 1 : 0);
   order.forEach((i, rank) => { out[4 * i + 3] = rank < keep ? 255 : 0; });
 }

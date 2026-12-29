@@ -705,9 +705,9 @@ describe('cutout faces beside a hidden flow (SP7b spec §4.2, D30; Spec correcti
     /** The block (x, z) of each bottom face (face 5). */
     const bottoms = (quads: readonly ReadQuad[]): number[][] =>
       quads.filter((q) => faceOf(q) === 5).map((q) => [Math.min(...q.corners.map((c) => c[0]!)) >> 3, Math.min(...q.corners.map((c) => c[2]!)) >> 3]);
-    expect(boxes(null)).toHaveLength(10);
+    expect(boxes(null)).toHaveLength(14);
     expect(bottoms(boxes(null))).toEqual([]);
-    expect(boxes(mask)).toHaveLength(11);
+    expect(boxes(mask)).toHaveLength(15);
     expect(bottoms(boxes(mask))).toEqual([[8, 8]]);
     expect(boxes(new Uint8Array(torch.blocks.length))).toEqual(boxes(null));
   });

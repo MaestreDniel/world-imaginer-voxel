@@ -166,22 +166,54 @@ describe('the built blocks: wood and stone (SP8a task 11a)', () => {
 describe('the built blocks: glass, ladder, torches (SP8a task 11b)', () => {
   const solid = (t: TileName, v = 0) => (x: number, y: number) => paintTile(t)[v]![4 * (32 * y + x) + 3] === 255;
   const all = (fn: (x: number, y: number) => void) => { for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) fn(x, y); };
-  const band = (k: number) => k < 8 || (k >= 12 && k < 20) || k >= 24;
   test('every tile is painted', () =>
     expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'built' && isStandIn(t))).toEqual([]));
-  test('the torches fill their boxes and nothing else', () => {
-    const [torch, wall, top] = [solid('torch'), solid('wall_torch'), solid('torch_top')];
+  /** The torch of the approved sketch (ruling R22), a letter a colour, from column 13 and row 11 on. */
+  const DRAWN = [
+    '..r...', '..or..', '.ryo..', '.oyor.', 'royyo.', 'oywyor', 'oywwyo', 'rywwyr', 'ggyygo',
+    'ccgckk', 'kcckkk', 'ccckck',
+    '.eabd.', '.eaab.', '.eabd.', '.eabb.', '.aabd.', '.eabd.', '.eaab.', '.eabd.', '.aabd.',
+  ];
+  /** Where a column or a row lies in the torch, 0 … 5, at its three places on a tile; 6 and more is beside it. */
+  const place = (k: number) => (k + 1) % 14;
+  const colourAt = (t: TileName) => { const p = paintTile(t)[0]!; return (x: number, y: number) => p.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 3).join(); };
+  const count = (s: (x: number, y: number) => boolean) => { let n = 0; all((x, y) => { if (s(x, y)) n++; }); return n; };
+  test('the torch is the sketch\'s drawing, a colour a letter, and nothing else', () => {
+    const [s, colour] = [solid('torch'), colourAt('torch')];
+    const byLetter = new Map<string, Set<string>>();
     all((x, y) => {
-      expect(torch(x, y), `torch ${x},${y}`).toBe(x >= 12 && x < 20 && y >= 12);
-      expect(wall(x, y), `wall_torch ${x},${y}`).toBe(band(x) && y >= 4 && y < 24);
-      expect(top(x, y), `torch_top ${x},${y}`).toBe(band(x) && band(y));
+      const letter = DRAWN[y - 11]?.[x - 13] ?? '.';
+      expect(s(x, y), `${x},${y}`).toBe(letter !== '.');
+      if (letter !== '.') byLetter.set(letter, (byLetter.get(letter) ?? new Set()).add(colour(x, y)));
     });
+    expect(count(s)).toBe(93);
+    for (const [letter, seen] of byLetter) expect(seen.size, letter).toBe(1);
+    expect(new Set([...byLetter.values()].flatMap((seen) => [...seen])).size).toBe(byLetter.size);
   });
-  test('the wall torch is the same stick three times', () => {
-    const p = paintTile('wall_torch')[0]!;
-    const stick = (x0: number) => Array.from({ length: 32 }, (_, y) => [...p.subarray(4 * (32 * y + x0), 4 * (32 * y + x0 + 8))]);
-    expect(stick(12)).toEqual(stick(0));
-    expect(stick(24)).toEqual(stick(0));
+  test('the wall torch is the same torch three times, 8 rows higher, the outer two cut by the wall', () => {
+    const [torch, wall] = [solid('torch'), solid('wall_torch')];
+    const [a, b] = [colourAt('torch'), colourAt('wall_torch')];
+    const alpha = paintTile('wall_torch')[0]!;
+    all((x, y) => {
+      const u = 13 + place(x);
+      const covered = place(x) < 6 && y < 24 && torch(u, y + 8);
+      expect(wall(x, y), `${x},${y}`).toBe(covered);
+      if (covered) expect(b(x, y), `${x},${y}`).toBe(a(u, y + 8));
+      else expect(alpha[4 * (32 * y + x) + 3], `${x},${y}`).toBe(0);
+    });
+    expect(count(wall)).toBe(264);
+  });
+  test('the torch from above: a dark ring of rag round the bright heart, at the same places', () => {
+    const [s, p] = [solid('torch_top'), paintTile('torch_top')[0]!];
+    all((x, y) => {
+      const [i, j] = [place(x), place(y)];
+      expect(s(x, y), `${x},${y}`).toBe(i < 6 && j < 6);
+      if (i >= 6 || j >= 6) return;
+      const red = p[4 * (32 * y + x)]!;
+      if (i === 0 || i === 5 || j === 0 || j === 5) expect(red, `${x},${y}`).toBeLessThanOrEqual(140);
+      else expect(red, `${x},${y}`).toBeGreaterThanOrEqual(244);
+    });
+    expect(count(s)).toBe(256);
   });
   test('the ladder: two unbroken rails where the sketch has them, nothing at the sides', () => {
     const s = solid('ladder');
@@ -191,16 +223,33 @@ describe('the built blocks: glass, ladder, torches (SP8a task 11b)', () => {
     }
     expect([s(16, 7), s(4, 11), s(27, 11)]).toEqual([false, true, true]);
   });
-  test('glass: a closed frame of one tone, at least 80 % clear', () => {
-    for (let v = 0; v < 3; v++) {
+  test('glass: a closed frame one pixel wide, lit above and on the left, dark below and on the right, at least 80 % clear', () => {
+    const tiles = paintTile('glass');
+    const at = (v: number, x: number, y: number) => [...tiles[v]!.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 4)];
+    const touches = ['1,1', '2,1', '1,2', '30,30', '29,30', '30,29'];
+    for (let v = 0; v < tiles.length; v++) {
       const s = solid('glass', v);
       let clear = 0;
-      const ring = new Set<string>();
+      const second: string[] = [];
+      const [lit, dark] = [new Set<string>(), new Set<string>()];
       all((x, y) => {
         if (!s(x, y)) clear++;
-        if (x % 31 === 0 || y % 31 === 0) ring.add(paintTile('glass')[v]!.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 4).join());
+        const deep = Math.min(x, y, 31 - x, 31 - y);
+        if (deep === 0) {
+          expect(s(x, y), `variant ${v}: the frame at ${x},${y}`).toBe(true);
+          // Any variant meets any other: a side's pixels are the same in all of them.
+          expect(at(v, x, y), `variant ${v}: the frame at ${x},${y}`).toEqual(at(0, x, y));
+        }
+        if (deep === 1 && s(x, y)) second.push(`${x},${y}`);
       });
-      expect(ring.size, `variant ${v}`).toBe(1);
+      for (let k = 1; k < 31; k++) {
+        for (const c of [at(v, k, 0), at(v, 0, k)]) lit.add(c.join());
+        for (const c of [at(v, k, 31), at(v, 31, k)]) dark.add(c.join());
+      }
+      expect(second.filter((p) => !touches.includes(p)), `variant ${v}: the second ring`).toEqual([]);
+      expect([lit.size, dark.size], `variant ${v}: one tone a side`).toEqual([1, 1]);
+      const [l, d] = [at(v, 1, 0), at(v, 1, 31)];
+      for (let c = 0; c < 3; c++) expect(l[c]! - d[c]!, `variant ${v}: light against dark, channel ${c}`).toBeGreaterThan(24);
       expect(clear / 1024, `variant ${v}`).toBeGreaterThanOrEqual(0.8);
     }
   });

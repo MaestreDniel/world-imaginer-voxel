@@ -106,10 +106,13 @@ function grassTop(s: Sheet): void {
 // Earth from the pits up, then two greys of small stones and the rootlet.
 const DIRT: Ramp = [
   [78, 53, 34], [96, 67, 43], [111, 79, 51], [122, 88, 58], [133, 98, 66], [146, 110, 76],
-  [124, 110, 95], [150, 134, 114], [168, 136, 98],
+  [120, 103, 85], [139, 121, 100], [156, 123, 86],
 ];
 
-/** Earth: soft crumbs of a few sizes, a few small stones and a rootlet. */
+/**
+ * Earth: soft crumbs of a few sizes, a small stone or two, a rootlet. The eye catches the stones and the rootlet first, so
+ * no variant has both, one has neither, and their tones stay near the earth's: in every block they drew rows on a wall.
+ */
 export function dirtGround(s: Sheet): void {
   s.each((x, y) => {
     const v = s.field(x, y, 5, 5, 1) + 0.8 * s.field(x, y, 11, 11, 2);
@@ -119,8 +122,8 @@ export function dirtGround(s: Sheet): void {
   STAMP(s, SITES(s, { gap: 4.6, band: 3 }), (r, put, at) => {
     const x = Math.round(at.x), y = Math.round(at.y);
     const kind = r(), lit = Math.floor(4 * r());
-    if (kind < 0.13) {
-      if (at.shared) return;
+    if (kind < 0.13 && at.shared) return;
+    if (kind < 0.13 && s.variant === 0) {
       // A small stone in its own shade, pale on its lit flank.
       const w = r() < 0.5 ? 2 : 3;
       for (let j = -1; j <= 2; j++) for (let i = -1; i <= w; i++) {
@@ -150,8 +153,9 @@ export function dirtGround(s: Sheet): void {
       for (const side of [lit, lit + 1]) if (r() < 0.6) put(x + AROUND[side & 3]![0], y + AROUND[side & 3]![1], at.shared ? 2 : 1);
     }
   });
+  if (s.variant !== 1) return;
   const r = STREAM(s.own + 7);
-  WALK(9 + 13 * r(), 17 + 4 * r(), 0.3 + 0.8 * r() + 1.1 * s.variant, 6.5, 0.7, r, (x, y) => inside(s, x, y, 8));
+  WALK(9 + 13 * r(), 17 + 4 * r(), 1.4 + 0.8 * r(), 6.5, 0.7, r, (x, y) => inside(s, x, y, 8));
 }
 
 /** The dirt block's own drawing of a variant, for the tiles that show its earth. */
