@@ -1,50 +1,29 @@
 /** The painters of what is built (SP8a spec §2.4, §4.4). */
 import { detCos, detSin, detSmoothstep } from '../../core/detMath';
-import type { TileName } from '../../core/tiles';
-import { TILE_INFO } from '../layers';
+import { drawn } from './core/drawn';
 import { nearestTwo, sites, type Site } from './core/marks';
 import { stream, tileNoise, unit } from './core/noise';
-import { CLEAR, settle, toneRamp, toRgba, type Ramp } from './core/palette';
-import { edgeDistance, N, sheet, turnPoint, turnTile, type Sheet } from './core/sheet';
+import { CLEAR, toneRamp, toRgba, type Ramp } from './core/palette';
+import { edgeDistance, N, turnPoint, turnTile, type Sheet } from './core/sheet';
 import type { Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
 const SMOOTHSTEP = detSmoothstep;
-const INFO = TILE_INFO;
 const NEAREST = nearestTwo;
 const SITES = sites;
 const STREAM = stream;
 const NOISE = tileNoise;
 const UNIT = unit;
-const SETTLE = settle;
 const RGBA = toRgba;
 const TONES = toneRamp;
 const EDGE = edgeDistance;
 const SIDE = N;
 const LAST = SIDE - 1;
-const SHEET = sheet;
+const DRAWN = drawn;
 const TURN = turnPoint;
 const TURN_TILE = turnTile;
 const HOLE = CLEAR;
-
-/** Which drawing of a tile is used, 0 when not named: picked by eye among those that keep the tile rules. */
-const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { cobblestone: 86239, oak_log: 44, oak_log_end: 50, bricks: 57 };
-
-/** A painter that draws each variant on a sheet of its own, clear at first on a cutout tile; one settled ramp colours them all. */
-function drawn(ramp: Ramp, draw: (s: Sheet) => void): Painter {
-  return (tile) => {
-    const { variants, target, cutout } = INFO[tile];
-    const drawings = Array.from({ length: variants }, (_, v) => {
-      const s = SHEET(tile, v, DRAWINGS[tile]);
-      if (cutout) s.px.fill(HOLE);
-      draw(s);
-      return s.px;
-    });
-    const settled = SETTLE(ramp, drawings, target);
-    return drawings.map((px) => RGBA(px, settled, cutout ? () => 255 : undefined));
-  };
-}
 
 const square = (v: number): number => v * v;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -168,7 +147,7 @@ function stoneAt(s: Sheet, stones: readonly Stone[], x: number, y: number): read
 }
 
 /** Field stones laid by hand: a few big rounded stones, each its own colour, sunk in dark damp joints. */
-const cobblestone = drawn(COBBLE, (s) => {
+const cobblestone = DRAWN(COBBLE, (s) => {
   const stones = stonesOf(s);
   s.each((x, y) => {
     const [i, dx, dy, inside] = stoneAt(s, stones, x, y);
@@ -197,7 +176,7 @@ const BOARDS = [{ top: 5, high: 12, tone: 5.4 }, { top: 17, high: 9, tone: 6.7 }
 const BUTTS = [{ board: 0, column: 21 }, undefined, { board: 1, column: 9 }] as const;
 
 /** Three planed boards of uneven width, with a lit upper edge, a dark groove, plane strokes and long thin fibres. */
-const oakPlanks = drawn(OAK, (s) => {
+const oakPlanks = DRAWN(OAK, (s) => {
   const common = STREAM(s.shared), own = STREAM(s.own);
   const planed = new Float64Array(SIDE * SIDE), fibre = new Float64Array(SIDE * SIDE);
   BOARDS.forEach(({ top, high }, b) => {
@@ -249,7 +228,7 @@ const oakPlanks = drawn(OAK, (s) => {
 const BARK: Ramp = [...TONES([110, 85, 44], [[-0.17, 0], [-0.105, 0], [-0.05, 0], [0, 0], [0.045, 0], [0.09, 1]]), [112, 111, 70]];
 
 /** Oak bark: long plates split by deep furrows that part and join. */
-const oakLog = drawn(BARK, (s) => {
+const oakLog = DRAWN(BARK, (s) => {
   const plates = SITES(s, { gap: 4.1, band: 1.2, turned: false, sy: 6 });
   s.each((x, y) => {
     // The plates sway as they climb, which makes the furrows part and join.
@@ -292,7 +271,7 @@ const SAWN: Ramp = TONES([176, 145, 95], [[-0.27, 0], [-0.21, 0], [-0.17, 0], [-
 const sixth = (v: number): number => v * v * v * v * v * v;
 
 /** Sawn oak: uneven rings round a heart that is off centre, with drying cracks and a rim of bark. */
-const oakLogEnd = drawn(SAWN, (s) => {
+const oakLogEnd = DRAWN(SAWN, (s) => {
   const r = STREAM(s.own), middle = LAST / 2;
   const off = 1 + 1.5 * r(), to = 2 * Math.PI * r();
   const heart = [off * COS(to), off * SIN(to)] as const;
@@ -348,7 +327,7 @@ const FIRED: Ramp = [
 const OWN_BRICKS = [[8, 5, 5], [4, 5, 4], [5, 4, 5]] as const;
 
 /** Hand-made bricks, a long one and a short one by turns; the short ones that cross into the next tile took more fire. */
-const bricks = drawn(FIRED, (s) => {
+const bricks = DRAWN(FIRED, (s) => {
   // Sandy mortar everywhere, then the bricks on it.
   s.each((x, y) => {
     const sand = NOISE(x, y, 16, 16, s.shared);
@@ -384,7 +363,7 @@ const PANE: Ramp = [[180, 216, 221], [214, 238, 240], [136, 181, 191], [226, 244
 const GLINTS = [[[21, 5, 8], [22, 8, 5]], [[12, 16, 7], [25, 9, 6]], [[14, 6, 5], [16, 7, 8]]] as const;
 
 /** A pane in a frame one pixel wide, with one or two short slanted glints. */
-const glass = drawn(PANE, (s) => {
+const glass = DRAWN(PANE, (s) => {
   // The light falls from the upper left: the frame is lit above and on the left, and dark below and on the right. It is
   // the same in every variant.
   s.each((x, y) => (EDGE(x, y) > 0 ? undefined : x + y === LAST ? 0 : x + y < LAST ? 1 : 2));
@@ -406,7 +385,7 @@ const RAILS = [5, 23] as const, RUNGS = [2, 10, 18, 26] as const;
 const RUNG_FROM = 4, RUNG_TO = 27;
 
 /** Two hewn rails and four round rungs that pass over them, each tied with a turn of cord. */
-const ladder = drawn(HEWN, (s) => {
+const ladder = DRAWN(HEWN, (s) => {
   const r = STREAM(s.own);
   for (const left of RAILS) {
     // The axe left flat facets, one below the other all the way round the tile, each cut a little aslant.

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { TILE_NAMES, type TileName } from '../../src/core/tiles';
+import { tintRatio } from '../../src/textures/climateColors';
 import { TILE_INFO } from '../../src/textures/layers';
 import { paintTile } from '../../src/textures/paint';
-import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
+import { byteOfLinear, LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
 import { isStandIn, PAINTERS } from '../../src/textures/painters/index';
 import { coloursOf, edgeExcess, linearMeanOf, meanOf, pixelGap } from '../harness/tileRules';
@@ -27,12 +28,19 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
     atMost(`variant ${v}, mean against the target`, apart(means[v]!, target), 10);
     atMost(`variant ${v}, linear mean against the target`, apart(linearMeanOf(p, cutout), linearTarget), 12);
     atMost(`variant ${v}, colours`, coloursOf(p, cutout), maxColours);
+    // Every pixel is judged; the wrong ones of a kind make one line, with their count and the first of them.
+    const wrongAlpha: string[] = [], wrongClear: string[] = [];
     for (let i = 0; i < 1024; i++) {
       const alpha = p[4 * i + 3]!;
       const right = cutout ? alpha === 0 || alpha === 255 : tint === 'none' ? alpha === 128 : alpha >= 128;
-      if (!right) failures.push(`${t} variant ${v}, alpha at ${i % 32},${i >> 5}: ${alpha}`);
-      if (cutout && alpha === 0) atMost(`variant ${v}, clear pixel ${i % 32},${i >> 5} against the mean`, apart([...p.subarray(4 * i, 4 * i + 3)], means[v]!), 1);
+      if (!right) wrongAlpha.push(`${i % 32},${i >> 5}: ${alpha}`);
+      if (cutout && alpha === 0) {
+        const off = apart([...p.subarray(4 * i, 4 * i + 3)], means[v]!);
+        if (!(off <= 1)) wrongClear.push(`${i % 32},${i >> 5}: ${off} > 1`);
+      }
     }
+    if (wrongAlpha.length > 0) failures.push(`${t} variant ${v}, alpha: ${wrongAlpha.length} wrong pixels, the first at ${wrongAlpha[0]}`);
+    if (wrongClear.length > 0) failures.push(`${t} variant ${v}, clear pixels against the mean: ${wrongClear.length} wrong, the first at ${wrongClear[0]}`);
     for (let w = 0; w < v; w++) {
       atMost(`variants ${w} and ${v}, means`, apart(means[w]!, means[v]!), 2);
       if (!isStandIn(t)) atLeast(`variants ${w} and ${v}, pixel gap`, pixelGap(tiles[w]!, p), 1);
@@ -104,6 +112,14 @@ describe('the hill: earth and grass (SP8a task 9a)', () => {
   test('the whole grass top takes the tint', () => {
     for (const [v, a] of alphas('grass_top').entries()) expect(a.filter((x) => x !== 255).length, `variant ${v}`).toBe(0);
   });
+  test('no colour of the grass top turns orange in the savanna', () => {
+    const ratio = tintRatio('grass', 0.4, -0.4);
+    const byte = (p: Uint8Array, i: number, c: number) => byteOfLinear(LINEAR_OF_BYTE[p[4 * i + c]!]! * ratio[c]!);
+    for (const [v, p] of paintTile('grass_top').entries()) {
+      const redOverGreen = Array.from({ length: 1024 }, (_, i) => byte(p, i, 0) / byte(p, i, 1));
+      expect(Math.max(...redOverGreen), `variant ${v}`).toBeLessThan(1.3);
+    }
+  });
   test('the grass side: tinted at the top, earth at the foot, the fringe deep and uneven', () => {
     for (const [v, a] of alphas('grass_side').entries()) {
       expect(new Set(a), `variant ${v}`).toEqual(new Set([128, 255]));
@@ -135,6 +151,11 @@ describe('the other earths (SP8a task 12a)', () => {
       expect(row(p, 0).filter((c) => dirt.has(c)), `variant ${v}: litter above`).toEqual([]);
       for (let y = 20; y < 32; y++) expect(row(p, y).every((c) => dirt.has(c)), `variant ${v}, row ${y}`).toBe(true);
     }
+  });
+  test('the podzol\'s side meets the next block alike in every variant', () => {
+    const joint = (p: Uint8Array) => [31, 0].map((x) => Array.from({ length: 32 }, (_, y) => p.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 3).join()));
+    const [first, ...others] = paintTile('podzol_side').map(joint);
+    others.forEach((o, k) => expect(o, `variant ${k + 1}`).toEqual(first));
   });
   test('red is not the yellow one in another colour', () => {
     const order = (t: TileName) => { const p = paintTile(t)[0]!; const m = meanOf(p, false)[0]; return Array.from({ length: 1024 }, (_, i) => p[4 * i]! > m); };
