@@ -5,6 +5,8 @@
  * measured out of fullscreen is refused rather than gated. Each returns the failures as text, [] when none.
  */
 
+import { ANISOTROPY } from '../../src/textures/look';
+
 /** The measured window and viewport (SP4a spec §1.2 item 2, §9.5): fullscreen 1920 × 1080 @ 1. */
 export const MEASURED_SCREEN = { width: 1920, height: 1080, dpr: 1 } as const;
 /** The enter route's pairs, the first (the cold cache) discarded (SP5b spec §6.2). */
@@ -41,6 +43,30 @@ export function screenFailures(f: ScreenOf): string[] {
  */
 export function legRunProblem(b: { readonly selectedLegs?: unknown; readonly unit?: unknown }): string | null {
   return b.selectedLegs !== undefined || (b.unit !== undefined && b.unit !== null) ? 'a leg run is never a gated cell, SP7d §6.2' : null;
+}
+
+/** The parts of a Chrome cell the painted tiles' check reads (`bench.ts` and `flight.ts`' `load`, plus measureChrome's lines). */
+export interface PaintOf {
+  readonly load?: { readonly paintMs?: number | null; readonly tileAnisotropy?: number | null };
+  readonly consoleErrors?: readonly string[];
+}
+
+/** How measureChrome writes the page's two lines of a failed painting or upload (`settledTiles`, `installTiles`, `worldPage.ts`). */
+const PAINT_ERRORS = ['console.error: The tiles could not be painted:', 'console.error: The painted tiles could not be uploaded:'] as const;
+
+/**
+ * What shows that a `route` cell was measured without the painted tiles, on the flat array the page falls back to (SP8a
+ * spec §9): a bench cell whose tile array lacks `ANISOTROPY` (null when the upload threw, and a lost one logs nothing), a
+ * bench or flight cell without its painting's ms, and in every cell a console line of a failed painting or upload, the
+ * only trace that the enter route leaves.
+ */
+export function paintFailures(route: 'bench' | 'flight' | 'enter', f: PaintOf): string[] {
+  const out: string[] = [];
+  if (route !== 'enter' && !Number.isFinite(f.load?.paintMs)) out.push(`paintMs ${String(f.load?.paintMs)}, not a finite number`);
+  if (route === 'bench' && f.load?.tileAnisotropy !== ANISOTROPY) out.push(`tileAnisotropy ${String(f.load?.tileAnisotropy)}, not ${ANISOTROPY}`);
+  if (f.consoleErrors === undefined) out.push('no consoleErrors recorded');
+  else out.push(...f.consoleErrors.filter((line) => PAINT_ERRORS.some((e) => line.startsWith(e))));
+  return out;
 }
 
 const close = (a: number, b: number): boolean => Math.abs(a - b) <= EPS * Math.max(1, Math.abs(a), Math.abs(b));
