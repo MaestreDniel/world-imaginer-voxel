@@ -1,4 +1,6 @@
-import { Color, SRGBColorSpace, Vector3, type DataArrayTexture, type DataTexture, type IUniform } from 'three';
+import {
+  Color, SRGBColorSpace, Vector3, type CompressedArrayTexture, type DataArrayTexture, type DataTexture, type IUniform,
+} from 'three';
 import { HEIGHT, MIN_Y } from '../../core/constants';
 import { PLACEMENT_PERIOD } from '../../core/placement';
 import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../xrayPalette';
@@ -9,8 +11,8 @@ import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../xrayPalett
  * inputs are converted on the CPU (spec §6.4's colour management).
  */
 export interface SharedUniforms {
-  /** The flat-colour array (`render/textureArray.ts`), sRGB. */
-  readonly albedo: IUniform<DataArrayTexture>;
+  /** The tile array (`render/tileArray.ts`), sRGB: the flat colours until `setAlbedo` gives the painted tiles. */
+  readonly albedo: IUniform<DataArrayTexture | CompressedArrayTexture>;
   /** The floating origin modulo 1,024 (`originModOf` on each axis), which turns scene cells into the world's (SP8a spec §4.3). */
   readonly originMod: IUniform<Vector3>;
   /** The lightmap (`render/lightmap.ts`), linear. */
@@ -62,7 +64,7 @@ export function originModOf(v: number): number {
 }
 
 /** Shared uniforms over `albedo` and the lightmap texture, at full day until the first `setFrameUniforms`. */
-export function createSharedUniforms(albedo: DataArrayTexture, lightmap: DataTexture): SharedUniforms {
+export function createSharedUniforms(albedo: DataArrayTexture | CompressedArrayTexture, lightmap: DataTexture): SharedUniforms {
   return {
     albedo: { value: albedo },
     originMod: { value: new Vector3() },

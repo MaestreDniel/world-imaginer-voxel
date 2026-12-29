@@ -1,5 +1,6 @@
 import {
-  AdditiveBlending, DoubleSide, FrontSide, GLSL3, NoBlending, ShaderMaterial, SRGBColorSpace, type DataArrayTexture,
+  AdditiveBlending, DoubleSide, FrontSide, GLSL3, NoBlending, ShaderMaterial, SRGBColorSpace, type CompressedArrayTexture,
+  type DataArrayTexture,
 } from 'three';
 import { dayFactor, duskFactor, skyColorsInto, sunDirectionInto } from '../../daynight/dayNight';
 import type { FrameState } from '../frameState';
@@ -80,6 +81,11 @@ export interface MaterialSystem {
    * nothing.
    */
   setWaterTier(tier: 0 | 1): void;
+  /**
+   * Swaps the tile array that the terrain and the ghost read (SP8a spec §4.4); one uniform, no recompile. The old array
+   * stays its owner's to free.
+   */
+  setAlbedo(t: DataArrayTexture | CompressedArrayTexture): void;
   /** Frees the materials and the lightmap; the albedo array stays its owner's. */
   dispose(): void;
 }
@@ -98,8 +104,8 @@ export function fogRange(rd: number, band: number, out: { start: number; end: nu
 
 type Defines = Record<string, string>;
 
-/** The materials of `s.variant` over `albedo` (the flat-colour array, `render/textureArray.ts`). */
-export function createMaterialSystem(s: MaterialSettings, albedo: DataArrayTexture): MaterialSystem {
+/** The materials of `s.variant` over `albedo` (the tile array, `render/tileArray.ts`). */
+export function createMaterialSystem(s: MaterialSettings, albedo: DataArrayTexture | CompressedArrayTexture): MaterialSystem {
   const lightmap = createLightmap();
   const u = createSharedUniforms(albedo, lightmap.texture);
   const lightDefines = (): Defines => (s.smoothLight ? { SMOOTH_LIGHT: '' } : {});
@@ -224,6 +230,9 @@ export function createMaterialSystem(s: MaterialSettings, albedo: DataArrayTextu
     },
     setWaterTier(tier) {
       u.waterTier.value = tier;
+    },
+    setAlbedo(t) {
+      u.albedo.value = t;
     },
     dispose() {
       for (const m of materials) m.dispose();

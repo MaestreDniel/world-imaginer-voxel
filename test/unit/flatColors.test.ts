@@ -1,9 +1,11 @@
-import { NearestFilter, SRGBColorSpace } from 'three';
+import { LinearMipmapLinearFilter, NearestFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace } from 'three';
 import { describe, expect, test } from 'vitest';
 import { TILE_NAMES } from '../../src/core/tiles';
 import { createFlatColorArray, LOG_END_COLOR } from '../../src/render/textureArray';
+import { createTileArray } from '../../src/render/tileArray';
 import { FLAT_COLORS, LAVA_COLOR } from '../../src/textures/flatColors';
 import { LAYER_COUNT, LAYER_TILE, TILE_INFO } from '../../src/textures/layers';
+import { flatTiles } from '../../src/textures/paint';
 import { VOXEL_COLORS } from '../../src/ui/crossSection/voxels';
 import { REGISTRY } from '../../src/world/blocks/index';
 
@@ -90,18 +92,34 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
 });
 
 describe('the flat-colour texture array (SP4a spec §6.3, D14; SP8a spec §4.1)', () => {
-  test('createFlatColorArray: 32 × 32 × LAYER_COUNT, sRGB, nearest, no mipmaps', () => {
+  test('createFlatColorArray: 32 × 32 × LAYER_COUNT with its six levels, RGBA, sRGB, nearest up close, mipmaps from afar, repeating', () => {
     const t = createFlatColorArray();
     expect([t.image.width, t.image.height, t.image.depth]).toEqual([32, 32, LAYER_COUNT]);
-    expect((t.image.data as Uint8Array).length).toBe(4 * 32 * 32 * LAYER_COUNT);
+    expect(t.mipmaps).toHaveLength(6);
+    expect(t.mipmaps.map((m) => [m.width, m.height, m.data.length])).toEqual(
+      [32, 16, 8, 4, 2, 1].map((side) => [side, side, 4 * side * side * LAYER_COUNT]));
+    expect(t.format).toBe(RGBAFormat);
     expect(t.colorSpace).toBe(SRGBColorSpace);
     expect(t.magFilter).toBe(NearestFilter);
-    expect(t.minFilter).toBe(NearestFilter);
+    expect(t.minFilter).toBe(LinearMipmapLinearFilter);
+    expect([t.wrapS, t.wrapT]).toEqual([RepeatWrapping, RepeatWrapping]);
     expect(t.generateMipmaps).toBe(false);
+    // three sends nothing while the version is 0, and the constructor leaves it there.
+    expect(t.version).toBeGreaterThan(0);
+  });
+
+  test('createTileArray: its bytes are every level\'s; a level a byte short throws', () => {
+    const { levels } = flatTiles();
+    expect(createTileArray({ levels }).bytes).toBe(LAYER_COUNT * 5460);
+    for (const k of [0, 5]) {
+      const short = levels.map((l, i) => (i === k ? l.subarray(1) : l));
+      expect(() => createTileArray({ levels: short }), `level ${k}`).toThrow(RangeError);
+    }
+    expect(() => createTileArray({ levels: levels.slice(0, 5) }), 'a level missing').toThrow(RangeError);
   });
 
   test('every texel of a layer is its tile\'s target; alpha 255 for grass_top and cutout tiles, 128 for the rest', () => {
-    const data = createFlatColorArray().image.data as Uint8Array;
+    const data = createFlatColorArray().mipmaps[0]!.data as Uint8Array;
     const bad: string[] = [];
     for (let l = 0; l < LAYER_COUNT; l++) {
       const name = TILE_NAMES[LAYER_TILE[l]!]!;

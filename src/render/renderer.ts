@@ -1,10 +1,11 @@
 import {
-  Color, LinearFilter, NearestFilter, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer, type BufferGeometry, type Camera,
-  type Material, type Mesh, type Object3D, type RenderItem,
+  Color, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer, type BufferGeometry, type Camera, type Material, type Mesh,
+  type Object3D, type RenderItem,
 } from 'three';
 import { HEIGHT, MIN_Y } from '../core/constants';
 import { MEDIUM } from '../core/params/graphicsPresets';
 import { OPENING_T } from '../daynight/dayNight';
+import { flatTiles, type PaintedTiles } from '../textures/paint';
 import type { CaveCuller } from './culling/caveCulling';
 import { firstOrigin, type FloatingOrigin } from './floatingOrigin';
 import type { FrameState } from './frameState';
@@ -17,14 +18,15 @@ import { createMaterialSystem, type MaterialSystem } from './materials/index';
 import { createSectionRenderer, type SectionRenderer, type SectionRendererKind } from './sectionRenderer';
 import { GHOST_CYAN, SELECTION_YELLOW, createSelection, createVolumeBox, type Selection, type VolumeBox } from './selection';
 import { createSky } from './sky';
-import { createFlatColorArray } from './textureArray';
+import { createTileArray, uploadTiles } from './tileArray';
 
 /**
  * The world renderer (SP4a spec §6.1): a `WebGLRenderer` with SP0's defaults (antialias off, pixel ratio
  * min(dpr, pixelRatioCap), output sRGB), a perspective camera (near 0.1, far (RD + 2)·16·1.5), and a scene holding the
  * section renderer's regions (§6.2) and the sky dome (§6.5). SP5a (spec §3.5): the block outline (`selection.ts`) and
- * the near plane per mode (0.05 walking, 0.1 flying). It builds the flat-colour array, the material system and
- * the section renderer itself, because the page (`ui`) may not touch `render/materials/`. It replaces SP0's sky page.
+ * the near plane per mode (0.05 walking, 0.1 flying). It builds the tile array (flat colours until `setTiles`), the
+ * material system and the section renderer itself, because the page (`ui`) may not touch `render/materials/`. It
+ * replaces SP0's sky page.
  * SP4b (spec §4.5, §5): the far plane follows a live render distance, the warm-up draws every region unculled, the
  * first floating origin is the snapped spawn, the GPU timer drops every query in flight on a disjoint, and the canvas
  * names its section renderer (`data-renderer`). SP5c (spec §6.1, §6.2, §6.4): the selection tool's two volume boxes,
@@ -310,6 +312,13 @@ export interface WorldRenderer {
    */
   setWaterTier(tier: 0 | 1): void;
   /**
+   * Draws `t` instead of the flat colours (SP8a spec §4.4), before `compile`: uploads its array, gives it to the
+   * materials, then frees the old one. When it throws, the array in use stays.
+   */
+  setTiles(t: PaintedTiles): void;
+  /** The painted array's anisotropy as WebGL reads it back (`uploadTiles`); null before `setTiles`. */
+  readonly tileAnisotropy: number | null;
+  /**
    * Follows the host's size now (aspect, pixel ratio, drawing buffer; `applyViewport`), as the ResizeObserver does a
    * frame later: the map's mode B calls it at the switch, then `frame`, so the painted frame is drawn (SP4c spec §2.2).
    */
@@ -492,7 +501,7 @@ export interface GpuEstimate {
   sectionsBytes: number;
   /** The sky geometry's attribute and index arrays. */
   skyBytes: number;
-  /** The texture array: width × height × depth × 4, with every mip level when it has them. */
+  /** The textures' bytes (`GpuEstimateParts.textures`): the tile array, every mip level included. */
   textureBytes: number;
   /** The lightmap's data. */
   lightmapBytes: number;
@@ -508,35 +517,19 @@ interface ByteSized {
 export interface GpuEstimateParts {
   readonly sections: { gpuBytes(): number };
   readonly sky: { readonly attributes: Readonly<Record<string, ByteSized>>; readonly index: ByteSized | null };
-  readonly textureArray: {
-    readonly image: { readonly width: number; readonly height: number; readonly depth: number };
-    readonly generateMipmaps: boolean;
-    readonly minFilter: number;
-  };
+  /** The bytes of the textures in use now, the lightmap apart. */
+  readonly textures: () => number;
   readonly lightmap: { readonly image: { readonly data: { readonly byteLength: number } | null } };
   readonly canvas: { readonly width: number; readonly height: number };
 }
 
-/**
- * Each part of the GPU estimate from its object's own sizes (SP4b spec §8.4), written into `out`. three generates a
- * texture's mips only under a mipmap minification filter (`WebGLTextures`' `textureNeedsGenerateMipmaps`).
- */
+/** Each part of the GPU estimate from its object's own sizes (SP4b spec §8.4), written into `out`. */
 export function gpuEstimateOf(parts: GpuEstimateParts, out: GpuEstimate): GpuEstimate {
   out.sectionsBytes = parts.sections.gpuBytes();
   let sky = parts.sky.index?.array.byteLength ?? 0;
   for (const name in parts.sky.attributes) sky += parts.sky.attributes[name]!.array.byteLength;
   out.skyBytes = sky;
-  const t = parts.textureArray;
-  const mips = t.generateMipmaps && t.minFilter !== NearestFilter && t.minFilter !== LinearFilter;
-  let w = t.image.width;
-  let h = t.image.height;
-  let texels = w * h;
-  while (mips && (w > 1 || h > 1)) {
-    w = Math.max(1, w >> 1);
-    h = Math.max(1, h >> 1);
-    texels += w * h;
-  }
-  out.textureBytes = texels * t.image.depth * 4;
+  out.textureBytes = parts.textures();
   out.lightmapBytes = parts.lightmap.image.data?.byteLength ?? 0;
   out.drawingBufferBytes = parts.canvas.width * parts.canvas.height * 8;
   return out;
@@ -785,14 +778,16 @@ export function createXrayControl(
 
 /** The world renderer in `host`, with the section renderer of `o.kind` over its own materials (spec §6.1). */
 export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions): WorldRenderer {
-  const albedo = createFlatColorArray();
-  const materials = createMaterialSystem({ variant: o.kind, ao: o.ao, smoothLight: o.smoothLight }, albedo);
+  // The tile array in use: the flat colours until `setTiles`.
+  let tiles = createTileArray(flatTiles());
+  let tileAnisotropy: number | null = null;
+  const materials = createMaterialSystem({ variant: o.kind, ao: o.ao, smoothLight: o.smoothLight }, tiles.texture);
   let sections: SectionRenderer;
   try {
     sections = createSectionRenderer(o.kind, materials, NOW);
   } catch (e) {
     materials.dispose();
-    albedo.dispose();
+    tiles.dispose();
     throw e;
   }
   const sky = createSky(materials);
@@ -868,7 +863,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
   };
 
   // The GPU estimate's parts, made once: the bench reads the estimate every frame (SP4b spec §3.10, §8.4).
-  const estimateParts: GpuEstimateParts = { sections, sky: sky.geometry, textureArray: albedo, lightmap: materials.lightmap.texture, canvas };
+  const estimateParts: GpuEstimateParts = { sections, sky: sky.geometry, textures: () => tiles.bytes, lightmap: materials.lightmap.texture, canvas };
 
   const lostListeners: Array<() => void> = [];
   const onLost = (): void => {
@@ -979,6 +974,21 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
     setWaterTier(tier) {
       materials.setWaterTier(tier);
     },
+    setTiles(t) {
+      const next = createTileArray(t);
+      try {
+        tileAnisotropy = uploadTiles(renderer, next);
+      } catch (e) {
+        next.dispose();
+        throw e;
+      }
+      materials.setAlbedo(next.texture);
+      tiles.dispose();
+      tiles = next;
+    },
+    get tileAnisotropy() {
+      return tileAnisotropy;
+    },
     resize,
     gpuEstimate(out) {
       return gpuEstimateOf(estimateParts, out);
@@ -1004,7 +1014,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
       world.dispose();
       sky.geometry.dispose();
       materials.dispose();
-      albedo.dispose();
+      tiles.dispose();
       // The context-lost listener is already removed, so the forced loss below reaches no handler.
       releaseGl(renderer, canvas);
     },

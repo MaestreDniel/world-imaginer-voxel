@@ -1646,11 +1646,12 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     const materials = createMaterialSystem({ variant: 'batch', ao: true, smoothLight: true }, albedo);
     const sections = createSectionRenderer('batch', materials);
     const sky = createSky(materials);
-    const parts = { sections, sky: sky.geometry, textureArray: albedo, lightmap: materials.lightmap.texture, canvas: { width: 1920, height: 1080 } };
+    const parts = { sections, sky: sky.geometry, textures: () => 1234, lightmap: materials.lightmap.texture, canvas: { width: 1920, height: 1080 } };
     const out: GpuEstimate = { sectionsBytes: 0, skyBytes: 0, textureBytes: 0, lightmapBytes: 0, drawingBufferBytes: 0 };
     const g = allocationOver(() => { gpuEstimateOf(parts, out); }, WARM_UP, ZERO_ALLOC_MAX);
     expectAtRest(g);
     expect(out.drawingBufferBytes).toBe(1920 * 1080 * 8);
+    expect(out.textureBytes).toBe(1234);
     expect(out.skyBytes).toBeGreaterThan(0);
     sky.geometry.dispose();
     sections.dispose();

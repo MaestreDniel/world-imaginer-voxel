@@ -1,6 +1,6 @@
 import {
   BatchedMesh, Box3, BufferAttribute, BufferGeometry, Color, Matrix4, NearestFilter, OrthographicCamera, PerspectiveCamera,
-  RGBAFormat, Scene, Sphere, UnsignedByteType, WebGLRenderer, WebGLRenderTarget, type DataArrayTexture,
+  RGBAFormat, Scene, Sphere, UnsignedByteType, WebGLRenderer, WebGLRenderTarget, type CompressedArrayTexture,
 } from 'three';
 import { MEDIUM } from '../../core/params/graphicsPresets';
 import { OPENING_T } from '../../daynight/dayNight';
@@ -224,7 +224,7 @@ export function decodeWords(): Uint32Array {
   return words;
 }
 
-function runDecode(renderer: WebGLRenderer, albedo: DataArrayTexture): DecodeResult {
+function runDecode(renderer: WebGLRenderer, albedo: CompressedArrayTexture): DecodeResult {
   const words = decodeWords();
   const n = words.length;
   const position = new Uint8Array(16 * n);
@@ -307,7 +307,7 @@ const UNBOUNDED: UploadGate = { exhausted: () => false, spend() {}, structural: 
  * The stress scene staged, uploaded (timed: `pump` under an unbounded gate until nothing is left) and revealed in a
  * section renderer of `kind`, with the sky (SP4b spec §4.1: the spike on the streaming interface).
  */
-export function buildScene(kind: SectionRendererKind, albedo: DataArrayTexture, payloads: ReturnType<typeof stressPayloads>): Built {
+export function buildScene(kind: SectionRendererKind, albedo: CompressedArrayTexture, payloads: ReturnType<typeof stressPayloads>): Built {
   const materials = createMaterialSystem({ variant: kind, ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight }, albedo);
   let sections: SectionRenderer;
   try {

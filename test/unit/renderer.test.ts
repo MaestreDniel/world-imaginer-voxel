@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, Color, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, NearestFilter, PerspectiveCamera, Scene,
-  ShaderMaterial, Vector3, type BatchedMesh, type InstancedMesh, type LineSegments, type Material, type Object3D, type RenderItem,
+  BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderMaterial, Vector3, type BatchedMesh,
+  type InstancedMesh, type LineSegments, type Material, type Object3D, type RenderItem, type WebGLRenderer,
 } from 'three';
 import { readFileSync } from 'node:fs';
 import v8 from 'node:v8';
@@ -23,6 +23,9 @@ import { SKY_RENDER_ORDER } from '../../src/render/sky';
 import { createSectionRenderer, type SectionRendererKind } from '../../src/render/sectionRenderer';
 import { createSky } from '../../src/render/sky';
 import { createFlatColorArray } from '../../src/render/textureArray';
+import { createTileArray, uploadTiles } from '../../src/render/tileArray';
+import { ANISOTROPY } from '../../src/textures/look';
+import { flatTiles } from '../../src/textures/paint';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, LADDER, STONE } from '../../src/world/blocks/index';
 import { fakePayload } from './fixtures/payloads';
@@ -1075,33 +1078,95 @@ describe('applyNear (SP5a spec §3.5)', () => {
 });
 
 describe('gpuEstimateOf (SP4b spec §8.4)', () => {
-  const parts = (generateMipmaps: boolean, minFilter: number) => ({
+  const parts = {
     sections: { gpuBytes: () => 1_835_008 },
     sky: {
       attributes: { position: { array: new Float32Array(9) }, uv: { array: new Uint16Array(6) } },
       index: { array: new Uint16Array(3) },
     },
-    textureArray: { image: { width: 4, height: 4, depth: 3 }, generateMipmaps, minFilter },
+    textures: () => 1234,
     lightmap: { image: { data: new Uint8Array(1024) } },
     canvas: { width: 1600, height: 900 },
-  });
+  };
 
   test('each field from its object\'s sizes, written into out and returned', () => {
     const out: GpuEstimate = { sectionsBytes: -1, skyBytes: -1, textureBytes: -1, lightmapBytes: -1, drawingBufferBytes: -1 };
-    expect(gpuEstimateOf(parts(false, NearestFilter), out)).toBe(out);
+    expect(gpuEstimateOf(parts, out)).toBe(out);
     expect(out).toEqual({
       sectionsBytes: 1_835_008,
       skyBytes: 36 + 12 + 6,
-      textureBytes: 4 * 4 * 3 * 4,
+      textureBytes: 1234,
       lightmapBytes: 1024,
       drawingBufferBytes: 1600 * 900 * 8,
     });
   });
+});
 
-  test('a mipmapped texture array counts every level down to 1 × 1; generateMipmaps under a nearest filter has none', () => {
-    const out: GpuEstimate = { sectionsBytes: 0, skyBytes: 0, textureBytes: 0, lightmapBytes: 0, drawingBufferBytes: 0 };
-    expect(gpuEstimateOf(parts(true, LinearMipmapLinearFilter), out).textureBytes).toBe((16 + 4 + 1) * 3 * 4);
-    expect(gpuEstimateOf(parts(true, NearestFilter), out).textureBytes).toBe(16 * 3 * 4);
+describe('the tile array on the GPU (SP8a spec §4.4)', () => {
+  const TEXTURE_2D_ARRAY = 0x8c1a;
+  const EXT = { TEXTURE_MAX_ANISOTROPY_EXT: 0x84fe };
+
+  /** What `uploadTiles` uses of a `WebGLRenderer`: `calls` in order; the card's `max`, or no extension when null. */
+  const fakeRenderer = (max: number | null) => {
+    const calls: unknown[][] = [];
+    const webglTexture = { gl: 'texture' };
+    let value = 1;
+    const gl = {
+      TEXTURE_2D_ARRAY,
+      texParameterf: (target: number, name: number, v: number) => {
+        calls.push(['texParameterf', target, name, v]);
+        value = v;
+      },
+      getTexParameter: (target: number, name: number) => (target === TEXTURE_2D_ARRAY && name === EXT.TEXTURE_MAX_ANISOTROPY_EXT ? value : null),
+    };
+    const renderer = {
+      initTexture: (t: unknown) => { calls.push(['initTexture', t]); },
+      properties: { get: () => ({ __webglTexture: webglTexture }) },
+      state: { bindTexture: (target: number, t: unknown) => { calls.push(['bindTexture', target, t]); } },
+      extensions: { get: (name: string) => (name === 'EXT_texture_filter_anisotropic' && max !== null ? EXT : null) },
+      capabilities: { getMaxAnisotropy: () => max ?? 0 },
+      getContext: () => gl,
+    };
+    return { renderer: renderer as unknown as WebGLRenderer, calls, webglTexture };
+  };
+
+  test('uploadTiles sets the anisotropy by hand, because three skips it under a nearest filter', () => {
+    const tiles = createTileArray(flatTiles());
+    for (const [max, want] of [[16, ANISOTROPY], [2, 2]] as const) {
+      const { renderer, calls, webglTexture } = fakeRenderer(max);
+      expect(uploadTiles(renderer, tiles), `maximum ${max}`).toBe(want);
+      expect(calls).toEqual([
+        ['initTexture', tiles.texture],
+        ['bindTexture', TEXTURE_2D_ARRAY, webglTexture],
+        ['texParameterf', TEXTURE_2D_ARRAY, EXT.TEXTURE_MAX_ANISOTROPY_EXT, want],
+      ]);
+    }
+    const none = fakeRenderer(null);
+    expect(uploadTiles(none.renderer, tiles)).toBe(1);
+    expect(none.calls.map(([name]) => name)).not.toContain('texParameterf');
+    expect(none.calls[0]).toEqual(['initTexture', tiles.texture]);
+  });
+
+  test('setAlbedo swaps the array of every material that draws tiles', () => {
+    const materials = createMaterialSystem({ variant: 'mesh', ao: true, smoothLight: true }, createFlatColorArray());
+    const next = createTileArray(flatTiles()).texture;
+    materials.setAlbedo(next);
+    for (const m of [materials.terrainOpaque, materials.terrainCutout, materials.ghost]) expect(m.uniforms['albedo']!.value, m.name).toBe(next);
+    materials.dispose();
+  });
+
+  test('WorldRenderer.tileAnisotropy starts null and setTiles keeps what uploadTiles returns; the old array goes last (no GL context in Node: the source)', () => {
+    const src = readFileSync(new URL('../../src/render/renderer.ts', import.meta.url), 'utf8');
+    expect(src).toContain('  setTiles(t: PaintedTiles): void;');
+    expect(src).toContain('  readonly tileAnisotropy: number | null;');
+    expect(src).toContain('  let tileAnisotropy: number | null = null;');
+    expect(src).toContain('    get tileAnisotropy() {\n      return tileAnisotropy;\n    },');
+    const from = src.indexOf('    setTiles(t) {\n');
+    const body = src.slice(from, src.indexOf('\n    },\n', from));
+    const steps = ['createTileArray(t)', 'tileAnisotropy = uploadTiles(renderer, next);', 'materials.setAlbedo(next.texture);', 'tiles.dispose();', 'tiles = next;'];
+    const at = steps.map((step) => body.indexOf(step));
+    expect(at.every((i) => i >= 0), at.join()).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 });
 
