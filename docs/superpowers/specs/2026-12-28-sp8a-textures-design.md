@@ -1,7 +1,7 @@
 # SP8a, part 1: textures (Design)
 
 Date: 2026-12-28
-Status: **approved by the user, 2026-12-29**, with the choices of §2.2. The look, the approach and the scope are the user's decisions of 2026-12-28. The technical calls are listed in §10 for the user to check.
+Status: **built, not merged yet (2026-12-29)**; the exit's measurements are partly open, and §15 says what was built, what was read and what is missing. **Approved by the user, 2026-12-29**, with the choices of §2.2. The look, the approach and the scope are the user's decisions of 2026-12-28. The technical calls are listed in §10 for the user to check.
 Size: L, 25 plan tasks (§11). One sub-project, one merge. Branch `sp8a/textures`. The generated world does not change: `GENERATOR_VERSION` stays 11.
 
 Parent: the master spec `2026-09-26-architecture-design.md` ("M:n" is its line n at 2461a186), §4.6, §4.7 and the SP8a entry.
@@ -84,13 +84,13 @@ Known and told to the user: swamp and dark forest share their humidity, so a coo
 - Nobody working on a tile, person or agent, opens, copies, traces, measures or imitates a tile of Minecraft or of a texture pack.
 - Each painter starts from one sentence about the real material, written above its code, and builds the picture from this project's own noise, cells, lines and seeds.
 - Arrangements known from other games are avoided: plank joints, cobble layouts, torch pixels.
-- 25 flat colours began as Minecraft's average colours (`src/textures/flatColors.ts:5-6`). The 16 wools move. The other nine stay (§4.8), and so does the log end (`src/render/textureArray.ts:17`). An average is not a drawing.
+- 25 flat colours began as Minecraft's average colours (`src/textures/flatColors.ts:5-6`). The 16 wools move. The other nine stay (§4.8), and so does the log end (`LOG_END_COLOR`, `src/textures/layers.ts`). An average is not a drawing.
 
 ### 2.4 Rules every tile must meet (tested)
-1. **Mean colour.** Each tile has a target: its block's flat colour, or its own entry in the tile table for a face that differs (log end, podzol side, torch sides and top). The mean of every variant is within 10 of 255 per channel. Tinted tiles are measured after the meadow's tint (§4.5).
+1. **Mean colour.** Each tile has a target: its block's flat colour, or its own entry in the tile table for a face that differs (log end, grass side, podzol top and side, torch sides and top). The mean of every variant is within 10 of 255 per channel. Tinted tiles are measured after the meadow's tint (§4.5).
 2. **Mean from afar.** The same in linear light, which is what the smaller mip levels show: within 12.
-3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they are. One exception, for the dandelion alone: the user chose the sketch's white seed clock for its third variant (2026-12-29), so its means may lie 13 apart, all of it in blue.
-4. **Edges.** Any variant meets any other: the step across the edge is at most 1.2 × the mean step inside, plus half a level. For turned tiles, also after each quarter turn.
+3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they are. One exception, for the dandelion alone: the user chose the sketch's white seed clock for its third variant (2026-12-29), so its means may lie 13 apart, nearly all of it in blue.
+4. **Edges.** Any variant meets any other: the step across the edge is at most 1.2 × the mean step inside, plus half a level. For turned tiles, also after each quarter turn. The table says on which axes a tile's copies meet: the two fringed sides only left and right, the ladder only up and down, plants and torches on none. Glass is outside this rule too: its frame's dark side lies against the next pane's lit side, and that step is the drawing the user asked for (§15.1).
 5. **Turning.** Only tiles without a direction. Never: sand, sandstone, planks, logs, bricks, deepslate, grass side.
 6. **Colours.** At most 12 a tile; at most 16 where two materials meet (grass side, podzol side, flowers, torch). Of the 65 sketches, only podzol side (15), grass side and dandelion (14) pass 12 [m].
 7. **Same bytes** in Node, Chrome and Firefox.
@@ -125,12 +125,12 @@ The user's choice (approach A). The other two gave the same picture: a file made
 - Chrome's and Firefox's renderers share this source: one implementation.
 
 ### 4.4 Painters, the worker and the mips
-- `src/textures/painters/*.ts`: one file per family (soil, rock, sand, wood, brick, cloth, cave, cutout) over one core of seeded noise, palettes and edge rules.
+- `src/textures/painters/*.ts`: one file per family (`hill`, `cave`, `built`, `ground`, `look`, `plants`) over one core of seeded noise, palettes and edge rules.
 - They join the determinism rules (`DET_DIRS`, `test/arch/rules/banned.ts:28`). The sketches use `atan2`, `hypot`, `cbrt`, `pow` and `**`, all refused there; `core/detMath` has sine, cosine and exponentials only. The missing ones are avoided, or added to `detMath` with their tests.
 - **A short-lived worker of its own** paints and ends: its entry in `src/workers/`, started from `src/engine/`, the only layer that may start one (`imports.ts:67`). The generation workers are not used: half a second of painting would cost the load about 0.12 s [e].
-- **If the worker fails**, the page fills the same array with the flat colours and says so in the notice row. The world still opens.
-- **Mips are made by the painter**, averaged in linear light. For leaves and plants each level keeps the share of covered pixels, or they would thin out with distance. They go up in a `CompressedArrayTexture` with `RGBAFormat` and plain data, because three uploads only level 0 of a `DataArrayTexture` (§6).
-- Nearest pixels up close, mipmaps from afar, anisotropy 4 at Medium (M:1315). three ignores `anisotropy` when `magFilter` is nearest, so it is set by hand with `gl.texParameterf` after the upload; otherwise it stays at 1 with no error.
+- **If the worker fails**, the page fills the same array with the flat colours and says so in the notice row. The world still opens. A torch is then a thin flat stick, clear beside it, and not its whole crossed sheets.
+- **Mips are made by the painter**, averaged in linear light. For leaves and plants each level keeps the share of covered pixels, or they would thin out with distance: its pixels are 255 or 0, those of most alpha first and equals in reading order. One exception, for a tile whose outermost pixels are all drawn, today only glass: at 16 × 16 and 8 × 8 its top row and left column stay whole, so the thin frame does not break up from afar. Glass then draws 0.24 of its pixels at 8 × 8, against 0.14 in the tile. They go up in a `CompressedArrayTexture` with `RGBAFormat` and plain data, because three uploads only level 0 of a `DataArrayTexture` (§6).
+- Nearest pixels up close, mipmaps from afar, anisotropy 4 at Medium (M:1315). three ignores `anisotropy` when `magFilter` is nearest, so it is set by hand with `gl.texParameterf` after the upload; otherwise it stays at 1 with no error. On a software renderer it is left at 1 on purpose (`tileArray.ts`): more blends the texels up close and costs about 40 % of the frames.
 
 ### 4.5 Biome colour
 - **Stage D writes `tintTH`** (`aux.ts:25`: 768 bytes, zero today, written by nobody): temperature and humidity per block column. The third byte, the master's "override", stays 0 (below). No golden changes: the only golden of D hashes fluid alone. Written in T, seven would, and the generator version with them, since `regionHash` covers all of aux A (`region.ts:126-128`).
@@ -178,6 +178,7 @@ The sketch in `.superpowers/sp8a/galeria/` serves until this replaces it.
 - **A route:** `/?textures`, one more branch beside `?map` and `?selftest=1` (`src/main.ts:97-114`). The game is one `index.html` whose address chooses the screen, so neither `vite.config.ts` nor `vercel.json` changes.
 - **Reaching it:** a link "Textures" on the start screen beside Map and Selftest (`worldsMenu.ts:264-272`), and a button in the inventory and in the help that opens a new tab, so the world stays open. `/?textures=stone` opens one block.
 - **It shows,** in the inventory's groups: each block's faces, large; its variants; a wall of 5 × 5 blocks with variants and turns as in the game; the smaller mip levels; for tinted blocks a choice of climate (§2.2's list). It needs neither WebGL nor shared memory, so it also opens on a phone.
+- **As built** it opens with an index, one card a block, and a search by name; faces, variants, wall and levels are in a block's detail, one click away.
 - **Why it cannot differ:** it imports the game's painters, layer table and block list and has no list of its own. One thing is a copy: the shader's hash that places variants is written again in TypeScript. Fixed values pin that side; one comparison with the game is done by hand at the exit.
 - **Tested:** the build fails if a tile has no painter (`Record<TileName, Painter>`); a unit test fails if a face has no tile, a tile no block, or the gallery leaves out a block.
 - It compares each tile's fingerprint with the recorded one and names those that differ: the check for Firefox.
@@ -211,7 +212,7 @@ Turning on the hills is never dropped, because it is what keeps G2: ready-turned
 | 3 | 2.671 (2.666-2.707) | 4.17 | yes |
 | 4 | 2.649 (2.618-2.650) | 4.17 | yes |
 
-**Built: set 1.** It is the first that fits, and 0.21 ms above the base.
+**Built: set 1.** It is the first that fits, and 0.21 ms above the base. That understates the extra work: the Iris ran at a higher clock for the textured sets (median 750 MHz against 700).
 
 - **Conditions:** 2026-12-29, 01:39 to 02:29, on mains, Chrome 158 under X11, 6 workers, RegionBatch, 240 Hz (4.17 ms a frame, so the frame p95 is the screen's pace). Renderer: "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)". Anisotropy read back from WebGL: 4 in sets 1 to 3, 2 in set 4.
 - **Every run carries one warning,** the load average after it (3.0 to 4.2, against the tool's 2). The bench raises it by itself: all 16 runs began under 1. They count by the controller's ruling. For the first base run the load of other programs was not sampled.
@@ -220,9 +221,9 @@ Turning on the hills is never dropped, because it is what keeps G2: ready-turned
 1. **`textureGrad`.** Set 1 reads 0.017 ms above set 2, less than one set's own spread, so the 45 ready-turned layers are not needed.
 2. **Anisotropy 4.** No measurable difference from 2 (set 3 against 4: 0.022 ms). It must be set by hand (§4.4).
 3. **The tint texture is read on every pixel,** and the slow variation stays. No measurable difference from tinted pixels only (set 2 against 3: −0.009 ms).
-4. **`CompressedArrayTexture` with plain data.** Every texel of all six levels was read back and was ours. `copyTextureToTexture` from a `Data3DTexture` and direct GL calls work too; `DataArrayTexture.mipmaps` leaves levels 1 to 5 black with no error.
+4. **`CompressedArrayTexture` with plain data.** Every texel of all six levels was read back and was ours, on the proof page (three layers of flat colour), not from the flights' array of 210 layers. `copyTextureToTexture` from a `Data3DTexture` and direct GL calls work too; `DataArrayTexture.mipmaps` leaves levels 1 to 5 black with no error.
 
-**Not measured:** the cutout pass (leaves, plants, glass), the tint upload per column, caves, water, RD 16, Firefox. The tiles were noise, not the painters' work. In all four sets the grass side's fringe showed greyish pixels from mid distance, probably because the mips average grass and dirt before the tint is applied; the real tiles need an answer.
+**Not measured:** the cutout pass (leaves, plants, glass), the tint upload per column, caves, water, RD 16, Firefox. The tiles were noise, not the painters' work. In all four sets the grass side's fringe showed greyish pixels from mid distance, probably because the mips average grass and dirt before the tint is applied; the real tiles need an answer. A second fault stood beside it, dots or a line along the block's lower edge, because the repeating tile blends its last row with its first; §15.1 has what was done.
 
 ## 7. GPU memory
 | Part | MB |
@@ -242,14 +243,14 @@ Turning on the hills is never dropped, because it is what keeps G2: ready-turned
 - **A lock file instead of goldens.** The governance check refuses a changed or removed golden without a new `GENERATOR_VERSION` (`governance.ts:46-52`), so every later brush stroke, or a new tile for a block, would need one. The fingerprints and the `FACE_TEX` table go into `test/textures.lock.json`. What it must respect:
   - an accept command, `test:accept-textures`, like the three that exist, and a test that fails while file and code differ;
   - `src` may import only `test/goldens.json` from `test/`, in `main` and `ui` (`imports.ts:50-53`): the gallery needs one more line there;
-  - it is named in the impact map (`LOCKS` and `DATA_EDGES`, `test/harness/impactMap.ts`), or CI cannot place a change to it.
+  - it is named in the impact map (`LOCKS`, `DATA_EDGES` and, as built, `NO_ROW_PATHS`, `test/harness/impactMap.ts`), or CI cannot place a change to it.
 - **Registry goldens:** the four that hash `FACE_TEX` (`sp3a`, `sp3c`, `sp6b`, `sp7e`) hash 0 in its places from now on, so their values stay equal, and the lock file covers the real table.
 - **Changed on purpose:** `decorateStage.test.ts:240` ("tintTH all 0" becomes a comparison with T and H, the third byte still 0); the `FACE_TEX` zeros and the block and state counts in `blockDefs.test.ts`; `meshFluid`'s two hashes; the packing, materials and flat-array tests.
 - **R1** (bound 0): its brute force learns leaves (§4.6), crossed plants and "cutout beside fluid", with glass beside a listed flow as a fixture. **R2, R5, M1:** bounds unchanged.
 - **The world is untouched:** all 69 goldens equal, and a world saved before this part opens without the badge.
 
 ## 9. Measurements and CI
-- **Laptop** (mains and clock check first; lengths [d]): the trial (about 15 min [e]); midway, after task 14, the Chrome bench with 6 and with 4 workers (11 min each), Node's bench (10 min) and the full metrics once; at the exit the same, flight and entering a world (2 min each), selftest and smoke (3 min), and the user's look in Chrome and Firefox. Every Chrome figure goes stale with the first change under `src/render/`, so none is taken in between.
+- **Laptop** (mains and clock check first; lengths [d]): the trial (about 15 min [e]; it took 50, 01:39 to 02:29); midway, after task 14, the Chrome bench with 6 and with 4 workers (11 min each), Node's bench (10 min) and the full metrics once; at the exit the same, flight and entering a world (2 min each), selftest and smoke (3 min), and the user's look in Chrome and Firefox. Every Chrome figure goes stale with the first change under `src/render/`, so none is taken in between.
 - **CI wall-time impact:** `main`'s last full run took 5:29 against a limit of 6:00, with 20 jobs [d]. This part adds 15 to 40 s of unit time in all [e] and a few seconds to R1, no job, and no test that generates terrain. `unit (rest)` is full (4:23 of 5:00), so every new unit file is named in `heavy-c` first (2:13 [d]), then `heavy-a`. Expected wall time: unchanged within the machines' spread. Exit: at or under 6:00 on two full passes.
 
 ## 10. Calls made here, for the user to check
@@ -286,7 +287,7 @@ Target: 25 to 30 minutes each, 10 to 13 hours. SP7e's median was 52 minutes [d],
 | 14 | **Midway:** the user's look; laptop reading with 6 and 4 workers; the long metrics once. **Battery** |
 | 15 | D writes T and H with its own sampler; its bench row |
 | 16 | Tint texture: upload with the reveal, Apply, teleport, both renderers; the estimate learns it |
-| 17 | Colour maps and their list of colours (§2.2), slow variation if the trial kept it; shots of three biome borders for the user |
+| 17 | Colour maps and their list of colours (§2.2), slow variation; shots of three biome borders for the user |
 | 18 | The new blocks in one commit: states, flat colours, categories, counts |
 | 19 | Leaves: painter, table, light, the two face rules in mesher and brute force, shots in water. **Battery** |
 | 20 | Crossed plants: mesher, shift, painters |
@@ -316,7 +317,7 @@ Tasks 14 and 25 pass the target by their readings alone: 32 and about 39 minutes
 | M:314 | `FACE_TEX` holds tile ids; the layer table is `textures/layers.ts` |
 | M:1098, M:1101 | bits 30 and 31 hold "variants − 1" |
 | M:1071 | one face between two leaves; leaves keep their faces towards water; glass and ice drop theirs towards leaves |
-| M:1135-1139 | no layer-info texture; turning as the trial decides; slow variation from the tint texture; the origin uniform |
+| M:1135-1139 | no layer-info texture; turning by `textureGrad`; slow variation from the tint texture; the origin uniform |
 | M:503, M:1781 | the array at 32 px: about 210 layers, 1.1 MB; Medium's textures and tint about 5.6 MB |
 | M:146, M:192, M:255 | `core/tiles.ts` beside the painters; the `?textures` page; `textures/painters/` under the determinism rules |
 | M:387, M:552, M:821, M:871 | D writes `tintTH`, with its own sampler; the override byte stays 0 |
@@ -330,3 +331,83 @@ With them move `src/core/ids.ts`, `test/harness/sp.ts` (SP8d, and SP8a in `START
 - What the cutout pass and the tint upload cost on the Iris Xe, and the paint time in a real browser.
 - Whether the sketches keep their look when the functions refused by §4.4 are replaced: only the time was measured, and only for three of them.
 - Whether the depth offset of §4.6 is enough to keep leaves and water from flickering.
+
+## 15. As built (first part)
+Written on 2026-12-29 at 50c19dca. The code is finished: `src/` is that of bdd2fd4c, on which the figures of §15.4 were read. This part is **not merged**; §15.5 lists what the exit still has to read. "The branch review" is the review of the whole branch, at abe64817.
+
+### 15.1 What differs from the approved text, and why
+
+| Where | As built | Why |
+|---|---|---|
+| §4.6, the torches | flat sheets of their own, thinner than the box, in place of a painted box; 8 quads a torch, 7 on a floor or against a wall | the user wanted the sketch's torch (§15.2) |
+| §2.4 rule 4, glass | a frame one pixel thin, lit above and left, dark below and right; out of the edge rule; kept whole from afar (§4.4) | the user's choice (§15.2); the plain rule for the smaller levels broke the frame up from about 20 blocks |
+| §2.4 rule 3, dandelion | its variants' means may lie 13 apart | the user's choice (§15.2) |
+| §2.4 rule 1 | the grass side, the podzol top and the torches have a target of their own too | the grass side and the torches show two materials, whose mean is not the block's flat colour; podzol's flat colour looked olive once painted |
+| The ladder | its rungs end at columns 4 and 27, a pixel shorter than the sketch's; between two ladders of one state, one over the other, no face is drawn | on the plate's narrow sides a rung's tip would float; the hidden faces showed through the holes as a bar at every joint (the branch review) |
+| §4.1 | 73 tiles with "missing", 209 layers | an estimate then (72 and 210) |
+| §4.3, the grass side | read half a texel (of the coarser level in use) off the block's upper and lower edge | it takes away the green line along the lower edge from afar (§6). Podzol's side is read as it is: it has no line to mend, and seen aslant it would lose its litter |
+| §4.3, the slow variation | in the opaque pass only, lava apart | the blocks of the cutout pass (leaves, plants, glass, ice, ladders, torches) have none |
+| An opened world's falls | drawn whole in the first step after the loading screen (`reveal.ts`) | software-drawn frames got dearer with the tiles, so the falls were still being completed when the screen had gone; on the Iris at RD 12 `main` had the same fault |
+| Surface rules (`surface.rules`) | a block state must collide and also stop fluid | oak leaves are the first state that collides and lets water through; as a surface block they left dry gaps beside water (the branch review). No built-in world names them |
+| §4.8, the save schema | 8, with a migration that changes nothing | without it the published build would open a world saved here and turn the five new blocks into air (the branch review) |
+| §2.1, the hotbar | a dark backing behind it | over snow the glass was nearly lost; the user kept it (§15.2) |
+| §4.5, D's sampler | 0.023 ms a column | 0.03 to 0.05 was the estimate |
+
+The plants differ from their sketches in small things: the grass is brighter and has seed heads, the fern has a curled young frond, and the poppy's second variant has a bud where the sketch has a second flower.
+
+**Tasks added to §11's list** while building: the falls (7d), the gallery's index and search (8c), the mended looks (14b, 14c), and the branch review's fixes (25a, 25b).
+
+### 15.2 The user's choices while it was built
+- **On the midway pictures (2026-12-29):** grass hillsides stay as they are, with their earth showing on steep slopes; podzol goes back to the sketch's reddish brown; the torch is to look like the sketch's, a thin stick with a dark rag and a flame with an outline of its own; the glass's frame is to be thin, as in the sketch.
+- **Later the same day** ("Me parece bien 1a y 2a"): the third dandelion gets back the sketch's white seed clock, as an exception for that tile alone, and the hotbar keeps its dark backing. The clock is a little creamier and airier than the sketch's, since a whiter one broke the distance to the tile's target.
+
+### 15.3 Limits left as they are
+- **A standing torch from afar** loses its foot from 60 to 70 blocks on, and hangs about one screen pixel over the floor. Keeping the lower pixels first would cut the stick in two, so it was not done.
+- **Ice under a leaf.** Ice drops its face towards a leaf (§4.6) but is still drawn solid, so through the leaf's holes one sees the block under the ice. To look at again in SP8d, with see-through ice.
+- **A roof of leaves two thick, from below:** through the holes the upper leaves look brighter than the lower ones, since a face is shaded by its side and not by where it is seen from. To look at in SP8b, with the trees.
+- **Firefox with `privacy.resistFingerprinting` on** would show stripes in place of the hotbar's and the inventory's pictures. The setting is off by default (`docs/backlog.md`, "Browsers").
+- **A plant on the floor** leaves a hole in the X-ray's surface film, as a torch does (`docs/backlog.md`, "Rendering").
+- **Seen on the Iris Xe alone:** anisotropy 4 read back, leaves in water without flicker (the depth offset of §4.6 was enough; the fallback was not used), and the grass side without its line. On the RTX 3060 and in Firefox only the close pictures were judged, and they are as sharp.
+
+### 15.4 The figures read
+On 2026-12-29 at bdd2fd4c: Chrome 158 on the Iris Xe, 1920 × 1080, RD 12, mains, cold shader cache. The files are `assets/sp8a/bench-iris-chrome.json` (6 workers), `bench-iris-chrome-w4.json` (4), `flight-iris-chrome.json` and `enter-iris-chrome.json`; SP7e's are those of the same names in `assets/sp7e/`.
+
+| Figure | SP7e | SP8a | Bound |
+|---|---|---|---|
+| World revealed, 6 workers | 4,500 ms | 4,568 ms | none |
+| World revealed, 4 workers | 6,094 ms | 6,274 ms | 7,000 |
+| Painting all the tiles, 6 / 4 workers | – | 317 / 314 ms | none; beside the load, in a worker of its own |
+| Anisotropy read back, 6 / 4 workers | – | 4 / 4 | 4 |
+| Frames over 33 ms while streaming, 6 / 4 workers | 0 / 0 | 0 / 0 (second run, below) | 0 |
+| Frame p95 while streaming, 6 / 4 workers | 4.17 / 4.17 ms | 4.17 / 4.17 ms | the screen's pace |
+| **GPU p95 while streaming,** 6 / 4 workers | 2.36 / 2.16 ms | **2.89 / 2.85 ms** | none; §6's rule was 3.6 |
+| GPU memory while streaming, 6 / 4 workers | 138.8 / 138.8 MB | 144.1 / 144.4 MB | 150 |
+| GPU memory in the live legs, 6 / 4 workers | 117.0 / 117.6 MB | 123.2 / 123.2 MB | 150 |
+| GPU memory in the edit leg, 6 / 4 workers | 148.9 / 149.1 MB | 154.8 / 154.7 MB | recorded, not gated |
+| The flight (L5): frames over 33 ms | 0 | 0 of 14,395 | 0 |
+| The flight: GPU p95 | 1.99 ms | 2.89 ms | none |
+| Entering a saved world against a new one (L6) | 1.033 × | 1.008 × | 1.10 |
+
+- **The GPU's time rose.** While streaming, its p95 is 0.53 ms higher with 6 workers and 0.69 with 4, more than the 0.21 the trial read with noise tiles; in the flight it is 0.90 higher. How much of it is the tiles, the colour maps or the blocks with holes was not read apart. It stays under the trial's 3.6 ms and under one frame of the 240 Hz screen (4.17). The highest p95 of any part is 3.93 ms, in the X-ray leg with the X-ray off (2.95 in SP7e; with 4 workers 2.62 against 2.46).
+- **Memory** came out as §7 expected: 144.4 MB while streaming, about 154.5 in the edit leg.
+- **The default cell is a second run, with the drive kept awake.** The evening's first run (20:25) had 2 frames over 33 ms in the gated stretch, of 146 ms each, on L3 and L6, so it was red. It had five more later, of 142 to 163 ms, on L11 (two), L12, L14 and LR; the paste and reveal parts, which also allow none, had one each. The main thread took 0.8 to 3.8 ms in all seven. Its other figures are like the cell's: 4,624 ms to the reveal, GPU p95 2.90.
+  - The second run (21:03) used the method of the SP7e spec, §24.6: a small program beside it made 1,700 direct reads of 4 KB from the drive, the middle one of 7.6 ms and the longest of 152.9. It was clean but for L0's first hover frame (54 ms), which every run has. The user had allowed the repeat ("Sí, tienes permiso"), and no bound moved.
+  - **The cause was not traced this time.** Length and pattern are those of the drive waking (`docs/backlog.md`, "Performance"); that is a likeness, not a proof. The first run's file stays outside the repository. A run at midday, on 07b4e8c9, had five such frames, one of them while streaming.
+- **The other three needed no help:** the 4-worker bench, the flight and the enter bench are the evening's only run of each.
+- **§14's open points:** the paint time in a browser is in the table, and the depth offset is in §15.3. What the cutout pass and the tint's upload cost by themselves was not read.
+
+### 15.5 To be filled at the exit
+Nothing here has a figure yet. Node's benches and most of the full pass were green at midway, on 07b4e8c9; `src/` has changed since, so they do not count.
+
+- [ ] **L2, three times:** Node's benches; `decorate.column` within 1.30 × its baseline.
+- [ ] **L7:** the review links, those of task 24a included, each with its reading.
+- [ ] **L8:** the build published before this part refuses a world saved here and changes nothing in it.
+- [ ] **FP1 to FP7:** the full pass (types and `npm test`, the 69 goldens on Node and Bun, the full metrics with R1 at 0 and R2 at or under 0.85, the smoke).
+- [ ] **Two cold CI passes** at or under 6:00 with 20 jobs, and the CI wall-time impact against §9's expectation.
+- [ ] **An old world:** one saved by `main` opens here without the "older generator" badge, with the same hash, and its wool in the new tones.
+- [ ] **The self-test in Firefox and in Chrome:** 69 of 69 goldens and the IndexedDB contract; `/?textures` says in both that all tiles match the record.
+- [ ] **The gallery against the game:** its wall of 25 blocks beside the same blocks in the world, near the origin and past x 1,024.
+- [ ] **The pictures:** the seven `assets/sp8a/afar-*.png` and `border-*.png` show podzol, grass and earth as they were before the last repaint, and are to be shot again or replaced. Still to look at: leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, a grass wall seen steeply from above, one plant's outline, the inventory's icons, dirt from 30 blocks.
+- [ ] **To judge, with pictures:** packed ice near the sky's colour, the badlands' thin bands, the light floor and the abyss with textures.
+- [ ] **To ask the user:** a warm dark forest leans to the swamp's olive green (§2.2 told only the reverse case).
+- [ ] **The user's check in Chrome and in Firefox,** and their word for the merge.

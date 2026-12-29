@@ -6798,7 +6798,7 @@ describe('master spec amendments (SP8a §13)', () => {
     expect(text).toContain('SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textures first, at the user\'s word.');
     const sp8a = spEntry('SP8a', 'SP8b');
     const sp8d = spEntry('SP8d', 'SP9');
-    expect(sp8a.split('\n')[0]).toBe('**SP8a — Textures and cutout content** (L; SP4a; the texture parts can run in parallel with SP5a-SP7f)');
+    expect(sp8a.split('\n')[0]).toBe('**SP8a — Textures and cutout content** (L; SP4a; the texture parts can run in parallel with SP5a-SP7f). Spec: `2026-12-28-sp8a-textures-design.md`.');
     expect(sp8d.split('\n')[0]).toBe('**SP8d — Block shapes** (L; SP8a, SP5a for collision/raycast/orientation against boxes)');
     for (const phrase of [
       '`SHAPE_BOXES` for the 11 models on the 1/8 grid', 'the shape mesher with neighbour-derived connections', '`FULL_FACES` culling and light blocking',
@@ -6826,9 +6826,9 @@ describe('master spec amendments (SP8a §13)', () => {
 
   test('SP9 waits for SP8d; the parts table and the order name it', () => {
     expect(spEntry('SP9', 'SP10').split('\n')[0]).toBe('**SP9 — Structures** (L; SP8b, SP8a, SP8d)');
-    expect(line('| SP8a |')).toBe('| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants |');
+    expect(line('| SP8a |')).toBe('| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants (built, not merged yet) |');
     expect(line('| SP8d |')).toBe('| SP8d | 1. block shapes: stairs, slabs, doors, fences and the like; 2. their collision and turning |');
-    expect(line('- **Order:** ')).toContain('SP8a (textures) comes next. SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b.');
+    expect(line('- **Order:** ')).toContain('SP8a (textures) is built and waits for its exit and its merge. SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b.');
   });
 
   /** The master's text from one heading to the next. */
