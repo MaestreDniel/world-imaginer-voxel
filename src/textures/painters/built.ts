@@ -1,15 +1,15 @@
 /** The painters of what is built (SP8a spec §2.4, §4.4). */
-import { detCos, detSin, detSmoothstep } from '../../core/detMath';
+import { detCos, detSin } from '../../core/detMath';
+import type { TileName } from '../../core/tiles';
 import { TILE_INFO } from '../layers';
 import { nearestTwo, sites, type Site } from './core/marks';
 import { stream, tileNoise, unit } from './core/noise';
-import { settle, toRgba, type Ramp } from './core/palette';
+import { settle, toneRamp, toRgba, type Ramp } from './core/palette';
 import { edgeDistance, N, sheet, turnPoint, turnTile, type Sheet } from './core/sheet';
 import { standIn, type Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
-const SMOOTHSTEP = detSmoothstep;
 const INFO = TILE_INFO;
 const NEAREST = nearestTwo;
 const SITES = sites;
@@ -18,6 +18,7 @@ const NOISE = tileNoise;
 const UNIT = unit;
 const SETTLE = settle;
 const RGBA = toRgba;
+const TONES = toneRamp;
 const EDGE = edgeDistance;
 const SIDE = N;
 const LAST = SIDE - 1;
@@ -26,12 +27,15 @@ const TURN = turnPoint;
 const TURN_TILE = turnTile;
 const STAND_IN = standIn;
 
+/** Which drawing of a tile is used, 0 when not named: picked by eye among those that keep the tile rules. */
+const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { cobblestone: 305, oak_log: 44, oak_log_end: 50, bricks: 57 };
+
 /** A painter that draws each variant on a sheet of its own; one settled ramp colours them all. */
-function drawn(ramp: Ramp, draw: (s: Sheet) => void, drawing = 0): Painter {
+function drawn(ramp: Ramp, draw: (s: Sheet) => void): Painter {
   return (tile) => {
     const { variants, target } = INFO[tile];
     const drawings = Array.from({ length: variants }, (_, v) => {
-      const s = SHEET(tile, v, drawing);
+      const s = SHEET(tile, v, DRAWINGS[tile]);
       draw(s);
       return s.px;
     });
@@ -40,67 +44,89 @@ function drawn(ramp: Ramp, draw: (s: Sheet) => void, drawing = 0): Painter {
   };
 }
 
+const square = (v: number): number => v * v;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 // ---------------------------------------------------------------- cobblestone
 
 /** Two damp joints, then the rim, the face and the light of the three families: cool, plum, green-grey. */
 const COBBLE: Ramp = [
-  [38, 36, 56], [55, 52, 72],
-  [77, 80, 93], [101, 104, 113], [129, 132, 135],
-  [91, 79, 84], [119, 107, 101], [146, 134, 118],
-  [78, 83, 87], [103, 108, 108], [132, 137, 129],
+  [33, 34, 60], [51, 51, 77],
+  [69, 76, 98], [89, 99, 123], [119, 128, 144],
+  [87, 79, 88], [114, 107, 105], [141, 134, 120],
+  [74, 83, 91], [98, 108, 113], [127, 137, 134],
 ];
 
 /** One brush stroke on a stone's face, in the stone's frame: `v` across the strokes, `from` … `to` along them. */
 interface Stroke { readonly from: number; readonly to: number; readonly v: number; readonly half: number; readonly light: boolean; readonly own: boolean }
 
 interface Stone {
-  readonly at: Site;
-  /** Its place after the turn. */
+  readonly shared: boolean;
+  /** Its middle, and the quarter turns that all of it has made. */
   readonly x: number;
   readonly y: number;
+  readonly q: number;
   readonly size: number;
   readonly stretch: number;
   /** The long axis, and the way its strokes go. */
   readonly long: readonly [cos: number, sin: number];
   readonly way: readonly [cos: number, sin: number];
   readonly strokes: readonly Stroke[];
-  /** Its rim's colour if it shows on the outer ring, which all variants share, and if it does not. */
+  /** Its rim's colour. */
   readonly family: number;
-  readonly ownFamily: number;
 }
 
-function stoneOf(s: Sheet, at: Site): Stone {
-  const r = STREAM(at.seed), own = STREAM((at.seed ^ s.own) + at.q);
+/** The distance between two stones, and how near the edge those lie that all variants share. */
+const GAP = 8.6, BAND = 3;
+const COOL = 2, PLUM = 5, GREEN = 8;
+/** The families of each variant's own stones, in the order they are placed. */
+const DEALT = [[PLUM, COOL, PLUM, COOL], [COOL, PLUM, PLUM, GREEN], [PLUM, GREEN, COOL, PLUM]] as const;
+
+function stoneOf(at: Site, own: () => number, family: number, corner = false): Stone {
+  const r = STREAM(at.seed);
   const [x, y] = TURN(at.x, at.y, at.q);
-  const long = r() * Math.PI, way = r() * 2 * Math.PI;
-  const size = 0.8 + 0.45 * r(), stretch = 0.95 + 0.35 * r();
-  const familyOf = (v: number): number => 2 + 3 * Math.floor(3 * v);
+  const long = r() * Math.PI, way = (corner ? own() : r()) * 2 * Math.PI;
+  const size = 0.8 + 0.45 * r(), stretch = corner ? 1 : 0.95 + 0.35 * r();
   const lit = Math.floor(3 * r());
   const strokes = Array.from({ length: 9 }, (_, k): Stroke => {
-    const q = k < 4 ? r : own; // the first four are the same in every variant
+    const mine = corner || k >= 4; // the others are the same in every variant
+    const q = mine ? own : r;
     const half = 2.5 + 1.8 * q(), middle = 3 * (q() - 0.5);
     return {
       from: middle - half, to: middle + half, v: 1.8 * ((k * 2) % 5 - 2) + 1.2 * (q() - 0.5), half: 0.9 + 0.6 * q(),
-      light: k % 3 === lit, own: k >= 4,
+      light: k % 3 === lit, own: mine,
     };
   });
-  return {
-    at, x, y, size, stretch, long: [COS(long), SIN(long)], way: [COS(way), SIN(way)], strokes,
-    // The stone in the middle is of another family in each variant, or the same spots would stand in rows on a wall.
-    family: familyOf(r()), ownFamily: at.shared ? familyOf(own()) : 2 + 3 * s.variant,
-  };
+  return { shared: at.shared, x, y, q: at.q, size, stretch, long: [COS(long), SIN(long)], way: [COS(way), SIN(way)], strokes, family };
+}
+
+/**
+ * The stones of a variant. The tile turns, so what crosses its edges looks the same after each quarter turn: one stone
+ * lies on the corner where four blocks meet, or their joints would cross there, and four more on the edges. Those are
+ * cool, the ground of the wall; the ones inside are the variant's own, and bring the other colours.
+ */
+function stonesOf(s: Sheet): readonly Stone[] {
+  const own = STREAM(s.own);
+  const fromCorner = (v: number): number => Math.min(v + 0.5, SIDE - 0.5 - v);
+  const others = SITES(s, { gap: GAP, band: BAND }).filter((at) => square(fromCorner(at.x)) + square(fromCorner(at.y)) > square(GAP));
+  const families = DEALT[s.variant]!;
+  let dealt = 0;
+  return [
+    stoneOf({ x: -0.5, y: -0.5, q: 0, seed: s.shared, shared: true }, own, COOL, true),
+    ...others.map((at) => stoneOf(at, own, at.shared ? COOL : families[dealt++ % families.length]!)),
+  ];
 }
 
 /** Where a pixel lies: its stone, the offset from the stone's middle before its turn, and how far inside its joint. */
 function stoneAt(s: Sheet, stones: readonly Stone[], x: number, y: number): readonly [stone: number, dx: number, dy: number, inside: number] {
   let stone = 0, px = 0, py = 0, near = Infinity, second = Infinity, third = Infinity;
+  const onRing = EDGE(x, y) === 0;
   stones.forEach((p, i) => {
+    if (onRing && !p.shared) return; // the outer ring is the same in every variant
     let dx = x - p.x, dy = y - p.y;
     dx -= SIDE * Math.round(dx / SIDE);
     dy -= SIDE * Math.round(dy / SIDE);
-    for (let q = 0; q < p.at.q; q++) [dx, dy] = [dy, -dx];
+    for (let q = 0; q < p.q; q++) [dx, dy] = [dy, -dx];
     const u = (dx * p.long[0] + dy * p.long[1]) / p.stretch, v = (dy * p.long[0] - dx * p.long[1]) * p.stretch;
     const d = Math.sqrt(u * u + v * v) / p.size;
     if (d < near) { third = second; second = near; near = d; stone = i; px = dx; py = dy; }
@@ -114,28 +140,22 @@ function stoneAt(s: Sheet, stones: readonly Stone[], x: number, y: number): read
 
 /** Field stones laid by hand: a few big rounded stones, each its own colour, sunk in dark damp joints. */
 const cobblestone = drawn(COBBLE, (s) => {
-  const stones = SITES(s, { gap: 8.6, band: 6 }).map((at) => stoneOf(s, at));
-  const onRing = new Set<number>();
-  for (let i = 0; i < SIDE; i++) for (const [x, y] of [[i, 0], [i, LAST], [0, i], [LAST, i]] as const) {
-    const [stone, , , inside] = stoneAt(s, stones, x, y);
-    if (inside >= 1.1) onRing.add(stone);
-  }
+  const stones = stonesOf(s);
   s.each((x, y) => {
     const [i, dx, dy, inside] = stoneAt(s, stones, x, y);
     if (inside < 1.1) return s.field(x, y, 4, 4, 2) > 0.1 ? 1 : 0;
-    const { way, strokes, family, ownFamily } = stones[i]!;
-    const shown = onRing.has(i), rim = shown ? family : ownFamily;
-    if (inside < 2.5) return rim;
+    const { way, strokes, family } = stones[i]!;
+    if (inside < 2.5) return family;
     // The face: strokes that all go one way, the later ones over the earlier.
     const u = dx * way[0] + dy * way[1], v = dy * way[0] - dx * way[1];
     let light = false;
     for (const k of strokes) {
-      if (k.own && shown && EDGE(x, y) < 2.5 + 1.5 * s.field(x, y, 8, 8, 3)) continue;
+      if (k.own && EDGE(x, y) < 2.5 + 1.5 * s.field(x, y, 8, 8, 3)) continue;
       if (u >= k.from && u <= k.to && Math.abs(v - k.v) <= k.half) light = k.light;
     }
-    return rim + (light ? 2 : 1);
+    return family + (light ? 2 : 1);
   });
-}, 3);
+});
 
 // ---------------------------------------------------------------- oak_planks
 
@@ -198,36 +218,49 @@ const oakPlanks = drawn(OAK, (s) => {
 // ---------------------------------------------------------------- oak_log, oak_log_turned
 
 /** Furrow, flank, four tones of plate, lichen. */
-const BARK: Ramp = [[52, 38, 20], [73, 55, 28], [92, 71, 36], [108, 84, 42], [124, 98, 51], [141, 113, 61], [118, 113, 67]];
+const BARK: Ramp = [...TONES([110, 85, 44], [[-0.17, 0], [-0.105, 0], [-0.05, 0], [0, 0], [0.045, 0], [0.09, 1]]), [112, 111, 70]];
 
 /** Oak bark: long plates split by deep furrows that part and join. */
 const oakLog = drawn(BARK, (s) => {
   const plates = SITES(s, { gap: 4.1, band: 1.2, turned: false, sy: 6 });
   s.each((x, y) => {
-    const [i, near, second] = NEAREST(plates, x + 1.5 * s.field(x, y, 4, 6, 1, 'all'), y, { sy: 6 });
-    const rise = (second - near) / 2 + 0.35 * s.field(x, y, 9, 9, 2, 'all');
-    if (rise < 0.35) return 0;
-    if (rise < 0.75) return 1;
-    const v = 0.9 * s.field(x, y, 16, 5, 3, 'all') + 0.5 * (UNIT(plates[i]!.seed, 5) - 0.5) + 0.6 * SMOOTHSTEP(0.7, 1.9, rise);
-    return v < -0.05 ? 2 : v < 0.55 ? 3 : v < 1.1 ? 4 : 5;
+    // The plates sway as they climb, which makes the furrows part and join.
+    const [i, near, second] = NEAREST(plates, x + 1.7 * s.field(x, y, 3, 5, 1, 'all'), y, { sy: 6 });
+    const deep = (second - near) / 2;
+    if (deep < 0.35) return 0;
+    if (deep < 0.75) return 1;
+    // Each plate has weathered to a tone of its own; its crest is worn paler, and dark grain runs up it.
+    const weathered = UNIT(plates[i]!.seed, 1) < 0.5 ? 3 : 4, grain = s.field(x, y, 16, 3, 2, 'all');
+    return clamp(weathered + (near < 0.7 ? 1 : 0) - (grain < -0.3 ? 1 : 0) - (deep < 1.1 ? 1 : 0), 2, 5);
   });
   const r = STREAM(s.own);
-  const onPlate = (x: number, y: number, v: number): void => { if (s.get(x, y) > 1) s.set(x, y, v); };
+  /** A place on a plate, clear of the edges. */
+  const onPlate = (): readonly [x: number, y: number] => {
+    let x = 0, y = 0;
+    do { x = 6 + Math.floor(20 * r()); y = 4 + Math.floor(24 * r()); } while (s.get(x, y) < 3);
+    return [x, y];
+  };
+  // Short cross cracks: each opens from a place on a plate towards both furrows.
   for (let k = 0; k < 4; k++) {
-    const x = 3 + Math.floor(23 * r()), y = 3 + Math.floor(26 * r()), length = 2 + Math.floor(3 * r());
-    for (let i = 0; i < length; i++) onPlate(x + i, y, 1);
+    const [x, y] = onPlate();
+    for (const side of [-1, 1]) for (let i = side < 0 ? 1 : 0; i < 3 && s.get(x + side * i, y) > 1; i++) s.set(x + side * i, y, 1);
   }
   if (s.variant === 1) return;
-  const x = 6 + Math.floor(19 * r()), y = 6 + Math.floor(19 * r());
-  for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, -1], [-1, 1], [0, 3]] as const) onPlate(x + i, y + j, 6);
-}, 27);
+  // Lichen: a small patch that grows from one place and stays on its plate.
+  const patch = [onPlate()];
+  for (let k = 0; k < 40 && patch.length < 7; k++) {
+    const [x, y] = patch[Math.floor(patch.length * r())]!;
+    const next = r() < 0.5 ? [x, y + (r() < 0.5 ? 1 : -1)] as const : [x + (r() < 0.5 ? 1 : -1), y] as const;
+    if (s.get(...next) > 1 && !patch.some(([a, b]) => a === next[0] && b === next[1])) patch.push(next);
+  }
+  for (const [x, y] of patch) s.set(x, y, 6);
+});
 
 // ---------------------------------------------------------------- oak_log_end
 
-/** Two barks, the dark line, three late woods, two early woods. */
-const SAWN: Ramp = [[70, 52, 28], [98, 75, 40], [118, 93, 50], [150, 117, 70], [171, 138, 86], [188, 156, 102], [202, 171, 117], [211, 182, 129]];
+/** Two barks, the dark line, two late woods, three early woods. */
+const SAWN: Ramp = TONES([176, 145, 95], [[-0.27, 0], [-0.21, 0], [-0.17, 0], [-0.09, 1], [-0.05, 1], [0, 1], [0.045, 0], [0.085, 0]]);
 
-const square = (v: number): number => v * v;
 const sixth = (v: number): number => v * v * v * v * v * v;
 
 /** Sawn oak: uneven rings round a heart that is off centre, with drying cracks and a rim of bark. */
@@ -235,71 +268,82 @@ const oakLogEnd = drawn(SAWN, (s) => {
   const r = STREAM(s.own), middle = LAST / 2;
   const off = 1 + 1.5 * r(), to = 2 * Math.PI * r();
   const heart = [off * COS(to), off * SIN(to)] as const;
-  // From the heart outwards: how far each wood reaches. A year is pale early wood, then a line of late wood.
-  const woods: { readonly reach: number; readonly colour: number }[] = [{ reach: 1.2, colour: 2 }];
-  for (let from = 1.2; from < 14;) {
-    const year = 2.3 * (0.85 + 0.3 * r()), old = from < 5 ? 1 : 0;
-    woods.push({ reach: from + 0.3 * year, colour: 7 - old }, { reach: from + 0.62 * year, colour: 6 - old });
+  // The rings from the heart outwards, as far as each wood reaches: a year is wood that darkens, then a thin dark line.
+  const woods: { readonly reach: number; readonly colour: number }[] = [{ reach: 1.1, colour: 2 }];
+  for (let from = 1.1; from < 14;) {
+    const year = 2.3 * (0.8 + 0.4 * r()), early = from < 5 ? 6 : 7;
+    woods.push({ reach: from + year / 2, colour: early }, { reach: from + year - 0.9, colour: early - 1 });
     from += year;
-    woods.push({ reach: from, colour: 3 + Math.floor(r() * (old ? 2 : 3)) });
+    woods.push({ reach: from, colour: r() < 0.6 ? 3 : 4 });
   }
-  // The first crack leaves the heart; the others come in from the rim.
+  // Drying cracks part the disc in three. The first leaves the heart; the others come in from the rim, where they gape.
   const first = 2 * Math.PI * r();
-  const cracks = [[first, 0, 6.5], [first + 1.7 + r(), 8, 16], [first + 3.6 + r(), 9.5, 16]]
-    .map(([angle, from, end]) => ({ cos: COS(angle!), sin: SIN(angle!), from: from!, end: end! }));
+  const cracks = [0, 1, 2].map((k) => {
+    const angle = first + (k + 0.5 * (r() - 0.5)) * 2 * Math.PI / 3, tip = k === 0 ? 7 : 8 + 2 * r();
+    return { cos: COS(angle), sin: SIN(angle), tip, inner: k === 0 };
+  });
   s.each((x, y) => {
-    const a = x - middle, b = y - middle;
-    const rim = NOISE(x, y, 8, 8, s.shared) * 0.5, squarish = sixth(a) + sixth(b);
-    if (squarish > sixth(14.7 - rim)) return UNIT(x >> 1, y >> 1, s.shared) < 0.4 ? 0 : 1;
-    if (squarish > sixth(13.6 - rim)) return 2;
+    const a = x - middle, b = y - middle, squarish = sixth(a) + sixth(b);
+    // The bark is thicker at some places than at others.
+    const thick = 0.6 * Math.max(0, NOISE(x, y, 10, 10, s.shared));
+    if (squarish > sixth(14.7 - thick)) return NOISE(x, y, 16, 16, s.shared + 1) < 0 ? 0 : 1;
+    if (squarish > sixth(13.6 - thick)) return 2;
     const u = a - heart[0], v = b - heart[1];
-    for (const { cos, sin, from, end } of cracks) {
-      const along = u * cos + v * sin;
-      if (along >= from && along <= end && Math.abs(v * cos - u * sin) < 0.6) return 2;
+    for (const { cos, sin, tip, inner } of cracks) {
+      const along = u * cos + v * sin, open = inner ? tip - along : along - tip;
+      if (along >= 0 && open >= 0 && Math.abs(v * cos - u * sin) < Math.min(0.75, 0.4 + 0.1 * open)) return 2;
     }
-    // Round near the heart, the rings turn squarish and centred towards the rim.
-    const wave = 0.9 * NOISE(x, y, 4, 4, s.own);
+    // The first rings are round and lie about the heart; each later one is squarer and nearer the disc's middle.
+    const uneven = 0.07 * NOISE(x, y, 5, 5, s.own);
     for (const { reach, colour } of woods) {
-      const f = SMOOTHSTEP(3, 14, reach), size = Math.max(0.5, reach - wave);
-      const p = (a - heart[0] * (1 - f)) / size, q = (b - heart[1] * (1 - f)) / size;
-      if ((1 - f) * (square(p) + square(q)) + f * (sixth(p) + sixth(q)) <= 1) return colour;
+      const out = Math.min(1, reach / 13.6), squarer = out * out, size = reach * (1 + uneven);
+      const p = (a - heart[0] * (1 - squarer)) / size, q = (b - heart[1] * (1 - squarer)) / size;
+      if ((1 - squarer) * (square(p) + square(q)) + squarer * (sixth(p) + sixth(q)) <= 1) return colour;
     }
     return 6;
   });
-}, 89);
+});
 
 // ---------------------------------------------------------------- bricks
 
 /** Three mortars, four tones of brick, three of a brick that burnt. */
 const FIRED: Ramp = [
-  [184, 158, 138], [205, 181, 158], [160, 132, 114],
-  [150, 62, 50], [166, 71, 56], [180, 83, 64], [194, 98, 76],
-  [108, 44, 42], [124, 52, 48], [139, 61, 54],
+  ...TONES([184, 158, 138], [[0, 0], [0.07, 0], [-0.09, 0]]),
+  ...TONES([170, 74, 58], [[-0.06, 0], [-0.02, 0], [0.025, 0], [0.075, 1]]),
+  ...TONES([124, 52, 47], [[-0.045, 0], [0, 0], [0.04, 0]]),
 ];
 
 /** Hand-made bricks, a long one and a short one by turns; the short ones took more fire. */
 const bricks = drawn(FIRED, (s) => {
+  // Sandy mortar everywhere, then the bricks on it.
   s.each((x, y) => {
-    const course = ((y + 3) & LAST) >> 3, v = (y + 3) & 7, odd = course % 2 === 1;
-    let u = (x - (odd ? 22 : 6)) & LAST;
-    const long = u < 20, wide = long ? 19 : 11;
-    if (!long) u -= 20;
-    // A brick that crosses the tile's edge is the same in every variant.
-    const shared = course === 0 || long === odd;
-    const seed = shared ? s.shared : s.own, brick = 2 * course + (long ? 1 : 0);
-    const corner = (u === 0 || u === wide - 1) && (v === 0 || v === 6);
-    if (v === 7 || u === wide || (corner && UNIT(seed, brick, 2 + (u === 0 ? 0 : 1) + (v === 0 ? 0 : 2)) < 0.45)) {
-      const m = UNIT(x, y, s.shared);
-      return m < 0.2 ? 2 : m < 0.75 ? 0 : 1;
-    }
-    const n = NOISE(x, y, 11, 11, seed + 5) + 0.7 * NOISE(x, y, 5, 8, seed + 6);
-    const blotch = n < -0.45 ? 0 : n < 0.45 ? 1 : 2;
-    if (!shared && !long && course === 1 + 2 * s.variant) return 7 + blotch;
-    // Where no brick burnt, the long one of the variant is darker, so that all variants are as bright.
-    const pale = !long ? false : shared ? UNIT(seed, brick, 1) < 0.5 : s.variant < 2;
-    return (pale ? 4 : 3) + blotch;
+    const sand = NOISE(x, y, 16, 16, s.shared);
+    return sand < -0.4 ? 2 : sand < 0.35 ? 0 : 1;
   });
-}, 12);
+  for (let course = 0; course < 4; course++) for (const long of [true, false]) {
+    const top = 8 * course - 3, left = (course % 2 === 0 ? 6 : 22) + (long ? 0 : 20), wide = long ? 19 : 11;
+    // A brick that crosses the tile's edge is the same in every variant.
+    const shared = course === 0 || (left < SIDE && left + wide > SIDE);
+    const r = STREAM((shared ? s.shared : s.own) + 2 * course + (long ? 1 : 2));
+    let tone = long ? 5 : 4;
+    if (!shared && !long && course === 1 + 2 * s.variant) tone = 8; // burnt
+    // No brick burnt in the last variant: its own long one is darker, so that all variants are as bright.
+    if (!shared && long && s.variant === 2) tone = 4;
+    const at = (u: number, v: number): readonly [x: number, y: number] => [left + u, top + v];
+    for (let u = 0; u < wide; u++) for (let v = 0; v < 7; v++) {
+      const corner = (u === 0 || u === wide - 1) && (v === 0 || v === 6);
+      if (!corner || r() >= 0.45) s.set(...at(u, v), tone);
+    }
+    // The clay was pressed into its mould by hand: flat dabs that took the fire a little more or less.
+    for (let k = long ? 6 : 4; k > 0; k--) {
+      const from = Math.floor(wide * r()) - 2, row = Math.floor(6 * r()), length = 4 + Math.floor(5 * r()), high = 2 + Math.floor(2 * r());
+      const dab = tone + (k % 2 === 0 ? 1 : -1);
+      for (let v = row; v < Math.min(7, row + high); v++) for (let u = Math.max(0, from + v - row); u < Math.min(wide, from + length); u++) {
+        if (s.get(...at(u, v)) > 2) s.set(...at(u, v), dab);
+      }
+    }
+  }
+});
 
 export type BuiltTile =
   | 'cobblestone' | 'oak_planks' | 'oak_log' | 'oak_log_turned' | 'bricks' | 'glass' | 'ladder' | 'oak_log_end'
