@@ -92,8 +92,23 @@ const TURNED_GLSL = GRAD
   ? 'vec2 turned(vec2 v, uint q) { return q == 0u ? v : q == 1u ? vec2(v.y, -v.x) : q == 2u ? -v : vec2(-v.y, v.x); }\n'
   : '';
 const TILE_SAMPLE = GRAD
-  ? 'textureGrad(albedo, vec3(turned(p, turn), layer), turned(dFdx(p), turn), turned(dFdy(p), turn))'
+  ? 'textureGrad(albedo, vec3(turned(p, turn), layer), turned(dx, turn), turned(dy, turn))'
   : 'texture(albedo, vec3(p, layer + float((vVariants + 1u) * turn)))';
+
+/**
+ * The two sides with a fringe have another colour on the first row than on the last, which the repeating tile blends: a
+ * green line along the block's lower edge from afar (SP8a spec §4.4). So each of their blocks is read half a texel off
+ * its upper and lower edge, a texel of the coarser level in use, with the gradients of the `p` before it. The sides are
+ * never turned.
+ */
+const FRINGE_GLSL = GRAD
+  ? `  vec2 dx = dFdx(p), dy = dFdy(p);
+  if (vLayer == ${FIRST_LAYER[TILE_ID.grass_side]}u || vLayer == ${FIRST_LAYER[TILE_ID.podzol_side]}u) {
+    float e = min(0.25, exp2(ceil(max(0.0, log2(32.0 * max(length(dx), length(dy)))))) / 64.0);
+    p.y = floor(p.y) + clamp(fract(p.y), e, 1.0 - e);
+  }
+`
+  : '';
 
 /** The meadow's grass and foliage in linear light: the colours that the tinted tiles are painted in. */
 const MEADOW = [CLIMATE_POINTS[0]!.grass, CLIMATE_POINTS[0]!.foliage].map(
@@ -259,7 +274,7 @@ ${CELL_HASH_GLSL}${TURNED_GLSL}${tintGlsl(SLOW_VARIATION)}void main() {
 #endif
   float layer = float(first + ((h & 0xffffu) * (vVariants + 1u) >> 16u));
   uint turn = vTurn * (h >> 30u);
-  vec4 base = ${TILE_SAMPLE};
+${FRINGE_GLSL}  vec4 base = ${TILE_SAMPLE};
 #ifdef CUTOUT
   if (base.a < 0.5) discard;
 #endif
