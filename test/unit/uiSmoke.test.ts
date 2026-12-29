@@ -34,7 +34,7 @@ import {
   parseSliceStats, presetCentre, presetLine, PRESET_MAP, PRESET_SHOTS, PRESET_TOP_MIN, presetProblems, presetState, presetSummaryOk, readMapHash, READY_PROFILES,
   RULE_SAMPLE, sameJson, selftestAllMatch, KV_CONTRACT_CASES, KV_SELFTEST_DONE, kvSelftestPassed, SIZE_7, SIZE_8, SKY_RGB, sliceCellPoint, sliceColumn, SMOKE_PRESETS, SMOKE_STEPS, SQUARE_RGB, squareLabels, START, stepId,
   summaryTopMax, surfaceWaterSamples, timesText, VIEWPORT, viewportForDrawer, voxelLegendLabels, voxelReadoutOk, voxelRuleId, voxelSummaryOk, WATER_RGB, waterPixel, type MapUrlState,
-  type SmokePreset, pixelDiffShare, SWIFTSHADER_ARGS, START_SEED_7_HASH, PARITY_VIEW, PARITY_WATER_VIEW, PARITY_VIEWS, WORLD_RD, worldMeshQuery, PARITY_TOL, PARITY_MAX_SHARE, leaveGuardLog,
+  type SmokePreset, pageBands, PAGE_BAND_PX, repeatedBands, pixelDiffShare, SWIFTSHADER_ARGS, START_SEED_7_HASH, PARITY_VIEW, PARITY_WATER_VIEW, PARITY_VIEWS, WORLD_RD, worldMeshQuery, PARITY_TOL, PARITY_MAX_SHARE, leaveGuardLog,
   expectedRenderer, HUD_POLL_MS, hudMoved, hudOnce, parseHud, STREAM_HOLD_MS, STREAM_MIN_MOVE, STREAM_RD, STREAM_RD_MS, STREAM_REVEAL_MS, STREAM_RUNS, streamQuery,
   type HudRead,
   LANDING_ABOVE as SMOKE_LANDING_ABOVE, LANDING_MAX_Y as SMOKE_LANDING_MAX_Y, listenerDiff, listenerKey, listenersLeakFree, OVERLAY_APPLY_MS, OVERLAY_NARROW_WIDTH, CAVES_NARROW_VIEWPORT, MAP_NARROW_WIDTH, PAGE_SCROLLS, PANES_APART, SIDE_TAB_HIT, SLICE_IN_VIEW, TOOL_DISPOSE_REMOVES, TOOL_FREE_SESSION_LISTENERS, toolDisposeClean,
@@ -232,6 +232,33 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
     expect([goldens, wait, check].every((i) => i > -1)).toBe(true);
     expect(goldens).toBeLessThan(wait);
     expect(wait).toBeLessThan(check);
+  });
+
+  test('pageBands: a tall page in bands of at most 4096 px, of one height but the last, without a gap', () => {
+    expect(PAGE_BAND_PX).toBe(4096);
+    expect(pageBands(900)).toEqual([{ y: 0, height: 900 }]);
+    expect(pageBands(4096)).toEqual([{ y: 0, height: 4096 }]);
+    expect(pageBands(4097)).toEqual([{ y: 0, height: 2049 }, { y: 2049, height: 2048 }]);
+    const bands = pageBands(30092);
+    expect(bands).toHaveLength(8);
+    let y = 0;
+    for (const b of bands) {
+      expect(b.y).toBe(y);
+      expect(b.height).toBeLessThanOrEqual(PAGE_BAND_PX);
+      y += b.height;
+    }
+    expect(y).toBe(30092);
+    expect(() => pageBands(0)).toThrow(RangeError);
+    expect(() => pageBands(10.5)).toThrow(RangeError);
+  });
+
+  test('repeatedBands: the bands whose shared rows are an earlier band\'s', () => {
+    const band = (...bytes: number[]) => Uint8Array.from(bytes);
+    expect(repeatedBands([band(1, 2, 3), band(4, 5, 6), band(7, 8)])).toEqual([]);
+    expect(repeatedBands([band(1, 2, 3), band(4, 5, 6), band(1, 2, 3)])).toEqual([[0, 2]]);
+    // The last band may be shorter: its rows are compared with the other's first ones.
+    expect(repeatedBands([band(1, 2, 3), band(4, 5, 6), band(4, 5)])).toEqual([[1, 2]]);
+    expect(repeatedBands([band(1, 2, 3)])).toEqual([]);
   });
 
   test('the Voxels step reads the page\'s hover readout and summary in the formats the cut line writes (SP3a spec §5.2)', () => {
