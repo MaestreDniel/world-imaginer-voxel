@@ -25,7 +25,8 @@
  *   only the quads whose show or hide key came since the last frame, runs of consecutive quads as one `writeQuads` call,
  *   at most `writeCap` (512) quads a frame (§11's lever 30b, rulings R31): past it the walks stop where they are and
  *   carry on the next frame, each quad written whole (its six indices together), so a frame running late never shows a
- *   partial one; then at most one queued static remesh.
+ *   partial one; then at most one queued static remesh (after `openDisc`, every one, and
+ *   the finishing writes uncapped).
  * - When a set is done, every shown column whose payload lists quads of a member is queued (deduplicated) for one
  *   remesh on the ordinary MESH lane (`remesh`), meshed with those offsets done (§4.5); a payload shown while a set it
  *   lists is already done (meshed before done) is written final and queued too. A `remesh` that returns false drops the
@@ -860,7 +861,7 @@ export function createRevealManager(o: {
           }
         }
       }
-      // The finishing writes of the sets a pass finished, capped.
+      // The finishing writes of the sets a pass finished, capped but after `openDisc`.
       if (finishHead < finishing.length) finishStep();
       flush();
       // One static remesh per frame, on the ordinary MESH lane; after `openDisc`, every one queued.

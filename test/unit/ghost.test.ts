@@ -138,6 +138,16 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
     g.dispose();
   });
 
+  test('the blocks\' sphere holds a fern the shader shifts: the box\'s half diagonal and a quarter of a block on x and on z', () => {
+    const g = createGhost(materials());
+    g.setClipboard(1, 1, 1, clip(1, 1, 1, () => FERN));
+    buildAll(g);
+    const { center, radius } = g.object.geometry.boundingSphere!;
+    expect(center.toArray()).toEqual([4, 4, 4]);
+    expect(radius).toBeCloseTo(8 * (Math.sqrt(3) / 2 + Math.SQRT2 / 4), 10);
+    g.dispose();
+  });
+
   test('the blocks\' mesh takes no fluid: a water cell is air to the ghost, and glass shows its face beside it', () => {
     const g = createGhost(materials());
     const v = clip(2, 1, 1, (x) => (x === 0 ? GLASS : AIR));

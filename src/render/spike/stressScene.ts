@@ -12,7 +12,8 @@ import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from
  * - draws 1,100-1,900 quads (median 1,500, about 0.73 M in all, master §2.6's median), split between its sections;
  * - on 30 % of the columns, has one water row (pass 2) inside one of its non-trivial sections.
  * Quads are greedy-like: axis-aligned faces of 1-16 by 1-16 blocks, wound to face outward, with every packed field
- * of both `data` variants exercised (layers are the first layers of real tiles, with their variants) and water tops at the voxel top (ruling P25).
+ * of both `data` variants exercised (layers are the first layers of real tiles, with their variants) and water tops at
+ * the voxel top (ruling P25).
  * Each row's sphere contains its vertices. The payloads own exact, separate buffers, as `meshColumnPayload`'s do.
  */
 

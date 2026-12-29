@@ -1,7 +1,7 @@
 /**
  * The walk's swept AABB (SP5a spec §3.2, "Collision"): a `BODY_W` × `BODY_H` box standing on the feet (x, z its centre,
  * y its bottom), moved per axis (y, then x, then z) in substeps of at most `SUBSTEP` blocks, so no move per tick
- * tunnels through a 1-block wall. `COLLIDE` cube and boxes collide (boxes as a cube until SP8a, master §2.2); `none`,
+ * tunnels through a 1-block wall. `COLLIDE` cube and boxes collide (boxes as a cube until SP8d, master §2.2); `none`,
  * fluids and an unpublished column's voxels (a −1 read: master §4.17, an unloaded column does not count as solid)
  * never.
  *
@@ -9,7 +9,7 @@
  * meets, so the box never rests overlapping a voxel. A voxel collides over [by, by + top) in all three axes, `top`
  * being the reader's `collideTop` (1 without it): it blocks x and z only where the body's bottom is below by + top, and
  * it stops a fall at by + top. Every SP5a block that collides is a full cube; only the unit test's synthetic 0.5 ledge
- * has another top until SP8a's slabs and stairs.
+ * has another top until SP8d's slabs and stairs.
  *
  * Step-up (`STEP_UP`): a horizontal move blocked while on the ground is retried from the start raised by up to 0.6 (as
  * far as the space above allows), then lowered by that rise less the move's own dy (0.6 + |dy| when falling), onto what
@@ -81,7 +81,7 @@ function topOf(r: VoxelReader, s: number): number {
   return r.collideTop !== undefined ? r.collideTop(s) : 1;
 }
 
-/** Whether voxel (bx, by, bz) collides: `COLLIDE` cube or boxes (as a cube until SP8a); −1 (unpublished) does not. */
+/** Whether voxel (bx, by, bz) collides: `COLLIDE` cube or boxes (as a cube until SP8d); −1 (unpublished) does not. */
 export function solidAt(r: VoxelReader, bx: number, by: number, bz: number): boolean {
   return collides(r.blockAt(bx, by, bz));
 }

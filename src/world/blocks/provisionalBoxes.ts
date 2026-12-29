@@ -1,10 +1,10 @@
 /**
- * The provisional boxes of SP5a's box-model states until SP8a's `SHAPE_BOXES` (SP5a spec §1.3, D12): one box per
- * `SHAPE` box state, in eighths of a block on the voxel's grid (0 … 8 per axis), shared by the mesher
- * (`mesh/boxes.ts`) and the raycast (`player/raycast.ts`), which may not import `mesh/`. `BOXES` holds each type's box
- * facing north (−z); the other facings are `REGISTRY.rotateState`'s clockwise quarter turns seen from +y, each of
- * which maps (x, z) to (8 − z, x), so north → east → south → west. The per-state table is built once and never written
- * after.
+ * The provisional boxes of SP5a's box-model states until SP8d's `SHAPE_BOXES` (SP5a spec §1.3, D12): one box per
+ * `SHAPE` box state, in eighths of a block on the voxel's grid (0 … 8 per axis). The raycast and the outline read them
+ * through `aimBoxes.ts`; the mesher (`mesh/boxes.ts`) takes only the ladder's, since the torches have pieces of their
+ * own there (SP8a spec §4.6). `BOXES` holds each type's box facing north (−z); the other facings are
+ * `REGISTRY.rotateState`'s clockwise quarter turns seen from +y, each of which maps (x, z) to (8 − z, x), so north →
+ * east → south → west. The per-state table is built once and never written after.
  */
 import { REGISTRY } from './index';
 import { SHAPE_BOX } from './kinds';

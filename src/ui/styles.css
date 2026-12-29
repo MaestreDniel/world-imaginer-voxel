@@ -54,9 +54,10 @@ body { background: #0f1629; color: var(--text); font: 13px/1.4 system-ui, sans-s
 .world-notice-link { color: #8ab4ff; }
 .world-notice-dismiss { margin-left: .4rem; padding: .1rem .5rem; border: 1px solid rgb(255 255 255 / .35); border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 /* The build HUD (SP5a spec §4.3, D9): the crosshair, the hotbar's nine 40 × 40 px swatches 10 px above the bottom
-   centre (the active one framed 2 px white), and the slot's name 8 px above the bar. */
+   centre (the active one framed 2 px white) on a dark backing 4 px wider all round, so glass and the torch read over
+   snow (SP8a spec §2.1), and the slot's name 8 px above the swatches. */
 .world-crosshair { position: absolute; left: 50%; top: 50%; z-index: 2; transform: translate(-50%, -50%); color: #fff; font: 22px/1 ui-monospace, monospace; text-shadow: 0 0 2px #000; pointer-events: none; }
-.world-hotbar { position: absolute; left: 50%; bottom: 10px; z-index: 2; display: flex; gap: 4px; transform: translateX(-50%); pointer-events: none; }
+.world-hotbar { position: absolute; left: 50%; bottom: 6px; z-index: 2; display: flex; gap: 4px; padding: 4px; border-radius: 6px; background: rgb(0 0 0 / .45); transform: translateX(-50%); pointer-events: none; }
 .world-hotbar-slot { width: 40px; height: 40px; border: 2px solid rgb(0 0 0 / .55); border-radius: 3px; }
 .world-hotbar-slot.active { border-color: #fff; }
 /* A block's painted picture, in the hotbar and the palette (SP8a spec §2.1). */

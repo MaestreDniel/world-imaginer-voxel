@@ -1,7 +1,7 @@
 /**
  * The light byte (SP3a spec §2.1, frozen): `sky << 4 | block`, each level 0 … 15. The light rule's block side (SP4a
  * spec §4.1, D8; master §2.2): effective opacity and emission over the fluid byte, and the straight sky fall's
- * predicate. Each takes optional tables so partial faces and emitters can be tested before SP8a adds such states.
+ * predicate. Each takes optional tables so partial faces and emitters can be tested before SP8d adds such states.
  */
 import { FLUID_LAVA, fluidType } from './fluid';
 import { EMIT, FULL_FACES, OPACITY } from './index';

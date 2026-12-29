@@ -160,7 +160,7 @@ const LAVA_FOG_SCALE = 0.6;
 
 /**
  * Water's uniforms: the shared ones, the X-ray toggle (its vertex shader collapses on it, SP6a spec §5.3), the tier and
- * the clock (SP7a spec §7, D28), Fast's alpha and its two colours in linear (one tint until SP8a).
+ * the clock (SP7a spec §7, D28), Fast's alpha and its two colours in linear (one tint until SP11).
  */
 export function waterUniforms(u: SharedUniforms): Uniforms {
   return {

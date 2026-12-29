@@ -15,6 +15,8 @@ export interface TextureWorkerLike {
   terminate(): void;
   onmessage: ((e: { data: unknown }) => void) | null;
   onerror: ((e: unknown) => void) | null;
+  /** A reply of the worker could not be deserialised. */
+  onmessageerror?: ((e: unknown) => void) | null;
 }
 
 const text = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
@@ -39,6 +41,7 @@ export function paintTilesInWorker(o: { spawn?: () => TextureWorkerLike; timeout
       clearTimeout(timer);
       worker.onmessage = null;
       worker.onerror = null;
+      worker.onmessageerror = null;
       worker.terminate();
       settle();
     };
@@ -51,6 +54,7 @@ export function paintTilesInWorker(o: { spawn?: () => TextureWorkerLike; timeout
       else finish(() => resolve({ levels: m.levels, ms: m.ms }));
     };
     worker.onerror = (e) => fail(eventText(e));
+    worker.onmessageerror = () => fail('a reply could not be read');
     const request: PaintTilesMsg = { type: 'paintTiles' };
     try {
       worker.postMessage(request);

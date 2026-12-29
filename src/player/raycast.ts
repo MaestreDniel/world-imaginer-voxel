@@ -4,8 +4,9 @@
  * the frame's second read section. Three modes:
  * - `'block'` (break, place, pick) passes through air and fluids and hits any other state: a state with a box of its
  *   own (a torch, a ladder, a crossed plant: `world/blocks/aimBoxes.ts`) where the ray meets that box (one past the
- *   box goes on), any other state where the ray enters its cell. A plant may lean 1/8 of a block out of its voxel, and
- *   a ray that meets only that sliver misses it.
+ *   box goes on), any other state where the ray enters its cell. A plant may lean 1/8 of a block out of its voxel:
+ *   that part is hit only by a ray that goes on into the voxel. One that never crosses the voxel, or meets that part
+ *   after leaving it, misses, also when the next cell is air.
  * - `'fluid'` (the empty bucket, §4.2) stops at the first voxel with fluid before any block (a waterlogged ladder
  *   included, the whole cell) and misses at the first other non-air state, one with a box where the ray meets its box.
  * - `'pour'` (a full bucket, SP7e spec §7.6) is `'block'`, except that the first voxel with lava ends the ray too, hit
@@ -211,7 +212,8 @@ export function castRayFrom(
     if (s !== AIR_) {
       if (AIM_BOX(s, x, z, box)) {
         const tb = boxEntry(ray, x, y, z, startFace);
-        // Inside this cell: where a plant leans out of it, the next cell's block is in front.
+        // No later than where the ray leaves this cell: where a plant leans out of it, the next cell's block is in
+        // front.
         if (tb >= 0 && tb <= reach && tb <= tx && tb <= ty && tb <= tz) {
           return fluidMode ? out : setHit(out, x, y, z, boxFace, tb, ox, oy, oz, dx, dy, dz, s);
         }

@@ -537,8 +537,9 @@ export function seedMemoStatsInto(out: Int32Array): void {
 /**
  * Decorates column K = (nb.cx, nb.cz) through `w` (a writer of K reopened at Proto): the steps over the 3 × 3, the
  * settle over the 5 × 5, the shares and the settled sections with their generated-fluid layer, the reveal table (SP7b),
- * the overlay of `diff` (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing
- * written, as soon as `stop()` returns true.
+ * the overlay of `diff` (SP5a; null, the default, overlays nothing), the final heightmaps and the tint (`tintTH`: T and
+ * H of every block column, one byte each, SP8a spec §4.5). False, with nothing written, as soon as `stop()` returns
+ * true.
  */
 export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: ColumnWriterT, stop: () => boolean, diff: ColumnDiffT | null = null): boolean {
   for (let dz = -1; dz <= 1; dz++) {

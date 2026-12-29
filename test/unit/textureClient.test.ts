@@ -11,6 +11,7 @@ const fakeWorker = () => ({
   terminate: vi.fn<() => void>(),
   onmessage: null as TextureWorkerLike['onmessage'],
   onerror: null as TextureWorkerLike['onerror'],
+  onmessageerror: null as NonNullable<TextureWorkerLike['onmessageerror']> | null,
 });
 
 /** A good answer's shape; its lengths are `createTileArray`'s to check. */
@@ -47,7 +48,7 @@ describe('paintTilesInWorker', () => {
     expect(got.levels).toBe(painted.levels);
     expect(got.ms).toBe(12.5);
     expect(w.terminate).toHaveBeenCalledTimes(1);
-    expect([w.onmessage, w.onerror]).toEqual([null, null]);
+    expect([w.onmessage, w.onerror, w.onmessageerror]).toEqual([null, null, null]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -60,10 +61,11 @@ describe('paintTilesInWorker', () => {
     expect(w.terminate).toHaveBeenCalledTimes(1);
   });
 
-  test.each<readonly [string, (w: TextureWorkerLike) => void, RegExp]>([
+  test.each<readonly [string, (w: ReturnType<typeof fakeWorker>) => void, RegExp]>([
     ['tilesFailed', (w) => w.onmessage!({ data: { type: 'tilesFailed', error: 'RangeError: no such tile' } }), /RangeError: no such tile/],
     ['onerror', (w) => w.onerror!(new Error('script not found')), /script not found/],
     ['onerror without a message', (w) => w.onerror!({}), /error event without a message/],
+    ['onmessageerror', (w) => w.onmessageerror!({ data: null }), /a reply could not be read/],
     ['a malformed message', (w) => w.onmessage!({ data: { ...painted, levels: painted.levels.slice(1) } }), /unexpected reply/],
   ])('%s rejects, ends the worker once and leaves no timer', async (_what, answer, why) => {
     const w = fakeWorker();
@@ -71,7 +73,7 @@ describe('paintTilesInWorker', () => {
     answer(w);
     await expect(p).rejects.toThrow(why);
     expect(w.terminate).toHaveBeenCalledTimes(1);
-    expect([w.onmessage, w.onerror]).toEqual([null, null]);
+    expect([w.onmessage, w.onerror, w.onmessageerror]).toEqual([null, null, null]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
