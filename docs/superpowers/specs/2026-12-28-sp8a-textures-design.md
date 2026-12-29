@@ -119,8 +119,8 @@ The user's choice (approach A). The other two gave the same picture: a file made
 ### 4.3 The shader
 - **Coordinates** come from the position, as glass's frame does today (`terrain.glsl.ts:126-133`). Before taking the block's cell, the position steps 1/16 of a block inwards: a face lies between two cells, and a ladder's plate is only 1/8 thick.
 - **The origin** moves in steps of 512 (`floatingOrigin.ts:9`). A uniform with the origin modulo 1,024 goes into the hash and the tint look-up, or every variant and tint would jump after a long flight.
-- **Turning** needs `textureGrad`, or ready-turned layers for the five hill tiles that may turn (grass top, dirt, stone, gravel, snow): 45 more layers, 0.25 MB. Tiles left unturned rely on their variants. The trial decides (§6).
-- **Slow variation** of ±5 % over 64 blocks (M:1138) goes in the tint texture's fourth byte. It is for all ground, so keeping it means reading that texture on every pixel; without it only tinted pixels read it. The trial decides.
+- **Turning** is done with `textureGrad`, on every tile that may turn (§2.4 rule 5), not only on the hills; no layer is stored turned (set 1 of §6). Tiles with a direction rely on their variants.
+- **Slow variation** of ±5 % over 64 blocks (M:1138) goes in the tint texture's fourth byte. It is for all ground, so that texture is read on every opaque pixel (§6).
 - **The ghost** turns its mesh after the layer was chosen, so for logs it must also swap the two bark tiles.
 - Chrome's and Firefox's renderers share this source: one implementation.
 
@@ -129,14 +129,14 @@ The user's choice (approach A). The other two gave the same picture: a file made
 - They join the determinism rules (`DET_DIRS`, `test/arch/rules/banned.ts:28`). The sketches use `atan2`, `hypot`, `cbrt`, `pow` and `**`, all refused there; `core/detMath` has sine, cosine and exponentials only. The missing ones are avoided, or added to `detMath` with their tests.
 - **A short-lived worker of its own** paints and ends: its entry in `src/workers/`, started from `src/engine/`, the only layer that may start one (`imports.ts:67`). The generation workers are not used: half a second of painting would cost the load about 0.12 s [e].
 - **If the worker fails**, the page fills the same array with the flat colours and says so in the notice row. The world still opens.
-- **Mips are made by the painter**, averaged in linear light. For leaves and plants each level keeps the share of covered pixels, or they would thin out with distance. three uploads only level 0 of a `DataArrayTexture`; the two ways round it (a compressed-array texture with plain data, `copyTextureToTexture` with a level) are untried here. The trial settles it.
-- Nearest pixels up close, mipmaps from afar, anisotropy 4 at Medium (M:1315), or what the trial picks (§6).
+- **Mips are made by the painter**, averaged in linear light. For leaves and plants each level keeps the share of covered pixels, or they would thin out with distance. They go up in a `CompressedArrayTexture` with `RGBAFormat` and plain data, because three uploads only level 0 of a `DataArrayTexture` (§6).
+- Nearest pixels up close, mipmaps from afar, anisotropy 4 at Medium (M:1315). three ignores `anisotropy` when `magFilter` is nearest, so it is set by hand with `gl.texParameterf` after the upload; otherwise it stays at 1 with no error.
 
 ### 4.5 Biome colour
 - **Stage D writes `tintTH`** (`aux.ts:25`: 768 bytes, zero today, written by nobody): temperature and humidity per block column. The third byte, the master's "override", stays 0 (below). No golden changes: the only golden of D hashes fluid alone. Written in T, seven would, and the generator version with them, since `regionHash` covers all of aux A (`region.ts:126-128`).
 - **D gets its own small sampler:** T and H need 4 of the climate's 12 noises (`climate.ts:53`) at 25 points, about 0.03 to 0.05 ms a column [e]. The full column sample costs 0.33 ms on D's 1.13 ms (`test/baselines.json`): 1.296 × the baseline against a gate of 1.30.
 - **`decorate` stays at stage version 3,** against the habit of raising a stage's version when its output changes. The badge compares `genKey`, which hashes the stage versions (`stage/hash.ts:33`, `saves.ts:284`), so raising it would mark every saved world as older though no block moved. This is safe: tint is not saved, is written again on every load, and the test regions' cache is also keyed by the source files (`test/harness/cache.ts:70`).
-- **The tint texture** is one 1,024 × 1,024 RGBA8 square that repeats over the world (4 MB). A column's 16 × 16 square is uploaded in the frame in which the column appears or changes, or a reveal or an Apply would flash the wrong colour.
+- **The tint texture** is one 1,024 × 1,024 RGBA8 square that repeats over the world (4 MB), read on every opaque pixel because its fourth byte holds the slow variation (§4.3). A column's 16 × 16 square is uploaded in the frame in which the column appears or changes, or a reveal or an Apply would flash the wrong colour.
 - **Two colour maps,** grass and foliage, 256 × 256, one axis temperature and the other humidity, read only where the vertex says "tinted". Each is blended from a short list of our own colours, each set at one climate point (§2.2).
 - **The meadow's point** is the middle of the box that plains and meadow share (temperature 0, humidity −0.4; `biomeDefaults.ts`). There the map holds exactly 95, 159, 53. Away from it the colour drifts towards the neighbours', also inside the meadow: that is the smooth change of G3.
 - **No biome override in this part (my call).** The master names one (M:387, M:821) and never defines it. A colour set by `surfaceBiome` would cut a hard, jagged edge, because that is one biome per block column. Temperature and humidity alone change smoothly, also across column borders. The price: swamp, dark forest and jungle share their humid climate, so their grass differs only by temperature; mud and podzol patches still tell them apart.
@@ -183,7 +183,7 @@ The sketch in `.superpowers/sp8a/galeria/` serves until this replaces it.
 - It is built early (task 8), so the user can follow the painting.
 
 ## 6. The trial before the painters
-Nothing measured says what textures cost on the Iris Xe. Before any painter is ported, noise tiles in an array of the real size are read for frame and GPU time at RD 12, 1080p, in one scripted flight. Four questions, no product code kept:
+Until this trial nothing measured said what textures cost on the Iris Xe. Before any painter was ported, noise tiles in an array of the real size were read for frame and GPU time at RD 12, 1080p, in one scripted flight. Four questions, no product code kept:
 1. `textureGrad` with a turn for each block, against ready-turned layers for the five hill tiles (§4.3).
 2. Anisotropy 4 against 2.
 3. The tint fetch on every pixel, against only on tinted ones.
@@ -198,7 +198,30 @@ Nothing measured says what textures cost on the Iris Xe. Before any painter is p
 | 3 | as 2 | no (→ SP11); tint read only on tinted pixels | 4 |
 | 4 | as 3 | no | 2 |
 
-Turning on the hills is never dropped, because it is what keeps G2: ready-turned layers cost memory, not frame time [e]. **If set 4 also reads above 3.6 ms, the work stops before task 3** and the user decides with the figures in hand.
+Turning on the hills is never dropped, because it is what keeps G2: ready-turned layers cost memory, not frame time [e]. If set 4 had also read above 3.6 ms, the work would have stopped before task 3.
+
+**The figures** [m], in ms while streaming (legs L1 to L6): the median of three runs a set, four for the base, with the range of the GPU p95.
+
+| set | GPU p95 | frame p95 | fits |
+|---|---|---|---|
+| base (flat colours) | 2.470 (2.286-2.486) | 4.17 | – |
+| 1 | 2.679 (2.679-2.816) | 4.17 | yes |
+| 2 | 2.662 (2.646-2.751) | 4.17 | yes |
+| 3 | 2.671 (2.666-2.707) | 4.17 | yes |
+| 4 | 2.649 (2.618-2.650) | 4.17 | yes |
+
+**Built: set 1.** It is the first that fits, and 0.21 ms above the base.
+
+- **Conditions:** 2026-12-29, 01:39 to 02:29, on mains, Chrome 158 under X11, 6 workers, RegionBatch, 240 Hz (4.17 ms a frame, so the frame p95 is the screen's pace). Renderer: "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)". Anisotropy read back from WebGL: 4 in sets 1 to 3, 2 in set 4.
+- **Every run carries one warning,** the load average after it (3.0 to 4.2, against the tool's 2). The bench raises it by itself: all 16 runs began under 1. They count by the controller's ruling. For the first base run the load of other programs was not sampled.
+
+**The four answers:**
+1. **`textureGrad`.** Set 1 reads 0.017 ms above set 2, less than one set's own spread, so the 45 ready-turned layers are not needed.
+2. **Anisotropy 4.** No measurable difference from 2 (set 3 against 4: 0.022 ms). It must be set by hand (§4.4).
+3. **The tint texture is read on every pixel,** and the slow variation stays. No measurable difference from tinted pixels only (set 2 against 3: −0.009 ms).
+4. **`CompressedArrayTexture` with plain data.** Every texel of all six levels was read back and was ours. `copyTextureToTexture` from a `Data3DTexture` and direct GL calls work too; `DataArrayTexture.mipmaps` leaves levels 1 to 5 black with no error.
+
+**Not measured:** the cutout pass (leaves, plants, glass), the tint upload per column, caves, water, RD 16, Firefox. The tiles were noise, not the painters' work. In all four sets the grass side's fringe showed greyish pixels from mid distance, probably because the mips average grass and dirt before the tint is applied; the real tiles need an answer.
 
 ## 7. GPU memory
 | Part | MB |
@@ -207,7 +230,7 @@ Turning on the hills is never dropped, because it is what keeps G2: ready-turned
 | Tint texture / texture array with mips / two colour maps | 4.0 / 1.1 / 0.5 |
 | **Expected** | **144.4 [e], gate 150** |
 
-- Ready-turned layers, if the trial picks them, add 0.25: 144.7 [e].
+- Set 1 stores no turned layers, so the array stays at 1.1. The trial's runs of set 1 read 144.4 to 144.5 while streaming [m], with 210 layers and no cutout buffers.
 - The edit leg, recorded and not gated, reads 148.9 today [m] and would read about 154.5.
 - Each region that holds a cutout block adds 0.11 MB. That buffer is already created on demand (`regionBatch.ts:379`, `regionMesh.ts:578`), so SP4b's note for SP8a is met.
 - `gpuEstimateOf` (`renderer.ts:524`) counts one array and the lightmap. It learns each new texture and our own mips **in the task that adds them**, or the gate would not see them.
@@ -303,6 +326,6 @@ Tasks 14 and 25 pass the target by their readings alone: 32 and about 39 minutes
 With them move `src/core/ids.ts`, `test/harness/sp.ts` (SP8d, and SP8a in `STARTED_SPS`, which is part of the thresholds lock), `sp.test.ts`, and the lines of `masterSpec.test.ts` that read the SP8a entry or end at SP9. The originality rule (§2.3) is added to M §4.7 and to `CLAUDE.md`.
 
 ## 14. Not established
-- What textures cost on the Iris Xe, and the paint time in a real browser.
+- What the cutout pass and the tint upload cost on the Iris Xe, and the paint time in a real browser.
 - Whether the sketches keep their look when the functions refused by §4.4 are replaced: only the time was measured, and only for three of them.
-- Whether our own mips upload correctly through three, by either path; whether the depth offset of §4.6 is enough to keep leaves and water from flickering.
+- Whether the depth offset of §4.6 is enough to keep leaves and water from flickering.
