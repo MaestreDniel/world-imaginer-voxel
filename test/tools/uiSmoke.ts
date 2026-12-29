@@ -239,8 +239,9 @@
  * does to the feet (that one under the pointer lock: "not tested here" when headless Chrome does not grant it).
  * Without --shots, `lavaSmall`'s frame times and column meshes a second are recorded too (`SP7E_FRAMES_S`). Their
  * pictures are committed in `assets/sp7e/`. `--links sp7e` runs these links and readings alone, with or without
- * --shots, and no other step: the whole `--shots` run no longer fits in 6 GB. SP8a's six places (`SP8A_POSES`, SP8a spec
- * §9) run only by `--links sp8a`, after the `textures` step: `gallery.png` and `review-textures-<place>.png`, at noon.
+ * --shots, and no other step: the whole `--shots` run no longer fits in 6 GB. SP8a's 17 links (`SP8A_POSES`, SP8a spec
+ * §9, §11) run only by `--links sp8a`, after the `textures` step: `gallery.png` and `SP8A_SHOTS`, at noon; four of them
+ * edit the world (`SP8A_ACTIONS`) and have readings (`SP8A_READINGS`), checked with or without --shots.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
@@ -2547,13 +2548,27 @@ export function sp7eShotFile(pose: Sp7ePoseId, t: number | null): string {
 /** SP7e's review shots (spec §20, 1400 × 900, committed in `assets/sp7e/`), per link in order: its sequence, else one. */
 export const SP7E_SHOTS: readonly string[] = SP7E_POSE_IDS.flatMap((id) => (SP7E_SEQUENCES[id] ?? [null]).map((t) => sp7eShotFile(id, t)));
 
-// ---------------------------------------------------------------- SP8a's review links (SP8a spec §9)
+// ---------------------------------------------------------------- SP8a's review links, their readings and shots (SP8a spec §9, §11)
 
 /**
- * SP8a's review poses at seed '42': six places the player knows from older links, now with painted blocks. `meadow` is
- * the known spawn view; the others are `currentRiver`, the entrance as its shot sees it (from above: the pose itself
- * shows the lip's grass) and SP6b's lush cave, dripstone cave and abyss, all but the entrance at their own links'
- * corners. Not SP6b's biome border: its eye now opens in lava, and the picture is all orange.
+ * SP8a's review poses at seed '42', all on the default profile, committed as
+ * `docs/superpowers/specs/assets/sp8a/links.examples.json` (each with what it must show, its action, the generated
+ * world's `seen` at each action's voxel, its readings, its sequence and shots; a unit test keeps them equal to it).
+ *
+ * First six places the player knows from older links, now with painted blocks. `meadow` is the known spawn view; the
+ * others are `currentRiver`, the entrance as its shot sees it (from above: the pose itself shows the lip's grass) and
+ * SP6b's lush cave, dripstone cave and abyss, all but the entrance at their own links' corners. Not SP6b's biome border:
+ * its eye now opens in lava, and the picture is all orange.
+ *
+ * Then task 24a's eleven, each eye at its own corner:
+ * - `borderSavanna`, `borderTaiga`, `borderForest`: two biomes' grass side by side, seen from 45 to 60 blocks up. The
+ *   savanna's is a new place: Task 17's (5120, 4864) stays too humid to reach the savanna's olive;
+ * - `hillside`: grass sides 7 to 14 blocks away and again 60 to 100 away;
+ * - `leavesWater`, `plants`: a flat meadow, a pool with leaves in and beside it, and a row of each plant;
+ * - `glassFlow`: two springs in a hillside, the wall before one fall, the other bare beside it;
+ * - `abyssTorch`: an abyss cave with next to no light in view (one sliver of wall is lit from behind a corner);
+ * - `packedIce`: a ridge 36 blocks from the plan's place, where the ground is stone and snow;
+ * - `badlands`: the panorama's place; `savannaAfar`: Task 17's.
  */
 export const SP8A_POSES = {
   meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
@@ -2562,13 +2577,93 @@ export const SP8A_POSES = {
   lush: sp6bPose('lush'),
   dripstone: sp6bPose('dripstone'),
   abyss: sp6bPose('abyss'),
+  borderSavanna: { x: 5952, y: 155, z: 2240, yaw: 350, pitch: -20, profile: 'default' },
+  borderTaiga: { x: 256, y: 157, z: 512, yaw: 90, pitch: -20, profile: 'default' },
+  borderForest: { x: -2944, y: 145, z: -4416, yaw: 45, pitch: -20, profile: 'default' },
+  hillside: { x: -32, y: 75.6, z: 392, yaw: 330, pitch: -5, profile: 'default' },
+  leavesWater: { x: -70, y: 74, z: 494, yaw: 340, pitch: -35, profile: 'default' },
+  plants: { x: -73, y: 72.6, z: 491, yaw: 0, pitch: -32, profile: 'default' },
+  glassFlow: { x: 5341, y: 72, z: 5228, yaw: 190, pitch: -8, profile: 'default' },
+  abyssTorch: { x: -1258, y: -36.88, z: 1526, yaw: 210, pitch: -5, profile: 'default' },
+  packedIce: { x: 5152, y: 123, z: -880, yaw: 0, pitch: 10, profile: 'default' },
+  badlands: { x: -1248, y: 146, z: 2056, yaw: 315, pitch: -10, profile: 'default' },
+  savannaAfar: { x: -352, y: 167, z: -480, yaw: 0, pitch: -15, profile: 'default' },
 } as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
 export type Sp8aPoseId = keyof typeof SP8A_POSES;
 /** The SP8a poses in the plan's order. */
 export const SP8A_POSE_IDS = Object.keys(SP8A_POSES) as readonly Sp8aPoseId[];
 
-/** The links shot with night vision: the caves. */
+/** The states SP8a's links build with (`test/stateIds.lock.json`; a unit test keeps them the registry's). */
+export const SP8A_STATE = { glass: 31, oakLeaves: 66, shortGrass: 67, fern: 68, dandelion: 69, poppy: 70 } as const;
+
+/**
+ * What the four links that edit do, in order, as tool steps (`Sp7eAction`): a paste per box, since every step is one
+ * frame of a slow page. The tool writes water as finite, so the pool and the poured water are full buckets.
+ */
+export const SP8A_ACTIONS: Readonly<Partial<Record<Sp8aPoseId, readonly Sp7eAction[]>>> = {
+  // A pool 7 × 2 × 5 in the ground; in it 2 × 2 × 2 of leaves with water inside, dry leaves on them, on its bank and in its bank's side.
+  leavesWater: [
+    { at: [-76, 68, 484], state: SMOKE_STATE.air, fluid: SMOKE_FULL_BUCKET, afterS: 0, tool: 'paste', to: [-70, 69, 488] },
+    { at: [-75, 68, 485], state: SP8A_STATE.oakLeaves, fluid: SMOKE_FULL_BUCKET, afterS: 0, tool: 'paste', to: [-74, 69, 486] },
+    { at: [-75, 70, 485], state: SP8A_STATE.oakLeaves, fluid: 0, afterS: 0, tool: 'paste', to: [-74, 71, 486] },
+    { at: [-72, 70, 483], state: SP8A_STATE.oakLeaves, fluid: 0, afterS: 0, tool: 'paste', to: [-70, 71, 483] },
+    { at: [-69, 69, 485], state: SP8A_STATE.oakLeaves, fluid: 0, afterS: 0, tool: 'paste', to: [-69, 70, 487] },
+  ],
+  // Four rows of six, then 8 full buckets at their west end.
+  plants: [
+    { at: [-76, 70, 484], state: SP8A_STATE.fern, fluid: 0, afterS: 0, tool: 'paste', to: [-71, 70, 484] },
+    { at: [-76, 70, 485], state: SP8A_STATE.dandelion, fluid: 0, afterS: 0, tool: 'paste', to: [-71, 70, 485] },
+    { at: [-76, 70, 486], state: SP8A_STATE.poppy, fluid: 0, afterS: 0, tool: 'paste', to: [-71, 70, 486] },
+    { at: [-76, 70, 487], state: SP8A_STATE.shortGrass, fluid: 0, afterS: 0, tool: 'paste', to: [-71, 70, 487] },
+    { at: [-77, 70, 484], state: SMOKE_STATE.air, fluid: SMOKE_FULL_BUCKET, afterS: 2, tool: 'paste', to: [-77, 71, 487] },
+  ],
+  // 5 × 9 of glass, one block before the west fall.
+  glassFlow: [{ at: [5335, 65, 5237], state: SP8A_STATE.glass, fluid: 0, afterS: 0, tool: 'paste', to: [5339, 73, 5237] }],
+  abyssTorch: [{ at: [-1261, -39, 1529], state: SMOKE_STATE.torch, fluid: 0, afterS: 1 }],
+};
+
+/**
+ * What must hold at each link that edits. A red one is a bug or a wrong place: it is never edited to match. The page
+ * takes a reading by itself when its second comes (`watchReadings`), so "at once" is 1 s: at 0 s it could come before
+ * the edits.
+ */
+export const SP8A_READINGS: Readonly<Partial<Record<Sp8aPoseId, readonly Sp7eReading[]>>> = {
+  leavesWater: [
+    { atS: 2, kind: 'voxel', at: [-75, 69, 485], is: { state: SP8A_STATE.oakLeaves } },
+    { atS: 2, kind: 'voxel', at: [-75, 69, 485], is: 'water' },
+    // Pasted dry in the pool's side: the pool's water ran into it.
+    { atS: 2, kind: 'voxel', at: [-69, 69, 486], is: { state: SP8A_STATE.oakLeaves } },
+    { atS: 2, kind: 'voxel', at: [-69, 69, 486], is: 'water' },
+    { atS: 2, kind: 'count', from: [-76, 68, 483], to: [-69, 71, 488], of: { state: SP8A_STATE.oakLeaves }, min: 28, max: 28 },
+  ],
+  plants: [
+    { atS: 1, kind: 'count', from: [-76, 70, 484], to: [-71, 70, 487], of: { state: SP8A_STATE.fern }, min: 6, max: 6 },
+    { atS: 1, kind: 'count', from: [-76, 70, 484], to: [-71, 70, 487], of: { state: SP8A_STATE.dandelion }, min: 6, max: 6 },
+    { atS: 1, kind: 'count', from: [-76, 70, 484], to: [-71, 70, 487], of: { state: SP8A_STATE.poppy }, min: 6, max: 6 },
+    { atS: 1, kind: 'count', from: [-76, 70, 484], to: [-71, 70, 487], of: { state: SP8A_STATE.shortGrass }, min: 6, max: 6 },
+    // Each row's first voxel: the plant gone, and water there.
+    { atS: 6, kind: 'count', from: [-76, 70, 484], to: [-76, 70, 487], of: { state: SMOKE_STATE.air }, min: 4, max: 4 },
+    { atS: 6, kind: 'count', from: [-76, 70, 484], to: [-76, 70, 487], of: 'water', min: 4, max: 4 },
+  ],
+  glassFlow: [
+    { atS: 10, kind: 'count', from: [5335, 65, 5237], to: [5339, 73, 5237], of: { state: SP8A_STATE.glass }, min: 45, max: 45 },
+    // The fall behind it.
+    { atS: 10, kind: 'count', from: [5338, 65, 5238], to: [5338, 73, 5238], of: 'water', min: 9, max: 9 },
+  ],
+  abyssTorch: [{ atS: 3, kind: 'voxel', at: [-1261, -39, 1529], is: { state: SMOKE_STATE.torch } }],
+};
+
+/** The seconds of the links shot twice: the plants before and after the water, the abyss dark and with its torch. The rest have one shot. */
+export const SP8A_SEQUENCES: Readonly<Partial<Record<Sp8aPoseId, readonly number[]>>> = { plants: [1, 6], abyssTorch: [0, 3] };
+
+/** The links shot with night vision: the caves, but not `abyssTorch`, which must be dark away from its torch. */
 export const SP8A_NIGHT_VISION: readonly Sp8aPoseId[] = ['lush', 'dripstone', 'abyss'];
+
+/** An SP8a review link: its pose on its profile's world, in flight at `SHOT_RD`. */
+export function sp8aLink(id: Sp8aPoseId): string {
+  const pose = SP8A_POSES[id];
+  return `/${caveQuery(pose, `&rd=${SHOT_RD}`, profileHash(pose.profile))}`;
+}
 
 /** The query of an SP8a link's page in the smoke, `sp7eShotQuery`'s form, at noon (the capture mode's own clock is 08:00). */
 export function sp8aShotQuery(id: Sp8aPoseId): string {
@@ -2576,10 +2671,13 @@ export function sp8aShotQuery(id: Sp8aPoseId): string {
   return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1&shot=1&time=12`, profileHash(pose.profile));
 }
 
-/** A link's picture: `review-textures-<link>.png`. */
-export function sp8aShotFile(id: Sp8aPoseId): string {
-  return `review-textures-${id}.png`;
+/** A shot's file, `sp7eShotFile`'s rule: `review-textures-<link in kebab case>[-<t>s].png` (`review-textures-plants-6s.png`). */
+export function sp8aShotFile(id: Sp8aPoseId, t: number | null = null): string {
+  return `review-textures-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}${t === null ? '' : `-${t}s`}.png`;
 }
+
+/** SP8a's review shots (1400 × 900), per link in order: its sequence, else one. */
+export const SP8A_SHOTS: readonly string[] = SP8A_POSE_IDS.flatMap((id) => (SP8A_SEQUENCES[id] ?? [null]).map((t) => sp8aShotFile(id, t)));
 
 /** The voxels a reading reads: its one, or its box's (`contacts`: and one more on every side), y ascending, then z, then x; none for `feet`. */
 export function readingVoxels(r: Sp7eReading): Array<[number, number, number]> {
@@ -8509,7 +8607,7 @@ interface LinkShotSet<Id extends string> {
   readonly actions: Readonly<Partial<Record<Id, readonly Sp7eAction[]>>>;
   readonly sequences: Readonly<Partial<Record<Id, readonly number[]>>>;
   /** What must hold at each link, checked at its simulated second (SP7e spec §20). */
-  readonly readings?: Readonly<Record<Id, readonly Sp7eReading[]>>;
+  readonly readings?: Readonly<Partial<Record<Id, readonly Sp7eReading[]>>>;
   /** The links whose frames are read, and for how many seconds (`SP7E_FRAMES_S`). */
   readonly framesS?: Readonly<Partial<Record<Id, number>>>;
   readonly nightVision: readonly Id[];
@@ -8536,9 +8634,9 @@ const SP7E_LINK_SET: LinkShotSet<Sp7ePoseId> = {
   nightVision: SP7E_NIGHT_VISION, file: sp7eShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
-/** SP8a's review links as `linkShots` shoots them (SP8a spec §9): the places as generated, one picture each. */
+/** SP8a's review links as `linkShots` runs them (SP8a spec §9, §11): the places as generated, and four that edit, with their readings. */
 export const SP8A_LINK_SET: LinkShotSet<Sp8aPoseId> = {
-  label: 'SP8a links', ids: SP8A_POSE_IDS, query: sp8aShotQuery, actions: {}, sequences: {},
+  label: 'SP8a links', ids: SP8A_POSE_IDS, query: sp8aShotQuery, actions: SP8A_ACTIONS, sequences: SP8A_SEQUENCES, readings: SP8A_READINGS,
   nightVision: SP8A_NIGHT_VISION, file: sp8aShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
