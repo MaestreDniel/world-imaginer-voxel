@@ -648,7 +648,7 @@ describe('the bench\'s aquarium (SP5a spec §1.3, §6.5)', () => {
 });
 
 describe('meshColumnPayload meshes box states (SP5a spec §1.3)', () => {
-  test('a torch on a stone floor: one cutout row in its section, its 5 faces (the bottom culled) spanning exactly the torch box x 3-5, y 0-5, z 3-5 eighths', () => {
+  test('a torch on a stone floor: one cutout row in its section, its 7 pieces (the cap culled) spanning x 3-5, y 0-6, z 3-5 eighths', () => {
     // A canned 3 × 3: stone below sy 10, stone in sy 10's ly 0-3, air above; one torch at (5, 4, 7) of (0, 0)'s sy 10.
     const SY = 10, LX = 5, LY = 4, LZ = 7;
     const s = createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB });
@@ -669,7 +669,7 @@ describe('meshColumnPayload meshes box states (SP5a spec §1.3)', () => {
     const p = meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), MEDIUM);
     expect(payloadProblem(p)).toBeNull();
     const cutout = rowsOf(p).filter((r) => r.pass === MESH_PASS_CUTOUT);
-    expect(cutout.map((r) => [r.sy, r.vertexCount, r.indexCount])).toEqual([[SY, 20, 30]]);
+    expect(cutout.map((r) => [r.sy, r.vertexCount, r.indexCount])).toEqual([[SY, 28, 42]]);
     const row = cutout[0]!;
     const faces: number[] = [];
     const lo = [Infinity, Infinity, Infinity];
@@ -681,8 +681,8 @@ describe('meshColumnPayload meshes box states (SP5a spec §1.3)', () => {
         hi[a] = Math.max(hi[a]!, p.position[4 * v + a]!);
       }
     }
-    expect(faces.sort()).toEqual([FACE_NORTH, FACE_EAST, FACE_SOUTH, FACE_WEST, FACE_UP].sort());
-    expect([...lo, ...hi]).toEqual([LX * 8 + 3, LY * 8, LZ * 8 + 3, LX * 8 + 5, LY * 8 + 5, LZ * 8 + 5]);
+    expect(faces.sort()).toEqual([FACE_NORTH, FACE_EAST, FACE_EAST, FACE_SOUTH, FACE_SOUTH, FACE_WEST, FACE_UP].sort());
+    expect([...lo, ...hi]).toEqual([LX * 8 + 3, LY * 8, LZ * 8 + 3, LX * 8 + 5, LY * 8 + 6, LZ * 8 + 5]);
   });
 });
 

@@ -11,10 +11,10 @@ import { FLUID_FOG_GLSL, FOG_GLSL } from '../../src/render/materials/glsl/common
 import { cellHash, HASH_M1, HASH_M2 } from '../../src/core/placement';
 import { TILE_ID, TILE_NAMES } from '../../src/core/tiles';
 import { LAVA_LAYER } from '../../src/mesh/greedy';
-import { FLAG_RANDOM_ROTATE, LAYER_BITS } from '../../src/mesh/tiles';
+import { FLAG_GLOW, FLAG_HALF, FLAG_RANDOM_ROTATE, LAYER_BITS } from '../../src/mesh/tiles';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { packingGlsl } from '../../src/render/materials/glsl/packing.glsl';
-import { GHOST_LIGHT_FLOOR, glslFloat, TERRAIN_FRAGMENT, terrainVertex, tintGlsl } from '../../src/render/materials/glsl/terrain.glsl';
+import { FACE_SHADE, GHOST_LIGHT_FLOOR, glslFloat, TERRAIN_FRAGMENT, terrainVertex, tintGlsl } from '../../src/render/materials/glsl/terrain.glsl';
 import { createMaterialSystem, fogRange, type MaterialSystem, type MaterialVariant } from '../../src/render/materials/index';
 import { GHOST_ALPHA, originModOf, XRAY_FLUID_MIX } from '../../src/render/materials/uniforms';
 import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../../src/render/xrayPalette';
@@ -415,6 +415,37 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
       expect(SYSTEMS[v].water.vertexShader).toContain('vec3 p = vec3(position.x, position.y - cornerDrop * (8.0 / 9.0), position.z);');
       expect(SYSTEMS[v].decodeDebug.vertexShader).not.toContain('8.0 / 9.0');
     }
+  });
+
+  test('the torch (SP8a spec §4.6): on the cutout material the vertex shader moves a side or a cap half an eighth by two bits of flags, and a flame drops its face\'s shade, but not on the ghost', () => {
+    const block = `#ifdef CUTOUT
+  bool one = (flags & ${FLAG_GLOW}u) != 0u, eight = (flags & ${FLAG_HALF}u) != 0u;
+  if (!lava && vFace < 4u) {
+    if (eight) p += (vFace & 1u) == 1u ? vec3(0.5, 0.0, 0.0) : vec3(0.0, 0.0, 0.5);
+#ifndef GHOST
+    if (one) vAo = (vFace & 1u) == 1u ? ${glslFloat(1 / FACE_SHADE[FACE_EAST]!)} : ${glslFloat(1 / FACE_SHADE[FACE_NORTH]!)};
+#endif
+  } else if (!lava && vFace == ${FACE_DOWN}u) p.xz += 0.5 * vec2(one, eight);
+#endif
+`;
+    // The two shades it cancels hold for the opposite faces too.
+    expect([FACE_SHADE[FACE_WEST], FACE_SHADE[FACE_SOUTH]]).toEqual([FACE_SHADE[FACE_EAST], FACE_SHADE[FACE_NORTH]]);
+    for (const v of VARIANTS) {
+      for (const m of [SYSTEMS[v].terrainOpaque, SYSTEMS[v].terrainCutout, SYSTEMS[v].ghost]) {
+        const src = m.vertexShader;
+        expect(src.split(block), 'the block, once').toHaveLength(2);
+        const at = src.indexOf(block);
+        expect(at).toBeGreaterThan(src.indexOf('if (lava) p.y -= float(flags) * (8.0 / 9.0);'));
+        expect(src.indexOf('vec4 local = vec4(p, 1.0);')).toBeGreaterThan(at + block.length - 1);
+        // The AO is written before it, so the flame's factor stands.
+        expect(src.lastIndexOf('vAo = AO_FACTOR[pkS_ao(data)];')).toBeLessThan(at);
+      }
+      expect(SYSTEMS[v].terrainOpaque.defines['CUTOUT'], 'the opaque terrain has none of it').toBeUndefined();
+      expect(resolveGhost(terrainVertex(v), true)).not.toContain('if (one) vAo');
+      expect(resolveGhost(terrainVertex(v), false)).toContain('if (one) vAo');
+    }
+    // The tiles' own bits leave the two free: only the box mesher writes them, and lava's flags are a height.
+    for (const word of LAYER_BITS) expect((word >>> PACK_LAYOUT.solid.flags.offset) & (FLAG_GLOW | FLAG_HALF)).toBe(0);
   });
 
   test('dispose frees every material and the lightmap, not the albedo it was given', () => {

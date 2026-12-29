@@ -166,22 +166,54 @@ describe('the built blocks: wood and stone (SP8a task 11a)', () => {
 describe('the built blocks: glass, ladder, torches (SP8a task 11b)', () => {
   const solid = (t: TileName, v = 0) => (x: number, y: number) => paintTile(t)[v]![4 * (32 * y + x) + 3] === 255;
   const all = (fn: (x: number, y: number) => void) => { for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) fn(x, y); };
-  const band = (k: number) => k < 8 || (k >= 12 && k < 20) || k >= 24;
   test('every tile is painted', () =>
     expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'built' && isStandIn(t))).toEqual([]));
-  test('the torches fill their boxes and nothing else', () => {
-    const [torch, wall, top] = [solid('torch'), solid('wall_torch'), solid('torch_top')];
+  /** The torch of the approved sketch (ruling R22), a letter a colour, from column 13 and row 11 on. */
+  const DRAWN = [
+    '..r...', '..or..', '.ryo..', '.oyor.', 'royyo.', 'oywyor', 'oywwyo', 'rywwyr', 'ggyygo',
+    'ccgckk', 'kcckkk', 'ccckck',
+    '.eabd.', '.eaab.', '.eabd.', '.eabb.', '.aabd.', '.eabd.', '.eaab.', '.eabd.', '.aabd.',
+  ];
+  /** Where a column or a row lies in the torch, 0 … 5, at its three places on a tile; 6 and more is beside it. */
+  const place = (k: number) => (k + 1) % 14;
+  const colourAt = (t: TileName) => { const p = paintTile(t)[0]!; return (x: number, y: number) => p.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 3).join(); };
+  const count = (s: (x: number, y: number) => boolean) => { let n = 0; all((x, y) => { if (s(x, y)) n++; }); return n; };
+  test('the torch is the sketch\'s drawing, a colour a letter, and nothing else', () => {
+    const [s, colour] = [solid('torch'), colourAt('torch')];
+    const byLetter = new Map<string, Set<string>>();
     all((x, y) => {
-      expect(torch(x, y), `torch ${x},${y}`).toBe(x >= 12 && x < 20 && y >= 12);
-      expect(wall(x, y), `wall_torch ${x},${y}`).toBe(band(x) && y >= 4 && y < 24);
-      expect(top(x, y), `torch_top ${x},${y}`).toBe(band(x) && band(y));
+      const letter = DRAWN[y - 11]?.[x - 13] ?? '.';
+      expect(s(x, y), `${x},${y}`).toBe(letter !== '.');
+      if (letter !== '.') byLetter.set(letter, (byLetter.get(letter) ?? new Set()).add(colour(x, y)));
     });
+    expect(count(s)).toBe(93);
+    for (const [letter, seen] of byLetter) expect(seen.size, letter).toBe(1);
+    expect(new Set([...byLetter.values()].flatMap((seen) => [...seen])).size).toBe(byLetter.size);
   });
-  test('the wall torch is the same stick three times', () => {
-    const p = paintTile('wall_torch')[0]!;
-    const stick = (x0: number) => Array.from({ length: 32 }, (_, y) => [...p.subarray(4 * (32 * y + x0), 4 * (32 * y + x0 + 8))]);
-    expect(stick(12)).toEqual(stick(0));
-    expect(stick(24)).toEqual(stick(0));
+  test('the wall torch is the same torch three times, 8 rows higher, the outer two cut by the wall', () => {
+    const [torch, wall] = [solid('torch'), solid('wall_torch')];
+    const [a, b] = [colourAt('torch'), colourAt('wall_torch')];
+    const alpha = paintTile('wall_torch')[0]!;
+    all((x, y) => {
+      const u = 13 + place(x);
+      const covered = place(x) < 6 && y < 24 && torch(u, y + 8);
+      expect(wall(x, y), `${x},${y}`).toBe(covered);
+      if (covered) expect(b(x, y), `${x},${y}`).toBe(a(u, y + 8));
+      else expect(alpha[4 * (32 * y + x) + 3], `${x},${y}`).toBe(0);
+    });
+    expect(count(wall)).toBe(264);
+  });
+  test('the torch from above: a dark ring of rag round the bright heart, at the same places', () => {
+    const [s, p] = [solid('torch_top'), paintTile('torch_top')[0]!];
+    all((x, y) => {
+      const [i, j] = [place(x), place(y)];
+      expect(s(x, y), `${x},${y}`).toBe(i < 6 && j < 6);
+      if (i >= 6 || j >= 6) return;
+      const red = p[4 * (32 * y + x)]!;
+      if (i === 0 || i === 5 || j === 0 || j === 5) expect(red, `${x},${y}`).toBeLessThanOrEqual(140);
+      else expect(red, `${x},${y}`).toBeGreaterThanOrEqual(244);
+    });
+    expect(count(s)).toBe(256);
   });
   test('the ladder: two unbroken rails where the sketch has them, nothing at the sides', () => {
     const s = solid('ladder');

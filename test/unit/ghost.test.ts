@@ -122,8 +122,8 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
         }
       } else throw new Error(`unexpected layer ${wordLayer(word)}`);
     }
-    expect([glass, torch]).toEqual([6, 6]);
-    expect(quadsOf(g)).toBe(12);
+    expect([glass, torch]).toEqual([6, 8]);
+    expect(quadsOf(g)).toBe(14);
     g.dispose();
   });
 

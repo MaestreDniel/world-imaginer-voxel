@@ -453,68 +453,67 @@ const ladder = drawn(HEWN, (s) => {
 // ---------------------------------------------------------------- torch, wall_torch, torch_top
 
 /**
- * Four glows from pale yellow to orange, three rags (burnt, charred, the cord), five woods from the dark fibre to the pale
- * one. The glow is no brighter and the rag no darker than this, or the mean in linear light leaves the target.
+ * The torch of the approved sketch, pixel by pixel (ruling R22: the user chose this very drawing, which is our own): the
+ * flame, the rag, the stick.
  */
-const PITCH: Ramp = [
-  [252, 240, 164], [242, 204, 92], [229, 158, 54], [211, 114, 40],
-  [84, 64, 54], [102, 80, 65], [154, 126, 91],
-  [124, 84, 44], [144, 102, 54], [155, 111, 61], [166, 120, 68], [182, 134, 79],
+const TORCH_DRAWING = [
+  '..r...', '..or..', '.ryo..', '.oyor.', 'royyo.', 'oywyor', 'oywwyo', 'rywwyr', 'ggyygo',
+  'ccgckk', 'kcckkk', 'ccckck',
+  '.eabd.', '.eaab.', '.eabd.', '.eabb.', '.aabd.', '.eabd.', '.eaab.', '.eabd.', '.aabd.',
+] as const;
+/** Its colours: four of the flame from white to red, the glow on the rag, two of the rag, four woods from light to shade. */
+const TORCH_LETTERS = 'wyorgckeabd';
+/** The sketch's, with its lights a little lower and its darks a little higher: its mean in linear light left the target's bound. */
+const TORCH_COLOURS: Ramp = [
+  [255, 250, 214], [248, 218, 108], [242, 166, 52], [212, 101, 30], [248, 194, 80],
+  [98, 79, 66], [68, 54, 48],
+  [176, 122, 62], [142, 96, 46], [112, 73, 37], [84, 55, 32],
 ];
-/** The torch's first column and row, and the size of its box's side; the rows of its glow and its rag. */
-const STICK_X = 12, STICK_Y = 12, STICK_WIDE = 8, STICK_HIGH = 20, GLOW = 6, RAG = 4;
+/** The drawing's first column and row on the tile, and its width. */
+const TORCH_X = 13, TORCH_Y = 11, TORCH_WIDE = 6;
 
-/** A split stick, a rag soaked in pitch tied round its head, and the glow that eats it. */
-const torch = drawn(PITCH, (s) => {
-  const colour = (u: number, v: number): number => {
-    if (v < GLOW) {
-      // Tongues rise from the rag, each column's to a height of its own; they are palest at their foot.
-      const tongue = 1.6 * NOISE(4 * u, 0, 8, 1, s.own);
-      return clamp(Math.floor((GLOW + 0.3 - v - tongue) / 1.5), 0, 3);
-    }
-    if (v < GLOW + RAG) {
-      // The cord falls as far on each side of the box as the rag is high, so it winds round the head.
-      const down = v - GLOW;
-      if (u >= 2 * down && u <= 2 * down + 2) return 6;
-      return UNIT(u, v, s.own) < 0.4 ? 5 : 4;
-    }
-    // The split runs down the grain: long upright fibres, which give way once by a pixel.
-    const at = u - (v > 15 ? 1 : 0);
-    if (at === 1) return 11;
-    if (at === 5) return 7;
-    return 9 + Math.round(1.4 * NOISE(4 * u, v, 8, 5, s.own + 1));
-  };
-  for (let v = 0; v < STICK_HIGH; v++) for (let u = 0; u < STICK_WIDE; u++) s.set(STICK_X + u, STICK_Y + v, colour(u, v));
-});
+/**
+ * The three torch tiles are not settled: `settle` puts the mean in sRGB on the target, and then the mean in linear light,
+ * far above it on a tile half dark and half bright, leaves its bound of 12. Their targets lie between the two means.
+ */
+const unsettled = (ramp: Ramp, draw: (x: number, y: number) => number): Uint8Array[] => {
+  const px = new Uint8Array(SIDE * SIDE);
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) px[y * SIDE + x] = draw(x, y);
+  return [RGBA(px, ramp, () => 255)];
+};
 
-/** How far apart the three places stand, along each axis, where a face of a wall torch can lie: by its facing, one of them shows. */
-const PLACES = 12;
+/** The torch's palette index at a pixel of its tile. */
+const torchAt = (x: number, y: number): number => {
+  const letter = TORCH_DRAWING[y - TORCH_Y]?.[x - TORCH_X] ?? '.';
+  return letter === '.' ? HOLE : TORCH_LETTERS.indexOf(letter);
+};
+
+/** A split stick, a rag soaked in pitch tied round its head, and a flame that leans. */
+const torch: Painter = () => unsettled(TORCH_COLOURS, torchAt);
+
+/**
+ * Where a column or a row lies across a torch, 0 … 5, at the three places where a face can cut it: in the middle of the
+ * block, and against a wall on either side, centred on pixels 2, 16 and 30; the outer two lose the column that lies
+ * inside the wall. 6 and more is beside the torch.
+ */
+const placeOf = (k: number): number => (k + 1) % 14;
+/** How much higher a wall torch hangs than a torch stands, in pixels. */
+const HANGS = 8;
 
 /** The same torch, held by the wall. */
-const wallTorch: Painter = () => torch('torch').map((p) => {
-  const out = new Uint8Array(p.length);
-  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
-    const u = x % PLACES, v = y - 4;
-    // Every pixel off the sticks is the torch's first, a clear one.
-    const from = u < STICK_WIDE && v >= 0 && v < STICK_HIGH ? 4 * ((STICK_Y + v) * SIDE + STICK_X + u) : 0;
-    out.set(p.subarray(from, from + 4), 4 * (y * SIDE + x));
-  }
-  return out;
-});
+const wallTorch: Painter = () => unsettled(TORCH_COLOURS, (x, y) =>
+  (placeOf(x) < TORCH_WIDE ? torchAt(TORCH_X + placeOf(x), y + HANGS) : HOLE));
 
-/** The heart, two yellows, the rim. */
-const EMBER: Ramp = [[255, 244, 160], [255, 228, 100], [252, 204, 68], [240, 144, 40]];
+/** Two smouldering rags, then the flame's edge, its body and its heart. */
+const EMBER: Ramp = [[140, 96, 60], [116, 80, 52], [244, 170, 64], [252, 214, 104], [255, 240, 170]];
 
 /** The burning head seen from above. */
-const torchTop = drawn(EMBER, (s) => {
-  const middle = (STICK_WIDE - 1) / 2;
-  s.each((x, y) => {
-    const u = x % PLACES, v = y % PLACES;
-    if (u >= STICK_WIDE || v >= STICK_WIDE) return undefined;
-    const a = u - middle, b = v - middle;
-    const out = Math.sqrt(a * a + b * b) + 0.7 * NOISE(4 * u, 4 * v, 4, 4, s.own);
-    return out < 1.6 ? 0 : out < 2.8 ? 1 : out < 3.6 ? 2 : 3;
-  });
+const torchTop: Painter = () => unsettled(EMBER, (x, y) => {
+  const i = placeOf(x), j = placeOf(y), last = TORCH_WIDE - 1;
+  if (i > last || j > last) return HOLE;
+  if (i === 0 || i === last || j === 0 || j === last) return (i + j) % 2;
+  const inner = (k: number): boolean => k === 2 || k === 3;
+  return inner(i) && inner(j) ? 4 : !inner(i) && !inner(j) ? 2 : 3;
 });
 
 export type BuiltTile =

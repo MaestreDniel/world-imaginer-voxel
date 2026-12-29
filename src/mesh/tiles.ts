@@ -20,6 +20,15 @@ const SOLID = LAYOUT.solid;
 /** The `randomRotate` bit of `flags`: the shader may turn the tile, a quarter turn by block. */
 export const FLAG_RANDOM_ROTATE = 4;
 
+/**
+ * Bits of `flags` that `mesh/boxes.ts` writes and the cutout material reads (SP8a spec §4.6). On an upright face (0-3):
+ * its shade does not darken it (a flame), and the plane stands half an eighth of a block further along +x or +z.
+ */
+export const FLAG_GLOW = 1;
+export const FLAG_HALF = 8;
+/** On an underside (5), whose place `FLAG_HALF` moves along +z: this moves it half an eighth along +x. */
+export const FLAG_HALF_X = 1;
+
 /** Per state and face (`6 · state + face`), the first layer of the tile the face shows; `MAX_STATES` × 6 entries. */
 export const FACE_LAYER: Uint16Array = Uint16Array.from(TEX, (tile) => FIRST[tile]!);
 

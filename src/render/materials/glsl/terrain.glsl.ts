@@ -12,7 +12,7 @@
 import { HASH_M1, HASH_M2, PLACEMENT_PERIOD } from '../../../core/placement';
 import { TILE_ID } from '../../../core/tiles';
 import { LAVA_LAYER } from '../../../mesh/greedy';
-import { FLAG_RANDOM_ROTATE } from '../../../mesh/tiles';
+import { FLAG_GLOW, FLAG_HALF, FLAG_RANDOM_ROTATE } from '../../../mesh/tiles';
 import { FIRST_LAYER } from '../../../textures/layers';
 import { CLIMATE_POINTS } from '../../../textures/climateColors';
 import { SLOW_VARIATION, TURN_MODE } from '../../../textures/look';
@@ -116,9 +116,26 @@ const AO_FACTOR = [1, 0.8, 0.6, 0.45] as const;
 export const GHOST_LIGHT_FLOOR = 0.6;
 
 /**
+ * The torches' half eighths and glow (SP8a spec §4.6), for the cutout material only: a side or a cap moves half an eighth
+ * by its bits of `flags`, before anything reads the position, so the pixels stay on the grid; a flame's `vAo` is one over
+ * its face's shade, which the fragment shader multiplies it by, so both its sheets are equally bright. The ghost keeps
+ * the shade: it renames the faces when it is turned. Lava's `flags` are its corner drop.
+ */
+const TORCH_GLSL = `#ifdef CUTOUT
+  bool one = (flags & ${FLAG_GLOW}u) != 0u, eight = (flags & ${FLAG_HALF}u) != 0u;
+  if (!lava && vFace < 4u) {
+    if (eight) p += (vFace & 1u) == 1u ? vec3(0.5, 0.0, 0.0) : vec3(0.0, 0.0, 0.5);
+#ifndef GHOST
+    if (one) vAo = (vFace & 1u) == 1u ? ${glslFloat(1 / FACE_SHADE[FACE_EAST]!)} : ${glslFloat(1 / FACE_SHADE[FACE_NORTH]!)};
+#endif
+  } else if (!lava && vFace == ${FACE_DOWN}u) p.xz += 0.5 * vec2(one, eight);
+#endif
+`;
+
+/**
  * The terrain vertex shader: decodes the solid `data` word; layer, face, variants − 1, "may be turned" and tint flat,
  * sky, block and AO interpolated; a lava vertex (`LAVA_LAYER`) lowered by its `flags` ninths (positions are in 1/8-block
- * units, so a ninth is 8/9; SP7a spec §6.3), and so never turned. `vTexPos` is where the tile and the block's cell are
+ * units, so a ninth is 8/9; SP7a spec §6.3), and so never turned; a torch's pieces by `TORCH_GLSL`. `vTexPos` is where the tile and the block's cell are
  * read. Without `GHOST`, every vertex is collapsed while the X-ray is on (SP6a spec §5.3).
  */
 export function terrainVertex(variant: MaterialVariant): string {
@@ -155,7 +172,7 @@ void main() {
 #endif
   vec3 p = position;
   if (lava) p.y -= float(flags) * (8.0 / 9.0);
-${vertexPlace(variant, 'p')}  vTexPos = worldPos4.xyz;
+${TORCH_GLSL}${vertexPlace(variant, 'p')}  vTexPos = worldPos4.xyz;
   vViewPos = mvPos4.xyz;
   vWorldPos = worldPos4.xyz;
 #ifndef GHOST

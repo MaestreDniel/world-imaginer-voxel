@@ -87,7 +87,7 @@ Known and told to the user: swamp and dark forest share their humidity, so a coo
 - 25 flat colours began as Minecraft's average colours (`src/textures/flatColors.ts:5-6`). The 16 wools move. The other nine stay (§4.8), and so does the log end (`src/render/textureArray.ts:17`). An average is not a drawing.
 
 ### 2.4 Rules every tile must meet (tested)
-1. **Mean colour.** Each tile has a target: its block's flat colour, or its own entry in the tile table for a face that differs (log end, podzol side, torch top). The mean of every variant is within 10 of 255 per channel. Tinted tiles are measured after the meadow's tint (§4.5).
+1. **Mean colour.** Each tile has a target: its block's flat colour, or its own entry in the tile table for a face that differs (log end, podzol side, torch sides and top). The mean of every variant is within 10 of 255 per channel. Tinted tiles are measured after the meadow's tint (§4.5).
 2. **Mean from afar.** The same in linear light, which is what the smaller mip levels show: within 12.
 3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they are.
 4. **Edges.** Any variant meets any other: the step across the edge is at most 1.2 × the mean step inside, plus half a level. For turned tiles, also after each quarter turn.
@@ -112,7 +112,7 @@ The user's choice (approach A). The other two gave the same picture: a file made
 
 ### 4.2 The mesher and the vertex
 - Key A holds the state in 10 bits (`greedy.ts:130-138, 192`); a state id of 1,024 or more would spill into the tint. It now holds the tile's first layer, and one of the free bits 28 to 30 holds the pass.
-- The log-end layer, glass's frame bit and "lava is the layer after the states" go (`greedy.ts:71-72, 208-211`). Lava's layer still implies its own light, because its `flags` hold its corner drop. `boxes.ts`, the lava faces of `fluid.ts` and the spike's `stressScene.ts` also write the state as the layer and move to the table.
+- The log-end layer, glass's frame bit and "lava is the layer after the states" go (`greedy.ts:71-72, 208-211`). Lava's layer still implies its own light, because its `flags` hold its corner drop. `boxes.ts`, the lava faces of `fluid.ts` and the spike's `stressScene.ts` also write the state as the layer and move to the table. `boxes.ts` draws the torches from a table of pieces (§4.6).
 - In the solid word, bit 30 is glass's frame and bit 31 is spare (`packing.ts:54-63`). They become "variants − 1", and the `randomRotate` flag says "may be turned". Both follow from the layer, so they split no quad, and the master's layer-info texture (M:1135) is not needed.
 - **Variants and turns are chosen in the shader, never in the vertex.** R2 reads 0.822 against a bound of 0.85 [d]; variants in the vertex would break nearly every merge.
 
@@ -149,6 +149,7 @@ The user's choice (approach A). The other two gave the same picture: a file made
 - **If it still flickers** in task 19's shots (full, shallow and falling water): the water's sides step 1/32 of a block inwards inside a leaf block, whose state the water's vertex already carries (`fluid.ts:479`).
 - **R1's brute force** gets both leaf rules in task 19, with the mesher.
 - **Plants** are two crossed sheets from a small new mesher (`mesh/cross.ts`), with face codes 6 and 7, which today would be shaded as undersides (`FACE_SHADE[min(face, 5)]`). The ± 1/4 shift is applied in the vertex shader, after the texture coordinates. Plants can be aimed at and broken, do not block walking, and flowing water washes them away as it does torches.
+- **The torch** (the user, on the midway pictures: it is to look like the sketch's) has a shape of its own: four upright sheets, 2 px from the axis, close into a stick 4 px thick with a dark rag round its head; a lid closes the rag and a small cap the stick's foot; the flame is two crossed sheets through the axis. The wall torch is the same, upright against its wall. Positions are whole eighths and 2 px is half of one, so two free bits of the vertex's `flags` say "half an eighth further" (8 on a side, 1 and 8 for x and z on the cap) and the vertex shader adds it. On a side, bit 1 says that the face's shade does not darken it, so the flame is as bright on both sheets; the lightmap still applies. That is 8 quads (6 before), 7 on a floor or against a wall (5 before): the 2 more buy a single tip, since a flame painted on the four sides shows several. Aiming, outline and placing keep the 8 px box, over which the flame's tip stands 1 px.
 - **Glass** becomes a painted tile: thin frame, a few glints, clear inside. **Ice** stays solid with a painted tile.
 
 ### 4.7 Where flat colours stay
