@@ -724,6 +724,32 @@ describe('the reveal manager: seen (SP7b spec §5.3-§5.5, D5, D7)', () => {
     expect(hiddenIn(t.writes.slice(before))).toEqual([]);
   });
 
+  test('openDisc is over in one frame, however many falls it finishes: 1,200 quads of 40 columns (over the 512 cap) written final and every static remesh asked for, so nothing is active when the loading screen is gone; the next edit is capped again, its remeshes one per frame', () => {
+    const t = harness({ rd: 16 });
+    const springs = forty();
+    for (const [x, z] of springs) springAt(t, x, z, 30);
+    t.m.openDisc();
+    t.m.setLive(true);
+    const ws = t.step();
+    expect(quadsIn(ws)).toBe(1200);
+    expect(hiddenIn(ws)).toEqual([]);
+    for (const [x, z] of springs) expect(t.shownQuads(x, z), `${x},${z}`).toEqual(sides(30));
+    expect(new Set(t.env.remeshes).size).toBe(40);
+    expect(t.env.remeshes).toHaveLength(40);
+    expect(t.m.active).toBe(0);
+    for (let i = 0; i < 5; i++) expect(t.step()).toEqual([]);
+    expect(t.env.remeshes).toHaveLength(40);
+    // Two unseen falls of 600 quads finished by an edit: 512 written and one column asked for in the frame after it.
+    const u = harness({ rd: 16 });
+    u.m.openDisc();
+    u.step();
+    wideAt(u, 9, 0, 600);
+    wideAt(u, 0, 9, 600);
+    u.m.markEdited([colKey(9, 0), colKey(0, 9)]);
+    expect(quadsIn(u.step())).toBe(WALK_CAP);
+    expect(u.env.remeshes).toHaveLength(1);
+  });
+
   test('a set made done by openDisc, linked later by a payload\'s revealLinks to an unseen set, stays shown (never re-hidden) and the merged set is done at the next step (rulings P35)', () => {
     const t = harness();
     springAt(t, 0, 0, 4);

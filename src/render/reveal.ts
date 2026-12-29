@@ -31,7 +31,9 @@
  *   lists is already done (meshed before done) is written final and queued too. A `remesh` that returns false drops the
  *   column (rulings P28).
  * - Seen (§5.3-§5.5, D5, D7): `openDisc()` (an opened saved world, at the lift) sets done every spring column a payload
- *   staged so far references; `setEdited(test)` makes each later staged payload of a column `test` accepts (one with
+ *   staged so far references, and the next step finishes them all, its writes uncapped and every queued static remesh
+ *   asked for, so the falls are whole within one frame however slow the frames are (SP8a; ruling R22's remedy);
+ *   `setEdited(test)` makes each later staged payload of a column `test` accepts (one with
  *   DiffStore entries) set done every spring column it references; `markEdited(keys)` (an edit's dirty columns) sets
  *   done every linked set the current payloads of those columns and of their 3 × 3 neighbours reference. Each sets
  *   T0 −∞ beside done, so a set linked to it later has every hop come and is done at the next step (rulings P35). The
@@ -118,7 +120,10 @@ export interface RevealManager {
    * while the walks stopped at their `writeCap` in the last step (lever 30b): 0 when idle (the smoke's hook, Task 18).
    */
   readonly active: number;
-  /** An opened saved world at the lift (SP7b spec §5.3): every spring column a payload staged so far references done. */
+  /**
+   * An opened saved world at the lift (SP7b spec §5.3): every spring column a payload staged so far references done, their
+   * writes and static remeshes all in the next step.
+   */
   openDisc(): void;
   /** Edited columns (§5.3): a payload staged from now on of a column `test` accepts sets every spring column it references done. */
   setEdited(test: (cx: number, cz: number) => boolean): void;
@@ -230,7 +235,10 @@ export function createRevealManager(o: {
   readonly remesh: (cx: number, cz: number) => boolean;
   readonly simDistance: () => number;
   readonly rd: () => number;
-  /** Quads per frame for the walks and, apart, for the finishing writes (SP7b spec §5.5, §11's lever 30b; 512 by default). */
+  /**
+   * Quads per frame for the walks and, apart, for the finishing writes (SP7b spec §5.5, §11's lever 30b; 512 by default);
+   * the step after `openDisc` finishes without it.
+   */
   readonly writeCap?: number;
 }): RevealManager {
   const backend = o.backend;
@@ -251,6 +259,8 @@ export function createRevealManager(o: {
   const finishing: RevealColumn[] = [];
   let finishHead = 0;
   let finishN = 0;
+  // Set by `openDisc` for the next step alone: its finishing writes take no cap and it empties the remesh queue.
+  let opening = false;
   let markGen = 0;
   // Bumped whenever a set is done: a record's `allDone` found false is re-checked only after it moves.
   let doneGen = 0;
@@ -659,7 +669,7 @@ export function createRevealManager(o: {
   };
   /**
    * The finishing sweep: the pending columns' listed quads written at "now", at most `writeCap` this frame (a budget of
-   * its own, beside the walks'), nearest first.
+   * its own, beside the walks'; none while `opening`), nearest first.
    */
   const finishStep = (): void => {
     // The walks' last run first, so the sweep reads `vis` as written: no quad written or counted twice.
@@ -677,7 +687,7 @@ export function createRevealManager(o: {
           const end = rec.groups[g * GROUP_INTS + 1]! + rec.groups[g * GROUP_INTS + 2]!;
           while (k < end) {
             // At the cap the pending run is written first: a refused one gives its quads back.
-            if (budgetLeft(w0) <= 0) {
+            if (!opening && budgetLeft(w0) <= 0) {
               flush();
               if (budgetLeft(w0) <= 0) {
                 full = true;
@@ -853,15 +863,16 @@ export function createRevealManager(o: {
       // The finishing writes of the sets a pass finished, capped.
       if (finishHead < finishing.length) finishStep();
       flush();
-      // One static remesh per frame, on the ordinary MESH lane.
+      // One static remesh per frame, on the ordinary MESH lane; after `openDisc`, every one queued.
       while (queueHead < queue.length) {
         const col = queue[queueHead++]!;
         if (!col.queued) continue;
         col.queued = false;
         queuedN--;
         if (o.remesh(col.cx, col.cz)) remeshCount++;
-        break;
+        if (!opening) break;
       }
+      opening = false;
       if (queueHead === queue.length && queueHead > 0) {
         queue.length = 0;
         queueHead = 0;
@@ -959,6 +970,7 @@ export function createRevealManager(o: {
         finishReferenced(col.pending);
       }
       finishListing();
+      opening = true;
     },
 
     setEdited(test) {
@@ -1023,6 +1035,7 @@ export function createRevealManager(o: {
       finishing.length = 0;
       finishHead = 0;
       finishN = 0;
+      opening = false;
       candDirty = false;
       orderDirty = false;
       behind = false;
