@@ -42,6 +42,8 @@ export const GLOBAL_TRIGGERS: readonly string[] = [
 /** Placed, selecting nothing (plan): exact paths, or a prefix ending `/`. */
 export const NO_ROW_PATHS: readonly string[] = [
   'Dockerfile', 'docker-compose.yml', '.dockerignore', 'vercel.json', '.gitignore', 'tools/', '.claude/', '.github/workflows/ci.yml',
+  // Its reader is an arch test, which always runs; a row that comes to hold the lock is selected all the same (SP8a spec §8).
+  'test/textures.lock.json',
 ];
 
 /** The asset directories g1 reads (`test/metrics/g1.metric.ts:211-218`), and paths several readers share. */
