@@ -113,6 +113,11 @@ test('a framed pane keeps one whole line at each joint down to 8 × 8, and its s
       const line = Array.from({ length: side }, (_, i) => i);
       expect(line.every((i) => drawn(i, 0) && drawn(0, i)), `variant ${v}, level ${k}: top and left`).toBe(true);
     }
+    // The top row and the left column are 15 of the 64 pixels, and no more is drawn: from afar the frame does not thicken.
+    const covered = (k: number): number => levels[k]!.filter((a, i) => i % 4 === 3 && a >= 128).length;
+    expect(covered(2), `variant ${v}, level 2`).toBeLessThanOrEqual(15);
+    // The levels below keep the plain share of the tile's drawn pixels.
+    for (const k of [3, 4, 5]) expect(covered(k), `variant ${v}, level ${k}`).toBe(Math.round(covered(0) / 1024 * (32 >> k) ** 2));
     expect(Math.abs(drawnShare(levels[1]!) - drawnShare(rgba)), `variant ${v}: share`).toBeLessThanOrEqual(0.01);
   });
 });

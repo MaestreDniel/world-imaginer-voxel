@@ -412,6 +412,7 @@ async function buildAtRest(): Promise<AtRest> {
       stepReveal(reveal, state.stepS, origin, camera);
       sections.sortTranslucent(camera.position.x, camera.position.y, camera.position.z);
       materials.setFrameUniforms(state);
+      materials.setOrigin(origin.x, origin.y, origin.z);
       xrayControl.syncRadius();
       if (render !== null) render();
     },

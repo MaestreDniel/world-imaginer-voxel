@@ -1184,7 +1184,7 @@ describe('the tile array on the GPU (SP8a spec §4.4)', () => {
     expect(src).toContain('    get tileAnisotropy() {\n      return tileAnisotropy;\n    },');
     const from = src.indexOf('    setTiles(t) {\n');
     const body = src.slice(from, src.indexOf('\n    },\n', from));
-    const steps = ['createTileArray(t)', 'tileAnisotropy = uploadTiles(renderer, next, o.softwareRenderer);', 'materials.setAlbedo(next.texture);', 'tiles.dispose();', 'tiles = next;'];
+    const steps = ['createTileArray(t)', 'tileAnisotropy = uploadTiles(renderer, next, o.softwareRenderer);', 'next.dispose();', 'throw e;', 'materials.setAlbedo(next.texture);', 'tiles.dispose();', 'tiles = next;'];
     const at = steps.map((step) => body.indexOf(step));
     expect(at.every((i) => i >= 0), at.join()).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

@@ -65,7 +65,7 @@ describe('climate', () => {
       expect(sampleTH(ctx, x, z, { T: 0, H: 0 })).toEqual({ T: c.T, H: c.H });
     }
   });
-  test('writeTint: the same edge samples in neighbouring columns, and nothing past its 768 bytes', () => {
+  test('writeTint: each block\'s T and H are the column sample\'s, the third byte is 0, and nothing past its 768 bytes', () => {
     const out = new Uint8Array(769).fill(7);
     writeTint(ctx, -3, 5, out);
     const s = buildColumnSample(ctx, -3, 5, newColumnSample());

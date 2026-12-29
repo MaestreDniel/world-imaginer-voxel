@@ -6,7 +6,7 @@ import {
 
 // SP8a spec §8. `npm run test:accept-textures` (ACCEPT_TEXTURES=1) rewrites the lock and prints the changed names; a
 // commit that changes the lock names them in its message.
-test('test/textures.lock.json holds the tile of every face', () => {
+test('test/textures.lock.json holds the tile of every face, the tiles\' fingerprints and the climate\'s', () => {
   const current = currentTextureLock();
   if (process.env.ACCEPT_TEXTURES === '1') {
     const changed = textureLockDiff(readTextureLock(), current);

@@ -711,7 +711,7 @@ describe('the reveal manager: seen (SP7b spec §5.3-§5.5, D5, D7)', () => {
     expect(quadsIn(ws)).toBe(400);
     expect(hiddenIn(ws)).toEqual([]);
     for (const [x, z] of springs) expect(t.shownQuads(x, z), `${x},${z}`).toEqual(sides(10));
-    // Live: nothing starts or is written again; the listing columns are remeshed static, one per frame.
+    // Live: nothing starts or is written again; the listing columns are remeshed static, all asked for in the step above.
     t.m.setLive(true);
     for (let i = 0; i < 45; i++) expect(t.step()).toEqual([]);
     expect(t.m.active).toBe(0);

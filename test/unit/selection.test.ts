@@ -59,11 +59,11 @@ describe('the block outline (SP5a spec §3.5)', () => {
       .forEach((v, i) => expect(out[i]).toBeCloseTo(v, 12));
   });
 
-  test('updating the outline box to a fixed target 10,000 times allocates nothing (rulings R16)', () => {
+  test.each([['a block', STONE], ['a shifted plant', FERN]])('updating the outline box to a fixed target, %s, 10,000 times allocates nothing (rulings R16)', (_, state) => {
     const s = createSelection();
     const out = new Float64Array(6);
     const call = (): void => {
-      outlineBounds(STONE, 1234, 70, -987, out);
+      outlineBounds(state, 1234, 70, -987, out);
       s.set(out[0]!, out[1]!, out[2]!, out[3]!, out[4]!, out[5]!);
     };
     for (let i = 0; i < 100_000; i++) call();

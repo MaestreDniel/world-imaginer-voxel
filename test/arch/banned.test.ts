@@ -75,6 +75,7 @@ test('bad fixture tree reports every banned use', () => {
     'src/render/threeAudio.ts:1 three-audio',
     'src/render/threeAudioNamespace.ts:2 three-audio',
     'src/render/threeAudioReexport.ts:1 three-audio',
+    'src/textures/trig.ts:1 math-member',
     'src/ui/audio.ts:1 webaudio-outside-sound',
     'src/ui/shader.ts:1 glsl-outside-materials',
     'src/world/blocks/direct.ts:2 hot-import-reference',
