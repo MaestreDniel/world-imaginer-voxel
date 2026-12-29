@@ -31,7 +31,7 @@ const TAU = 6.283185307179586;
  * as a grid on a wall; these were picked by eye among the evenest.
  */
 const DRAWING: Partial<Record<TileName, number>> = {
-  grass_top: 202, dirt: 158, stone: 167, gravel: 1896, snow_block: 681, sand: 35, sandstone: 116, sandstone_top: 810,
+  grass_top: 202, dirt: 158, stone: 167, gravel: 6519, snow_block: 681, sand: 35, sandstone: 888, sandstone_top: 810,
   grass_side: 392,
 };
 
@@ -273,68 +273,103 @@ const GRAVEL: Ramp = [
   [149, 136, 117], [174, 159, 131], [190, 177, 152],
 ];
 
-/** River gravel: small pebbles of many colours heaped on each other, wet and violet in the gaps. */
+/** Where the light falls on a pebble: the tone, shade to lit, of a pixel at `d` of its radius and (dx, dy) from its middle. */
+type Light = (d: number, dx: number, dy: number) => 0 | 1 | 2;
+
+/** A light from any side; it leaves a bright lip on half of the pebbles. */
+function lightFrom(r: () => number): Light {
+  const side = TAU * r(), lip = r() < 0.5, lx = COS(side), ly = SIN(side);
+  return (d, dx, dy) => {
+    const facing = (dx * lx + dy * ly) / Math.sqrt(dx * dx + dy * dy + 0.01);
+    return d > 0.68 && facing < -0.1 ? 0 : lip && d > 0.5 && facing > 0.75 ? 2 : 1;
+  };
+}
+
+/**
+ * River gravel: small pebbles of many colours heaped on each other, wet and violet in the gaps.
+ *
+ * Where blocks meet, all of them must show the same outlines and colours. The light is every block's own even there: it
+ * only shades a pebble's rim, and the same light at every joint would draw a grid on the wall.
+ */
 function gravel(s: Sheet): void {
   // What the pebbles cover so far: the shared ones alone, which must not depend on the variant, and all of them.
   const rim = new Uint8Array(SIDE * SIDE), heap = new Uint8Array(SIDE * SIDE);
   const common = STREAM(s.shared), mine = STREAM(s.own);
-  // 30 big ones, then 24 small. A shared pebble lies four times, once a quarter turn, across the edges.
+  cornerPebble(s, mine, [rim, heap]);
+  // 30 big ones, then 24 small. A shared pebble lies four times, once a quarter turn, across the edges or beside them.
   let laid = 0;
   for (const [ring, inner, most] of [[4, 14, 5], [2, 15, 4.2]] as const) {
-    for (let k = 0; k < ring; k++) layPebble(s, common, laid++ % 3, most, rim, [rim, heap]);
-    for (let k = 0; k < inner; k++) layPebble(s, mine, k % 3, most, heap, [heap]);
-  }
-  // The last lies on the corners, where four blocks meet: round and plain, as every turn must show the same.
-  for (let y = -5; y < 5; y++) for (let x = -5; x < 5; x++) {
-    const d = (x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5);
-    if (d < 20) s.set(x, y, d < 11 ? 5 : 0);
+    for (let k = 0; k < ring; k++) layPebble(s, common, mine, laid++ % 3, most, rim, [rim, heap]);
+    for (let k = 0; k < inner; k++) layPebble(s, mine, mine, k % 3, most, heap, [heap]);
   }
   // Slivers left between pebbles are gaps too.
   const before = s.px.slice();
-  s.each((x, y) => {
-    const beside = AROUND.filter(([i, j]) => before[((y + j) & (SIDE - 1)) * SIDE + ((x + i) & (SIDE - 1))] !== 0);
-    return beside.length < 2 ? 0 : undefined;
-  });
+  const covered = (x: number, y: number): number => (before[(y & (SIDE - 1)) * SIDE + (x & (SIDE - 1))] === 0 ? 0 : 1);
+  s.each((x, y) => (covered(x + 1, y) + covered(x, y + 1) + covered(x - 1, y) + covered(x, y - 1) < 2 ? 0 : undefined));
+}
+
+/**
+ * The lowest pebble lies on the corners, where four blocks meet, a quarter of it in each. Its outline is uneven but the
+ * same after every turn, and the others lie over its rim: whole and round, it would stand out on every corner.
+ */
+function cornerPebble(s: Sheet, mine: () => number, marks: readonly Uint8Array[]): void {
+  const radius = 5.2;
+  for (let q = 0; q < 4; q++) {
+    const light = lightFrom(mine);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const [a, b] = TURN(x, y, q), i = b * SIDE + a;
+      const d = Math.sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5)) / radius + 0.4 * s.field(a, b, 9, 9, 5);
+      if (d >= 1 + 0.5 / radius) continue;
+      s.px[i] = d < 1 ? 1 + light(d, x + 0.5, y + 0.5) : 0;
+      if (d < 1) for (const m of marks) m[i] = 1;
+    }
+  }
 }
 
 /** Lays one pebble where the fewest pixels under it are covered already, out of a few places. */
-function layPebble(s: Sheet, r: () => number, family: number, most: number, under: Uint8Array, marks: readonly Uint8Array[]): void {
+function layPebble(
+  s: Sheet, r: () => number, mine: () => number, family: number, most: number, under: Uint8Array, marks: readonly Uint8Array[],
+): void {
   const shared = marks.length > 1;
   const radius = 2.7 + (most - 2.7) * r(), stretch = Math.sqrt(1.05 + 0.35 * r());
   const long = radius * stretch, wide = radius / stretch;
-  const lie = TAU * r(), light = TAU * r(), lip = r() < 0.5, seed = Math.floor(1e6 * r());
-  const cos = COS(lie), sin = SIN(lie), lx = COS(light), ly = SIN(light);
-  const box = Math.ceil(long + 2);
-  /** Each pixel in or round the oval at (cx, cy): its distance from the middle, 1 on the outline, and its offset. */
-  const over = (cx: number, cy: number, fn: (x: number, y: number, d: number, dx: number, dy: number) => void): void => {
+  const lie = TAU * r(), seed = Math.floor(1e6 * r());
+  const cos = COS(lie), sin = SIN(lie);
+  /** Each pixel of the oval at (cx, cy) out to `far`: its distance from the middle, 1 on the outline, and its offset. */
+  const over = (cx: number, cy: number, far: number, fn: (x: number, y: number, d: number, dx: number, dy: number) => void): void => {
+    const box = Math.ceil(long * far);
     for (let y = Math.round(cy) - box; y <= cy + box; y++) for (let x = Math.round(cx) - box; x <= cx + box; x++) {
       const dx = x - cx, dy = y - cy;
       const u = (dx * cos + dy * sin) / long, v = (dy * cos - dx * sin) / wide;
       const d = u * u + v * v;
-      if (d < 1.8) fn(x, y, Math.sqrt(d), dx, dy);
+      if (d < far * far) fn(x, y, Math.sqrt(d), dx, dy);
     }
   };
   const at = (x: number, y: number): number => (y & (SIDE - 1)) * SIDE + (x & (SIDE - 1));
   let best: readonly [number, number] = [0, 0], least = Infinity;
   for (let tries = 0; tries < 5; tries++) {
     // Along the edge a shared pebble keeps clear of its own copies: overlapped, they would draw a rosette on the wall.
-    const room = shared ? long + 0.5 : 3 + 0.85 * radius;
+    const room = shared ? long + 0.3 : 3 + 0.85 * radius;
     const x = shared ? room + Math.max(0, SIDE / 2 - 2 * room) * r() : room + (SIDE - 1 - 2 * room) * r();
     const y = shared ? 4.5 * r() - 0.5 : room + (SIDE - 1 - 2 * room) * r();
     const place = [shared && r() < 0.5 ? SIDE - 1 - x : x, y] as const;
     let taken = 0, all = 0;
-    over(place[0], place[1], (a, b, d) => { if (d < 1) { all++; taken += under[at(a, b)]!; } });
+    over(place[0], place[1], 1, (a, b) => { all++; taken += under[at(a, b)]!; });
     if (taken / all < least) { least = taken / all; best = place; }
   }
-  for (let q = 0; q < (shared ? 4 : 1); q++) over(best[0], best[1], (x, y, oval, dx, dy) => {
-    const d = oval + 0.13 * NOISE(x, y, 11, 11, seed) - 0.03; // no pebble is a clean oval
-    if (d >= 1 + 0.65 / wide || (!shared && EDGE(x, y) < 3)) return;
-    const i = at(...TURN(x, y, q));
-    const facing = (dx * lx + dy * ly) / Math.sqrt(dx * dx + dy * dy + 0.01);
-    const tone = d > 0.68 && facing < -0.1 ? 0 : lip && d > 0.5 && facing > 0.75 ? 2 : 1;
-    s.px[i] = d < 1 ? 1 + 3 * family + tone : 0; // the gap round it
-    if (d < 1) for (const m of marks) m[i] = 1;
-  });
+  // A shared pebble that stays clear of the edge has a colour of its own in each block.
+  let crosses = false;
+  if (shared) over(best[0], best[1], 1.16, (_x, y) => { if (y < 1) crosses = true; });
+  for (let q = 0; q < (shared ? 4 : 1); q++) {
+    const light = lightFrom(mine), colour = shared && !crosses ? Math.floor(3 * mine()) : family;
+    over(best[0], best[1], 1.4, (x, y, oval, dx, dy) => {
+      const d = oval + 0.13 * NOISE(x, y, 11, 11, seed) - 0.03; // no pebble is a clean oval
+      if (d >= 1 + 0.5 / wide || (!shared && EDGE(x, y) < 3)) return;
+      const i = at(...TURN(x, y, q));
+      s.px[i] = d < 1 ? 1 + 3 * colour + light(d, dx, dy) : 0; // the gap round it
+      if (d < 1) for (const m of marks) m[i] = 1;
+    });
+  }
 }
 
 const SNOW: Ramp = [[222, 233, 247], [234, 241, 251], [243, 247, 254], [250, 252, 255], [255, 255, 255]];
@@ -400,7 +435,9 @@ export function sandstonePainter(ramp: Ramp, beds: readonly number[] = [0, 5, 7,
   const dune = thick.indexOf(Math.max(...thick));
   return settled(ramp, (s) => {
     const tones = STREAM(s.shared);
-    const tone = thick.map((t, i) => (i === dune ? 5 : t < 4 ? 2 : tones() < 0.5 ? 3 : 4));
+    // The palest and the darkest are thin beds, by turns: a thick one would show as a stripe in every block of a wall.
+    let thin = 0;
+    const tone = thick.map((t, i) => (i === dune ? 4 : t < 4 ? (thin++ % 2 === 0 ? 5 : 2) : tones() < 0.5 ? 3 : 4));
     s.each((x, y) => {
       const level = (y + Math.round(1.3 * s.field(x, y, 3, 1, 1, 'all')) + SIDE) % SIDE;
       let bed = beds.length - 1;
