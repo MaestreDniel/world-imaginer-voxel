@@ -36,14 +36,14 @@ import { createSettleScratch, type SettleFar } from '../../src/gen/fluids/settle
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
-import { MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, type ColumnMeshPayload } from '../../src/mesh/column';
+import { MESH_PASS_CUTOUT, MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, type ColumnMeshPayload } from '../../src/mesh/column';
 import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid, packFluid } from '../../src/world/blocks/fluid';
 import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight,
   type FluidRuleReader,
 } from '../../src/world/blocks/fluidRules';
-import { AIR, BEDROCK } from '../../src/world/blocks/index';
-import { ALL_FACES, FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_CUTOUT, PASS_OPAQUE } from '../../src/world/blocks/kinds';
+import { AIR, BEDROCK, GLASS, ICE, SHAPE } from '../../src/world/blocks/index';
+import { ALL_FACES, FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_CUTOUT, PASS_OPAQUE, SHAPE_CROSS } from '../../src/world/blocks/kinds';
 import { DEFAULT_LIGHT_TABLES, effEmit, effOpacity, fallBlocked, type LightTables } from '../../src/world/blocks/light';
 import type { RegionView } from './region';
 import { HARNESS_SETTLE_RADIUS } from './regionView';
@@ -138,6 +138,14 @@ export function referenceLight(
 /** A face's unit key (ruling P32): `((y + 64)·256 + lz·16 + lx)·6 + face`, (lx, y, lz) the voxel that owns the face. */
 const faceKey = (lx: number, y: number, lz: number, face: number): number => ((y + 64) * 256 + lz * 16 + lx) * 6 + face;
 
+/** The face codes of a plant's two sheets (`mesh/cross.ts`) are this one and the next. */
+const FIRST_SHEET = 6;
+/** The first key of the crossed plants' sheets, past every `faceKey`: a key from here on has no `% 6` face. */
+export const PLANT_KEYS = 384 * 256 * 6;
+/** A sheet's key (SP8a spec §4.6): `PLANT_KEYS + 2 · cell + (face − 6)`, `face` 6 or 7, (lx, y, lz) the plant's voxel. */
+export const plantKey = (lx: number, y: number, lz: number, face: number): number =>
+  PLANT_KEYS + 2 * ((y + 64) * 256 + lz * 16 + lx) + (face - FIRST_SHEET);
+
 /**
  * Every visible unit face of column (cx, cz) of `view` by SP4a spec §5.2's rules, one sorted, unique key per face
  * (`faceKey`), in two categories (ruling P32):
@@ -145,7 +153,10 @@ const faceKey = (lx: number, y: number, lz: number, face: number): number => ((y
  *   them (PASS opaque with the facing bit in `fullFaces`), a cutout face also not against the same block. Leaves (the
  *   states `leaves` marks; SP8a spec §4.6): of the two faces where leaves touch leaves, only the one whose normal points
  *   up its axis, to +x, +y or +z; any other cutout block shows nothing where it touches a leaf, and a leaf shows its face
- *   to every other cutout block and to any fluid; and the faces of any other voxel holding lava against a
+ *   to every other cutout block and to any fluid. A cutout block that is no leaf (SP5a spec §1.3, D12) shows no face to a
+ *   voxel holding water or lava, nor glass one to ice, while ice shows its own to glass; a fluid voxel for which `listed`
+ *   (world x, y, z) is true counts as dry there: a reveal mesh keeps the face toward a flow of an offset not yet done
+ *   (SP7b spec §4.2, D30). Without `listed` no fluid is; and the faces of any other voxel holding lava against a
  *   neighbour that does not occlude them (SP5a spec §1.3: lava meshes in pass 0): one not holding lava; one holding
  *   lava, through a side face as a side strip only (SP7a spec §6.2-§6.3, below);
  * - `water`: the faces of water voxels (fluid type water) against a neighbour that does not occlude them (§5.6): one
@@ -154,6 +165,8 @@ const faceKey = (lx: number, y: number, lz: number, face: number): number => ((y
  *   corners (SP7a: lava's top at its corners); one holding water, through a side face as a side strip only (SP7a spec
  *   §6.2). A side strip shows when the neighbour's top corners on the shared edge are lower than this voxel's drawn top
  *   there, either corner strictly lower.
+ * A crossed plant (`SHAPE` cross; SP8a spec §4.6) adds its two sheets to `opaque`, whatever is around it, as `plantKey`s,
+ * all after the cubes' keys; it has no other face, hides none, and the fluid in its voxel shows as it would in air.
  * The up face of a voxel holding water or lava whose drawn top lies below its voxel's top at any of its four corners
  * shows against an occluding neighbour too (SP7a spec §6.2; rulings R27 item 3), by the rules above for a neighbour
  * holding no fluid.
@@ -165,11 +178,14 @@ const faceKey = (lx: number, y: number, lz: number, face: number): number => ((y
  * without fluid, else `CORNER_SOLID` (the other fluid included); finite water (bit 7) not drawn full has a flat top,
  * `cornerDrop(surfaceHeight(…))` on every corner (SP7c spec D15; rulings R55). A ceiling-full source's top is thus never below its
  * voxel's top, and an occluder hides it as a falling top's. Below y −64 is bedrock (opaque) and above y 319 air without fluid, as in
- * the padded view (§5.1). PASS translucent states are not counted (SP4a's world has none; SP8a meshes them). The
- * column's four side neighbours must be in the view (RangeError otherwise), and with them, the view being a
+ * the padded view (§5.1). PASS translucent states are not counted (SP4a's world has none; SP8a meshes them), and the
+ * `SHAPE` box states (torch, ladder), which `mesh/boxes.ts` draws as boxes, must not be in the view: they would count as
+ * cubes. The column's four side neighbours must be in the view (RangeError otherwise), and with them, the view being a
  * rectangle, its diagonal neighbours, which the corners read.
  */
-export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTables = DEFAULT_MESH_TABLES): { opaque: Uint32Array; water: Uint32Array } {
+export function bruteFaces(
+  view: RegionView, cx: number, cz: number, t: MeshTables = DEFAULT_MESH_TABLES, listed?: (x: number, y: number, z: number) => boolean,
+): { opaque: Uint32Array; water: Uint32Array } {
   if (cx - 1 < view.cx0 || cx + 1 >= view.cx0 + view.w || cz - 1 < view.cz0 || cz + 1 >= view.cz0 + view.h) {
     throw new RangeError(`bruteFaces: column (${cx}, ${cz}) needs its four side neighbours inside the view`);
   }
@@ -214,9 +230,14 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
   const topBelow = (x: number, y: number, z: number, t: number): boolean =>
     [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]].some(([X, Z]) => topDrop(x, y, z, t, X!, Z!) > 0);
   const isLeaf = (s: number): boolean => (leaves?.[s] ?? 0) !== 0;
-  /** Whether a cutout block of state `s` leaves out its face to a neighbour of state `ns`, `up` when it looks to +x, +y or +z. */
-  const cutoutHidden = (s: number, ns: number, up: boolean): boolean => (isLeaf(ns) ? !(isLeaf(s) && up) : ns === s);
+  /**
+   * Whether a cutout block of state `s` leaves out its face to a neighbour of state `ns`: `up` when it looks to +x, +y or
+   * +z, `drowned` when the neighbour holds a fluid that is not `listed`.
+   */
+  const cutoutHidden = (s: number, ns: number, up: boolean, drowned: boolean): boolean =>
+    (isLeaf(ns) ? !(isLeaf(s) && up) : !isLeaf(s) && (ns === s || (s === GLASS && ns === ICE) || drowned));
   const opaque: number[] = [];
+  const plants: number[] = [];
   const water: number[] = [];
   for (let y = -64; y < 320; y++) {
     for (let lz = 0; lz < 16; lz++) {
@@ -225,7 +246,9 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
         const z = 16 * cz + lz;
         const s = view.block(x, y, z);
         const ps = pass[s];
-        const solid = ps === PASS_OPAQUE || ps === PASS_CUTOUT;
+        const cross = SHAPE[s] === SHAPE_CROSS;
+        if (cross) plants.push(plantKey(lx, y, lz, FIRST_SHEET), plantKey(lx, y, lz, FIRST_SHEET + 1));
+        const solid = !cross && (ps === PASS_OPAQUE || ps === PASS_CUTOUT);
         const ft = fluidType(view.fluid(x, y, z));
         const wet = ft === FLUID_WATER;
         const lava = !solid && ft === FLUID_LAVA;
@@ -238,7 +261,8 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
           // hide it (SP7a spec §6.2; rulings R27 item 3).
           if (occluded && !(dy > 0 && (wet || lava) && topBelow(x, y, z, ft))) continue;
           const nt = typeAt(x + dx, y + dy, z + dz);
-          if (solid && !occluded && !(ps === PASS_CUTOUT && cutoutHidden(s, ns, dx + dy + dz > 0))) opaque.push(faceKey(lx, y, lz, f));
+          const drowned = nt !== FLUID_NONE && listed?.(x + dx, y + dy, z + dz) !== true;
+          if (solid && !occluded && !(ps === PASS_CUTOUT && cutoutHidden(s, ns, dx + dy + dz > 0, drowned))) opaque.push(faceKey(lx, y, lz, f));
           if (lava && (nt !== FLUID_LAVA || (dy === 0 && stripShows(x, y, z, dx, dz, FLUID_LAVA, FLUID_LAVA)))) opaque.push(faceKey(lx, y, lz, f));
           if (!wet) continue;
           const shows = nt === FLUID_NONE ? true
@@ -250,7 +274,7 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
       }
     }
   }
-  return { opaque: Uint32Array.from(opaque), water: Uint32Array.from(water) };
+  return { opaque: Uint32Array.from([...opaque, ...plants]), water: Uint32Array.from(water) };
 }
 
 /** Where an `xrayKey` holds its fluid: above every `faceKey`·256 + tag byte (below 384·256·6·256 < 2^28). */
@@ -350,6 +374,23 @@ export function xrayFluidMismatches(view: RegionView, cx: number, cz: number, ke
 }
 
 /**
+ * The section-local voxel of the plant's sheet at vertices v … v + 3 of row r: face 6 stands from the voxel's −x−z corner
+ * to its +x+z one, face 7 from −x+z to +x−z, both an eighth of a block inside its sides and one block high. Throws when
+ * the four positions are not that sheet's.
+ */
+function sheetVoxel(p: ColumnMeshPayload, v: number, face: number, r: number): readonly [number, number, number] {
+  const at = (k: number): readonly number[] => [0, 1, 2].map((a) => p.position[4 * (v + k) + a]!);
+  const [lx, ly, lz] = at(0).map((c) => c >> 3) as [number, number, number];
+  const [z0, z1] = face === FIRST_SHEET ? [1, 7] : [7, 1];
+  const want = [[1, 0, z0], [7, 0, z1], [7, 8, z1], [1, 8, z0]].map(([x, y, z]) => [8 * lx + x!, 8 * ly + y!, 8 * lz + z!]);
+  const got = [0, 1, 2, 3].map(at);
+  if (got.join(';') !== want.join(';') || lx > 15 || ly > 15 || lz > 15) {
+    throw new Error(`meshFaceCounts: row ${r} vertex ${v}: (${got.join('), (')}) is not a sheet of face ${face} in one voxel`);
+  }
+  return [lx, ly, lz];
+}
+
+/**
  * The unit faces the quads of a column mesh payload cover (ruling P32), as sorted `faceKey`s with duplicates kept (a
  * face two quads cover counts twice), in `bruteFaces`' categories: rows of passes 0 and 1 are `opaque`, pass 2
  * `water`; and the quads per category. The X-ray's rows (pass 3, SP6a spec §5.1) are in neither: they are `xray`, as
@@ -360,8 +401,9 @@ export function xrayFluidMismatches(view: RegionView, cx: number, cz: number, ke
  * hollow voxel). Water tops sit at the voxel's full height (ruling P25), so they need no special case. A side quad
  * (face not up or down) whose four positions share one y Y is a side strip (SP7a spec §6.2, ruling P11; its heights
  * are in its words' drops): it covers its owner voxels' unit faces along its horizontal extent at y Y − 1, in its
- * row's category (a water strip of pass 2 in `water`, a `LAVA_LAYER` strip of pass 0 in `opaque`). Throws on a quad
- * that is not an axis-aligned rectangle on whole blocks, or whose owner lies outside its section.
+ * row's category (a water strip of pass 2 in `water`, a `LAVA_LAYER` strip of pass 0 in `opaque`). A cutout quad of face
+ * 6 or 7 is one sheet of a crossed plant (SP8a spec §4.6), its `plantKey` in `opaque` (`sheetVoxel`). Throws on any other
+ * quad that is not an axis-aligned rectangle on whole blocks, or whose owner lies outside its section.
  */
 export function meshFaceCounts(p: ColumnMeshPayload): {
   opaque: Uint32Array; water: Uint32Array; xray: Uint32Array; quadsOpaque: number; quadsWater: number; quadsXray: number;
@@ -392,6 +434,11 @@ export function meshFaceCounts(p: ColumnMeshPayload): {
       const kind = (p.data[v]! >>> xrayKind.offset) & ((1 << xrayKind.bits) - 1);
       const biome = (p.data[v]! >>> xrayBiome.offset) & ((1 << xrayBiome.bits) - 1);
       const fluid = (p.data[v]! >>> xrayFluid.offset) & ((1 << xrayFluid.bits) - 1);
+      if (pass === MESH_PASS_CUTOUT && (face === FIRST_SHEET || face === FIRST_SHEET + 1)) {
+        const [lx, ly, lz] = sheetVoxel(p, v, face, r);
+        out.push(plantKey(lx, sy * 16 - 64 + ly, lz, face));
+        continue;
+      }
       const dir = FACES[face];
       if (dir === undefined) throw new Error(`meshFaceCounts: row ${r} vertex ${v}: face ${face}`);
       const [, dx, dy, dz] = dir;
@@ -432,11 +479,37 @@ export function meshFaceCounts(p: ColumnMeshPayload): {
   };
 }
 
+/** One R1 comparison: the merge-walk of a sorted mesh key list (duplicates kept) against sorted unique brute keys. */
+export function faceDiff(mesh: Uint32Array, brute: Uint32Array): { hidden: number; missing: number } {
+  let hidden = 0;
+  let missing = 0;
+  let i = 0;
+  let j = 0;
+  while (i < mesh.length || j < brute.length) {
+    if (j >= brute.length || (i < mesh.length && mesh[i]! < brute[j]!)) {
+      hidden++;
+      i++;
+    } else if (i >= mesh.length || brute[j]! < mesh[i]!) {
+      missing++;
+      j++;
+    } else {
+      const k = brute[j]!;
+      i++;
+      j++;
+      while (i < mesh.length && mesh[i] === k) {
+        hidden++;
+        i++;
+      }
+    }
+  }
+  return { hidden, missing };
+}
+
 /**
  * A reveal mesh's unit faces in its final state (SP7b spec §13.1, `F4.endFaces`): `meshFaceCounts` of `p` without its
  * front caps (the listed quads whose hide key is not `REVEAL_NEVER`), every other quad counted as it is, so every listed
- * show quad is on. A row's quad q is its vertices 4q … 4q + 3 (`MeshBuilder.quad`), which the quad's six indices are
- * checked to name. Without caps it is `meshFaceCounts(p)`.
+ * show quad is on; a plant's sheets are never listed, so they stay. A row's quad q is its vertices 4q … 4q + 3
+ * (`MeshBuilder.quad`), which the quad's six indices are checked to name. Without caps it is `meshFaceCounts(p)`.
  */
 export function revealFinalFaces(p: ColumnMeshPayload): ReturnType<typeof meshFaceCounts> {
   const caps = new Set<number>();
