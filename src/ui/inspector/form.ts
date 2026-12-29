@@ -32,8 +32,8 @@ import { surfaceFastPath } from '../../gen/surface/compile';
 import { CONDITION_KINDS, FIELDS, RULE_KINDS } from '../../gen/surface/rules';
 import { surfaceDepthMax } from '../../gen/surface/scan';
 import { resolveRules } from '../../gen/surface/source';
-import { COLLIDE, REGISTRY } from '../../world/blocks/index';
-import { COLLIDE_NONE } from '../../world/blocks/kinds';
+import { COLLIDE, FLUID_MODE, REGISTRY } from '../../world/blocks/index';
+import { COLLIDE_NONE, FLUID_MODE_BLOCK } from '../../world/blocks/kinds';
 import { parseFieldText } from '../paramPanel/model';
 import { checkLeafCandidate, formatOfLeaf, leafValue, stripLeaf, withLeaf, type EditorIssue, type EditorSession, type TreeLeaf } from './editorModel';
 import { findNode, followNode, pathSteps, type Selection, type TreeNode } from './model';
@@ -121,10 +121,12 @@ const RULE_CHILD_FIELDS: ReadonlySet<string> = new Set(['if', 'then', 'rules', '
 const KNOT_KEY = /^knots\[(0|[1-9][0-9]*)\]\[([01])\]$/;
 const DEF_ROOT = /^defs\.([^.[]+)$/;
 
-/** The colliding block states, in registry order (a `block` rule's select, §3.3). */
+/** The block states that collide and stop fluid, as `validateRules` asks, in registry order (a `block` rule's select, §3.3). */
 export const BLOCK_STATE_OPTIONS: readonly string[] = Object.freeze((() => {
   const out: string[] = [];
-  for (let s = 0; s < REGISTRY.stateCount; s++) if (COLLIDE[s] !== COLLIDE_NONE) out.push(REGISTRY.stateKey(s));
+  for (let s = 0; s < REGISTRY.stateCount; s++) {
+    if (COLLIDE[s] !== COLLIDE_NONE && FLUID_MODE[s] === FLUID_MODE_BLOCK) out.push(REGISTRY.stateKey(s));
+  }
   return out;
 })());
 export const BIOME_OPTIONS: readonly string[] = Object.freeze([...SURFACE_BIOMES]);

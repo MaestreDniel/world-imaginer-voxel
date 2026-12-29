@@ -409,9 +409,9 @@ describe('the fields of a node', () => {
     const bad = commitFormEdit(w, setNumber(withDensity(tree({ op: 'noiseScaled', id: 'detail', s: 0.75 }), w.state.params), D('root'), 's', { kind: 'param', path: 'density.detailAmpLo' }));
     expect(bad.ok ? [] : bad.issues.map((i) => `${i.path}: ${i.code}`)).toEqual(['root.s: SCALE_RANGE']);
   });
-  test('rules: FIELDS without children; block states collide; set a select, a boolean, a biome list', () => {
+  test('rules: FIELDS without children; block states collide and stop fluid; set a select, a boolean, a biome list', () => {
     expect(BLOCK_STATE_OPTIONS).toContain('stone');
-    expect(BLOCK_STATE_OPTIONS).not.toContain('air');
+    for (const s of ['air', 'ladder[facing=north]', 'oak_leaves']) expect(BLOCK_STATE_OPTIONS, s).not.toContain(s);
     const p0 = withRules(iff({ kind: 'stoneDepth', side: 'floor', offset: 0, addSurfaceDepth: false }, block('dirt')));
     expect(formFields(p0, R('root.if')).map((f) => `${f.type}:${f.key}`)).toEqual(['select:side', 'number:offset', 'boolean:addSurfaceDepth']);
     expect(formFields(p0, R('root'))).toEqual([]);

@@ -171,6 +171,8 @@ describe('validateRules (SP3c spec §3.1)', () => {
     expect(issues(st({ layers: [layer('air', 1, 1), layer('nope', 1, 1), 'stone'] }))).toEqual([
       'root.layers[0].state: STRATA_LAYERS', 'root.layers[1].state: STRATA_LAYERS', 'root.layers[2]: STRATA_LAYERS',
     ]);
+    // Leaves collide, but fluid enters them (SP8a spec §4.6).
+    expect(issues(st({ layers: [layer('stone', 1, 1), layer('oak_leaves', 1, 1)] }))).toEqual(['root.layers[1].state: STRATA_LAYERS']);
     expect(issues(st({ layers: [layer('stone', -1, 1), layer('stone', Infinity, 1), layer('stone', 2e9, 1), layer('stone', '1', 1)] }))).toEqual([
       'root.layers[0].weight: STRATA_WEIGHT', 'root.layers[1].weight: STRATA_WEIGHT', 'root.layers[2].weight: STRATA_WEIGHT', 'root.layers[3].weight: STRATA_WEIGHT',
     ]);
