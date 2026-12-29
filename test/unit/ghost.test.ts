@@ -20,7 +20,7 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from '../../src/render/sel
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { LAVA_COLOR } from '../../src/textures/flatColors';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
-import { AIR, GLASS, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { AIR, FERN, GLASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { layerOf } from './fixtures/padded';
 
 const WALL_TORCH = REGISTRY.parseStateKey('wall_torch[facing=north]');
@@ -124,6 +124,17 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
     }
     expect([glass, torch]).toEqual([6, 6]);
     expect(quadsOf(g)).toBe(12);
+    g.dispose();
+  });
+
+  test('a 1 × 1 × 1 fern builds 2 quads', () => {
+    const g = createGhost(materials());
+    g.setClipboard(1, 1, 1, clip(1, 1, 1, () => FERN));
+    buildAll(g);
+    expect(g.build).toBe('ready');
+    expect(quadsOf(g)).toBe(2);
+    const data = g.object.geometry.getAttribute('data') as BufferAttribute;
+    expect(Array.from({ length: data.count }, (_, i) => faceOf(data.getX(i)))).toEqual([6, 6, 6, 6, 7, 7, 7, 7]);
     g.dispose();
   });
 

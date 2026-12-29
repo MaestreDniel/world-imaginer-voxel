@@ -1,12 +1,13 @@
 /** The painters of what has holes, leaves and plants (SP8a spec §4.4, §4.6). */
 import { detCos, detSin } from '../../core/detMath';
 import type { TileName } from '../../core/tiles';
+import type { FlatColor } from '../flatColors';
 import { TILE_INFO } from '../layers';
 import { sites } from './core/marks';
 import { stream } from './core/noise';
 import { CLEAR, settle, toRgba, type Ramp } from './core/palette';
 import { edgeDistance, N, sheet, type Sheet } from './core/sheet';
-import { standIn, type Painter } from './core/standIn';
+import type { Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
@@ -20,13 +21,15 @@ const SIDE = N;
 const LAST = SIDE - 1;
 const SHEET = sheet;
 const HOLE = CLEAR;
-const STAND_IN = standIn;
 
 /** Which drawing of a tile is used, 0 when not named: picked by eye among those that keep the tile rules. */
-const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { oak_leaves: 1561 };
+const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { oak_leaves: 1561, short_grass: 144, fern: 31, dandelion: 14, poppy: 537 };
 
-/** A painter that draws each variant on a clear sheet of its own; one settled ramp colours them all. */
-function drawn(ramp: Ramp, draw: (s: Sheet) => void): Painter {
+/**
+ * A painter that draws each variant on a clear sheet of its own; one settled ramp colours them all. `lean` moves their
+ * mean off the target, inside what the tile rules allow (SP8a spec §2.4).
+ */
+function drawn(ramp: Ramp, draw: (s: Sheet) => void, lean: FlatColor = [0, 0, 0]): Painter {
   return (tile) => {
     const { variants, target } = INFO[tile];
     const drawings = Array.from({ length: variants }, (_, v) => {
@@ -35,7 +38,7 @@ function drawn(ramp: Ramp, draw: (s: Sheet) => void): Painter {
       draw(s);
       return s.px;
     });
-    const settled = SETTLE(ramp, drawings, target);
+    const settled = SETTLE(ramp, drawings, [target[0] + lean[0], target[1] + lean[1], target[2] + lean[2]]);
     return drawings.map((px) => RGBA(px, settled, () => 255));
   };
 }
@@ -130,12 +133,342 @@ const oakLeaves = drawn(FOLIAGE, (s) => {
   });
 });
 
+// ---------------------------------------------------------------- the crossed plants
+
+/** What sets a pixel of a plant's sheet: beyond the sheet there is nothing to draw on, and nothing wraps. */
+type Pen = (x: number, y: number, v: number) => void;
+const penOf = (s: Sheet): Pen => (x, y, v) => {
+  const a = Math.floor(x), b = Math.floor(y);
+  if (a >= 0 && a < SIDE && b >= 0 && b < SIDE) s.set(a, b, v);
+};
+/** The ground: a stalk's foot stands on the sheet's last row. */
+const GROUND = SIDE - 0.1;
+
+/** A point of a line that grows, the way it heads there (0 is up, positive to the right) and its place `t`, 0 … 1. */
+interface Point { readonly x: number; readonly y: number; readonly heading: number; readonly t: number }
+
+/** A line that grows `length` pixels from (x, y), half a pixel a point, and bends `bend` radians on its way, most near its tip. */
+function grow(x: number, y: number, heading: number, length: number, bend: number): readonly Point[] {
+  const steps = Math.round(2 * length);
+  const line: Point[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    line.push({ x, y, heading, t });
+    x += 0.5 * SIN(heading);
+    y -= 0.5 * COS(heading);
+    heading += 2 * t * bend / steps;
+  }
+  return line;
+}
+
+/** Lays a drawing in letters with its upper left corner at (x, y); `flip` mirrors it. */
+function letters(pen: Pen, x: number, y: number, rows: readonly string[], tones: Readonly<Record<string, number>>, flip = false): void {
+  rows.forEach((row, j) => [...row].forEach((c, i) => {
+    if (c !== '.') pen(x + (flip ? row.length - 1 - i : i), y + j, tones[c]!);
+  }));
+}
+
+// ---------------------------------------------------------------- short grass
+
+/** From the shade at the foot to the lightest blade, then the two tones of a seed head. */
+const MEADOW_GRASS: Ramp = [
+  [26, 58, 12], [40, 82, 18], [58, 108, 26], [80, 142, 38], [102, 172, 52], [126, 198, 70],
+  [140, 170, 80], [180, 204, 118],
+];
+const GRAIN = 6;
+
+/** A blade: `tone` is its right half's, in the shade; the left one catches the light, and below row `dark` the tuft shades it. */
+function blade(pen: Pen, line: readonly Point[], width: number, tone: number, dark: number): void {
+  for (const { x, y, heading, t } of line) {
+    const half = 0.5 * width * (1 - t * t);
+    const nx = COS(heading), ny = SIN(heading);
+    for (let q = -half; q <= half; q += 0.5) {
+      pen(x + q * nx, y + q * ny, y > dark ? tone - 1 : q < 0 || half < 0.5 && t > 0.6 ? tone + 1 : tone);
+    }
+  }
+}
+
+/** A tuft of meadow grass: long arching blades behind, short bright ones in front, and a seed head or two. */
+const shortGrass = drawn(MEADOW_GRASS, (s) => {
+  const r = STREAM(s.own);
+  const pen = penOf(s);
+  const tuft = (count: number, spread: number, lo: number, hi: number, width: number, tone: number): void => {
+    for (let i = 0; i < count; i++) {
+      // Its place across the tuft, −1 … 1: the outer blades are shorter and lean out.
+      const u = (2 * i + 0.4 + 1.2 * r()) / count - 1;
+      const line = grow(16 + spread * u, GROUND, 0.32 * u + 0.24 * (r() - 0.5), (lo + (hi - lo) * r()) * (1 - 0.38 * u * u), 0.7 * u + 0.5 * (r() - 0.5));
+      blade(pen, line, width, tone, 28 + 3 * r());
+    }
+  };
+  tuft(7, 8, 20, 26, 1.6, 1);
+  // The seed heads stand over the blades: a thin stalk, and grains by turns on either side of its end.
+  for (let i = 0; i <= s.variant % 2; i++) {
+    const side = (s.variant + i) % 2 === 0 ? 1 : -1;
+    const straw = grow(16 + side * (2 + 2 * r()), GROUND, side * (0.1 + 0.08 * r()), 24.5 - 3 * i + r(), side * 0.35);
+    straw.forEach(({ x, y, t }, k) => {
+      pen(x, y, t < 0.7 ? 2 : GRAIN);
+      if (t >= 0.7 && t < 0.97 && k % 3 === 0) pen(x + (k % 2 === 0 ? 1 : -1), y, GRAIN + 1);
+    });
+  }
+  tuft(8, 10, 13, 19, 2, 2);
+  tuft(6, 10.5, 6, 13, 2, 3);
+});
+
+// ---------------------------------------------------------------- fern
+
+/** The shaded rib, then dark and light leaflet of the fronds behind, at the sides and in front, and the curled one's. */
+const BRACKEN: Ramp = [
+  [30, 66, 14],
+  [40, 82, 18], [52, 100, 22],
+  [54, 104, 24], [72, 130, 32],
+  [70, 126, 30], [96, 160, 44],
+  [84, 138, 40], [122, 178, 62],
+];
+
+/** The rolled tip of a frond that opens to the left. */
+const CROZIER = [
+  '..bbb.',
+  '.b...a',
+  'b..b.a',
+  'b.ab.a',
+  '.b...a',
+  '..bb.a',
+];
+
+/** Fronds that arch out of one crown, a rib with paired leaflets that shorten towards the tip, one still curled. */
+const fern = drawn(BRACKEN, (s) => {
+  const r = STREAM(s.own);
+  const pen = penOf(s);
+  const jitter = (by: number): number => by * (2 * r() - 1);
+  /** A frond in the two tones from `tone` on: the leaflets on its upper side take the light. */
+  const frond = (x: number, heading: number, length: number, bend: number, reach: number, tone: number): void => {
+    const rib = grow(x, GROUND, heading, length, bend);
+    rib.forEach((p, k) => {
+      if (k < 7 || k % 5 !== 2) return;
+      const long = reach * Math.min(1, 0.45 + 2.2 * p.t) * (1 - 0.82 * p.t * p.t);
+      for (const side of [-1, 1]) {
+        const away = p.heading + side * 1.05;
+        const lit = side * p.heading <= 0.1 ? 1 : 0;
+        for (let d = 1; d <= long; d += 0.5) {
+          pen(p.x + d * SIN(away), p.y - d * COS(away) + 0.03 * d * d, tone + (d > 0.4 * long ? lit : 0));
+        }
+      }
+    });
+    for (const p of rib) pen(p.x, p.y, p.t > 0.8 ? tone : tone === 5 ? 3 : 0);
+  };
+  const turn = s.variant === 1 ? -1 : 1;
+  frond(15, -0.42 + jitter(0.08), 22 + jitter(2), -0.5, 4.6, 1);
+  frond(17, 0.42 + jitter(0.08), 22 + jitter(2), 0.5, 4.6, 1);
+  frond(15, -0.95 + jitter(0.12), 14.5 + jitter(1.5), -0.5, 3.8, 3);
+  frond(17, 0.95 + jitter(0.12), 14.5 + jitter(1.5), 0.5, 3.8, 3);
+  frond(16, turn * 0.09 + jitter(0.07), 25 + jitter(1), turn * 0.35, 5.4, 5);
+  // The young one, rolled up like a watch spring, in the clear between two grown ones.
+  const young = grow(16 - turn, GROUND, -turn * 0.2, 19, -turn * (0.1 + 0.1 * r()));
+  for (const p of young) pen(p.x, p.y, 7);
+  const top = young[young.length - 1]!;
+  letters(pen, Math.floor(top.x) - (turn > 0 ? 5 : 0), Math.floor(top.y) - 4, CROZIER, { a: 7, b: 8 }, turn < 0);
+});
+
+// ---------------------------------------------------------------- the two flowers
+
+/**
+ * How far a flower's mean stands off its target. Less red: bright petals among green leaves weigh more in linear light,
+ * so at the target itself the flower would turn too red from afar. More green and less blue: fresh leaves, not dusty ones.
+ */
+const FLOWER_LEAN: FlatColor = [-8, 4, -7];
+
+/** A stalk two pixels wide, the left one in the light, from its foot at `x` up to (`tx`, `ty`); gives its left column by row. */
+function stalk(pen: Pen, x: number, tx: number, ty: number, light: number, dark: number): (y: number) => number {
+  const at = (y: number): number => {
+    const t = (LAST - y) / (LAST - ty);
+    return Math.round(x + (tx - x) * t * (0.55 + 0.45 * t));
+  };
+  for (let y = ty; y <= LAST; y++) {
+    pen(at(y), y, light);
+    pen(at(y) + 1, y, dark);
+  }
+  return at;
+}
+
+/**
+ * The pen of a flower's leaves, which stand behind what is drawn. The petals' colour and the leaves' green are far apart,
+ * so the leaves grow only until the greens (palette indices up to `green`) have `share` pixels for each one of the
+ * petals' (up to `petal`): then all three variants, whose flowers differ, keep one mean colour.
+ */
+function leafPen(s: Sheet, green: number, petal: number, share: number): Pen {
+  let left = 0;
+  for (const v of s.px) if (v <= petal) left += v > green ? share : -1;
+  const pen = penOf(s);
+  return (x, y, v) => {
+    const a = Math.floor(x), b = Math.floor(y);
+    if (left < 1 || a < 0 || a >= SIDE || b < 0 || b >= SIDE || s.get(a, b) !== HOLE) return;
+    pen(a, b, v);
+    left--;
+  };
+}
+
+/** The leaves' four greens from the shade up, the pale hollow stalk's two, the rays' four. */
+const DANDELION: Ramp = [
+  [62, 100, 36], [80, 126, 44], [96, 146, 50], [116, 166, 62],
+  [100, 128, 58], [134, 164, 88],
+  [196, 126, 26], [232, 172, 30], [246, 208, 48], [255, 236, 128],
+];
+const SUN = { b: 6, o: 7, y: 8, w: 9, g: 1, h: 2 };
+/** An open head from the side: narrow rays that fan out of the green cup, the outer and lower ones in the shade. */
+const HEAD = [
+  '...w.y.w...',
+  '.y.yw.yw.o.',
+  '..ywyywyyo.',
+  'wyywyywyyoy',
+  '.yywyywyoy.',
+  'yyoyyoyyoyo',
+  '.oyoyyoyoo.',
+  '..oyoyoob.b',
+  '...obobb...',
+  '...hhghg...',
+  '....hgg....',
+];
+/** A smaller one that opens, its rays still upright. */
+const OPENING = [
+  '.y.w.',
+  'wywyo',
+  'oyyoy',
+  '.oyo.',
+  '.hhg.',
+  '..hg.',
+];
+/** A closed one, only the tips of the rays out of its green scales. */
+const CLOSED = [
+  '.y.w.',
+  '.wyo.',
+  '.yyo.',
+  'hhhgg',
+  'hhghg',
+  '.hhg.',
+];
+
+/** Half a toothed leaf's width along its rib: teeth that point back to the root, wider towards the blunt tip. */
+const TEETH = [0.6, 0.6, 2, 0.6, 0.8, 2.8, 0.7, 1, 3.2, 0.8, 1.2, 2.8, 1.6, 0.7];
+
+/** A leaf of the rosette from column `x`, just over the ground: it rises, bows over and lies down with its tip. */
+function toothed(pen: Pen, x: number, heading: number, length: number, bend: number, tone: number): void {
+  for (const p of grow(x, GROUND - 1.9, heading, length, bend)) {
+    const half = TEETH[Math.min(TEETH.length - 1, Math.floor(p.t * TEETH.length))]! * (length / 14);
+    const nx = COS(p.heading), ny = SIN(p.heading);
+    const upper = p.heading > 0 ? -1 : 1;
+    for (let q = -half; q <= half; q += 0.5) {
+      const side = q * upper;
+      pen(p.x + q * nx, p.y + q * ny, side > 0.6 ? tone + 1 : side < -0.6 ? tone - 1 : tone);
+    }
+  }
+}
+
+/** A flat rosette of toothed leaves, a hollow leafless stalk, and a head of many narrow rays. */
+const dandelion = drawn(DANDELION, (s) => {
+  const pen = penOf(s);
+  const [big, small] = ([[[12, 3], [23, 13]], [[19, 1], [7, 12]], [[10, 6], [23, 9]]] as const)[s.variant]!;
+  const flip = s.variant === 1;
+  const second = s.variant === 0 ? CLOSED : OPENING;
+  stalk(pen, flip ? 14 : 17, small[0], small[1] + second.length, 5, 4);
+  letters(pen, small[0] - (second[0]!.length >> 1), small[1], second, SUN, flip);
+  stalk(pen, flip ? 16 : 15, big[0], big[1] + HEAD.length, 5, 4);
+  letters(pen, big[0] - 5, big[1], HEAD, SUN, flip);
+  const r = STREAM(s.own);
+  const leaves = leafPen(s, 5, 9, 3.5);
+  // The lit pair in front first, then the ones behind it, which show where nothing is drawn yet.
+  for (const [heading, length, bend, tone] of [[1.1, 12.8, 0.8, 2], [0.75, 14, 0.7, 1], [0.4, 13, 0.7, 1]] as const) {
+    for (const side of [-1, 1]) toothed(leaves, 16 + side, side * (heading + 0.16 * (r() - 0.5)), length + r(), side * bend, tone);
+  }
+}, FLOWER_LEAN);
+
+/** The leaves' four greens from the shade up, the petals' three, the blotch at their foot, the heart and its pale lid. */
+const POPPY_RAMP: Ramp = [
+  [48, 78, 32], [66, 104, 40], [84, 128, 50], [104, 150, 66],
+  [150, 30, 32], [192, 46, 38], [218, 84, 62],
+  [104, 20, 32], [44, 26, 36], [126, 142, 82],
+];
+const RED = { g: 1, h: 2, d: 4, r: 5, l: 6, x: 7, k: 8, p: 9 };
+/** An open flower from a little above: two petals behind, two in front that lap over them, their rims crumpled. */
+const OPEN = [
+  '.....rllr......',
+  '...rrllrrdrr...',
+  '..rllrrrrdrrrr.',
+  '.rllrrdrrdrrrrd',
+  '.rlrrdxxxxdrrrd',
+  'rllrdxkpkkxdrrd',
+  'rlrrrxkkppkxrrd',
+  'rrrddxkpkkxrrdd',
+  '.rrllrdxxddllr.',
+  '..rlllrrdrlrrd.',
+  '...rrrrrdrrrd..',
+  '.....ddr.ddd...',
+];
+/** One from the side, still half shut: a cup of two petals. */
+const CUP = [
+  '..rr.rr..',
+  '.rllrlrr.',
+  'rllrdlrrd',
+  'rlrrdrrrd',
+  '.rrdrrdd.',
+  '..dxxdd..',
+  '...hhg...',
+];
+/** A bud that nods on its bent stalk, its two scales split over the red. */
+const NODDING = [
+  '.hhg..',
+  'h..hg.',
+  '..hhgg',
+  '..hrgg',
+  '..hrdg',
+  '..hrdg',
+  '...rd.',
+];
+
+/** A leaf cut into slips: a thin rib with narrow lobes on both sides, that point ahead. */
+function slips(pen: Pen, x: number, heading: number, length: number, bend: number, tone: number): void {
+  const rib = grow(x, GROUND, heading, length, bend);
+  rib.forEach((p, k) => {
+    pen(p.x, p.y, tone);
+    if (k % 5 !== 4 || p.t > 0.92) return;
+    for (const side of [-1, 1]) {
+      const away = p.heading + 0.75 * side;
+      const long = 3.6 * (1 - 0.6 * p.t);
+      for (let d = 1; d <= long; d += 0.5) pen(p.x + d * SIN(away), p.y - d * COS(away), side * p.heading < 0 ? tone + 1 : tone - 1);
+    }
+  });
+}
+
+/** Four papery petals round a dark heart on a thin hairy stalk, a nodding bud, leaves cut into slips. */
+const poppy = drawn(POPPY_RAMP, (s) => {
+  const pen = penOf(s);
+  const r = STREAM(s.own);
+  const flip = s.variant === 1;
+  const [big, small] = ([[[12, 2], [24, 14]], [[19, 1], [7, 12]], [[10, 6], [24, 5]]] as const)[s.variant]!;
+  const hairy = (x: number, tx: number, ty: number): void => {
+    const at = stalk(pen, x, tx, ty, 2, 1);
+    for (let y = ty + 2; y < 27; y += 3) pen(at(y) + (y % 2 === 0 ? -1 : 2), y, y % 2 === 0 ? 2 : 1);
+  };
+  if (s.variant === 2) {
+    hairy(17, small[0], small[1] + CUP.length);
+    letters(pen, small[0] - 4, small[1], CUP, RED);
+  } else {
+    hairy(flip ? 14 : 17, small[0] - (flip ? 0 : 1), small[1] + 1);
+    letters(pen, small[0] - (flip ? 5 : 0), small[1] - 1, NODDING, RED, flip);
+  }
+  hairy(flip ? 16 : 15, big[0], big[1] + OPEN.length);
+  letters(pen, big[0] - 7, big[1], OPEN, RED, flip);
+  const leaves = leafPen(s, 3, 6, 1.45);
+  for (const [heading, length, bend, tone] of [[1.2, 13, 0.3, 2], [0.75, 13, 0.5, 1], [0.4, 9, 0.5, 1]] as const) {
+    for (const side of [-1, 1]) slips(leaves, 16 + side, side * (heading + 0.2 * (r() - 0.5)), length + r(), side * bend, tone);
+  }
+}, FLOWER_LEAN);
+
 export type PlantTile = 'oak_leaves' | 'short_grass' | 'fern' | 'dandelion' | 'poppy';
 
 export const PLANTS: Readonly<Record<PlantTile, Painter>> = {
   oak_leaves: oakLeaves,
-  short_grass: STAND_IN,
-  fern: STAND_IN,
-  dandelion: STAND_IN,
-  poppy: STAND_IN,
+  short_grass: shortGrass,
+  fern,
+  dandelion,
+  poppy,
 };

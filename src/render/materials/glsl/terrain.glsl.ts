@@ -7,7 +7,8 @@
  * holds its corner drop in `flags`, so the vertex shader lowers it by `flags` ninths of a block, as the water shader
  * does by `cornerDrop`.
  * SP8a (spec §4.3): the fragment shader takes the tile's coordinates and the block's cell from the position, and picks
- * the variant and the quarter turn from a hash of the cell, the GLSL twin of `core/placement.ts`.
+ * the variant and the quarter turn from a hash of the cell, the GLSL twin of `core/placement.ts`. The vertex shader
+ * shifts a crossed plant (faces 6 and 7) by the hash of its column (`CROSS_SHIFT_GLSL`).
  */
 import { HASH_M1, HASH_M2, PLACEMENT_PERIOD } from '../../../core/placement';
 import { TILE_ID } from '../../../core/tiles';
@@ -64,6 +65,21 @@ const CELL_HASH_GLSL = `uint cellHash(ivec3 c) {
   h ^= h >> 16u;
   return h;
 }
+`;
+
+/**
+ * A crossed plant stands up to a quarter of a block off its block's middle (SP8a spec §4.6): `crossShift` of
+ * `core/placement.ts`, from the hash of its block column, so all of a plant moves as one. It comes after `vTexPos`, which
+ * keeps the tile's coordinates and the cell the block's own; `vertexPlace` has already placed the vertex, so it is placed
+ * again.
+ */
+const CROSS_SHIFT_GLSL = `  if (pkS_face(data) >= 6u) {
+    ivec2 at = ivec2(floor(worldPos4.xz)) + ivec2(originMod.xz);
+    uint h = cellHash(ivec3(at.x, 0, at.y) & ${PLACEMENT_PERIOD - 1});
+    worldPos4.xz += (vec2(float(h & 255u), float((h >> 8u) & 255u)) / 255.0 - 0.5) / 2.0;
+    mvPos4 = viewMatrix * worldPos4;
+    gl_Position = projectionMatrix * mvPos4;
+  }
 `;
 
 /**
@@ -126,6 +142,7 @@ export function terrainVertex(variant: MaterialVariant): string {
 ${packingGlsl()}
 #ifndef GHOST${COLLAPSED_GLSL}#endif
 in uint data;
+uniform vec3 originMod;
 flat out uint vLayer;
 flat out uint vFace;
 flat out uint vVariants;
@@ -138,7 +155,7 @@ out vec3 vViewPos;
 out vec3 vWorldPos;
 out highp vec3 vTexPos;
 ${floatArray('AO_FACTOR', AO_FACTOR)}
-void main() {
+${CELL_HASH_GLSL}void main() {
   vLayer = pkS_layer(data);
   vFace = pkS_face(data);
   vVariants = pkS_variants(data);
@@ -156,7 +173,7 @@ void main() {
   vec3 p = position;
   if (lava) p.y -= float(flags) * (8.0 / 9.0);
 ${vertexPlace(variant, 'p')}  vTexPos = worldPos4.xyz;
-  vViewPos = mvPos4.xyz;
+${CROSS_SHIFT_GLSL}  vViewPos = mvPos4.xyz;
   vWorldPos = worldPos4.xyz;
 #ifndef GHOST
   if (xrayOn > 0.5) gl_Position = COLLAPSED;
@@ -171,6 +188,7 @@ ${vertexPlace(variant, 'p')}  vTexPos = worldPos4.xyz;
  * Where a block stands decides its look (SP8a spec §4.3). Its cell is the position a sixteenth of a block inwards, since
  * a face lies between two cells, plus the floating origin modulo 1,024 (`originMod`), so a rebase changes nothing. The
  * in-face coordinates run on across a merged quad and are never wrapped by hand, which would show a seam at every block.
+ * A crossed plant's sheet (faces 6 and 7) spans six eighths of its block, so its tile is stretched over them, once.
  * An opaque tile's alpha is its tint mask, 128 for none and 255 for all of it; a cutout tile's is its hole, so the
  * cutout material tints whole texels. The tint, and the slow variation of the ground's brightness, come from the block
  * column's texel of the tint texture (`tintGlsl`).
@@ -216,7 +234,8 @@ ${CELL_HASH_GLSL}${TURNED_GLSL}${tintGlsl(SLOW_VARIATION)}void main() {
   vec3 n = FACE_NORMAL[face];
   ivec3 cell = (ivec3(floor(vTexPos - n / 16.0)) + ivec3(originMod)) & ${PLACEMENT_PERIOD - 1};
   uint h = cellHash(cell);
-  vec2 p = face >= 4u ? vTexPos.xz : (face & 1u) == 1u ? vec2(vTexPos.z, -vTexPos.y) : vec2(vTexPos.x, -vTexPos.y);
+  vec2 p = face >= 6u ? vec2((fract(vTexPos.x) - 0.125) * (4.0 / 3.0), -vTexPos.y)
+    : face >= 4u ? vTexPos.xz : (face & 1u) == 1u ? vec2(vTexPos.z, -vTexPos.y) : vec2(vTexPos.x, -vTexPos.y);
   uint first = vLayer;
 #ifdef GHOST
   if (face >= 4u && (ghostTurns & 1u) == 1u) first = first == LOG ? LOG_TURNED : first == LOG_TURNED ? LOG : first;

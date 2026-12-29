@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { CAVE_BIOME, CAVE_BIOME_COLORS, CAVE_FILM_KIND, CAVE_KIND } from '../../src/core/constants';
+import { XRAY_FRAGMENT, xrayVertex } from '../../src/render/materials/glsl/xray.glsl';
 import {
   XRAY_BIOME_COLORS, XRAY_BIOME_LABELS, XRAY_COLORS, XRAY_FLUID_COLORS, XRAY_FLUID_LABELS, XRAY_LABELS,
 } from '../../src/render/xrayPalette';
@@ -84,5 +85,14 @@ describe('the X-ray\'s fluid tint (SP7a spec §10.1, D13)', () => {
     expect(XRAY_FLUID_LABELS).toHaveLength(4);
     expect(Object.isFrozen(XRAY_FLUID_LABELS)).toBe(true);
     expect([...XRAY_FLUID_LABELS]).toEqual(['', 'Flooded', 'Lava', '']);
+  });
+});
+
+describe('the X-ray stays flat (SP8a spec §4.7)', () => {
+  test('the cave biomes\' four colours, and no tile, tint, climate or placement in its shaders', () => {
+    expect(XRAY_BIOME_COLORS.slice(0, 4)).toEqual(['#6f86a6', '#4dff7a', '#ffb347', '#b05cff']);
+    for (const [name, code] of [['fragment', XRAY_FRAGMENT], ['vertex', xrayVertex('batch')]] as const) {
+      for (const word of ['albedo', 'tintMap', 'climateMap', 'cellHash']) expect(code.includes(word), `${name}: ${word}`).toBe(false);
+    }
   });
 });

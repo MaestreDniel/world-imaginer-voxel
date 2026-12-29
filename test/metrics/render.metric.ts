@@ -12,18 +12,19 @@ import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { sp3eWindow, type Sp3ePreset } from '../../src/metrics/sp3eGoldens';
 import { MESH_PASS_TRANSLUCENT, createMeshScratch, meshColumnPayload, type ColumnMeshPayload } from '../../src/mesh/column';
-import { revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
+import { packRevealEntry, revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
 import { FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT } from '../../src/mesh/fluid';
 import { LAVA_LAYER, type MeshOptions } from '../../src/mesh/greedy';
 import { PACK_LAYOUT, unpackFluid, unpackSolid } from '../../src/mesh/packing';
-import { hasFluid } from '../../src/world/blocks/fluid';
-import { PASS } from '../../src/world/blocks/index';
+import { FLUID_WATER, hasFluid, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DANDELION, FERN, GLASS, ICE, OAK_LEAVES, PASS, POPPY, SHORT_GRASS, STONE } from '../../src/world/blocks/index';
 import { FACE_DOWN, FACE_UP, PASS_CUTOUT } from '../../src/world/blocks/kinds';
+import { createStore } from '../../src/world/store/store';
 import { meshColumnJob } from '../../src/workers/worldJobs';
 import { caveSites } from '../harness/caveSites';
 import { metricTest } from '../harness/metric';
-import { bruteFaces, bruteXrayFaces, meshFaceCounts, revealFinalFaces, xrayFluidMismatches, xrayKeyFields } from '../harness/refs';
-import { genRegion, type RegionView } from '../harness/region';
+import { bruteFaces, bruteXrayFaces, faceDiff, meshFaceCounts, PLANT_KEYS, revealFinalFaces, xrayFluidMismatches, xrayKeyFields } from '../harness/refs';
+import { genRegion, regionView, type RegionView } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { surfaceTopSplit, surfaceTopWaterCounts, type SurfaceTopSplit } from '../harness/water';
 import {
@@ -66,7 +67,9 @@ import { nearestRank } from '../harness/zMetrics';
  * page renders) and with `{ao: false, smoothLight: false}` (a cache hit, meshed in process).
  * - R1 (gated): per interior column, category (opaque, water) and meshing, `meshFaceCounts`' unit-face keys merge-walked
  *   against `bruteFaces`' (ruling P32): `hiddenEmitted` counts mesh keys missing from brute plus every repeat after the
- *   first, `visibleMissing` brute keys missing from the mesh; both summed over both meshings. `xray` (SP6a spec §10.4):
+ *   first, `visibleMissing` brute keys missing from the mesh; both summed over both meshings. Both also count a hand-built
+ *   column of what no generated region holds (`glassFixture`, SP8a spec §8: plants, leaves, glass and ice beside a spring's
+ *   flow), meshed revealing and static; the recorded counts leave it out. `xray` (SP6a spec §10.4):
  *   the X-ray rows' face keys (`meshFaceCounts`' `xray`, pass 3) against `bruteXrayFaces` (hollow voxels' walls and the
  *   surface film, with their kinds and cave biomes), missing + extra (repeats counted) summed over both meshings;
  *   `xrayFaces` records the brute count. `xrayBiome` (SP6b spec §12.5, §7.1): each X-ray unit face of the mesh whose
@@ -209,32 +212,6 @@ const isCaveSite = (s: Site): boolean => {
 const MEDIUM_OPTIONS: MeshOptions = { ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight };
 const NO_AO: MeshOptions = { ao: false, smoothLight: false };
 
-/** One R1 comparison: the merge-walk of a sorted mesh key list (duplicates kept) against sorted unique brute keys. */
-function faceDiff(mesh: Uint32Array, brute: Uint32Array): { hidden: number; missing: number } {
-  let hidden = 0;
-  let missing = 0;
-  let i = 0;
-  let j = 0;
-  while (i < mesh.length || j < brute.length) {
-    if (j >= brute.length || (i < mesh.length && mesh[i]! < brute[j]!)) {
-      hidden++;
-      i++;
-    } else if (i >= mesh.length || brute[j]! < mesh[i]!) {
-      missing++;
-      j++;
-    } else {
-      const k = brute[j]!;
-      i++;
-      j++;
-      while (i < mesh.length && mesh[i] === k) {
-        hidden++;
-        i++;
-      }
-    }
-  }
-  return { hidden, missing };
-}
-
 /** R5's face classes: top (up), side (north, east, south, west), down. */
 const TOP = 0;
 const SIDE = 1;
@@ -264,6 +241,70 @@ function waterQuadsByClass(p: ColumnMeshPayload): [number, number, number] {
 const KEY_PARTS: ReadonlyArray<readonly [mask: number, name: 'Depth' | 'Drop' | 'Light']> = [
   [FLUID_KEY_DEPTH, 'Depth'], [FLUID_KEY_DROP, 'Drop'], [FLUID_KEY_LIGHT, 'Light'],
 ];
+
+/** The fixture's two flows run along x on y 61 at these z: the first is in the columns' reveal tables, the second in none. */
+const FIXTURE_FLOWS = [9, 2] as const;
+
+/**
+ * R1's hand-built fixture (SP8a spec §8): a 3 × 3 of columns around K = (0, 0), stone to y 60, and on it, over K's +x
+ * border:
+ * - two flows of one shape (`FIXTURE_FLOWS`): a spring at x 11 whose water runs east to x 18 (levels 1 … 7), a glass wall
+ *   on its north side and a leaf wall on its south side, two blocks high, with a doorway at x 16 the water enters, so K's
+ *   last glass and leaf also look east at water in the neighbour; and a glass and a leaf over the water. The first flow is
+ *   listed in K's table and in its neighbour's, the second in no table;
+ * - ice beside glass, inside K and over the border both ways, and one over the other;
+ * - the four crossed plants, one in K's corner.
+ * `tabled` holds the listed voxels (`x,y,z`), all of K's own spring offset.
+ */
+function glassFixture(): { readonly view: RegionView; readonly tabled: ReadonlySet<string> } {
+  const at = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+  const states = new Map<string, number>([
+    [at(2, 61, 12), ICE], [at(3, 61, 12), GLASS], [at(15, 61, 12), ICE], [at(16, 61, 12), GLASS], [at(15, 61, 13), GLASS], [at(16, 61, 13), ICE],
+    [at(6, 61, 12), GLASS], [at(6, 62, 12), ICE], [at(8, 61, 12), ICE], [at(8, 62, 12), GLASS],
+    [at(2, 61, 14), SHORT_GRASS], [at(4, 61, 14), FERN], [at(6, 61, 14), DANDELION], [at(15, 61, 15), POPPY],
+  ]);
+  const fluids = new Map<string, number>();
+  const tabled = new Set<string>();
+  // Per column with a table: its entries, the spring's offset seen from it (K: 4, the +x neighbour: 3).
+  const entries = new Map<number, number[]>([[0, []], [1, []]]);
+  for (const z0 of FIXTURE_FLOWS) {
+    for (const [x, y, z] of [[10, 61, z0], [11, 61, z0 - 1], [11, 61, z0 + 1], [11, 62, z0], [19, 61, z0], [16, 61, z0 - 2], [16, 61, z0 + 2]] as const) {
+      states.set(at(x, y, z), STONE);
+    }
+    for (const x of [12, 13, 14, 15, 17, 18]) for (const y of [61, 62]) states.set(at(x, y, z0 - 1), GLASS).set(at(x, y, z0 + 1), OAK_LEAVES);
+    states.set(at(13, 62, z0), OAK_LEAVES).set(at(14, 62, z0), GLASS);
+    fluids.set(at(11, 61, z0), WATER_SOURCE);
+    const flow: Array<readonly [x: number, z: number, hop: number]> = [[16, z0 - 1, 6], [16, z0 + 1, 6]];
+    for (let x = 12; x <= 18; x++) flow.push([x, z0, x - 11]);
+    for (const [x, z, hop] of flow) {
+      fluids.set(at(x, 61, z), packFluid(FLUID_WATER, hop));
+      if (z0 !== FIXTURE_FLOWS[0]) continue;
+      tabled.add(at(x, 61, z));
+      entries.get(x >> 4)!.push(packRevealEntry((61 - MIN_Y) * 256 + z * 16 + (x & 15), hop, x < 16 ? 4 : 3));
+    }
+  }
+  const store = createStore({ shared: false, maxBlockBytes: 1 << 25, maxByteBytes: 1 << 25 });
+  for (let cz = -1; cz <= 1; cz++) {
+    for (let cx = -1; cx <= 1; cx++) {
+      const w = store.claimColumn(cx, cz, 0);
+      for (let sy = 0; sy < 24; sy++) {
+        const blocks = new Uint16Array(4096);
+        const fluid = new Uint8Array(4096);
+        for (let i = 0; i < 4096; i++) {
+          const y = MIN_Y + 16 * sy + (i >> 8);
+          const key = at(16 * cx + (i & 15), y, 16 * cz + ((i >> 4) & 15));
+          blocks[i] = y <= 60 ? STONE : states.get(key) ?? AIR;
+          fluid[i] = fluids.get(key) ?? NO_FLUID;
+        }
+        w.setFinal(sy, blocks, new Uint8Array(4096).fill(0xf0), fluid);
+      }
+      const list = cz === 0 ? entries.get(cx) : undefined;
+      if (list !== undefined) w.setRevealTable(Uint32Array.of(list.length, 0, 0, ...list.sort((a, b) => revealEntryIndex(a) - revealEntryIndex(b))));
+      w.commit(3);
+    }
+  }
+  return { view: regionView(store, -1, -1, 3, 3), tabled };
+}
 
 interface Measurement {
   readonly R1: Record<string, number>;
@@ -397,6 +438,23 @@ async function measure(): Promise<Measurement> {
             neutral.all[k]! += meshFaceCounts(pk).quadsWater;
           }
         }
+      }
+    }
+  }
+  // R1's hand-built column (`glassFixture`), revealing with nothing done and static.
+  const fixture = glassFixture();
+  for (const [variant, o] of [['ao', MEDIUM_OPTIONS], ['noAo', NO_AO]] as const) {
+    for (const done of [NONE_DONE, ALL_DONE]) {
+      const p = meshColumnPayload(fixture.view.store.neighborhood(0, 0), scratch, o, done);
+      const fin = revealFinalFaces(p);
+      const brute = bruteFaces(fixture.view, 0, 0, undefined, (x, y, z) => done === NONE_DONE && fixture.tabled.has(`${x},${y},${z}`));
+      const label = `glass fixture, ${variant}, ${done === NONE_DONE ? 'nothing' : 'all'} done`;
+      if ((p.reveal.length > 0) !== (done === NONE_DONE)) problems.push(`${label}: ${p.reveal.length / 2} listed quads`);
+      for (const [cat, mk, bk] of [['opaque', fin.opaque, brute.opaque], ['water', fin.water, brute.water]] as const) {
+        const d = faceDiff(mk, bk);
+        hidden[variant] += d.hidden;
+        missing[variant] += d.missing;
+        if (d.hidden + d.missing > 0) problems.push(`${label}, ${cat}: ${d.hidden} hidden emitted, ${d.missing} visible missing`);
       }
     }
   }
@@ -630,6 +688,7 @@ async function measureF4(): Promise<F4Render> {
     // D30's kept faces: a CUTOUT owner whose neighbour across the face holds fluid a table lists.
     const kept = new Set<number>();
     for (const key of fin.opaque) {
+      if (key >= PLANT_KEYS) break; // the plants' sheets, after every cube's face
       const face = key % 6;
       const rest = (key - face) / 6;
       const [x, y, z] = [16 * cx + (rest & 15), (rest >> 8) + MIN_Y, 16 * cz + ((rest >> 4) & 15)];
