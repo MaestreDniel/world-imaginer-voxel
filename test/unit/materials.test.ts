@@ -1,8 +1,12 @@
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { AdditiveBlending, Color, DataTexture, DoubleSide, GLSL3, NoColorSpace, SRGBColorSpace, Vector3, type ShaderMaterial } from 'three';
+import {
+  AdditiveBlending, ClampToEdgeWrapping, Color, DataArrayTexture, DataTexture, DoubleSide, GLSL3, NearestFilter, NoColorSpace,
+  SRGBColorSpace, Vector3, type ShaderMaterial,
+} from 'three';
 import { describe, expect, test } from 'vitest';
 import { skyColors, sunDirection } from '../../src/daynight/dayNight';
+import { createClimateMap } from '../../src/render/climateMap';
 import { FLUID_FOG_GLSL, FOG_GLSL } from '../../src/render/materials/glsl/common.glsl';
 import { cellHash, HASH_M1, HASH_M2 } from '../../src/core/placement';
 import { TILE_ID, TILE_NAMES } from '../../src/core/tiles';
@@ -10,16 +14,18 @@ import { LAVA_LAYER } from '../../src/mesh/greedy';
 import { FLAG_RANDOM_ROTATE, LAYER_BITS } from '../../src/mesh/tiles';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { packingGlsl } from '../../src/render/materials/glsl/packing.glsl';
-import { GHOST_LIGHT_FLOOR, glslFloat, TERRAIN_FRAGMENT, terrainVertex } from '../../src/render/materials/glsl/terrain.glsl';
+import { GHOST_LIGHT_FLOOR, glslFloat, TERRAIN_FRAGMENT, terrainVertex, tintGlsl } from '../../src/render/materials/glsl/terrain.glsl';
 import { createMaterialSystem, fogRange, type MaterialSystem, type MaterialVariant } from '../../src/render/materials/index';
 import { GHOST_ALPHA, originModOf, XRAY_FLUID_MIX } from '../../src/render/materials/uniforms';
 import { XRAY_BIOME_COLORS, XRAY_COLORS, XRAY_FLUID_COLORS } from '../../src/render/xrayPalette';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 import type { FrameState } from '../../src/render/frameState';
 import { createFlatColorArray } from '../../src/render/textureArray';
+import { climateMaps } from '../../src/textures/climateColors';
 import { FIRST_LAYER, LAYER_COUNT, LAYER_TILE, mayTurn, TILE_INFO } from '../../src/textures/layers';
-import { TURN_MODE } from '../../src/textures/look';
+import { SLOW_VARIATION, TURN_MODE } from '../../src/textures/look';
 import { buildTiles, flatTiles } from '../../src/textures/paint';
+import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
 import {
   FLUID_FOG_L_LAVA, FLUID_FOG_L_WATER, FLUID_FOG_SHARPNESS, FLUID_FOG_TINT,
@@ -278,19 +284,52 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
     }
   });
 
-  test('the tint map it is given is the one drawn, and stays its owner\'s; the stand-in goes with the materials', () => {
-    const own = new DataTexture(new Uint8Array(4), 1, 1);
+  test('climateMap is in the uniforms of the opaque, cutout and ghost materials, and in none of water, sky or X-ray (SP8a spec §4.5)', () => {
+    for (const v of VARIANTS) {
+      const m = SYSTEMS[v];
+      const u = m.terrainOpaque.uniforms['climateMap']!;
+      expect(u, v).toBeDefined();
+      for (const t of [m.terrainCutout, m.ghost]) expect(t.uniforms['climateMap'], `${v} ${t.name}`).toBe(u);
+      for (const t of [m.water, m.sky, m.xray]) expect(t.uniforms['climateMap'], `${v} ${t.name}`).toBeUndefined();
+      // Without `maps`, one texel a layer, the meadow's grass and foliage, not two maps of 256 KB.
+      const { image, colorSpace } = u.value as DataArrayTexture;
+      expect([image.width, image.height, image.depth, ...(image.data as Uint8Array)]).toEqual([1, 1, 2, 95, 159, 53, 255, 74, 126, 42, 255]);
+      expect(colorSpace).toBe(SRGBColorSpace);
+    }
+  });
+
+  test('the climate map: sRGB, nearest, clamped, without mipmaps, 524,288 bytes', () => {
+    const { texture: t, bytes, dispose } = createClimateMap();
+    expect([t.image.width, t.image.height, t.image.depth]).toEqual([256, 256, 2]);
+    expect(Buffer.from(climateMaps()).equals(t.image.data as Uint8Array)).toBe(true);
+    expect(bytes).toBe(524_288);
+    expect(t.colorSpace).toBe(SRGBColorSpace);
+    expect([t.magFilter, t.minFilter]).toEqual([NearestFilter, NearestFilter]);
+    expect([t.wrapS, t.wrapT]).toEqual([ClampToEdgeWrapping, ClampToEdgeWrapping]);
+    expect(t.generateMipmaps).toBe(false);
+    // three sends nothing while `version` is 0.
+    expect(t.version).toBe(1);
     let freed = 0;
-    own.addEventListener('dispose', () => { freed++; });
-    const given = createMaterialSystem({ variant: 'mesh', ao: true, smoothLight: true }, ALBEDO, { tintMap: own });
-    expect(given.terrainOpaque.uniforms['tintMap']!.value).toBe(own);
+    t.addEventListener('dispose', () => { freed++; });
+    dispose();
+    expect(freed).toBe(1);
+  });
+
+  test('the maps it is given are the ones drawn, and stay their owner\'s; the stand-ins go with the materials', () => {
+    const own = { tintMap: new DataTexture(new Uint8Array(4), 1, 1), climateMap: new DataArrayTexture(new Uint8Array(8), 1, 1, 2) };
+    let freed = 0;
+    for (const t of Object.values(own)) t.addEventListener('dispose', () => { freed++; });
+    const given = createMaterialSystem({ variant: 'mesh', ao: true, smoothLight: true }, ALBEDO, own);
+    for (const [name, t] of Object.entries(own)) expect(given.terrainOpaque.uniforms[name]!.value, name).toBe(t);
     given.dispose();
     expect(freed).toBe(0);
 
     const m = system('mesh');
-    (m.terrainOpaque.uniforms['tintMap']!.value as DataTexture).addEventListener('dispose', () => { freed++; });
+    for (const name of Object.keys(own)) {
+      (m.terrainOpaque.uniforms[name]!.value as DataTexture).addEventListener('dispose', () => { freed++; });
+    }
     m.dispose();
-    expect(freed).toBe(1);
+    expect(freed).toBe(2);
   });
 
   test('setFrameUniforms writes the sky stops in linear and the sun direction of t', () => {
@@ -493,8 +532,32 @@ describe('the terrain shader places, varies and turns the tiles (SP8a spec §4.3
     const ghost = resolveGhost(TERRAIN_FRAGMENT, true);
     expect(ghost).not.toContain('weight = 1.0;');
     expect(ghost.indexOf(none)).toBeGreaterThan(ghost.indexOf(mask));
-    // Until the tint texture comes, every tint is 1.
-    expect(TERRAIN_FRAGMENT).toContain('vec3 tintFactor(ivec2 xz) {\n  return vec3(1.0);\n}');
+  });
+
+  test('the tint is the climate\'s colour over the meadow\'s, in linear light (SP8a spec §4.5)', () => {
+    const vec = (rgb: readonly number[]): string => `vec3(${rgb.map((b) => glslFloat(LINEAR_OF_BYTE[b]!)).join(', ')})`;
+    expect(TERRAIN_FRAGMENT).toContain(`const vec3 MEADOW[2] = vec3[2](${vec([95, 159, 53])}, ${vec([74, 126, 42])});`);
+    expect(TERRAIN_FRAGMENT).toContain('uniform sampler2D tintMap;');
+    expect(TERRAIN_FRAGMENT).toContain('uniform sampler2DArray climateMap;');
+    expect(TERRAIN_FRAGMENT).toContain(tintGlsl(SLOW_VARIATION));
+    for (const slow of [true, false]) {
+      const src = tintGlsl(slow);
+      expect(src, `slow ${slow}`).toContain('int kind = vTint == 1u ? 0 : 1;');
+      expect(src, `slow ${slow}`).toContain('texelFetch(climateMap, ivec3(ivec2(column.rg * 255.0 + 0.5), kind), 0).rgb / MEADOW[kind]');
+      // One read of the tint map: before the test for a tinted vertex with the slow variation, inside it without.
+      expect(src.split('texelFetch(tintMap, xz, 0)'), `slow ${slow}`).toHaveLength(2);
+      const tinted = src.indexOf('if (vTint != 0u) {');
+      expect(tinted).toBeGreaterThan(0);
+      expect(src.indexOf('texelFetch(tintMap, xz, 0)') < tinted, `slow ${slow}`).toBe(slow);
+    }
+  });
+
+  test('the slow variation: ±5 % on every opaque pixel, never on lava, and only with SLOW_VARIATION (SP8a spec §4.3)', () => {
+    const line = `  if (vLayer != ${LAVA_LAYER}u) color *= 1.0 + 0.05 * (column.a * 255.0 - 128.0) / 127.0;\n`;
+    expect(TERRAIN_FRAGMENT.includes(`#ifndef CUTOUT\n${line}#endif\n`)).toBe(SLOW_VARIATION);
+    expect(TERRAIN_FRAGMENT.split('0.05')).toHaveLength(SLOW_VARIATION ? 2 : 1);
+    // After the tint, which reads the column.
+    if (SLOW_VARIATION) expect(TERRAIN_FRAGMENT.indexOf(line)).toBeGreaterThan(TERRAIN_FRAGMENT.indexOf('tintFactor(cell.xz)'));
   });
 
   test('Review Focus 4: the ghost swaps the two barks on up and down faces, for odd turns only', () => {

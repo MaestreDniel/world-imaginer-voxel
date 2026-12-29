@@ -6,6 +6,7 @@ import { HEIGHT, MIN_Y } from '../core/constants';
 import { MEDIUM } from '../core/params/graphicsPresets';
 import { OPENING_T } from '../daynight/dayNight';
 import { flatTiles, type PaintedTiles } from '../textures/paint';
+import { createClimateMap } from './climateMap';
 import type { CaveCuller } from './culling/caveCulling';
 import { firstOrigin, type FloatingOrigin } from './floatingOrigin';
 import type { FrameState } from './frameState';
@@ -506,7 +507,7 @@ export interface GpuEstimate {
   sectionsBytes: number;
   /** The sky geometry's attribute and index arrays. */
   skyBytes: number;
-  /** The textures' bytes (`GpuEstimateParts.textures`): the tile array, every mip level included, and the tint texture. */
+  /** The textures' bytes (`GpuEstimateParts.textures`): the tile array, every mip level included, the tint texture and the two colour maps. */
   textureBytes: number;
   /** The lightmap's data. */
   lightmapBytes: number;
@@ -787,7 +788,8 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
   let tiles = createTileArray(flatTiles());
   let tileAnisotropy: number | null = null;
   const tint = createTintTexture();
-  const materials = createMaterialSystem({ variant: o.kind, ao: o.ao, smoothLight: o.smoothLight }, tiles.texture, { tintMap: tint.texture });
+  const climate = createClimateMap();
+  const materials = createMaterialSystem({ variant: o.kind, ao: o.ao, smoothLight: o.smoothLight }, tiles.texture, { tintMap: tint.texture, climateMap: climate.texture });
   let sections: SectionRenderer;
   try {
     sections = createSectionRenderer(o.kind, materials, NOW);
@@ -795,6 +797,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
     materials.dispose();
     tiles.dispose();
     tint.dispose();
+    climate.dispose();
     throw e;
   }
   const sky = createSky(materials);
@@ -870,7 +873,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
   };
 
   // The GPU estimate's parts, made once: the bench reads the estimate every frame (SP4b spec §3.10, §8.4).
-  const estimateParts: GpuEstimateParts = { sections, sky: sky.geometry, textures: () => tiles.bytes + tint.bytes, lightmap: materials.lightmap.texture, canvas };
+  const estimateParts: GpuEstimateParts = { sections, sky: sky.geometry, textures: () => tiles.bytes + tint.bytes + climate.bytes, lightmap: materials.lightmap.texture, canvas };
 
   const lostListeners: Array<() => void> = [];
   const onLost = (): void => {
@@ -1024,6 +1027,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
       materials.dispose();
       tiles.dispose();
       tint.dispose();
+      climate.dispose();
       // The context-lost listener is already removed, so the forced loss below reaches no handler.
       releaseGl(renderer, canvas);
     },

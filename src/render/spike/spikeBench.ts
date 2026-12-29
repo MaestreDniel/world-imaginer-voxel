@@ -5,6 +5,7 @@ import {
 import { MEDIUM } from '../../core/params/graphicsPresets';
 import { OPENING_T } from '../../daynight/dayNight';
 import { packFluid, packSolid, PACK_LAYOUT } from '../../mesh/packing';
+import { createClimateMap } from '../climateMap';
 import type { FrameState } from '../frameState';
 import { medianInterval, percentile, snapFrameTime } from '../frameTiming';
 import { createMaterialSystem, type MaterialSystem } from '../materials/index';
@@ -243,7 +244,8 @@ function runDecode(renderer: WebGLRenderer, albedo: CompressedArrayTexture): Dec
   g.setAttribute('data', new BufferAttribute(data, 1));
   g.setIndex(new BufferAttribute(index, 1));
   const tint = createTintTexture();
-  const materials = createMaterialSystem({ variant: 'batch', ao: false, smoothLight: false }, albedo, { tintMap: tint.texture });
+  const climate = createClimateMap();
+  const materials = createMaterialSystem({ variant: 'batch', ao: false, smoothLight: false }, albedo, { tintMap: tint.texture, climateMap: climate.texture });
   const mesh = new BatchedMesh(1, 4 * n, 6 * n, materials.decodeDebug);
   mesh.addInstance(mesh.addGeometry(g));
   mesh.frustumCulled = false;
@@ -290,6 +292,7 @@ function runDecode(renderer: WebGLRenderer, albedo: CompressedArrayTexture): Dec
     g.dispose();
     materials.dispose();
     tint.dispose();
+    climate.dispose();
   }
 }
 
@@ -313,13 +316,15 @@ const UNBOUNDED: UploadGate = { exhausted: () => false, spend() {}, structural: 
 export function buildScene(kind: SectionRendererKind, albedo: CompressedArrayTexture, payloads: ReturnType<typeof stressPayloads>): Built {
   // The real square: `texelFetch` outside the one-texel stand-in reads 0.
   const tint = createTintTexture();
-  const materials = createMaterialSystem({ variant: kind, ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight }, albedo, { tintMap: tint.texture });
+  const climate = createClimateMap();
+  const materials = createMaterialSystem({ variant: kind, ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight }, albedo, { tintMap: tint.texture, climateMap: climate.texture });
   let sections: SectionRenderer;
   try {
     sections = createSectionRenderer(kind, materials);
   } catch (e) {
     materials.dispose();
     tint.dispose();
+    climate.dispose();
     throw e;
   }
   sections.holdReveals(true);
@@ -344,6 +349,7 @@ export function buildScene(kind: SectionRendererKind, albedo: CompressedArrayTex
       sky.geometry.dispose();
       materials.dispose();
       tint.dispose();
+      climate.dispose();
     },
   };
 }

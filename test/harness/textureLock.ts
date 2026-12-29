@@ -1,12 +1,13 @@
 /**
  * The textures' lock (SP8a spec §8): `test/textures.lock.json` holds the tile of every face, by state key and tile name,
- * so a new tile renumbers nothing, and the fingerprint of every painted tile. The climate colours join it with their
- * code. It is a lock and not a golden: a brush stroke needs no new `GENERATOR_VERSION`. `npm run test:accept-textures` rewrites
- * it, and `test/arch/textures.test.ts` fails while the file and the code differ.
+ * so a new tile renumbers nothing, and the fingerprints of every painted tile and of the climate's colour maps. It is a
+ * lock and not a golden: a brush stroke needs no new `GENERATOR_VERSION`. `npm run test:accept-textures` rewrites it,
+ * and `test/arch/textures.test.ts` fails while the file and the code differ.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { TILE_NAMES } from '../../src/core/tiles';
+import { climateFingerprint } from '../../src/textures/climateColors';
 import { tileFingerprint } from '../../src/textures/paint';
 import { AIR, REGISTRY } from '../../src/world/blocks/index';
 import { FACE_COUNT } from '../../src/world/blocks/kinds';
@@ -17,7 +18,7 @@ export interface TextureLock {
   readonly faces: Record<string, string | readonly string[]>;
   /** Tile name → the fingerprint of its bytes, in id order. */
   readonly tiles?: Record<string, string>;
-  /** The fingerprint of the climate colours. */
+  /** The fingerprint of the climate's colour maps. */
   readonly climate?: string;
 }
 
@@ -33,7 +34,7 @@ export function currentTextureLock(): TextureLock {
   }
   const tiles: Record<string, string> = {};
   for (const t of TILE_NAMES) if (t !== 'missing') tiles[t] = tileFingerprint(t);
-  return { format: 1, faces, tiles };
+  return { format: 1, faces, tiles, climate: climateFingerprint() };
 }
 
 /** Reads the lock; null when the file does not exist. */

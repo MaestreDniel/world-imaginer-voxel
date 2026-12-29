@@ -3,6 +3,7 @@ import {
   type DataArrayTexture, type DataTexture,
 } from 'three';
 import { dayFactor, duskFactor, skyColorsInto, sunDirectionInto } from '../../daynight/dayNight';
+import { createClimateStandIn } from '../climateMap';
 import type { FrameState } from '../frameState';
 import { createLightmap } from '../lightmap';
 import { createTintStandIn } from '../tintTexture';
@@ -39,6 +40,8 @@ export interface MaterialSettings {
 export interface TerrainMaps {
   /** The tint texture (`render/tintTexture.ts`); without it one texel of the meadow stands in. */
   readonly tintMap?: DataTexture;
+  /** The two colour maps (`render/climateMap.ts`); without them one texel a layer, the meadow's, stands in. */
+  readonly climateMap?: DataArrayTexture;
 }
 
 export interface MaterialSystem {
@@ -116,8 +119,9 @@ export function createMaterialSystem(
   s: MaterialSettings, albedo: DataArrayTexture | CompressedArrayTexture, maps?: TerrainMaps,
 ): MaterialSystem {
   const lightmap = createLightmap();
-  const tintStandIn = maps?.tintMap === undefined ? createTintStandIn() : null;
-  const u = createSharedUniforms(albedo, lightmap.texture, maps?.tintMap ?? tintStandIn!);
+  const tintMap = maps?.tintMap ?? createTintStandIn();
+  const climateMap = maps?.climateMap ?? createClimateStandIn();
+  const u = createSharedUniforms(albedo, lightmap.texture, tintMap, climateMap);
   const lightDefines = (): Defines => (s.smoothLight ? { SMOOTH_LIGHT: '' } : {});
   const terrainDefines = (): Defines => ({ ...lightDefines(), ...(s.ao ? { TERRAIN_AO: '' } : {}) });
 
@@ -247,7 +251,8 @@ export function createMaterialSystem(
     dispose() {
       for (const m of materials) m.dispose();
       lightmap.texture.dispose();
-      tintStandIn?.dispose();
+      if (tintMap !== maps?.tintMap) tintMap.dispose();
+      if (climateMap !== maps?.climateMap) climateMap.dispose();
     },
   };
 }
