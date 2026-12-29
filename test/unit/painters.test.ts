@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { TILE_NAMES } from '../../src/core/tiles';
+import { describe, expect, test } from 'vitest';
+import { TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { TILE_INFO } from '../../src/textures/layers';
 import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
@@ -53,4 +53,27 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
 test('every tile has a painter, and no other name; `missing` is not a stand-in', () => {
   expect(Object.keys(PAINTERS).sort()).toEqual([...TILE_NAMES].sort());
   expect(isStandIn('missing')).toBe(false);
+});
+
+describe('the caves (SP8a task 10)', () => {
+  const paintTile = (t: TileName) => PAINTERS[t](t);
+  test('every tile is painted', () =>
+    expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'cave' && isStandIn(t))).toEqual([]));
+  test('the abyss rocks stay darker than deepslate', () => {
+    const top = (t: TileName) => Math.max(...paintTile(t).flatMap((p) => [...meanOf(p, false)]));
+    for (const t of ['abyss_stone', 'abyss_stone_veined', 'cracked_abyss_stone', 'abyss_shale', 'abyss_shale_top'] as const) {
+      expect(top(t), t).toBeLessThan(top('deepslate') - 4);
+    }
+  });
+  test('the vein meets every side at its middle, in every variant', () => {
+    const violet = (p: Uint8Array, x: number, y: number) => { const i = 4 * (32 * y + x); return p[i + 2]! - p[i + 1]!; };
+    for (const [v, p] of paintTile('abyss_stone_veined').entries()) {
+      for (const [name, at] of [['west', [0, 1]], ['east', [31, 1]], ['north', [1, 0]], ['south', [1, 31]]] as const) {
+        const side = (k: number) => (name === 'west' || name === 'east' ? violet(p, at[0], k) : violet(p, k, at[1]));
+        const middle = Math.max(side(15), side(16));
+        const rest = [4, 8, 24, 28].map(side);
+        expect(middle, `variant ${v}, ${name}`).toBeGreaterThan(Math.max(...rest));
+      }
+    }
+  });
 });
