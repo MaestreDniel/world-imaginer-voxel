@@ -11,7 +11,7 @@ body:has(.gallery) { overflow: visible; background: #17181b; }
 .gallery h4 { margin-bottom: 6px; font-size: 14px; font-weight: 400; }
 .gallery h4, .gallery figcaption, .gallery-toolbar p, .gallery-field span { color: #b0ada4; }
 .gallery figcaption { margin-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
-.gallery [hidden] { display: none; }
+.gallery [hidden] { display: none !important; }
 .gallery button { min-height: 40px; padding: 7px 14px; border: 1px solid #767a84; background: #2b2d33; color: inherit; font: inherit; cursor: pointer; }
 .gallery button:hover { background: #393c44; }
 .gallery :focus-visible { outline: 2px solid #ffd166; outline-offset: 2px; }

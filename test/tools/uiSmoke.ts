@@ -15,7 +15,7 @@
  * - selftest: `?selftest=1` matches every golden in a real module worker, and its IndexedDB section passes the KV contract;
  * - textures: `?textures` (SP8a spec §5) paints every tile, each matches `test/textures.lock.json`, and no page error
  *   comes; at 360 × 740 (`PHONE_VIEWPORT`, put back to `VIEWPORT`) neither the index nor a block's detail is wider than
- *   the window;
+ *   the window; a search for `oak_log` leaves only its card drawn;
  * - load: `?map` at seed 42, the default profile and view (0, 0, 64 blocks/px) settles its first preview;
  * - number: `rivers.gorgeDepth` typed in the Parameters tab;
  * - knot: a knot of `shape.offset` dragged in the spline drawer (one undo step; the statistics refresh);
@@ -3969,6 +3969,10 @@ async function runSmoke(t: Smoke): Promise<void> {
   })()`);
   t.check(detail.section && detail.wide <= PHONE_VIEWPORT.width, `textures: a click on grass's card opens its detail, and the page is ${detail.wide} px wide`, detail);
   await setViewport(p, VIEWPORT.width, VIEWPORT.height);
+  // One card of its group: read from the layout, since a rule of the stylesheet may show what `hidden` hides.
+  await p.typeInto('#gallery-search', 'oak_log');
+  const found = await p.eval<string[]>(`[...document.querySelectorAll('.gallery-card')].filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.id)`);
+  t.check(sameJson(found, ['gallery-card-oak_log']), 'textures: a search for oak_log leaves its card alone on the page', found);
   t.check(t.errors.length === errorsBefore, 'textures: no page error', t.errors.slice(errorsBefore));
 
   t.step('load: ?map at seed 42, default profile, view (0, 0, 64 blocks/px)');
