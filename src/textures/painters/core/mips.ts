@@ -15,7 +15,7 @@ const DRAWN = 128;
  * level draws the same share of its pixels as the first, so thin shapes neither vanish nor fill in.
  */
 export function mipLevels(rgba: Uint8Array, cutout: boolean): readonly Uint8Array[] {
-  // Four numbers a pixel: r·w, g·w and b·w in linear light, and the alpha before any scaling; w = alpha / 255, or 1.
+  // Four numbers a pixel: r·w, g·w and b·w in linear light, and the averaged alpha; w = alpha / 255, or 1.
   let above = new Float64Array(rgba.length);
   const total: [number, number, number] = [0, 0, 0];
   let weight = 0, drawn = 0;
@@ -55,17 +55,13 @@ export function mipLevels(rgba: Uint8Array, cutout: boolean): readonly Uint8Arra
 }
 
 /**
- * Scales the alphas of one level into `out`, so that the rounded share of its pixels is drawn and no other: those of
- * most alpha, the first of equals.
+ * Writes the alphas of one level into `out`: 255 on the rounded share of its pixels, those of most alpha, the first of
+ * equals, and 0 on the others. Nothing between: the GPU blends neighbours before the shader discards under one half, so
+ * a pixel kept at just 128 would vanish beside a clear one.
  */
 function keepShare(next: Float64Array, out: Uint8Array, share: number): void {
   const pixels = next.length / 4;
   const order = Array.from({ length: pixels }, (_, i) => i).sort((i, j) => next[4 * j + 3]! - next[4 * i + 3]! || i - j);
   const keep = Math.round(share * pixels);
-  const cut = keep === 0 ? 0 : next[4 * order[keep - 1]! + 3]!;
-  const scale = cut > 0 ? DRAWN / cut : 1;
-  order.forEach((i, rank) => {
-    const alpha = Math.round(next[4 * i + 3]! * scale);
-    out[4 * i + 3] = rank < keep ? Math.max(DRAWN, Math.min(255, alpha)) : Math.min(DRAWN - 1, alpha);
-  });
+  order.forEach((i, rank) => { out[4 * i + 3] = rank < keep ? 255 : 0; });
 }

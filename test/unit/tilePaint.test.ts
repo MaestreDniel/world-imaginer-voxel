@@ -75,6 +75,35 @@ test('Review Focus 5: a one-pixel green line keeps its colour and its share at e
   }
 });
 
+/** The share of a level that is drawn: its alpha sampled bilinearly at 256 × 256 points, as the GPU does, half or more. */
+const drawnShare = (level: Uint8Array): number => {
+  const side = Math.sqrt(level.length / 4);
+  const alpha = (x: number, y: number): number => level[4 * (side * ((y + side) % side) + (x + side) % side) + 3]!;
+  let drawn = 0;
+  for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+    const u = (i + 0.5) / 256 * side - 0.5, v = (j + 0.5) / 256 * side - 0.5;
+    const x = Math.floor(u), y = Math.floor(v), s = u - x, t = v - y;
+    const upper = alpha(x, y) * (1 - s) + alpha(x + 1, y) * s;
+    const lower = alpha(x, y + 1) * (1 - s) + alpha(x + 1, y + 1) * s;
+    if (upper * (1 - t) + lower * t >= 127.5) drawn++; // the shader discards alpha < 0.5
+  }
+  return drawn / (256 * 256);
+};
+
+test('Review Focus 5: between the texels too, levels 1 to 3 draw the share of level 0', () => {
+  const shapes: Record<string, (x: number, y: number) => boolean> = {
+    'one-pixel line': (x) => x === 15,
+    'block of a torch': (x, y) => x >= 12 && x < 20 && y >= 12,
+  };
+  for (const [name, covers] of Object.entries(shapes)) {
+    const rgba = new Uint8Array(4096);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (covers(x, y)) rgba.set([60, 140, 30, 255], 4 * (32 * y + x));
+    const levels = mipLevels(rgba, true);
+    const whole = drawnShare(levels[0]!);
+    for (const k of [1, 2, 3]) expect(Math.abs(drawnShare(levels[k]!) - whole), `${name}, level ${k}`).toBeLessThanOrEqual(0.01);
+  }
+});
+
 test('opaque: the 1 × 1 level is the linear mean of the tile, ± 1; a mask of 128 stays 128', () => {
   const rgba = new Uint8Array(4096);
   const sum = [0, 0, 0];
