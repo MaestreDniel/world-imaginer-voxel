@@ -2551,16 +2551,17 @@ export const SP7E_SHOTS: readonly string[] = SP7E_POSE_IDS.flatMap((id) => (SP7E
 
 /**
  * SP8a's review poses at seed '42': six places the player knows from older links, now with painted blocks. `meadow` is
- * the known spawn view; the others are `currentRiver`, the entrance, SP6b's lush and dripstone caves and its biome border
- * (plain cave looking into the abyss), each at its own link's corner.
+ * the known spawn view; the others are `currentRiver`, the entrance as its shot sees it (from above: the pose itself
+ * shows the lip's grass) and SP6b's lush cave, dripstone cave and abyss, all but the entrance at their own links'
+ * corners. Not SP6b's biome border: its eye now opens in lava, and the picture is all orange.
  */
 export const SP8A_POSES = {
   meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
   river: sp7ePose('currentRiver'),
-  entrance: { ...reviewPose('entrance'), profile: 'default' },
+  entrance: { ...entranceShotPose(), profile: 'default' },
   lush: sp6bPose('lush'),
   dripstone: sp6bPose('dripstone'),
-  abyss: sp6bPose('biomeBorder'),
+  abyss: sp6bPose('abyss'),
 } as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
 export type Sp8aPoseId = keyof typeof SP8A_POSES;
 /** The SP8a poses in the plan's order. */

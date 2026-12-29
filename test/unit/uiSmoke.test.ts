@@ -4151,21 +4151,21 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     expect(sp8aShotFile('meadow')).toBe('review-textures-meadow.png');
   });
 
-  test('each place is an older link\'s, at that link\'s own corner; its page is that place at noon in the capture mode', () => {
+  test('each place is an older link\'s or shot\'s, at its own corner; its page is that place at noon in the capture mode', () => {
     expect(SP8A_POSES).toEqual({
       meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
       river: sp7ePose('currentRiver'),
-      entrance: { ...reviewPose('entrance'), profile: 'default' },
+      entrance: { ...entranceShotPose(), profile: 'default' },
       lush: sp6bPose('lush'),
       dripstone: sp6bPose('dripstone'),
-      abyss: sp6bPose('biomeBorder'),
+      abyss: sp6bPose('abyss'),
     });
     for (const id of SP8A_POSE_IDS) {
       const pose: CaveExamplePose = SP8A_POSES[id];
       const url = new URL(`/${sp8aShotQuery(id)}`, 'http://127.0.0.1');
       expect(decodeMapState(url.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: 'default' });
       const q = parseWorldQuery(url.searchParams);
-      const [x, z] = pose.at ?? [0, 0];
+      const [x, z] = pose.at ?? [Math.floor(pose.x), Math.floor(pose.z)];
       expect([q.at, q.y, q.yaw, q.pitch, q.rd, q.renderer, q.shot, q.time, url.searchParams.get('wiTest')], id)
         .toEqual([{ x, z }, pose.y, pose.yaw, pose.pitch, SHOT_RD, 'batch', true, 12, '1']);
     }
