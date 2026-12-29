@@ -1,7 +1,7 @@
 # SP8a, part 1: textures (Design)
 
 Date: 2026-12-28
-Status: **for the user's approval.** The look, the approach and the scope are the user's decisions of the same day. The technical calls are listed in §10 for the user to check.
+Status: **approved by the user, 2026-12-29**, with the choices of §2.2. The look, the approach and the scope are the user's decisions of 2026-12-28. The technical calls are listed in §10 for the user to check.
 Size: L, 25 plan tasks (§11). One sub-project, one merge. Branch `sp8a/textures`. The generated world does not change: `GENERATOR_VERSION` stays 11.
 
 Parent: the master spec `2026-09-26-architecture-design.md` ("M:n" is its line n at 2461a186), §4.6, §4.7 and the SP8a entry.
@@ -45,19 +45,40 @@ Today every block is one flat colour. After this part each block shows its mater
 
 Also decided: the game paints the tiles when it opens (§3); the terrain keeps its flat colours and the wools move to tones of our own (§4.8); ice stays opaque until the shapes; painted pictures in the hotbar and inventory; the five new blocks of G4.
 
-### 2.2 Still open: chosen from pictures
-The **wool**'s fabric (the knit of V stitches does not convince the user) and its 16 colours; **dripstone** (still a little like bark); **obsidian** (the repeat shows on large walls).
-A page of options is being made. The user chooses from it before task 13, which paints these three and nothing else. Until then they keep their flat stand-ins, so no other task waits.
+### 2.2 Chosen from pictures (the user, 2026-12-29)
+From the options pages in `.superpowers/sp8a/opciones/` and `.superpowers/sp8a/clima/`; the sketches there show the look, and the painters are written anew under §2.3 and §4.4.
 
-**The colours of grass and leaves by climate** (§4.5). Today all grass is one green, so this changes how the whole world looks. The gallery sketch tries three pairs; they are not among the user's decisions:
+- **Wool: felt** (`lana.mjs`, option a): pressed wool, almost smooth, with short loose fibres that cross in every direction.
+- **Dripstone: fine-grained travertine** (`espeleotema.mjs`, option e): even stone of fine grain, with small pores and short, faint growth lines.
+- **Obsidian: small flakes** (`obsidiana.mjs`, option e): many small curved flakes in dark, very close tones, with a faint gleam now and then.
 
-| Place on the climate map (temperature, humidity; the middle of its box) | Grass | Leaves |
-|---|---|---|
-| meadow and plains, 0, −0.4 ("Pradera") | 95, 159, 53 (today's; fixed) | 74, 126, 42 |
-| savanna, 0.4, −0.4 ("Seca") | 160, 151, 70 | 138, 128, 56 |
-| taiga, −0.4, 0 ("Fría") | 92, 138, 104 | 74, 114, 86 |
+**The 16 wool colours** (task 13):
 
-Still to be shown and chosen: how strong the change is, and the humid side (forest, dark forest, swamp, jungle). Task 17 does not wait: it is built with these three pairs, and the choice then changes a short list of numbers, at the latest in task 24.
+| Wool | R, G, B | Wool | R, G, B |
+|---|---|---|---|
+| white | 242, 234, 216 | light gray | 186, 182, 170 |
+| orange | 234, 128, 54 | cyan | 48, 134, 126 |
+| magenta | 168, 52, 118 | purple | 106, 62, 130 |
+| light blue | 122, 170, 198 | blue | 46, 78, 134 |
+| yellow | 222, 190, 50 | brown | 98, 59, 39 |
+| lime | 156, 180, 62 | green | 60, 104, 66 |
+| pink | 222, 142, 150 | red | 180, 48, 44 |
+| gray | 112, 110, 118 | black | 24, 17, 12 |
+
+**Grass and leaves by climate: the medium strength** (`colores.json`, option b). Each colour sits at one climate point (temperature, humidity); between points they are blended by the inverse of the distance, to the third power, in sRGB, as the chosen pictures were:
+
+| Climate point | T, H | Grass | Leaves |
+|---|---|---|---|
+| meadow and plains (today's green) | 0, −0.4 | 95, 159, 53 | 74, 126, 42 |
+| cool meadow | 0, 0 | 88, 152, 56 | 67, 118, 44 |
+| savanna | 0.4, −0.4 | 160, 151, 70 | 138, 128, 56 |
+| taiga | −0.4, 0 | 92, 138, 104 | 74, 114, 86 |
+| forest | 0.2, 0.4 | 68, 131, 57 | 50, 100, 44 |
+| dark forest | 0.1, 0.8 | 50, 102, 50 | 38, 78, 38 |
+| swamp | 0.5, 0.8 | 108, 122, 54 | 82, 95, 42 |
+| jungle | 0.8, 0.6 | 56, 146, 38 | 40, 110, 30 |
+
+Known and told to the user: swamp and dark forest share their humidity, so a cool swamp takes the dark forest's green.
 
 ### 2.3 Originality (a new written rule)
 - Nobody working on a tile, person or agent, opens, copies, traces, measures or imitates a tile of Minecraft or of a texture pack.
@@ -134,7 +155,7 @@ The user's choice (approach A). The other two gave the same picture: a file made
 `flatColors.ts` stays as the average colour of each block, for the map's voxel slices, the inspector's slices and SP11's far views. The X-ray keeps its own flat colours (M:2076). The hotbar and inventory show the painted tile.
 
 ### 4.8 The wools move
-Today's 16 values began as Minecraft's averages. All of them change in **one task (13)**, with the user's choice.
+Today's 16 values began as Minecraft's averages. All of them change in **one task (13)**, to the values of §2.2.
 
 | Place | What it does | In the task |
 |---|---|---|
@@ -251,7 +272,6 @@ Target: 25 to 30 minutes each, 10 to 13 hours. SP7e's median was 52 minutes [d],
 | 24 | Review links and shots; packed ice and the badlands bands judged; panoramas; review minors in one batch |
 | 25 | Exit: laptop parts, two CI passes, documents, the user's check in Chrome and Firefox |
 
-If the user's choice for task 13 is not in by then, the task moves to any later place before 24.
 Tasks 14 and 25 pass the target by their readings alone: 32 and about 39 minutes of laptop time (§9). Tasks 2 and 4 are the likeliest to overrun among the rest [e].
 
 ## 12. What is cut, and where it goes
