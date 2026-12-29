@@ -150,14 +150,14 @@ const DIR = 'test/unit';
  * alone) and `heavy-b` `loadRun.test.ts` (about 54 s), each as a step of its own: leave them that room.
  * SP8a Task 3: the new `textureTiles` joins `heavy-c`, where SP8a's new unit files go first (its spec §9).
  * SP8a Task 5a: `paintCore` and `painters` join it; Task 5b: `tilePaint`; Task 7a: `textureClient`;
- * Task 8a: `gallery`, and `climateColors` in `heavy-a`; Task 16: `tintTexture` there.
+ * Task 8a: `gallery`, and `climateColors` in `heavy-a`; Task 16: `tintTexture` there; Task 23: `tileIcons` too.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
     'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
     'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'climateColors',
-    'tintTexture'),
+    'tintTexture', 'tileIcons'),
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'localFlow',
     'fluidStep', 'drainMap', 'simWriter', 'simRing'),

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createHotbar } from '../../src/player/hotbar';
 import type { Slot } from '../../src/player/interaction';
+import type { TileIcons } from '../../src/ui/common/tileIcons';
 import { mountPalette, paletteGroups } from '../../src/ui/palette';
 import { REGISTRY } from '../../src/world/blocks/index';
 import { CATEGORY, CATEGORY_VALUES, PLACEABLE } from '../../src/world/blocks/tags';
@@ -66,11 +67,11 @@ describe('mountPalette: the overlay (SP5a spec §4.4, D10)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-  const mount = () => {
+  const mount = (icons?: TileIcons) => {
     const hotbar = createHotbar(null);
     const requestLock = vi.fn();
     const onClose = vi.fn();
-    const palette = mountPalette(dom.body as unknown as HTMLElement, { hotbar, requestLock, onClose });
+    const palette = mountPalette(dom.body as unknown as HTMLElement, { hotbar, requestLock, onClose, ...(icons && { icons }) });
     return { hotbar, requestLock, onClose, palette };
   };
   const key = (code: string, k: string, repeat = false) => {
@@ -96,6 +97,19 @@ describe('mountPalette: the overlay (SP5a spec §4.4, D10)', () => {
     expect(swatches()).toHaveLength(PLACEABLE_NAMES.length + 3);
     // Each swatch is the block's flat colour, as the hotbar draws it.
     expect(dom.el('palette-slot-bricks').style.background).toBe('rgb(168, 80, 70)');
+  });
+
+  test('with pictures, each block shows its own and the buckets keep their colours (SP8a spec §2.1)', () => {
+    const { palette } = mount({ urlOf: (slot) => ('type' in slot ? `data:${slot.type}` : null) });
+    palette.open();
+    const stone = dom.el('palette-slot-stone');
+    expect(stone.style.background).toBe('center / cover no-repeat url("data:stone")');
+    expect(stone.classList.contains('pictured')).toBe(true);
+    for (const key of ['water_bucket', 'lava_bucket', 'empty_bucket']) {
+      expect(dom.el(`palette-slot-${key}`).style.background, key).toMatch(/^rgb\(/);
+      expect(dom.el(`palette-slot-${key}`).classList.contains('pictured'), key).toBe(false);
+    }
+    expect(swatches().filter((b) => b.classList.contains('pictured'))).toHaveLength(PLACEABLE_NAMES.length);
   });
 
   test('a click on Bricks assigns it to the active slot', () => {

@@ -59,10 +59,11 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 // join, by the slowest CI readings scaled by Task 35e's local cuts. SP7d (its spec §7.1, lever C): terrainScatter and
 // riverMouth leave for liveness; SP7d's new impactMap and select joined it, the shard with the least summed FILE_COST,
 // and leave for liveness by Task 11's re-read of FILE_COST (the least summed over the other files there). SP8a Task 8a:
-// its new climateColors joins, and Task 16's tintTexture.
+// its new climateColors joins, Task 16's tintTexture and Task 23's tileIcons.
 const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
   'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
-  'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'climateColors', 'tintTexture');
+  'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'climateColors', 'tintTexture',
+  'tileIcons');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
@@ -127,14 +128,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // Task 23's bucketSlot, Task 29's goldens.sp7e, Task 34's lavaClock and Task 36's lavaStep join liveness: 22.
     // SP8a Task 3's textureTiles joins heavy-c: 18. Task 5a's paintCore and painters: 20. Task 5b's tilePaint: 21.
     // Task 7a's textureClient: 22. Task 8a's gallery: 23, and its climateColors joins heavy-a: 40 in heavy-a and heavy-b.
-    // Task 16's tintTexture: 41.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(41);
+    // Task 16's tintTexture: 41. Task 23's tileIcons: 42.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(42);
     expect(HEAVY_C).toHaveLength(23);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(86);
+    expect(new Set(named).size).toBe(87);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 86);
+    expect(rest).toHaveLength(2 * 87);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

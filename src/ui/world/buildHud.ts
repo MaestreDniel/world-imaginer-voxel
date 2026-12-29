@@ -1,7 +1,7 @@
 /**
  * The build HUD (SP5a spec §4.3, D9), in `#world-host`: the crosshair `+` at the centre, shown while the canvas holds
- * the pointer lock; the hotbar, nine 40 × 40 px swatches 10 px above the bottom centre, the active one with a 2 px
- * white border; and the slot's name 8 px above the bar for `SLOT_NAME_MS` after a change of the hotbar (a timer
+ * the pointer lock; the hotbar, nine 40 × 40 px swatches 10 px above the bottom centre, each its block's painted picture
+ * (SP8a spec §2.1) or a flat colour, the active one with a 2 px white border; and the slot's name 8 px above the bar for `SLOT_NAME_MS` after a change of the hotbar (a timer
  * `dispose` clears). Text only through `textContent`. Nothing is mounted when `hud` is false (captures, panoramas).
  * SP5c (spec §1.3, D3): the selection tool's label `#world-select-label`, above the slot name, set by `setSelectLabel`
  * when the tool's state, its counts or a refusal change (never per frame) and hidden with the tool off.
@@ -13,6 +13,7 @@ import { slotName, type Hotbar } from '../../player/hotbar';
 import type { Slot } from '../../player/interaction';
 import { FLAT_COLORS } from '../../textures/flatColors';
 import { el } from '../common/dom';
+import type { TileIcons } from '../common/tileIcons';
 import { VOXEL_COLORS } from '../crossSection/voxels';
 
 /** How long the slot's name shows after a change, ms. */
@@ -30,7 +31,14 @@ export function swatchColor(slot: Slot): string {
   return css(EMPTY_BUCKET_RGB);
 }
 
-export function mountBuildHud(host: HTMLElement, o: { hotbar: Hotbar; hud: boolean; locked(): boolean }): {
+/** Draws a slot's swatch, here and in the palette: its painted picture where `icons` has one, else its flat colour. */
+export function paintSwatch(swatch: HTMLElement, slot: Slot, icons: TileIcons | undefined): void {
+  const url = icons?.urlOf(slot) ?? null;
+  swatch.style.background = url === null ? swatchColor(slot) : `center / cover no-repeat url("${url}")`;
+  swatch.classList.toggle('pictured', url !== null);
+}
+
+export function mountBuildHud(host: HTMLElement, o: { hotbar: Hotbar; hud: boolean; locked(): boolean; icons?: TileIcons }): {
   refresh(): void;
   /** Shows the selection tool's label with `text` (written only when it differs), or hides it on null (SP5c §1.3). */
   setSelectLabel(text: string | null): void;
@@ -61,7 +69,7 @@ export function mountBuildHud(host: HTMLElement, o: { hotbar: Hotbar; hud: boole
     for (let i = 0; i < swatches.length; i++) {
       const s = swatches[i]!;
       const slot = hotbar.slots[i]!;
-      s.style.background = swatchColor(slot);
+      paintSwatch(s, slot, o.icons);
       s.title = slotName(slot);
       s.classList.toggle('active', i === hotbar.active);
     }

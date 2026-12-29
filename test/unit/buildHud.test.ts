@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createHotbar } from '../../src/player/hotbar';
+import type { TileIcons } from '../../src/ui/common/tileIcons';
 import { mountBuildHud, SLOT_NAME_MS } from '../../src/ui/world/buildHud';
 import { installDom } from './fixtures/domShim';
 
@@ -14,9 +15,9 @@ describe('mountBuildHud: the crosshair, the hotbar and the slot name (SP5a spec 
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
-  const mount = (o: { hud?: boolean; locked?: () => boolean } = {}) => {
+  const mount = (o: { hud?: boolean; locked?: () => boolean; icons?: TileIcons } = {}) => {
     const hotbar = createHotbar(null);
-    const hud = mountBuildHud(dom.body as unknown as HTMLElement, { hotbar, hud: o.hud ?? true, locked: o.locked ?? (() => false) });
+    const hud = mountBuildHud(dom.body as unknown as HTMLElement, { hotbar, hud: o.hud ?? true, locked: o.locked ?? (() => false), ...(o.icons && { icons: o.icons }) });
     return { hotbar, hud };
   };
 
@@ -35,6 +36,27 @@ describe('mountBuildHud: the crosshair, the hotbar and the slot name (SP5a spec 
     hotbar.assign({ type: 'bricks', pinned: {} });
     expect(bar.children[4]!.style.background).toBe('rgb(168, 80, 70)');
     expect(bar.children[4]!.title).toBe('Bricks');
+  });
+
+  test('with pictures, a block shows its own and a bucket its colour; a slot that changes to a bucket loses the picture (SP8a spec §2.1)', () => {
+    const { hotbar } = mount({ icons: { urlOf: (slot) => ('type' in slot ? `data:${slot.type}` : null) } });
+    const [stone, , , , , , , water] = dom.el('world-hotbar').children;
+    expect(stone!.style.background).toBe('center / cover no-repeat url("data:stone")');
+    expect(stone!.classList.contains('pictured')).toBe(true);
+    expect(stone!.classList.contains('active')).toBe(true);
+    expect(water!.style.background).toMatch(/^rgb\(/);
+    expect(water!.classList.contains('pictured')).toBe(false);
+    hotbar.assign({ tool: 'emptyBucket' });
+    expect(stone!.style.background).toBe('rgb(170, 175, 182)');
+    expect(stone!.classList.contains('pictured')).toBe(false);
+    hotbar.assign({ type: 'bricks', pinned: {} });
+    expect(stone!.style.background).toBe('center / cover no-repeat url("data:bricks")');
+    expect(stone!.classList.contains('pictured')).toBe(true);
+  });
+
+  test('a picture keeps its pixels when enlarged (styles.css)', () => {
+    const css = readFileSync(new URL('../../src/ui/styles.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/^\.pictured \{ image-rendering: pixelated; \}$/m);
   });
 
   test('the crosshair shows once locked, on refresh', () => {
