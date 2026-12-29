@@ -43,6 +43,8 @@
  * first at the first entry's reveal (rulings R63), then after each Apply; no reply), and the unsolicited `ticked` (no
  * id: the columns and entry changes the ticks made and the sim's figures), posted at most every `SIM_POST_MS` and before
  * any reply.
+ * SP8a (spec §4.4): the painting worker's messages, apart from the pool's: `paintTiles`, answered once by `tilesPainted` or
+ * `tilesFailed`, checked by `parseFromTextures`.
  */
 import { MAP_LEVELS, MAP_TILE_PX, PART_BUDGET, SLICE_NS, type MapLevel } from '../core/constants';
 import type { StageId } from '../core/ids';
@@ -1272,6 +1274,28 @@ export function parseFromSim(m: unknown): FromSim | null {
     default:
       return null;
   }
+}
+
+// ---------------------------------------------------------------- the painting worker (SP8a spec §4.4)
+
+/** Asks the short-lived painting worker for every tile; it answers once. */
+export interface PaintTilesMsg { readonly type: 'paintTiles' }
+/** Every tile's layers with their mips, level 0 (32 px) first, the buffers transferred; `ms` is the worker's painting time. */
+export interface TilesPaintedMsg { readonly type: 'tilesPainted'; readonly levels: readonly Uint8Array[]; readonly ms: number }
+export interface TilesFailedMsg { readonly type: 'tilesFailed'; readonly error: string }
+
+/** 32, 16, 8, 4, 2 and 1 px: `LEVELS` of `textures/paint.ts`, as a literal (nothing here imports `textures`). */
+const TILE_LEVELS = 6;
+
+/** A reply of the painting worker, or null. Only the shape is checked: the levels' lengths are the page's check when it makes the array. */
+export function parseFromTextures(m: unknown): TilesPaintedMsg | TilesFailedMsg | null {
+  if (!isObj(m)) return null;
+  if (m['type'] === 'tilesPainted') {
+    const levels = m['levels'];
+    return Array.isArray(levels) && levels.length === TILE_LEVELS && levels.every((l) => l instanceof Uint8Array) && isFiniteNum(m['ms'])
+      ? (m as unknown as TilesPaintedMsg) : null;
+  }
+  return m['type'] === 'tilesFailed' && typeof m['error'] === 'string' ? (m as unknown as TilesFailedMsg) : null;
 }
 
 // ---------------------------------------------------------------- the spike's shared store (SP4a spec §1.2 item 6)
