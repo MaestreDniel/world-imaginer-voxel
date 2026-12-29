@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { TILE_ID, type TileName } from '../../src/core/tiles';
+import { FLAT_COLORS } from '../../src/textures/flatColors';
+import { TILE_INFO, type TileInfo } from '../../src/textures/layers';
 import {
   ALL_FACES, COLLIDE_CUBE, COLLIDE_NONE, FLUID_MODE_BLOCK, FLUID_MODE_DISPLACE, FLUID_MODE_HOLD, PASS_CUTOUT, PASS_NONE,
   PASS_OPAQUE, SHAPE_BOX, SHAPE_CROSS, SHAPE_CUBE, SHAPE_NONE, SOUND_ABYSS, SOUND_DIRT, SOUND_GLASS, SOUND_GRASS,
@@ -307,6 +309,23 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
       expect(FULL_FACES[s], name).toBe(0);
       expect(faces(s), name).toEqual(facesOf(name as TileName));
     });
+  });
+
+  test('SP8a\'s five blocks (SP8a spec §4.6): the flat colour of each, and its tile\'s row: 3 variants with holes, never turned, aimed at that colour', () => {
+    const tile = (target: TileInfo['target'], row: Pick<TileInfo, 'tint' | 'edges' | 'maxColours'>): TileInfo =>
+      ({ family: 'plants', variants: 3, turns: false, cutout: true, ...row, target });
+    const want: Record<string, TileInfo> = {
+      oak_leaves: tile([74, 126, 42], { tint: 'foliage', edges: 'all', maxColours: 12 }),
+      short_grass: tile([84, 144, 40], { tint: 'grass', edges: 'none', maxColours: 12 }),
+      fern: tile([66, 118, 28], { tint: 'grass', edges: 'none', maxColours: 12 }),
+      dandelion: tile([131, 146, 58], { tint: 'none', edges: 'none', maxColours: 16 }),
+      poppy: tile([131, 82, 44], { tint: 'none', edges: 'none', maxColours: 16 }),
+    };
+    expect(Object.keys(want)).toEqual(SP8A_NAMES);
+    for (const name of SP8A_NAMES) {
+      expect(FLAT_COLORS.get(name), name).toEqual(want[name]!.target);
+      expect(TILE_INFO[name as TileName], name).toEqual(want[name]);
+    }
   });
 
   test('every EMIT in the registry is 0 or 14', () => {
