@@ -1,15 +1,14 @@
 /** The painters of the caves (SP8a spec §2.4, §4.4): brush strokes, flakes and pads, not noise. */
 import { detCos, detSin } from '../../core/detMath';
-import { TILE_INFO } from '../layers';
+import { drawn } from './core/drawn';
 import { nearestTwo, sites, stamp, walk, type Site } from './core/marks';
 import { stream, tileNoise, unit } from './core/noise';
-import { settle, toRgba, type Ramp } from './core/palette';
-import { edgeDistance, N, sheet, turnPoint, type Sheet } from './core/sheet';
+import type { Ramp } from './core/palette';
+import { edgeDistance, N, turnPoint, type Sheet } from './core/sheet';
 import type { Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
-const INFO = TILE_INFO;
 const NEAREST_TWO = nearestTwo;
 const SITES = sites;
 const STAMP = stamp;
@@ -17,12 +16,10 @@ const WALK = walk;
 const STREAM = stream;
 const NOISE = tileNoise;
 const UNIT = unit;
-const SETTLE = settle;
-const TO_RGBA = toRgba;
 const EDGE = edgeDistance;
 const SIDE = N;
-const SHEET = sheet;
 const TURN = turnPoint;
+const DRAWN = drawn;
 
 export type CaveTile =
   | 'moss_block' | 'abyss_stone' | 'abyss_stone_veined' | 'cracked_abyss_stone' | 'abyss_shale_top' | 'abyss_ash'
@@ -32,20 +29,6 @@ type Chance = () => number;
 type Put = (x: number, y: number, v: number) => void;
 
 const TAU = 6.283185307179586;
-
-/** A painter from a ramp and what draws one variant on its sheet. `drawing` was chosen by eye among those that meet the tile rules. */
-function painted(ramp: Ramp, drawing: number, draw: (s: Sheet) => void): Painter {
-  return (tile) => {
-    const { variants, target } = INFO[tile];
-    const drawings = Array.from({ length: variants }, (_, v) => {
-      const s = SHEET(tile, v, drawing);
-      draw(s);
-      return s.px;
-    });
-    const settled = SETTLE(ramp, drawings, target);
-    return drawings.map((px) => TO_RGBA(px, settled));
-  };
-}
 
 /** From `lo` to `hi`. */
 const between = (r: Chance, lo: number, hi: number): number => lo + (hi - lo) * r();
@@ -116,8 +99,8 @@ function layers(s: Sheet, list: readonly Site[], draw: (r: Chance, put: Put, at:
 }
 
 // Deep slate: leaves of rock pressed on a slant, ink blue between them, a dry warm edge here and there.
-const deepslate = painted(
-  [[37, 35, 56], [52, 53, 72], [66, 69, 86], [81, 85, 97], [98, 102, 108], [84, 77, 82], [98, 92, 91], [117, 112, 105]], 351,
+const deepslate = DRAWN(
+  [[37, 35, 56], [52, 53, 72], [66, 69, 86], [81, 85, 97], [98, 102, 108], [84, 77, 82], [98, 92, 91], [117, 112, 105]],
   (s) => {
     s.each(() => 1);
     layers(s, SITES(s, { gap: 3.1, band: 4, turned: false, sx: 1.25 }), (r, put, at) => {
@@ -135,7 +118,7 @@ const deepslate = painted(
 
 // Mud pressed into thin level leaves that split off at the edge; olive and ochre, ink between the leaves.
 const SHALE: Ramp = [[31, 25, 34], [47, 42, 41], [59, 54, 43], [73, 66, 47], [89, 81, 56], [109, 99, 69], [63, 63, 53], [82, 64, 46]];
-const abyssShale = painted(SHALE, 387, (s) => {
+const abyssShale = DRAWN(SHALE, (s) => {
   s.each(() => 1);
   layers(s, SITES(s, { gap: 2, band: 2.8, turned: false, sx: 2.6 }), (r, put, at) => {
     const light = at.shared ? 0 : NOISE(at.x, at.y, 3, 4, s.own);
@@ -278,7 +261,7 @@ const ABYSS: Ramp = [[13, 9, 22], [21, 18, 32], [29, 26, 41], [38, 35, 50], [49,
 
 // Rock black as soot, split into big slabs, long smoky strokes all one way in each slab; hairline splits, a cold pale
 // lip here and there.
-const abyssStone = painted(ABYSS, 1471, (s) => {
+const abyssStone = DRAWN(ABYSS, (s) => {
   splits(s, abyssGround(s, 2, 0.12), () => 0.9);
   if (s.variant !== 1) return;
   const r = STREAM(s.own + 3);
@@ -299,7 +282,7 @@ const NORTH: Point = [15, 0], EAST: Point = [31, 15], SOUTH: Point = [16, 31], W
 const inwards = ([x, y]: Point): Point => (x === 0 ? [1, 0] : x === SIDE - 1 ? [-1, 0] : y === 0 ? [0, 1] : [0, -1]);
 
 // The same rock with a vein of violet mineral that swells and thins.
-const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 80, 158], [156, 122, 204]], 687, (s) => {
+const abyssStoneVeined = DRAWN([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 80, 158], [156, 122, 204]], (s) => {
   splits(s, abyssGround(s, 2, 0.12), () => 0.9);
   const r = STREAM(s.own + 5);
   /** Mineral over rock, and richer mineral over poorer; on the outer two pixels only the poorest. */
@@ -365,8 +348,8 @@ const abyssStoneVeined = painted([...ABYSS, [56, 41, 82], [80, 57, 116], [112, 8
 });
 
 // The abyss's rock after a quake: the same slabs, warmer and duller, split by black jagged cracks that fork, open and close.
-const crackedAbyssStone = painted(
-  [[12, 8, 17], [27, 22, 29], [40, 35, 39], [51, 46, 48], [62, 56, 58], [79, 71, 70], [58, 43, 42], [99, 89, 86]], 385,
+const crackedAbyssStone = DRAWN(
+  [[12, 8, 17], [27, 22, 29], [40, 35, 39], [51, 46, 48], [62, 56, 58], [79, 71, 70], [58, 43, 42], [99, 89, 86]],
   (s) => {
     splits(s, abyssGround(s, 3, 0.18), (x, y) => 1.35 + 0.7 * s.field(x, y, 6, 6, 14));
     const r = STREAM(s.own + 7);
@@ -399,7 +382,7 @@ const crackedAbyssStone = painted(
 // ---------------------------------------------------------------- the leaf's face
 
 // The flat face of one of those leaves, with the outlines of the next ones under it.
-const abyssShaleTop = painted(SHALE, 850, (s) => {
+const abyssShaleTop = DRAWN(SHALE, (s) => {
   const OLIVE = 6, OCHRE = 7;
   // Four plates run on over the block's edges, where they are the same in every variant; one or two of its own lie between them.
   const around = SITES(s, { gap: 10.5, band: 7 }).filter((at) => at.shared).slice(0, 4);
@@ -423,8 +406,8 @@ const abyssShaleTop = painted(SHALE, 850, (s) => {
 });
 
 // Cold powder lying in soft drifts, almost without contrast, with a few cinders and paler flakes sunk in it.
-const abyssAsh = painted(
-  [[56, 50, 60], [72, 67, 75], [82, 77, 81], [91, 87, 86], [100, 96, 91], [111, 106, 99], [127, 121, 113]], 220,
+const abyssAsh = DRAWN(
+  [[56, 50, 60], [72, 67, 75], [82, 77, 81], [91, 87, 86], [100, 96, 91], [111, 106, 99], [127, 121, 113]],
   (s) => {
     s.each(() => 3);
     const drift = TAU * UNIT(s.own, 1);
@@ -446,8 +429,8 @@ const abyssAsh = painted(
 );
 
 // Moss cushions: round pads crowding each other, teal in the clefts, lemon at the growing tips.
-const mossBlock = painted(
-  [[34, 62, 58], [47, 80, 55], [62, 98, 51], [77, 114, 49], [97, 133, 52], [122, 153, 62], [152, 174, 84]], 557,
+const mossBlock = DRAWN(
+  [[34, 62, 58], [47, 80, 55], [62, 98, 51], [77, 114, 49], [97, 133, 52], [122, 153, 62], [152, 174, 84]],
   (s) => {
     s.each(() => 0);
     const pads = SITES(s, { gap: 5, band: 4 });

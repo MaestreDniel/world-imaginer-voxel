@@ -1,12 +1,13 @@
 /** The painters of other ground, and lava (SP8a spec §2.4, §4.4). */
 import { detCos, detSin, detSmoothstep } from '../../core/detMath';
 import { TILE_INFO } from '../layers';
+import { drawAll, drawn } from './core/drawn';
 import { nearestTwo, sites, stamp, walk, type Site } from './core/marks';
 import { stream, tileNoise, unit } from './core/noise';
 import { settle, toneRamp, toRgba, type Ramp, type Tone } from './core/palette';
 import { edgeDistance, N, turnPoint, type Sheet } from './core/sheet';
 import type { Painter } from './core/standIn';
-import { dirtRamp, dirtSheet, drawAll, sandPainter, sandstonePainter, sandstoneTopPainter, settled, shadeUnder } from './hill';
+import { dirtRamp, dirtSheet, sandPainter, sandstonePainter, sandstoneTopPainter, shadeUnder } from './hill';
 
 const COS = detCos;
 const SIN = detSin;
@@ -28,7 +29,7 @@ const SIDE = N;
 const DIRT_RAMP = dirtRamp;
 const DIRT_SHEET = dirtSheet;
 const DRAW_ALL = drawAll;
-const SETTLED = settled;
+const DRAWN = drawn;
 const SHADE_UNDER = shadeUnder;
 const SAND = sandPainter;
 const SANDSTONE = sandstonePainter;
@@ -480,7 +481,7 @@ function pinholes(s: Sheet): void {
 }
 
 /** The one painter of the seven terracottas: the drawing comes from the tile's name, the tones from its block's colour. */
-const terracotta: Painter = (tile) => SETTLED(TONES(INFO[tile].target, FIRED), firedClay)(tile);
+const terracotta: Painter = (tile) => DRAWN(TONES(INFO[tile].target, FIRED), firedClay)(tile);
 
 // Three tones of crust, the glow at its rim, then the melt from orange to yellow.
 const LAVA: Ramp = [
@@ -522,17 +523,17 @@ export type GroundTile =
   | 'yellow_terracotta' | 'brown_terracotta' | 'red_terracotta' | 'light_gray_terracotta' | 'podzol_side' | 'lava';
 
 export const GROUND: Readonly<Record<GroundTile, Painter>> = {
-  coarse_dirt: SETTLED(COARSE, coarseDirt),
+  coarse_dirt: DRAWN(COARSE, coarseDirt),
   podzol_top: podzolTopTile,
-  mud: SETTLED(MUD, mud),
-  clay: SETTLED(CLAY, clay),
-  calcite: SETTLED(CALCITE, calcite),
-  bedrock: SETTLED(BEDROCK, bedrock),
+  mud: DRAWN(MUD, mud),
+  clay: DRAWN(CLAY, clay),
+  calcite: DRAWN(CALCITE, calcite),
+  bedrock: DRAWN(BEDROCK, bedrock),
   red_sand: redSand,
   red_sandstone: redSandstone,
   red_sandstone_top: redSandstoneTop,
-  ice: SETTLED(ICE, ice),
-  packed_ice: SETTLED(PACKED_ICE, packedIce),
+  ice: DRAWN(ICE, ice),
+  packed_ice: DRAWN(PACKED_ICE, packedIce),
   terracotta,
   white_terracotta: terracotta,
   orange_terracotta: terracotta,
@@ -541,5 +542,5 @@ export const GROUND: Readonly<Record<GroundTile, Painter>> = {
   red_terracotta: terracotta,
   light_gray_terracotta: terracotta,
   podzol_side: podzolSide,
-  lava: SETTLED(LAVA, lava),
+  lava: DRAWN(LAVA, lava),
 };

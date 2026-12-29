@@ -1,47 +1,22 @@
 /** The painters of what has holes, leaves and plants (SP8a spec §4.4, §4.6). */
 import { detCos, detSin } from '../../core/detMath';
-import type { TileName } from '../../core/tiles';
 import type { FlatColor } from '../flatColors';
-import { TILE_INFO } from '../layers';
+import { drawn } from './core/drawn';
 import { sites } from './core/marks';
 import { stream } from './core/noise';
-import { CLEAR, settle, toRgba, type Ramp } from './core/palette';
-import { edgeDistance, N, sheet, type Sheet } from './core/sheet';
+import { CLEAR, type Ramp } from './core/palette';
+import { edgeDistance, N, type Sheet } from './core/sheet';
 import type { Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
-const INFO = TILE_INFO;
 const SITES = sites;
 const STREAM = stream;
-const SETTLE = settle;
-const RGBA = toRgba;
 const EDGE = edgeDistance;
 const SIDE = N;
 const LAST = SIDE - 1;
-const SHEET = sheet;
+const DRAWN = drawn;
 const HOLE = CLEAR;
-
-/** Which drawing of a tile is used, 0 when not named: picked by eye among those that keep the tile rules. */
-const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { oak_leaves: 1561, short_grass: 144, fern: 31, dandelion: 14, poppy: 537 };
-
-/**
- * A painter that draws each variant on a clear sheet of its own; one settled ramp colours them all. `lean` moves their
- * mean off the target, inside what the tile rules allow (SP8a spec §2.4).
- */
-function drawn(ramp: Ramp, draw: (s: Sheet) => void, lean: FlatColor = [0, 0, 0]): Painter {
-  return (tile) => {
-    const { variants, target } = INFO[tile];
-    const drawings = Array.from({ length: variants }, (_, v) => {
-      const s = SHEET(tile, v, DRAWINGS[tile]);
-      s.px.fill(HOLE);
-      draw(s);
-      return s.px;
-    });
-    const settled = SETTLE(ramp, drawings, [target[0] + lean[0], target[1] + lean[1], target[2] + lean[2]]);
-    return drawings.map((px) => RGBA(px, settled, () => 255));
-  };
-}
 
 // ---------------------------------------------------------------- oak leaves
 
@@ -90,7 +65,7 @@ function leafAt(x: number, y: number, angle: number, lobes: readonly number[]): 
  * The crown of an oak from close by: small lobed leaves in overlapping sprays, the nearest catching the light, the ones
  * behind in shade, and gaps where the sky shows through.
  */
-const oakLeaves = drawn(FOLIAGE, (s) => {
+const oakLeaves = DRAWN(FOLIAGE, (s) => {
   /** Lays a leaf over what is there; what it covers grows darker below it and to its right. */
   const lay = (leaf: readonly LeafPixel[], depth: number, r: () => number): void => {
     const own = new Set(leaf.map(([a, b]) => (b & LAST) * SIDE + (a & LAST)));
@@ -189,7 +164,7 @@ function blade(pen: Pen, line: readonly Point[], width: number, tone: number, da
 }
 
 /** A tuft of meadow grass: long arching blades behind, short bright ones in front, and a seed head or two. */
-const shortGrass = drawn(MEADOW_GRASS, (s) => {
+const shortGrass = DRAWN(MEADOW_GRASS, (s) => {
   const r = STREAM(s.own);
   const pen = penOf(s);
   const tuft = (count: number, spread: number, lo: number, hi: number, width: number, tone: number): void => {
@@ -236,7 +211,7 @@ const CROZIER = [
 ];
 
 /** Fronds that arch out of one crown, a rib with paired leaflets that shorten towards the tip, one still curled. */
-const fern = drawn(BRACKEN, (s) => {
+const fern = DRAWN(BRACKEN, (s) => {
   const r = STREAM(s.own);
   const pen = penOf(s);
   const jitter = (by: number): number => by * (2 * r() - 1);
@@ -365,7 +340,7 @@ function toothed(pen: Pen, x: number, heading: number, length: number, bend: num
 }
 
 /** A flat rosette of toothed leaves, a hollow leafless stalk, and a head of many narrow rays. */
-const dandelion = drawn(DANDELION, (s) => {
+const dandelion = DRAWN(DANDELION, (s) => {
   const pen = penOf(s);
   const [big, small] = ([[[12, 3], [23, 13]], [[19, 1], [7, 12]], [[10, 6], [23, 9]]] as const)[s.variant]!;
   const flip = s.variant === 1;
@@ -380,7 +355,7 @@ const dandelion = drawn(DANDELION, (s) => {
   for (const [heading, length, bend, tone] of [[1.1, 12.8, 0.8, 2], [0.75, 14, 0.7, 1], [0.4, 13, 0.7, 1]] as const) {
     for (const side of [-1, 1]) toothed(leaves, 16 + side, side * (heading + 0.16 * (r() - 0.5)), length + r(), side * bend, tone);
   }
-}, FLOWER_LEAN);
+}, { lean: FLOWER_LEAN });
 
 /** The leaves' four greens from the shade up, the petals' three, the blotch at their foot, the heart and its pale lid. */
 const POPPY_RAMP: Ramp = [
@@ -440,7 +415,7 @@ function slips(pen: Pen, x: number, heading: number, length: number, bend: numbe
 }
 
 /** Four papery petals round a dark heart on a thin hairy stalk, a nodding bud, leaves cut into slips. */
-const poppy = drawn(POPPY_RAMP, (s) => {
+const poppy = DRAWN(POPPY_RAMP, (s) => {
   const pen = penOf(s);
   const r = STREAM(s.own);
   const flip = s.variant === 1;
@@ -462,7 +437,7 @@ const poppy = drawn(POPPY_RAMP, (s) => {
   for (const [heading, length, bend, tone] of [[1.2, 13, 0.3, 2], [0.75, 13, 0.5, 1], [0.4, 9, 0.5, 1]] as const) {
     for (const side of [-1, 1]) slips(leaves, 16 + side, side * (heading + 0.2 * (r() - 0.5)), length + r(), side * bend, tone);
   }
-}, FLOWER_LEAN);
+}, { lean: FLOWER_LEAN });
 
 export type PlantTile = 'oak_leaves' | 'short_grass' | 'fern' | 'dandelion' | 'poppy';
 

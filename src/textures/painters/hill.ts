@@ -1,11 +1,11 @@
 /** The painters of the hill: grass, earth, stone, sand and snow (SP8a spec §2.4, §4.4). */
 import { detCos, detSin } from '../../core/detMath';
-import type { TileName } from '../../core/tiles';
 import { TILE_INFO } from '../layers';
+import { drawAll, drawn, sheetOf } from './core/drawn';
 import { sites, stamp, walk } from './core/marks';
 import { stream, tileNoise, unit } from './core/noise';
 import { settle, toRgba, type Ramp } from './core/palette';
-import { edgeDistance, N, sheet, turnPoint, type Sheet } from './core/sheet';
+import { edgeDistance, N, turnPoint, type Sheet } from './core/sheet';
 import type { Painter } from './core/standIn';
 
 const COS = detCos;
@@ -20,43 +20,13 @@ const UNIT = unit;
 const SETTLE = settle;
 const RGBA = toRgba;
 const EDGE = edgeDistance;
-const SHEET = sheet;
+const SHEET_OF = sheetOf;
+const DRAW_ALL = drawAll;
+const DRAWN = drawn;
 const TURN = turnPoint;
 const SIDE = N;
 
 const TAU = 6.283185307179586;
-
-/**
- * Which drawing of each tile is used. The marks at the edges are the same in every block, so in many drawings they show
- * as a grid on a wall; these were picked by eye among the evenest.
- */
-const DRAWING: Partial<Record<TileName, number>> = {
-  grass_top: 202, dirt: 158, stone: 167, gravel: 6519, snow_block: 681, sand: 35, sandstone: 888, sandstone_top: 810,
-  grass_side: 392,
-  coarse_dirt: 1402, podzol_top: 463, mud: 216, clay: 1555,
-  podzol_side: 606, red_sand: 874, red_sandstone: 1236, red_sandstone_top: 1935,
-  calcite: 1029, bedrock: 920, packed_ice: 9233, ice: 717, lava: 2962,
-  terracotta: 1082, white_terracotta: 539, orange_terracotta: 1213, yellow_terracotta: 1464, brown_terracotta: 60,
-  red_terracotta: 1446, light_gray_terracotta: 471,
-};
-
-/** Every variant of the tile, drawn on its own sheet. */
-export function drawAll(tile: TileName, draw: (s: Sheet) => void): readonly Uint8Array[] {
-  return Array.from({ length: INFO[tile].variants }, (_, v) => {
-    const s = SHEET(tile, v, DRAWING[tile]);
-    draw(s);
-    return s.px;
-  });
-}
-
-/** The painter of a tile of one material: its ramp settled on the tile's target. */
-export function settled(ramp: Ramp, draw: (s: Sheet) => void, alpha?: (i: number) => number): Painter {
-  return (tile) => {
-    const drawings = drawAll(tile, draw);
-    const colours = SETTLE(ramp, drawings, INFO[tile].target);
-    return drawings.map((px) => RGBA(px, colours, alpha));
-  };
-}
 
 /** Sets a pixel of an own mark, which stays 3 px inside the tile. */
 function inside(s: Sheet, x: number, y: number, v: number): void {
@@ -160,14 +130,14 @@ export function dirtGround(s: Sheet): void {
 
 /** The dirt block's own drawing of a variant, for the tiles that show its earth. */
 export function dirtSheet(variant: number): Sheet {
-  const s = SHEET('dirt', variant, DRAWING.dirt);
+  const s = SHEET_OF('dirt', variant);
   dirtGround(s);
   return s;
 }
 
 /** Dirt's ramp, settled on the dirt block's colour. */
 export function dirtRamp(): Ramp {
-  return SETTLE(DIRT, drawAll('dirt', dirtGround), INFO.dirt.target);
+  return SETTLE(DIRT, DRAW_ALL('dirt', dirtGround), INFO.dirt.target);
 }
 
 const STONE: Ramp = [[88, 86, 82], [106, 104, 100], [117, 115, 110], [125, 123, 118], [133, 131, 125], [142, 139, 132], [158, 153, 142]];
@@ -224,7 +194,7 @@ const GREEN = DIRT.length;
 /** The same earth cut upright, with the meadow's blades hanging over it. */
 const grassSide: Painter = () => {
   const ramp = [...dirtRamp(), ...BLADES]; // not settled: the earth is the dirt block's own
-  return drawAll('grass_side', (s) => {
+  return DRAW_ALL('grass_side', (s) => {
     s.px.set(dirtSheet(s.variant).px);
     hangBlades(s);
   }).map((px) => RGBA(px, ramp, (i) => (i >= GREEN ? 255 : 128)));
@@ -430,7 +400,7 @@ const SAND: Ramp = [[186, 168, 120], [203, 189, 141], [212, 199, 152], [220, 208
  * is how many pixels a ripple climbs along the tile: a multiple of 8, the ripples' period, or they would not meet.
  */
 export function sandPainter(ramp: Ramp, { lean = 0, specks = 7 }: { lean?: number; specks?: number } = {}): Painter {
-  return settled(ramp, (s) => {
+  return DRAWN(ramp, (s) => {
     s.each((x, y) => {
       const at = (y + 3.4 * s.field(x, y, 3, 2, 1, 'all') + (lean * x) / SIDE) / 8, phase = at - Math.floor(at);
       const ripple = s.field(x, y, 4, 5, 2, 'all') <= -0.25 ? 0 : phase < 0.2 ? 1 : phase > 0.8 ? -1 : 0;
@@ -452,7 +422,7 @@ const RUST = 6;
 export function sandstonePainter(ramp: Ramp, beds: readonly number[] = [0, 5, 7, 14, 16, 21, 27, 29]): Painter {
   const thick = beds.map((top, i) => (beds[i + 1] ?? SIDE) - top);
   const dune = thick.indexOf(Math.max(...thick));
-  return settled(ramp, (s) => {
+  return DRAWN(ramp, (s) => {
     const tones = STREAM(s.shared);
     // The palest and the darkest are thin beds, by turns: a thick one would show as a stripe in every block of a wall.
     let thin = 0;
@@ -494,7 +464,7 @@ function pits(s: Sheet, r: () => number): void {
 
 /** One bed of that rock seen from above, worn smooth. */
 export function sandstoneTopPainter(ramp: Ramp): Painter {
-  return settled(ramp, (s) => {
+  return DRAWN(ramp, (s) => {
     s.each((x, y) => {
       const v = s.field(x, y, 4, 4, 1, 'all');
       return (v < -0.5 ? 2 : v < 0.35 ? 3 : 4) + grain(s, x, y, 0.05);
@@ -507,11 +477,11 @@ export type HillTile =
   | 'grass_top' | 'dirt' | 'stone' | 'gravel' | 'snow_block' | 'sand' | 'sandstone' | 'sandstone_top' | 'grass_side';
 
 export const HILL: Readonly<Record<HillTile, Painter>> = {
-  grass_top: settled(GRASS, grassTop, () => 255),
-  dirt: settled(DIRT, dirtGround),
-  stone: settled(STONE, stone),
-  gravel: settled(GRAVEL, gravel),
-  snow_block: settled(SNOW, snow),
+  grass_top: DRAWN(GRASS, grassTop, { alpha: () => 255 }),
+  dirt: DRAWN(DIRT, dirtGround),
+  stone: DRAWN(STONE, stone),
+  gravel: DRAWN(GRAVEL, gravel),
+  snow_block: DRAWN(SNOW, snow),
   sand: sandPainter(SAND),
   sandstone: sandstonePainter(SANDSTONE),
   sandstone_top: sandstoneTopPainter(SANDSTONE),
