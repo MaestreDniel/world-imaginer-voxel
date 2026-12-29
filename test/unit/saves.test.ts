@@ -120,9 +120,9 @@ describe('loadParams (D33)', () => {
     }
   });
 
-  test('currentSchema: at 7 the same object; an older record through migrate, numbered 7', () => {
-    const at7 = world('a', { schemaVersion: 7 });
-    expect(currentSchema(at7)).toBe(at7);
+  test('currentSchema: at 8 the same object; an older record through migrate, numbered 8', () => {
+    const at8 = world('a', { schemaVersion: 8 });
+    expect(currentSchema(at8)).toBe(at8);
     // An edited tree at schema 3: the 3 → 4 step writes noodles.thickness 0.11 and maxY 64.
     const doc = { density: { defs: {} } };
     const old = world('b', { schemaVersion: 3, params: doc });
@@ -130,14 +130,19 @@ describe('loadParams (D33)', () => {
     const m = migrate(doc, 3);
     expect(m.ok && out.params).toEqual(m.ok && m.value);
     expect(out.params).not.toEqual(doc);
-    expect(out).toEqual({ ...old, params: out.params, schemaVersion: 7 });
-    // A record `migrate` refuses is itself: a 7 never stands over parameters that were not migrated.
-    const newer = world('c', { schemaVersion: 8 });
+    expect(out).toEqual({ ...old, params: out.params, schemaVersion: 8 });
+    // A record SP7e saved: 7 → 8 changes nothing but the number (SP8a).
+    const at7 = world('d', { schemaVersion: 7, params: doc });
+    const raised = currentSchema(at7);
+    expect(raised).toEqual({ ...at7, schemaVersion: 8 });
+    expect(raised.params).toBe(at7.params);
+    // A record `migrate` refuses is itself: an 8 never stands over parameters that were not migrated.
+    const newer = world('c', { schemaVersion: 9 });
     expect(currentSchema(newer)).toBe(newer);
   });
 
-  test('`schemaVersion` 8 → a `MIGRATION_FAILED` issue', () => {
-    const r = loadParams({ ...fixture(), schemaVersion: 8 });
+  test('`schemaVersion` 9 → a `MIGRATION_FAILED` issue', () => {
+    const r = loadParams({ ...fixture(), schemaVersion: 9 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.issues.map((i) => i.code)).toContain('MIGRATION_FAILED');
   });
