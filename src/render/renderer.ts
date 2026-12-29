@@ -347,6 +347,8 @@ export interface WorldRendererOptions {
   readonly smoothLight: boolean;
   /** The lightmap's brightness until the first `frame` (spec §6.7). */
   readonly brightness: number;
+  /** Whether WebGL runs on a software rasteriser: the painted tiles then keep anisotropy 1 (`uploadTiles`). */
+  readonly softwareRenderer: boolean;
 }
 
 interface TimerQueryExt {
@@ -977,7 +979,7 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
     setTiles(t) {
       const next = createTileArray(t);
       try {
-        tileAnisotropy = uploadTiles(renderer, next);
+        tileAnisotropy = uploadTiles(renderer, next, o.softwareRenderer);
       } catch (e) {
         next.dispose();
         throw e;

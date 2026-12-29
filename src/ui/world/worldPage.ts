@@ -179,7 +179,7 @@ import {
   createCoordinator, createCoordinatorCounts, phaseName, progressFraction, worldJobsOf, type Coordinator, type StreamEvent,
 } from '../../engine/coordinator';
 import { appliedDraftOf, type WorldStage } from '../../engine/invalidation';
-import { RD_MAX, defaultRenderDistance, effectiveSimDistance, reservationRdCap, resolveRenderDistance } from '../../engine/renderDistance';
+import { RD_MAX, defaultRenderDistance, effectiveSimDistance, isSoftwareRenderer, reservationRdCap, resolveRenderDistance } from '../../engine/renderDistance';
 import { discOffsets, type Stage } from '../../engine/rings';
 import type { SessionState, WorldSession } from '../../engine/session';
 import { SimFailed, createBrowserSim, type SimClient } from '../../engine/simClient';
@@ -330,7 +330,8 @@ export async function settledTiles(
   try {
     const tiles = await paint();
     return { tiles, ms: tiles.ms ?? null };
-  } catch {
+  } catch (e) {
+    console.error('The tiles could not be painted:', e);
     return { tiles: null, ms: null };
   }
 }
@@ -341,7 +342,8 @@ export function installTiles(world: Pick<WorldRenderer, 'setTiles'>, tiles: Pain
   try {
     world.setTiles(tiles);
     return true;
-  } catch {
+  } catch (e) {
+    console.error('The painted tiles could not be uploaded:', e);
     return false;
   }
 }
@@ -5033,6 +5035,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       ao: MEDIUM.ao,
       smoothLight: MEDIUM.smoothLight,
       brightness: settings.brightness,
+      softwareRenderer: caps.renderer !== null && isSoftwareRenderer(caps.renderer),
       // The first floating origin is the snapped spawn (SP4b spec §3.4), set before anything is staged.
       originAt: at,
     });

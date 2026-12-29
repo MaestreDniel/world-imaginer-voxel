@@ -47,8 +47,9 @@ export function createTileArray(t: PaintedTiles): TileArray {
 /**
  * Sends the array to the GPU, sets its anisotropy to `ANISOTROPY` or the card's maximum, and returns the value read back
  * (1 without the extension). three skips a texture's `anisotropy` when its `magFilter` is nearest, with no error.
+ * On a `software` renderer it stays 1: with more, SwiftShader blends the texels up close and draws about 40 % fewer frames.
  */
-export function uploadTiles(r: WebGLRenderer, a: TileArray): number {
+export function uploadTiles(r: WebGLRenderer, a: TileArray, software: boolean): number {
   r.initTexture(a.texture);
   const ext = r.extensions.get('EXT_texture_filter_anisotropic') as EXT_texture_filter_anisotropic | null;
   if (ext === null) return 1;
@@ -56,6 +57,6 @@ export function uploadTiles(r: WebGLRenderer, a: TileArray): number {
   const { __webglTexture } = r.properties.get(a.texture) as { readonly __webglTexture: WebGLTexture };
   // Through three's state, so that its record of what is bound stays true.
   r.state.bindTexture(gl.TEXTURE_2D_ARRAY, __webglTexture);
-  gl.texParameterf(gl.TEXTURE_2D_ARRAY, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(ANISOTROPY, r.capabilities.getMaxAnisotropy()));
+  gl.texParameterf(gl.TEXTURE_2D_ARRAY, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(software ? 1 : ANISOTROPY, r.capabilities.getMaxAnisotropy()));
   return gl.getTexParameter(gl.TEXTURE_2D_ARRAY, ext.TEXTURE_MAX_ANISOTROPY_EXT) as number;
 }

@@ -8819,15 +8819,25 @@ describe('the painted tiles, and the way out when they fail (SP8a spec §4.4)', 
     expect(setTiles).not.toHaveBeenCalled();
     expect(installTiles({ setTiles }, TILES)).toBe(true);
     expect(setTiles.mock.calls).toEqual([[TILES]]);
-    expect(installTiles({ setTiles: () => { throw new Error('texStorage3D'); } }, TILES)).toBe(false);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const thrown = new Error('texStorage3D');
+    expect(installTiles({ setTiles: () => { throw thrown; } }, TILES)).toBe(false);
+    // Only the throw is logged: without tiles `settledTiles` has already said why.
+    expect(error.mock.calls).toEqual([['The painted tiles could not be uploaded:', thrown]]);
+    error.mockRestore();
   });
 
   test('settledTiles: the tiles with the worker\'s ms (null when not given); a rejection and a synchronous throw both give none', async () => {
     const timed = { ...TILES, ms: 12.5 };
     expect(await settledTiles(() => Promise.resolve(timed))).toEqual({ tiles: timed, ms: 12.5 });
     expect(await settledTiles(() => Promise.resolve(TILES))).toEqual({ tiles: TILES, ms: null });
-    expect(await settledTiles(() => Promise.reject(new Error('the painting worker failed')))).toEqual({ tiles: null, ms: null });
-    expect(await settledTiles(() => { throw new Error('no Worker'); })).toEqual({ tiles: null, ms: null });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const [rejected, thrown] = [new Error('the painting worker failed'), new Error('no Worker')];
+    expect(await settledTiles(() => Promise.reject(rejected))).toEqual({ tiles: null, ms: null });
+    expect(await settledTiles(() => { throw thrown; })).toEqual({ tiles: null, ms: null });
+    // The notice does not say why; the console does.
+    expect(error.mock.calls).toEqual([['The tiles could not be painted:', rejected], ['The tiles could not be painted:', thrown]]);
+    error.mockRestore();
   });
 
   test('the painting starts before the loading screen; the tiles go in once the coordinator exists and before the compile', () => {
@@ -8847,6 +8857,10 @@ describe('the painted tiles, and the way out when they fail (SP8a spec §4.4)', 
     const shown = mount.indexOf('for (const text of savedNotices)');
     expect(mount.indexOf('opts.flight({')).toBeLessThan(shown);
     expect(mount.indexOf('bench.done({')).toBeLessThan(shown);
+  });
+
+  test('the renderer is told when it runs in software, where the tiles keep anisotropy 1', () => {
+    expect(mount).toContain('softwareRenderer: caps.renderer !== null && isSoftwareRenderer(caps.renderer),');
   });
 
   test('the bench gets the painting\'s ms and the anisotropy read back', () => {

@@ -1134,7 +1134,7 @@ describe('the tile array on the GPU (SP8a spec §4.4)', () => {
     const tiles = createTileArray(flatTiles());
     for (const [max, want] of [[16, ANISOTROPY], [2, 2]] as const) {
       const { renderer, calls, webglTexture } = fakeRenderer(max);
-      expect(uploadTiles(renderer, tiles), `maximum ${max}`).toBe(want);
+      expect(uploadTiles(renderer, tiles, false), `maximum ${max}`).toBe(want);
       expect(calls).toEqual([
         ['initTexture', tiles.texture],
         ['bindTexture', TEXTURE_2D_ARRAY, webglTexture],
@@ -1142,9 +1142,15 @@ describe('the tile array on the GPU (SP8a spec §4.4)', () => {
       ]);
     }
     const none = fakeRenderer(null);
-    expect(uploadTiles(none.renderer, tiles)).toBe(1);
+    expect(uploadTiles(none.renderer, tiles, false)).toBe(1);
     expect(none.calls.map(([name]) => name)).not.toContain('texParameterf');
     expect(none.calls[0]).toEqual(['initTexture', tiles.texture]);
+  });
+
+  test('a software renderer keeps anisotropy 1, whatever its maximum: with more it blends the texels up close', () => {
+    const { renderer, calls } = fakeRenderer(16);
+    expect(uploadTiles(renderer, createTileArray(flatTiles()), true)).toBe(1);
+    expect(calls.filter(([name]) => name === 'texParameterf')).toEqual([['texParameterf', TEXTURE_2D_ARRAY, EXT.TEXTURE_MAX_ANISOTROPY_EXT, 1]]);
   });
 
   test('setAlbedo swaps the array of every material that draws tiles', () => {
@@ -1163,7 +1169,7 @@ describe('the tile array on the GPU (SP8a spec §4.4)', () => {
     expect(src).toContain('    get tileAnisotropy() {\n      return tileAnisotropy;\n    },');
     const from = src.indexOf('    setTiles(t) {\n');
     const body = src.slice(from, src.indexOf('\n    },\n', from));
-    const steps = ['createTileArray(t)', 'tileAnisotropy = uploadTiles(renderer, next);', 'materials.setAlbedo(next.texture);', 'tiles.dispose();', 'tiles = next;'];
+    const steps = ['createTileArray(t)', 'tileAnisotropy = uploadTiles(renderer, next, o.softwareRenderer);', 'materials.setAlbedo(next.texture);', 'tiles.dispose();', 'tiles = next;'];
     const at = steps.map((step) => body.indexOf(step));
     expect(at.every((i) => i >= 0), at.join()).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
