@@ -2,7 +2,7 @@
 import { detCos, detSin } from '../../core/detMath';
 import { TILE_INFO } from '../layers';
 import { sites, stamp, walk } from './core/marks';
-import { stream, unit } from './core/noise';
+import { stream } from './core/noise';
 import { settle, toRgba, type Ramp } from './core/palette';
 import { edgeDistance, N, sheet, type Sheet } from './core/sheet';
 import { standIn, type Painter } from './core/standIn';
@@ -15,7 +15,6 @@ const SITES = sites;
 const STAMP = stamp;
 const WALK = walk;
 const STREAM = stream;
-const UNIT = unit;
 const SETTLE = settle;
 const RGBA = toRgba;
 const EDGE = edgeDistance;
@@ -28,7 +27,7 @@ const TAU = 6.283185307179586;
  * Which drawing of each tile is used. The marks at the edges are the same in every block, so in many drawings they show
  * as a grid on a wall; these were picked by eye among the evenest.
  */
-const DRAWING = { grass_top: 202, dirt: 158, stone: 167, grass_side: 2 };
+const DRAWING = { grass_top: 202, dirt: 158, stone: 167, grass_side: 392 };
 
 /** Every variant of the tile, drawn on its own sheet. */
 function drawAll(tile: keyof typeof DRAWING, draw: (s: Sheet) => void): readonly Uint8Array[] {
@@ -218,43 +217,45 @@ const grassSide: Painter = () => {
 
 /** The meadow's blades over the sheet's earth, and their shade on it. */
 function hangBlades(s: Sheet): void {
-  // A solid band, one pixel deeper here and there.
+  // The turf's edge, solid, in upright streaks of two greens.
   s.each((x, y) => {
-    const deep = UNIT(x, 1, x < 4 || x > SIDE - 5 ? s.shared : s.own) < 0.5 ? 4 : 3;
-    return y >= deep ? undefined : GREEN + (s.field(x, y, 9, 4, 2, 'x') > -0.3 ? 3 : 2);
+    const deep = s.field(x, 0, 13, 1, 1, 'x') < 0 ? 3 : 4;
+    return y < deep ? GREEN + (s.field(x, y, 16, 2, 3, 'x') < -0.2 ? 2 : 3) : undefined;
   });
-  // Tufts every 3.5 px: the own ones first, then the shared ones, which hang over the left and right edges.
-  for (const [seed, first, count] of [[s.own, 5.5, 7], [s.shared, -1.5, 2]] as const) {
-    const r = STREAM(seed + 11);
-    for (let tuft = 0; tuft < count; tuft++) {
-      const root = first + 3.5 * tuft + 2 * (r() - 0.5), size = r(), blades = r() < 0.5 ? 4 : 5;
-      for (let b = 0; b < blades; b++) {
-        const across = b / (blades - 1) - 0.5, spread = Math.abs(across);
-        const length = (5 + 6.5 * size) * (1 - 0.6 * spread) + 2 * r();
-        const tone = 2 + Math.floor(3 * r());
-        WALK(root + 3 * across, 4 + r(), TAU / 4 - 1.1 * across + 0.2 * (r() - 0.5), length, 0.25, r, (x, y, t) => {
-          if (seed === s.own && (x < 1 || x > SIDE - 2)) return;
-          s.set(x, y, GREEN + (t < 0.25 ? 3 : t > 0.75 ? Math.min(4, tone + 1) : tone));
-        });
-      }
+  // A tuft every 3.5 px. The one on the joint is shared, and drawn last: it hangs over both edges.
+  const r = STREAM(s.own);
+  for (let k = 1; k <= 8; k++) hangTuft(s, 3.5 * k, false, r);
+  hangTuft(s, 0, true, STREAM(s.shared));
+  // Two pixels of shade under the blades, on the earth: each column is followed down from its last green.
+  for (let x = 0; x < SIDE; x++) {
+    let below = 0;
+    for (let y = 0; y < SIDE; y++) {
+      if (s.get(x, y) >= GREEN) below = 0;
+      else if (below < 2) s.set(x, y, below++);
     }
   }
-  // A short gap between blades is deep green; a longer one lets the earth through.
-  const hung = s.px.map((i) => (i >= GREEN ? 1 : 0));
-  s.each((x, y) => {
-    if (hung[y * SIDE + x] === 1) return undefined;
-    let above = 1, below = 1;
-    while (above < 4 && hung[(y - above) * SIDE + x] === 0) above++;
-    while (below < 4 && hung[(y + below) * SIDE + x] === 0) below++;
-    if (above + below > 4 || y + below >= SIDE) return undefined;
-    return GREEN + (y < 7 || UNIT(x, y, s.shared) < 0.4 ? 2 : above === 1 ? 0 : 1);
-  });
-  // Two pixels of shade under the blades, on the earth.
-  const grass = s.px.map((i) => (i >= GREEN ? 1 : 0));
-  s.each((x, y) => {
-    if (grass[y * SIDE + x] === 1) return undefined;
-    if (grass[(y - 1) * SIDE + x] === 1) return 0;
-    return grass[(y - 2) * SIDE + x] === 1 ? 1 : undefined;
+}
+
+/** One tuft: its blades part at the root, then droop until they hang straight, over the deep green behind them. */
+function hangTuft(s: Sheet, middle: number, shared: boolean, r: () => number): void {
+  const root = middle + 1.4 * r() - 0.7, size = r(), count = r() < 0.5 ? 4 : 5;
+  const blades = Array.from({ length: count }, (_, i) => {
+    const side = i / (count - 1) - 0.5; // in tuft widths from its middle
+    const long = (5 + 6.5 * size) * (1 - 0.6 * Math.abs(side)) + 2 * r();
+    return { side, long: Math.round(long), front: r() };
+  }).sort((a, b) => a.front - b.front);
+  const hang = (side: number, d: number, v: number): void => {
+    const x = Math.round(root + side * (3.2 + 2.4 * d / (d + 3)));
+    if (shared || (x > 0 && x < SIDE - 1)) s.set(x, 3 + d, GREEN + v);
+  };
+  for (const { side, long } of blades) for (let d = 0; d < 0.7 * long; d++) {
+    hang(side - 0.12, d, 1);
+    hang(side + 0.12, d, 1);
+  }
+  // The blades in front are lighter, and every tip is lit.
+  blades.forEach(({ side, long }, i) => {
+    const green = i === 0 ? 1 : i < count - 1 ? 2 : 3;
+    for (let d = 0; d <= long; d++) hang(side, d, d < long - 1 ? green : green + 1);
   });
 }
 
