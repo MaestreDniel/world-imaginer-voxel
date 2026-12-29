@@ -104,8 +104,8 @@ world-imaginer-voxel/          (repository root)
                                 and its table aliases, fluid and light bytes; states.ts, shapes.ts (shape boxes), tags.ts (SP5a) and
                                 fluidRules.ts (SP7a; also the fluid surface and corner heights), the rules shared by settle + sim, arrive with
                                 the SPs that need them (amended by SP3a);
-                                provisionalBoxes.ts (SP5a, provisional until SP8a): the torch, wall-torch and ladder boxes
-                                that mesh/boxes.ts and the raycast share, until SP8a's SHAPE_BOXES
+                                provisionalBoxes.ts (SP5a, provisional until SP8d): the torch, wall-torch and ladder boxes
+                                that mesh/boxes.ts and the raycast share, until SP8d's SHAPE_BOXES
       store/pool.ts columnTable.ts section.ts aux.ts epochs.ts store.ts api.ts   (SP3a) SAB store: slab pools over growable buffers
                                 (pool.ts replaces slab.ts), the torus table (it holds the versions; no versions.ts), section descriptors,
                                 aux slots, per-scope epoch cells; ColumnWriter/ColumnView/NeighborhoodReader; padded.ts arrives in SP4a
@@ -145,12 +145,13 @@ world-imaginer-voxel/          (repository root)
                                 finalHeightmaps.ts writes a final column's WORLD_SURFACE, MOTION_BLOCKING, OCEAN_FLOOR and LIGHT_BLOCKING)
     textures/painters/*.ts palette.ts layers.ts resourcePack.ts flatColors.ts   pure RGBA byte painters + manifest parsing;
                                 flatColors.ts (SP4a): the flat block colours of SP4a's 1 × 1 texture array and the Voxels palette
+                                layers.ts (SP8a), the layer table; the tile names are in core/tiles.ts (SP8a), which `world` and `textures` can both read
     light/initial.ts relight.ts (SP5a) queue.ts    L2
-    mesh/greedy.ts cross.ts fluid.ts shapes.ts packing.ts connectivity.ts lodTile.ts column.ts builder.ts faces.ts boxes.ts (SP5a, provisional until SP8a) xray.ts (SP6a)   L2 (packing exports PACK_LAYOUT; render/materials turns it into #defines;
+    mesh/greedy.ts cross.ts fluid.ts shapes.ts packing.ts connectivity.ts lodTile.ts column.ts builder.ts faces.ts boxes.ts (SP5a, provisional until SP8d) xray.ts (SP6a)   L2 (packing exports PACK_LAYOUT; render/materials turns it into #defines;
                                 shapes.ts meshes non-cube states, deriving fence/pane/stair connections from neighbours; SP4a: column.ts, one column's
                                 sections → the column payload; builder.ts, the growable per-pass buffers; faces.ts, the face geometry, per-vertex light
                                 and greedy merge shared by greedy.ts and fluid.ts; SP5a: boxes.ts, the faces of the torch, wall-torch and ladder
-                                boxes until SP8a's SHAPE_BOXES; SP6a: xray.ts, the X-ray pass 3 of cave walls and the surface film, PACK_LAYOUT's xray word)
+                                boxes until SP8d's SHAPE_BOXES; SP6a: xray.ts, the X-ray pass 3 of cave walls and the surface film, PACK_LAYOUT's xray word)
     audio/synth/*.ts                                L2 pure DSP → Float32Array (no WebAudio; node-testable, runs in workers)
     audio/soundPack.ts                              pure manifest parsing (wi10-sounds)
     audio/model/ambienceModel.ts emitterCluster.ts footstepCadence.ts musicScheduler.ts   pure decision logic used by sound/
@@ -191,6 +192,7 @@ world-imaginer-voxel/          (repository root)
       sfx.ts footsteps.ts ambience.ts emitters.ts music.ts reverb.ts
     ui/map/* ui/selftest/*       (SP2a) the standalone ?map page (mounted in-game from SP4c) and ?selftest=1; SP2b makes ?map the editor
                                 (SP4c: `mapTool.ts`, the tool both `?map` and the world's M overlay mount); placesTab.ts (SP5b) cavesTab.ts (SP6a)
+    ui/textures/*               (SP8a) the `?textures` page: the gallery, which runs the game's own painters and layer table
     ui/common/* paramPanel/* splineEditor/* biomeTable/* presets/* crossSection/*   (SP2b) shared DOM helpers, notices and shortcuts;
                                 the parameter panel, spline drawer, biome table, presets tab and cross-section (pure models beside thin DOM);
                                 SP3a adds the cross-section's Voxels mode; files.ts (SP5b: downloadBlob, readBinaryFile);
@@ -252,8 +254,8 @@ The authoritative layer table (value and type-only edges, worker edges, `light`/
 `test/arch/banned.test.ts` enforces these:
 
 - In `core`, `world` and `gen`, and in the determinism files of the next rule: `Math.random`, `Date.now`, `performance.now` and `console.*` (amended by SP2b).
-- In `core/`, `gen/`, `world/blocks/**` (its ids and tables are hashed into goldens; `world/store/**` keeps only the bans of the previous rule) and the determinism files (`DET_FILES` in `test/arch/rules/banned.ts`: `metrics/sp1Goldens.ts`, `metrics/sp1Fixtures.ts`, `metrics/sp2aGoldens.ts`, the SP2b metrics shared by the tests, the workers and the UI, `metrics/splineStats.ts`, `metrics/biomeShares.ts`, `metrics/liveness.ts` and `metrics/crossSection.ts`, the SP3a region core and goldens, `metrics/region.ts` and `metrics/sp3aGoldens.ts`, and the SP3b and SP3c goldens, `metrics/sp3bGoldens.ts` and `metrics/sp3cGoldens.ts`, and the SP3e goldens with the preset window search, `metrics/sp3eGoldens.ts`, and the column-point digest they share with SP2a's, `metrics/pointDigest.ts`, and the SP6a goldens, `metrics/sp6aGoldens.ts`, and the SP6b goldens, `metrics/sp6bGoldens.ts`, and the SP7a goldens, `metrics/sp7aGoldens.ts`, and the SP7e golden, `metrics/sp7eGoldens.ts`): only exactly-specified `Math` members (the SP0 allowlist minus `fround`), no `**`; no `Intl`, `localeCompare`, `toLocale*`, `String.prototype.normalize`, `TextEncoder` or `TextDecoder` (amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a and SP7e).
-- In `core/noise/**`, `core/spline/**`, `metrics/**`, `gen/**` and `world/blocks/**`: imported value bindings are referenced only through top-level `const` aliases (vitest's transform turns them into getters; amended by SP1, SP2a and SP3a).
+- In `core/`, `gen/`, `world/blocks/**` (its ids and tables are hashed into goldens; `world/store/**` keeps only the bans of the previous rule), `textures/**` (SP8a: the tiles of `textures/painters/` are the same bytes in every engine) and the determinism files (`DET_FILES` in `test/arch/rules/banned.ts`: `metrics/sp1Goldens.ts`, `metrics/sp1Fixtures.ts`, `metrics/sp2aGoldens.ts`, the SP2b metrics shared by the tests, the workers and the UI, `metrics/splineStats.ts`, `metrics/biomeShares.ts`, `metrics/liveness.ts` and `metrics/crossSection.ts`, the SP3a region core and goldens, `metrics/region.ts` and `metrics/sp3aGoldens.ts`, and the SP3b and SP3c goldens, `metrics/sp3bGoldens.ts` and `metrics/sp3cGoldens.ts`, and the SP3e goldens with the preset window search, `metrics/sp3eGoldens.ts`, and the column-point digest they share with SP2a's, `metrics/pointDigest.ts`, and the SP6a goldens, `metrics/sp6aGoldens.ts`, and the SP6b goldens, `metrics/sp6bGoldens.ts`, and the SP7a goldens, `metrics/sp7aGoldens.ts`, and the SP7e golden, `metrics/sp7eGoldens.ts`): only exactly-specified `Math` members (the SP0 allowlist minus `fround`), no `**`; no `Intl`, `localeCompare`, `toLocale*`, `String.prototype.normalize`, `TextEncoder` or `TextDecoder` (amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a and SP7e).
+- In `core/noise/**`, `core/spline/**`, `metrics/**`, `gen/**`, `world/blocks/**` and `textures/**` (SP8a): imported value bindings are referenced only through top-level `const` aliases (vitest's transform turns them into getters; amended by SP1, SP2a and SP3a).
 - Exported numeric consts anywhere in `gen/` (fixed world constants live only in `core/constants.ts`).
 - Anywhere in the repository: no `.ogg`/`.mp3`/`.wav` files (sound packs are user-supplied, D17) and no import specifier resolving outside the repository (no copy-forward imports from world-imaginer).
 
@@ -311,12 +313,12 @@ Per-state SoA tables:
 - `TINT`: none / grass / foliage / water / fixed;
 - `SOUND`: sound group (none, stone, dirt, grass, sand, gravel, wood, snow, glass, leaves, metal, abyss) used by `audio`/`sound`; none is air's and is never played (amended by SP3a).
 
-`FACE_TEX` is a `Uint16Array(MAX_STATES*6)` of base texture-array layers. This splits 09's overloaded `solid/transparent` into render pass, light opacity, face culling (opaque full faces only) and collision:
+`FACE_TEX` is a `Uint16Array(MAX_STATES*6)` of tile ids (`core/tiles.ts`; 0 is "missing"); the layer table, `textures/layers.ts`, gives each tile its first texture-array layer and its variants (amended by SP8a). This splits 09's overloaded `solid/transparent` into render pass, light opacity, face culling (opaque full faces only) and collision:
 - water: pass translucent, opacity 1, no collision;
 - glass: cutout;
 - leaves: cutout with opacity 1;
 - slabs/stairs: opaque pass, OPACITY 0, culling via `FULL_FACES`. **Light never crosses a face that is set in `FULL_FACES`** of the voxel it leaves or of the voxel it enters — in the initial BFS, the straight-down sky fall, incremental relight and the L1/L3 reference BFS. The sky fall enters a voxel unless its up face is full and stops below a voxel whose down face is full; `LIGHT_BLOCKING` is defined the same way. A fluid voxel has effective opacity 1, so water stops the straight sky fall, and every BFS step entering a voxel costs `max(1, effective opacity)` (SP4a spec §4.1). `slabType=double` is a plain full cube (SHAPE cube, OPACITY 15, FULL_FACES 63).
-- **Until SP8a** box-model states use SHAPE cube and FULL_FACES 63 (SP5a: torch, wall torch and ladder use SHAPE box with provisional boxes and FULL_FACES 0, so a torch's light leaves its voxel), and `COLLIDE: boxes` falls back to cube; OPACITY and `COLLIDE: none` (torches, ladders, …) already have their final values.
+- **Until SP8d** box-model states use SHAPE cube and FULL_FACES 63 (SP5a: torch, wall torch and ladder use SHAPE box with provisional boxes and FULL_FACES 0, so a torch's light leaves its voxel), and `COLLIDE: boxes` falls back to cube; OPACITY and `COLLIDE: none` (torches, ladders, …) already have their final values.
 
 **Encoding details** (amended by SP3a; SP3a spec §2.1-2.3, frozen from SP3a):
 - **Property kinds and values**, in kind order: `axis` (x, y, z), `facing4` (north, east, south, west), `facing6` (north, east, south, west, up, down), `half` (bottom, top), `open` (false, true), `hinge` (left, right), `slabType` (bottom, top, double). A property's code is its value's 0-based index.
@@ -324,7 +326,7 @@ Per-state SoA tables:
 - **Id order:** type and state ids start at 0 in definition order; a type's states are contiguous with the default first. With the property combinations numbered in mixed radix (properties in declaration order, values in kind order, the last property fastest), combination k of a type whose default is d takes id `base + (k = d ? 0 : k < d ? k + 1 : k)`, and `DEFAULT_STATE[type] = base`.
 - **Canonical key:** the bare type name for a type without properties; otherwise `name[p1=v1,p2=v2,…]` with every property in declaration order, defaults included, no spaces, each value spelled as its kind value name. Keys are ASCII and unique, and `parseStateKey(stateKey(s)) = s`; the lock and `stateTable` use them.
 - **`withType(state, type)`** keeps a property only when the target declares one with the same name and kind; every other property takes the target's default. **`rotateState(state, q)`** turns clockwise seen from +y by ((q mod 4) + 4) mod 4 quarter turns: horizontal `facing4`/`facing6` values step north → east → south → west, up and down stay, `axis` swaps x ↔ z on odd turns. **`mirrorState(state, 'x' | 'z')`** negates that axis (x: east ↔ west; z: north ↔ south), keeps up and down and flips `hinge`. `half`, `open` and `slabType` never change under either.
-- **The table set only grows:** later SPs add block types, the per-state values of new states and new tables (`PLACEABLE` and `category` in SP5a, in `tags.ts`, with `SLIPPERY` and `CLIMBABLE`; `SHAPE_BOXES` in SP8a); an existing table never changes its encoding.
+- **The table set only grows:** later SPs add block types, the per-state values of new states and new tables (`PLACEABLE` and `category` in SP5a, in `tags.ts`, with `SLIPPERY` and `CLIMBABLE`; `SHAPE_BOXES` in SP8d); an existing table never changes its encoding.
 
 **Terrain palette** (amended by SP3c; the SP3c spec §2 holds the table): 22 types without properties append after bedrock, state ids 3 … 24, in this order: `grass_block`, `dirt`, `coarse_dirt`, `podzol`, `mud`, `sand`, `red_sand`, `sandstone`, `red_sandstone`, `gravel`, `clay`, `calcite`, `snow_block`, `packed_ice`, `deepslate`, `terracotta`, `white_terracotta`, `orange_terracotta`, `yellow_terracotta`, `brown_terracotta`, `red_terracotta`, `light_gray_terracotta`. Common values: `OPACITY` 15, `PASS` opaque, `SHAPE` cube, `FULL_FACES` 63, `EMIT` 0, `REPLACEABLE` false, `COLLIDE` cube, `FLUID_MODE` block, `FACE_TEX` 0 until SP8a; `CARVABLE` true except `packed_ice`; `SOUND` per type (grass, dirt, sand, stone, gravel, snow, and glass for `packed_ice`), `TINT` grass for `grass_block` and none for the rest. `deepslate` has no `axis` (an axis variant would be a new type, converted with `withType`). Ice, snow layers and every cave or decoration block append with the SPs that need them (SP5a appends `ice`). The `sp3c.registry` golden hashes states 3 … 24 with SP3a's registry byte stream. SP6b appends seven types for its cave biomes, ids 58-64, property-less full cubes, carvable, in this order: `moss_block`, `dripstone_block`, `abyss_stone`, `abyss_stone_veined`, `cracked_abyss_stone`, `abyss_shale`, `abyss_ash`; the common values above, `TINT` none, `EMIT` 0 (the abyss stays dark) and `SOUND` grass (`moss_block`), stone (`dripstone_block`) and abyss (the five abyss types); the `sp6b.registry` golden hashes states 58 … 64 (amended by SP6b). SP7e appends `obsidian`, id 65, a property-less full cube, not carvable (the generator never places it): the common values above, `TINT` none and `SOUND` stone, so the registry holds 58 types and 66 states; the `sp7e.registry` golden hashes state 65 (amended by SP7e).
 
@@ -384,7 +386,7 @@ Each channel is stored on its own: uniform when every value of that channel is e
 - proto heightmaps `WORLD_SURFACE_WG` and `OCEAN_FLOOR_WG` (Int16[256] ×2);
 - final heightmaps `WORLD_SURFACE`, `MOTION_BLOCKING`, `OCEAN_FLOOR` and `LIGHT_BLOCKING` (Int16[256] ×4);
 - `surfaceBiome` Uint8[256], taken after the Voronoi zoom;
-- `tintTH` Uint8[3·256]: T, H and an override per block.
+- `tintTH` Uint8[3·256]: T and H per block column, written by D; the third byte, meant for an override, stays 0 (amended by SP8a).
 
 Byte offsets (amended by SP3a): `WORLD_SURFACE_WG` 0, `OCEAN_FLOOR_WG` 512, `WORLD_SURFACE` 1024, `MOTION_BLOCKING` 1536, `OCEAN_FLOOR` 2048, `LIGHT_BLOCKING` 2560, `surfaceBiome` 3072, `tintTH` 3328; per-position arrays use the column index `lz·16 + lx`, and Int16 values are little-endian. A heightmap value is the absolute y of the highest qualifying voxel plus one, −64 when none qualifies: `WORLD_SURFACE_WG` and `WORLD_SURFACE` count a state ≠ air or a fluid type ≠ 0; `OCEAN_FLOOR_WG` and `OCEAN_FLOOR` count `COLLIDE` ≠ none (the fluid byte is ignored); `MOTION_BLOCKING` counts `COLLIDE` ≠ none or a fluid type ≠ 0; `LIGHT_BLOCKING` follows the §2.2 light rule (SP4a spec §4.1: 1 + the highest voxel the fall does not enter).
 
@@ -500,7 +502,7 @@ interface MetricDef { id: MetricId; run(region: RegionView): Record<string, numb
 | vertex | 8 B: `position` Uint8x4 + `data` uint32 |
 | quad, indexed | 56 B (4 × 8 B + 6 × Uint32 index, since BatchedMesh copies per-geometry indices) |
 | terrain GPU at a median of 1500 quads per column (assumption; R4 permits up to 2000, which would raise these rows by 33 %) (RD12 / RD16 / RD24 meshed: 491 / 855 / 1886 columns) | ≈ 41 / 72 / 158 MB, ×1.3 reservation slack, plus the same again as the CPU copy BatchedMesh keeps |
-| texture array (16 px, ≈ 320 layers incl. variants and frames, mips) | ≈ 0.45 MB (1.8 MB at 32 px) |
+| texture array (32 px, ≈ 210 layers incl. variants, mips; amended by SP8a) | ≈ 1.1 MB |
 | tint texture (RGBA8 1024² torus) / fill mask (R8 64²) / lightmap (16² RGBA8) | 4 MB / 4 KB / 1 KB |
 
 ### 2.7 Edits, saves, export, presets, session
@@ -549,7 +551,7 @@ Import validates the magic and version, runs `migrate`, keeps the stored genKey 
 |---|---|---|---|---|
 | Column | seed, params, (cx,cz) | `ColumnSample` (cached) | none; the halo is recomputed locally | 0.7 / 1.2 ms (0 on cache hit) |
 | T (terrain) | ColumnSample, carver sources, structure starts (all pure) | proto sections (blocks+fluid), proto heightmaps, biome quarts, aux | none | ≤ 10 / 20 ms (SP6a: now gated as p50 ≤ 13, p99 ≤ 20 for `terrain.real` by `TERRAIN_P50_MAX_MS` and `TERRAIN_P99_MAX_MS`, and p50 ≤ 14.5, p99 ≤ 26.5 for `terrain.islands` by `ISLANDS_P50_MAX_MS` and `ISLANDS_P99_MAX_MS` (ruling R14, the SP6a spec's Threshold log; amended by SP6a)) |
-| D (decorate) | 3×3 **proto** (read-only; the settle reads the 5 × 5, SP7f), own diff | final blocks+fluid, final heightmaps, tint (SP4a: the skeleton shares the proto into the final set and writes the four final heightmaps; `tintTH` waits for SP8a) | 5 × 5 at ≥ Proto (the settle's window, `SETTLE_RADIUS` 2; 3×3 before SP7f) | ≤ 3 / 8 ms |
+| D (decorate) | 3×3 **proto** (read-only; the settle reads the 5 × 5, SP7f), own diff | final blocks+fluid, final heightmaps, tint (SP4a: the skeleton shares the proto into the final set and writes the four final heightmaps; `tintTH` is written by D since SP8a, with its own sampler) | 5 × 5 at ≥ Proto (the settle's window, `SETTLE_RADIUS` 2; 3×3 before SP7f) | ≤ 3 / 8 ms |
 | L (light) | 3×3 **final** (read-only) | own light | 3×3 at ≥ Decorated | ≤ 4 / 8 ms |
 | Mesh | initial: a whole column (all non-trivial sections, each with its 26 neighbours) in one `MESH_COLUMN` job; edits: single sections | SectionMesh × 3 passes + connectivity | 3×3 at ≥ Published | ≤ 1.0 / 2.5 ms per non-trivial section |
 
@@ -818,7 +820,7 @@ Two verifier fixes:
 - Surface biomes per quart from the ColumnSample; per block via a jittered-Voronoi zoom (hash2-jittered quart centres, nearest of 4).
 - Cave biomes per block: per-position climate and depth perturbed by two 2D border noises, chosen at a position and height jittered by ±`edgeJitter` blocks per voxel (SP6b, D16); `caveBiomeQ` summarises them per quart (amended by SP6b).
 
-**Tint.** Per-block T/H (quart-bilinear) plus the override go into `tintTH` in aux, which feeds the tint texture.
+**Tint.** Stage D writes T and H per block column (quart-bilinear) into `tintTH` in aux, which feeds the tint texture. It has its own sampler, which reads only the noises of T and H. The override byte stays 0: no biome has a colour of its own (amended by SP8a, its spec §4.5).
 
 ### 3.11 Surface rules (data condition tree compiled to closures; whole-column scan)
 
@@ -868,7 +870,7 @@ Two verifier fixes:
 
 **Steps:** raw_generation, lakes (lava lakes underground), local_modifications, underground_structures, surface_structures, underground_ores, underground_decoration, fluid_springs (lava lakes only since SP7a: springs are placed by T, the cave decoration's springs line), vegetal_decoration, top_layer_modification.
 
-**Pull model.** `decorate(K)` receives the 3×3 **proto** (read-only) and the diff of K (SP4a: the skeleton shares the proto into the final set and writes the four final heightmaps; `tintTH` waits for SP8a). For every source chunk S in the 3×3, every step and every feature of the biomes present in S, it computes placements with `rng = xoshiro(hash(seed, S.cx, S.cz, step·1000 + featureIdx))`.
+**Pull model.** `decorate(K)` receives the 3×3 **proto** (read-only) and the diff of K (SP4a: the skeleton shares the proto into the final set and writes the four final heightmaps; `tintTH` is written by D since SP8a, with its own sampler). For every source chunk S in the 3×3, every step and every feature of the biomes present in S, it computes placements with `rng = xoshiro(hash(seed, S.cx, S.cz, step·1000 + featureIdx))`.
 
 Consistency rules, asserted in dev and proven by DT1:
 1. Whole-feature decisions (place or not, height, crown, species) read only S's own proto (heightmaps, blocks, biome) and pure functions (structure pieces, column stage). Every receiver sees the same S.
@@ -1068,7 +1070,7 @@ Main thread: render (three), input/physics/raycast (reads SAB), Coordinator (sta
 
 **Face visibility.** A neighbour *occludes* a face when it is PASS opaque and its `FULL_FACES` has the facing bit (all six for cubes):
 - opaque faces are emitted only against a neighbour that does not occlude them — a partial shape never hides a neighbour's face;
-- cutout faces against a neighbour that does not occlude them and is a different block, except that cutout leaves also render faces against leaves (opaque leaves at Low do not);
+- cutout faces against a neighbour that does not occlude them and is a different block; between two leaf blocks one face is drawn, the one that looks to +x, +y or +z (opaque leaves at Low draw none); a leaf block keeps its whole faces towards water, at any level; glass and ice drop theirs towards a leaf (amended by SP8a, its spec §4.6);
 - translucent faces against a non-same-fluid neighbour that does not occlude them;
 - a fluid's up face (water's and lava's) whose top is lowered (below the voxel's top at any corner: a source at 8/9, a flowing level; the fluid mesh below) is drawn under an occluder too unless it is a source, which is drawn full (ceiling-full, SP7b), since it never reaches the plane it shares with the block above; a top drawn full (falling) is culled by an occluder as any face; such a lowered top takes its smooth light in its own voxel's plane, since the occluder holds none (amended by SP7a, its spec §6.2; rulings R27 item 3).
 
@@ -1081,9 +1083,9 @@ In AO, smooth light and connectivity15, "opaque" means PASS opaque with `FULL_FA
 
 **Cross sprites** are 2 quads with a hashed ±0.25 xz offset.
 
-**Box-model shapes** (`mesh/shapes.ts`, D12): each state's `SHAPE_BOXES` entry is a list of axis-aligned boxes; connection-derived variants (fence/pane arms, stair corners) are selected from the 6 neighbours at mesh time. Box faces carry no UVs: like cubes, they sample the position projected onto the face plane (UV-lock) from layer `FACE_TEX[state*6+face]`, so each shape's textures are painted (and resource-pack images remapped at load) at the texels its box faces project onto. Faces are culled against a neighbour only where the neighbour occludes them (above); a box face on the voxel boundary is also culled when the neighbour is the same model with the same `half`/`slabType` and a coplanar face covers it (slab–slab, stair–stair sides), and R1's brute-force reference applies the same rule (any other hidden shape face is allowed and excluded from R1). Shape quads are never merged greedily; AO uses the cube rule on the box's outer faces and 1.0 inside.
+**Box-model shapes** (`mesh/shapes.ts`, D12): each state's `SHAPE_BOXES` entry is a list of axis-aligned boxes; connection-derived variants (fence/pane arms, stair corners) are selected from the 6 neighbours at mesh time. Box faces carry no UVs: like cubes, they sample the position projected onto the face plane (UV-lock) from the layers of tile `FACE_TEX[state*6+face]`, so each shape's textures are painted (and resource-pack images remapped at load) at the texels its box faces project onto. Faces are culled against a neighbour only where the neighbour occludes them (above); a box face on the voxel boundary is also culled when the neighbour is the same model with the same `half`/`slabType` and a coplanar face covers it (slab–slab, stair–stair sides), and R1's brute-force reference applies the same rule (any other hidden shape face is allowed and excluded from R1). Shape quads are never merged greedily; AO uses the cube rule on the box's outer faces and 1.0 inside.
 
-**Shape grid.** Box coordinates are multiples of 1/8 block (1/16 would overflow the Uint8 position, and 2 spare bits cannot hold a 3-axis offset). Quantisation rule: centred thin parts (torch, pane, fence arms, fence-gate bars) are 2/8 thick and span 3/8..5/8; wall-hugging thin parts (door, trapdoor, ladder) are 1/8 thick and flush with their side; the lantern body spans 2/8..6/8; the wall torch is an upright 2/8 stick touching the wall, not tilted. The SP8a spec lists every box, and M1 enforces the grid.
+**Shape grid.** Box coordinates are multiples of 1/8 block (1/16 would overflow the Uint8 position, and 2 spare bits cannot hold a 3-axis offset). Quantisation rule: centred thin parts (torch, pane, fence arms, fence-gate bars) are 2/8 thick and span 3/8..5/8; wall-hugging thin parts (door, trapdoor, ladder) are 1/8 thick and flush with their side; the lantern body spans 2/8..6/8; the wall torch is an upright 2/8 stick touching the wall, not tilted. The SP8d spec lists every box, and M1 enforces the grid.
 
 **Fluid mesh:**
 - Top corner height (SP7a, its spec §6.1, Minecraft's average): over the up to 4 voxels around the corner at the voxel's y, 1 if any holds the same fluid with the same fluid above, or is a source under a PASS-opaque block with a full down face (ceiling-full, SP7b); else the weighted mean of their heights h (1 when falling, else (8 − level)/9, so a source is 8/9), a height ≥ 0.8 weighing 10 and any other voxel of that fluid 1, a passable fluid-free voxel counting 0 with weight 1, a solid voxel or the other fluid not counted; rounded to ninths as `cornerDrop` = round((1 − h)·9), clamped to 0 … 8. The 4 voxels are read in one world order, so neighbouring quads (and sections) share their corners exactly. A voxel with the same fluid above, a source under such an occluder, or falling, is full height. Flat tops (four equal drops) merge greedily; sloped tops merge only where coplanar (SP7b, its spec §9.3, D12): identical drop tuples merge in the greedy masks under a "sloped" key bit (so never with a flat top), then the slice's remaining single sloped tops grow rectangles while every member's four drops lie on one affine field in ninths, with equal light, `depth` and key C; a sloped top is split along the diagonal joining the two corners of lower summed height (a merged one over its rectangle's corners).
@@ -1132,10 +1134,10 @@ On Ultra, passes 2-4 (after the LOD depth clear) render into a `WebGLRenderTarge
 `createMaterialSystem(settings)` returns `terrainOpaque`, `terrainCutout`, `water(tier)` (one program for every tier: a `waterTier` uniform branches, SP7a; at Fancy an up face's derivative normal n is damped to `normalize(mix(±up, n, 0.3))`, the up axis on n's side, before the ripples and the Fresnel, so a spill rim's steep sloped triangles shade like the flat water around them, SP7b, its spec §9.4 and D13), `lava`, `sky`, `clouds`, `lod`, `shadowDepth` and `selection`, plus `setFrameUniforms(frame)`. All are `ShaderMaterial({glslVersion: GLSL3})` and include `batching_pars_vertex` and `batching_vertex`.
 
 **terrain.frag:**
-- `layer = base + hash(floor(worldPos)) % variantCount`, where the variant count comes from a layer-info `usampler2D`;
-- a hash rotation or mirror for `randomRotate` top faces;
+- `layer = base + hash(cell) % variants`: the vertex gives the tile's first layer and its variants, so there is no layer-info texture; `cell` is the block's world cell, taken from the position moved 1/16 of a block inwards, and a uniform with the floating origin modulo 1,024 enters the hash and the tint look-up, so no variant and no tint jumps when the origin moves (amended by SP8a, its spec §4.3);
+- a quarter turn from the same hash on every tile that may turn (`randomRotate`), by `textureGrad` (set 1 of the SP8a spec §6's trial);
 - `textureGrad(sampler2DArray)` for albedo;
-- ±5% macro variation from λ 64 world noise;
+- a slow variation of ±5 % over 64 blocks, from the tint texture's fourth byte (amended by SP8a);
 - tint via `texelFetch(tintTexture, floor(xz) mod 1024)` into a colormap, masked by the texture's alpha tint mask (no double tint; the grass side is tinted only in its strip);
 - `albedo × faceShade(top 1, bottom 0.5, N/S 0.8, E/W 0.6) × AO × lightmap(sky, block)`;
 - the emissive flag bypasses lighting.
@@ -1148,11 +1150,12 @@ On Ultra, passes 2-4 (after the LOD depth clear) render into a `WebGLRenderTarge
 
 ### 4.7 Textures and resource packs
 
-**Procedural painters** (pure, run in a worker in about 15 ms) write 16×16 RGBA:
-- tileable (period-16) value or Worley noise quantised to a 4-6 colour palette with ordered dither;
+**Procedural painters** (pure, run when the game opens in a short-lived worker of their own, about half a second for all the tiles) write 32 × 32 RGBA (amended by SP8a, its spec §2.4, §3):
+- tileable (period-32) value or Worley noise quantised to a palette of at most 12 colours a tile, 16 where two materials meet, with ordered dither;
 - real features: cracks, pebbles, sand ripples, ore specks over stone or deepslate, log rings and bark, plank seams, leaves with holes, grayscale grass with a tint-mask alpha;
-- 16-frame water and lava animation;
-- 2-4 variants per block.
+- 16-frame water and lava animation → SP11 (amended by SP8a);
+- 1 to 4 variants per tile.
+- **Originality** (the SP8a spec §2.3; amended by SP8a): Tiles are painted by our own code. Never open, copy, trace, measure or imitate a texture of Minecraft or of a texture pack. Each painter starts from one sentence about the real material, written above its code; arrangements known from other games are avoided (plank joints, cobble layouts, torch pixels).
 
 **Layout.** A `DataArrayTexture` with one layer per tile, variant or frame, mipmapped per layer. Anisotropy follows the preset.
 
@@ -1206,7 +1209,7 @@ This is a custom depth pass (the `shadowDepth` material decodes the same vertex 
 | tier | technique |
 |---|---|
 | Fast | alpha 0.72, biome water tint, shallow-to-deep colour from the mesher's depth-to-floor (of standing water; falling water has a fixed depth of 5 since 2026-12-23, after SP7f, and so has small water right over it or over air, the SP4a spec §5.5) |
-| Fancy | adds Schlick Fresnel (F0 0.02) toward `skyColor(reflect(view, n))`, 2 scrolling procedural ripple-normal octaves (value-noise gradients at λ 4 and 1.7 blocks, no texture; SP7a), on sloped surfaces the normal from `dFdx`/`dFdy` of the world position, alpha 0.6 + 0.3·Fresnel (SP7a); animated texture (SP8a's animation frames, cut to SP11); vertex waves on ungreedy near-camera water (High+; SP11) |
+| Fancy | adds Schlick Fresnel (F0 0.02) toward `skyColor(reflect(view, n))`, 2 scrolling procedural ripple-normal octaves (value-noise gradients at λ 4 and 1.7 blocks, no texture; SP7a), on sloped surfaces the normal from `dFdx`/`dFdy` of the world position, alpha 0.6 + 0.3·Fresnel (SP7a); animated texture (SP8a's animation frames) → SP11 (amended by SP8a); vertex waves on ungreedy near-camera water (High+; SP11) |
 | Fabulous | adds refraction and Beer-Lambert absorption from the opaque colour/depth copy |
 
 Fast and Fancy are one water program (SP7a, its D28): the `waterTier` uniform (0 Fast, 1 Fancy) branches in the fragment shader and `timeSeconds` (the frame's clock, wrapped every 3,600 s) scrolls the ripples, so a toggle writes one uniform and relinks nothing.
@@ -1257,9 +1260,9 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 
 **Actions.** LMB breaks, RMB places, MMB picks (the type and its non-orientation props). Hotbar 1-9 (defaults: stone, dirt, grass, planks, glass, log, torch, water bucket, lava bucket) or the scroll wheel. Placement is refused when the new state's collision boxes intersect the player AABB (SP5a: the player's body counts in flight too; one action per click, or, with the 'Hold mouse button to repeat' setting, repeated while held: break every 0.3 s, place every 0.2 s).
 
-**Interactions.** RMB on a door, trapdoor or fence gate toggles `open` (both door halves) instead of placing (SP8a); Shift+RMB always places. A torch item places `torch` on a top face and `wall_torch` with `facing` on a side face, and is refused on a bottom face. Two-voxel states (door, double plant) are placed and broken as one atomic `{edits:[…]}` message, recorded as two diff entries (SP8a). A fluid that enters a torch's voxel washes the torch away: the state becomes air in the same write, as for every `displace` state, while a ladder (`hold`) stays (amended by SP7e, its spec §6.5). There are no support checks: blocks whose support is removed stay in place.
+**Interactions.** RMB on a door, trapdoor or fence gate toggles `open` (both door halves) instead of placing (SP8d); Shift+RMB always places. A torch item places `torch` on a top face and `wall_torch` with `facing` on a side face, and is refused on a bottom face. Two-voxel states (door, double plant) are placed and broken as one atomic `{edits:[…]}` message, recorded as two diff entries (SP8d). A fluid that enters a torch's voxel washes the torch away: the state becomes air in the same write, as for every `displace` state, while a ladder (`hold`) stays (amended by SP7e, its spec §6.5). There are no support checks: blocks whose support is removed stay in place.
 
-**Orientation on place:** logs take the axis of the clicked face; stairs, doors, trapdoors (SP8a), wall torches and ladders take `facing` from the player's yaw (and the clicked face); stairs and trapdoors take `half` (SP8a), and slabs take `slabType` (SP8a): bottom when clicking a top face, top when clicking a bottom face, and on a side face top iff the hit point's y within the clicked block is ≥ 0.5; placing a slab into the empty half of a same-type slab turns it into `slabType=double` (SP8a); doors take `hinge` from the neighbouring door or the hit point, and place both halves (SP8a).
+**Orientation on place:** logs take the axis of the clicked face; stairs, doors, trapdoors (SP8d), wall torches and ladders take `facing` from the player's yaw (and the clicked face); stairs and trapdoors take `half` (SP8d), and slabs take `slabType` (SP8d): bottom when clicking a top face, top when clicking a bottom face, and on a side face top iff the hit point's y within the clicked block is ≥ 0.5; placing a slab into the empty half of a same-type slab turns it into `slabType=double` (SP8d); doors take `hinge` from the neighbouring door or the hit point, and place both halves (SP8d).
 
 **Creative palette (E, D15):** a searchable grid of every block type flagged `PLACEABLE`, grouped by `category`; clicking assigns the selection to the active hotbar slot. A hotbar slot is `{type, pinned: Partial<props>} | {fluid:'water'|'lava', once?: true} | {tool:'emptyBucket'}`. Placement computes the orientation props (axis, facing, half, hinge) by the rules above and uses `pinned` only for non-orientation props (e.g. slabType); a small variant picker sets `pinned`. MMB pick stores the type and its non-orientation props. The empty bucket's ray stops at the first fluid voxel and takes that fluid by §4.11's rule; a bucket filled so carries `once` and is empty again once poured. A full bucket's ray passes through water and stops at the first lava voxel, to pour on top of it. The lava bucket pours small lava, 8/8, as the water bucket pours small water (amended by SP7e, its spec §7.6, §7.7). Hotbar slots persist per world by type name (SP5b, in the `state` store), never by state id.
 
@@ -1268,7 +1271,7 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 **Selection tool** (SP5c): Q turns it on; LMB and RMB mark two corners on the aimed blocks (reach 32); Ctrl+C copies, Ctrl+X cuts, N moves, Ctrl+V pastes the clipboard as a ghost resting on the aimed surface, the wheel turns it 90° (`rotateState`), ↑/↓ raise and lower it, RMB pastes, LMB cancels. A selection is at most 64 blocks a side; a cut, paste or move changes at most 32,768 blocks and is one block-history step, applied in the sim in sub-batches of 512, all or nothing; the history holds at most 65,536 changed blocks in all. A move returns the part of its source the target does not cover to the generated terrain. A source cell whose generated value holds a fluid is left dry instead, but for a spring's own voxel, and for standing lava that touches an endless pool, whose source comes back in the same edit; a cut and a paste of air follow the same rule (amended by SP7e, its spec §6.4). The undo or redo of a tool's step accepts what the fluids did in its cells since (a fluid that came, went or changed level, a torch washed away, rock made by a reaction) and writes the stored values back; a block changed by hand refuses the whole step (but for stone, cobblestone or obsidian put by hand where the step left air or fluid, which reads as a reaction's). A click's step keeps the exact comparison (amended by SP7e, its spec §6.3). A paste writes the clipboard's air and fluids, is refused (never clipped) outside y −64 … 319 or the window, over unloaded columns, while regenerating or over the player's body.
 
 **Pipeline:**
-1. The main thread posts `{edits:[…]}` to the sim worker (two entries for doors and double plants, applied atomically; SP8a).
+1. The main thread posts `{edits:[…]}` to the sim worker (two entries for doors and double plants, applied atomically; SP8d).
 2. The sim worker, immediately and not on a tick: validates, writes block and fluid, bumps `blockVersion`, updates heightmaps, relights incrementally, records the diff and schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move too since SP7e, and only where fluid is near, §4.11), clicks validated on the block state (`looseFluid`, SP7c).
 3. It posts `{dirty: secKeys}`, and the sim posts `ticked` for its own changes (SP7c).
 4. The coordinator queues priority −1000 mesh jobs with a new `meshSeq`.
@@ -1538,7 +1541,7 @@ Metric values are written to `test/metrics/.out/*.json` for trends. The harness 
 - **Invalidation:** stage-run counters per scope (U1).
 - **Persistence:** codec, `.wiworld` and fault-injection round-trips (E1-E7).
 - **Resource-pack manifest:** fallbacks and overlays.
-- **Painters:** determinism hash; tileability (wrap-edge gradient ≤ 1.2 × interior mean gradient); ≥ 2 variants per block with mean |Δ| ≥ 4/255 between variants; ≤ 6 palette colours per base tile.
+- **Painters** (the SP8a spec §2.4, for every tile and variant; amended by SP8a): a fingerprint of the bytes; mean within 10/255 per channel of the tile's target, and within 12/255 in linear light; the variants' means ≤ 2/255 apart and their pixels ≥ 1/255 apart on average; the step across any edge ≤ 1.2 × the mean step inside plus half a level, for turned tiles after each quarter turn too; ≤ 12 colours a tile, 16 where two materials meet; one variant is enough for torch and ladder.
 - **Block states:** property table round-trips; `rotateState` for every property kind; placement orientation from yaw/hit point; connection-derived fence/pane/stair shapes from neighbour masks; box-model culling against `FULL_FACES`; collision and raycast against boxes.
 - **Audio:** DSP generator determinism and peak bounds; sound-pack manifest fallbacks; music scheduler per frequency setting; footstep cadence; ambience weights for canned contexts; `sound/engine` calls `resume()` on the first click, keydown or pointer lock (fake AudioContext) and clears the muted indicator on `running`.
 - **Palette:** every placeable type and state is reachable through the grid and variant picker; assigning writes the active hotbar slot; hotbar round-trips by type name per world.
@@ -1778,7 +1781,7 @@ High adds MSAA, a shadow cascade (about 2 ms), LOD 1 km and RD16 (dGPU target). 
 | BatchedMesh CPU copy | ≈ 41 MB | ≈ 72 MB | ≈ 158 MB |
 | worker caches | ≈ 10 MB each | same | same |
 | LOD | ≤ 20 MB | ≤ 25 MB | ≤ 25 MB |
-| textures + tint + masks | ≈ 6 MB | ≈ 10 MB | ≈ 40 MB |
+| textures + tint + masks | ≈ 5.6 MB (SP8a: array 1.1, tint texture 4, two colour maps 0.5) | ≈ 10 MB | ≈ 40 MB |
 
 - Medium GPU total ≈ 80 MB, against a brief target < 150 MB.
 - JS heap + SAB ≤ 450 MB at High, including the hysteresis worst case (gated by G1). Ultra is desktop-only.
@@ -2074,7 +2077,7 @@ SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textu
 - Procedural painters v1 (variants, hash rotation, macro tint, tint-mask alpha); colormaps and the tint texture; cutout content for leaves, glass and plants (the pass exists since SP4a); anisotropy.
 - Received from SP6a (its spec §14; amended by SP6a): textures darken albedo under the light floor: the floor's value is re-judged with textures; the X-ray material stays flat-coloured; the abyss's flat colours (SP6b) get painters.
 - Received from SP6b (its spec §16; amended by SP6b): painters for the seven flat-colour blocks; the abyss's dark albedos re-judged with textures under the light floor; the X-ray's biome palette stays flat.
-- Received from SP7a (its spec §17; amended by SP7a): water and lava animation frames (Fancy's animated texture); lava's emissive flag implied by its layer; the water tint per biome (`tint` bits, §4.6).
+- Received from SP7a (its spec §17; amended by SP7a): water and lava animation frames (Fancy's animated texture) → SP11 (amended by SP8a); lava's emissive flag implied by its layer; the water tint per biome (`tint` bits, §4.6) → SP11 (amended by SP8a).
 - Received from SP7b (its spec §17; amended by SP7b): once cutout content can sit beside spring flows, a face a column keeps toward a flow a neighbour column lists must survive that set's static remesh (the SP7b spec §4.2's known gap), so the column's record references the neighbour sets its kept faces face; R1's brute force (`bruteFaces`, `test/harness/refs.ts`) gains SP5a's cutout-versus-fluid cull, with a fixture of glass beside a listed flow; the shared occluder tables: `occludesDown` (`src/world/blocks/fluidRules.ts`, the eye's and the walk's ceiling-full test) reads the registry's tables while the mesher reads the injected `MeshTables`, so if SP8a injects different tables the eye and the walk must follow the mesh's.
 - **Deliverable:** a textured, biome-tinted world with cutout leaves, glass and plants.
 - **Exit:** painter determinism and quality unit tests; texture array ≤ 2 MB; glass meshed in the cutout pass; visual checklist.
@@ -2151,6 +2154,7 @@ SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textu
 - Received from SP7c (its spec §17; amended by SP7c): the D31 note (the SP7c spec D32): the falls spilled by lakes and flooded caves animated at their reveal, which needs D-time arrival tables for phase-1 spills and chained reveal slots (one column's spills overflow the 1,021-entry slot, `F4.truncatedColumns`); SP7c's classification is a runtime, first-touch one in the sim worker and gives neither, so the note passes on with SP7b's levers, and after SP7c a touched spill is live water anyway; the section-granular sim remesh lever (the SP7c spec §5.3: L15 did not need it, its flood parts within G1's bounds with whole-column sim remeshes); the presets' simulation distance (Low 4, High 8, Ultra 8, clamped to RD). Firefox's sim cost (the SP7c spec's Exit evidence, "The production check (Task 50)"): in the user's Firefox 161 on the Iris Xe, L15's busy-tick p95 reads 7.02 ms (the largest 2 s window 12.82 ms), about 2.2× Chrome's 3.14 ms on the same machine, recorded, not gated, for the presets and per-browser budgets.
 - Received from SP7d (its spec §18; amended by SP7d): per-leg Firefox recordings (`&legs=`, one bench unit per page load) for per-browser budgets; Firefox's sim cost re-read on the re-posed L15 (the SP7d spec's approval II).
 - Received from SP7e (its spec §19; amended by SP7e): the look of moving lava, and the cost of its light on weak machines.
+- Received from SP8a (its spec §12, §13; amended by SP8a): the animation frames of water and lava (Fancy's animated texture), and the water tint per biome (`tint` bits, §4.6).
 - **From SP4b's user check (2026-10-25):** the night fog must hide the streaming reveal as well as the day fog does (by day the reveal is invisible in most places; by night each column's reveal shows); the fog colour and darkening at night are tuned with the night sky. May be pulled earlier as a small tuning.
 - **Cut line:** Ultra shadows, 3D clouds, Fabulous water (→ SP12).
 

@@ -378,7 +378,9 @@
  * end moved here.
  * SP8a (its spec §13): the first commit (Task 1a) splits SP8a into SP8a (textures) and SP8d (block shapes), pinned in the
  * last describe, 'master spec amendments (SP8a §13)'. Every `spEntry('SP8c', 'SP9')` became `spEntry('SP8c', 'SP8d')`, and
- * the earlier describes' pins of the shapes' lines read SP8d's entry (`spEntry('SP8d', 'SP9')`).
+ * the earlier describes' pins of the shapes' lines read SP8d's entry (`spEntry('SP8d', 'SP9')`). Task 1b lands the other
+ * rows of §13's table, pinned there too: the SP5a describe's pins of the provisional boxes and of the doors say SP8d, and
+ * the SP7a describe's Fancy row sends the animated texture to SP11. The solid word's bits 30-31 are Task 4's.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -1515,8 +1517,8 @@ describe('master spec amendments (SP5a §9)', () => {
     [/^\s+sim\/fluidSim\.ts /, 'edits.ts diffStore.ts (SP5a)', 'src/sim/edits.ts'],
     [/^\s+workers\/protocol\.ts /, 'sim.worker.ts simHandler.ts (SP5a)', 'src/workers/sim.worker.ts'],
     [/^\s+coordinator\.ts /, 'simClient.ts (SP5a)', 'src/engine/simClient.ts'],
-    [/^\s+mesh\/greedy\.ts /, 'boxes.ts (SP5a, provisional until SP8a)', 'src/mesh/boxes.ts'],
-    [/^\s+blocks\/kinds\.ts /, 'provisionalBoxes.ts (SP5a, provisional until SP8a)', 'src/world/blocks/provisionalBoxes.ts'],
+    [/^\s+mesh\/greedy\.ts /, 'boxes.ts (SP5a, provisional until SP8d)', 'src/mesh/boxes.ts'],
+    [/^\s+blocks\/kinds\.ts /, 'provisionalBoxes.ts (SP5a, provisional until SP8d)', 'src/world/blocks/provisionalBoxes.ts'],
     [/^\s+player\/fly\.ts /, 'walk.ts physics.ts raycast.ts interaction.ts hotbar.ts sprintTap.ts (SP5a)', 'src/player/raycast.ts'],
     [/^\s+player\/fly\.ts /, 'walk.ts physics.ts raycast.ts interaction.ts hotbar.ts sprintTap.ts (SP5a)', 'src/player/interaction.ts'],
     [/^\s+player\/fly\.ts /, 'walk.ts physics.ts raycast.ts interaction.ts hotbar.ts sprintTap.ts (SP5a)', 'src/player/hotbar.ts'],
@@ -1589,8 +1591,8 @@ describe('master spec amendments (SP5a §9)', () => {
     const at412 = text.indexOf('### 4.12 ');
     const s412 = text.slice(at412, text.indexOf('### 4.13 ', at412));
     expect(s412).toContain(`schedules fluid ticks for each edited voxel and its 6 neighbours ${SP7E_ADDS.step2}`);
-    expect(s412).toContain('RMB on a door, trapdoor or fence gate toggles `open` (both door halves) instead of placing (SP8a)');
-    expect(s412).toContain('(two entries for doors and double plants, applied atomically; SP8a)');
+    expect(s412).toContain('RMB on a door, trapdoor or fence gate toggles `open` (both door halves) instead of placing (SP8d)');
+    expect(s412).toContain('(two entries for doors and double plants, applied atomically; SP8d)');
   });
 
   test('§2.2\'s box-model, tags, ice and enum-code lines name SP5a (SP5a spec §9)', () => {
@@ -3876,13 +3878,13 @@ describe('master spec amendments (SP7a §16)', () => {
 
   test('§4.6/§4.10\'s water tier as built (SP7a spec §16 item 12)', () => {
     // Item 12's Fancy half (Task 35): `water(tier)` is one program with a `waterTier` uniform; Fancy as built (Fresnel and
-    // procedural ripples; the animated texture SP8a/SP11, vertex waves SP11). The underwater fog half is Task 38's.
+    // procedural ripples; the animated texture and vertex waves SP11). The underwater fog half is Task 38's.
     const s46 = text.slice(text.indexOf('### 4.6 '), text.indexOf('### 4.7 '));
     // SP7b's damped facets (its spec §9.4, D13) reword the water(tier) parenthesis: rewritten in place (Spec correction
     // 10); the SP7b describe pins the clause (SP7b spec §16 item 10).
     expect(s46.split('\n')[2], '§4.6\'s material list').toBe('`createMaterialSystem(settings)` returns `terrainOpaque`, `terrainCutout`, `water(tier)` (one program for every tier: a `waterTier` uniform branches, SP7a; at Fancy an up face\'s derivative normal n is damped to `normalize(mix(±up, n, 0.3))`, the up axis on n\'s side, before the ripples and the Fresnel, so a spill rim\'s steep sloped triangles shade like the flat water around them, SP7b, its spec §9.4 and D13), `lava`, `sky`, `clouds`, `lod`, `shadowDepth` and `selection`, plus `setFrameUniforms(frame)`. All are `ShaderMaterial({glslVersion: GLSL3})` and include `batching_pars_vertex` and `batching_vertex`.');
     const s410 = text.slice(text.indexOf('### 4.10 '), text.indexOf('### 4.11 ')).split('\n');
-    expect(s410.find((l) => l.startsWith('| Fancy |')), 'the Fancy row as built').toBe('| Fancy | adds Schlick Fresnel (F0 0.02) toward `skyColor(reflect(view, n))`, 2 scrolling procedural ripple-normal octaves (value-noise gradients at λ 4 and 1.7 blocks, no texture; SP7a), on sloped surfaces the normal from `dFdx`/`dFdy` of the world position, alpha 0.6 + 0.3·Fresnel (SP7a); animated texture (SP8a\'s animation frames, cut to SP11); vertex waves on ungreedy near-camera water (High+; SP11) |');
+    expect(s410.find((l) => l.startsWith('| Fancy |')), 'the Fancy row as built').toBe('| Fancy | adds Schlick Fresnel (F0 0.02) toward `skyColor(reflect(view, n))`, 2 scrolling procedural ripple-normal octaves (value-noise gradients at λ 4 and 1.7 blocks, no texture; SP7a), on sloped surfaces the normal from `dFdx`/`dFdy` of the world position, alpha 0.6 + 0.3·Fresnel (SP7a); animated texture (SP8a\'s animation frames) → SP11 (amended by SP8a); vertex waves on ungreedy near-camera water (High+; SP11) |');
     expect(s410, 'the one-program paragraph').toContain('Fast and Fancy are one water program (SP7a, its D28): the `waterTier` uniform (0 Fast, 1 Fancy) branches in the fragment shader and `timeSeconds` (the frame\'s clock, wrapped every 3,600 s) scrolls the ripples, so a toggle writes one uniform and relinks nothing.');
     expect(text, 'the pre-SP7a Fancy row is gone').not.toContain('2 scrolling ripple-normal octaves, animated texture, vertex waves');
   });
@@ -5848,8 +5850,9 @@ describe('master spec amendments (SP7c §16)', () => {
       } else {
         expect(lines[at - 1]!.startsWith('- Received from '), `${id}'s line follows its other "Received from" lines`).toBe(true);
       }
-      // Only SP7d's, SP7e's and SP7f's own lines (the SP7d spec §14 item 10, the SP7f spec §16 item 8, the SP7e spec §19) may follow it.
-      const later = lines.slice(at + 1).filter((l) => l.startsWith('- Received from ') && !/^- Received from SP7[def] /.test(l));
+      // Only SP7d's, SP7e's and SP7f's own lines (the SP7d spec §14 item 10, the SP7f spec §16 item 8, the SP7e spec §19),
+      // and SP8a's in SP11's entry (the SP8a spec §13), may follow it.
+      const later = lines.slice(at + 1).filter((l) => l.startsWith('- Received from ') && !(id === 'SP11' ? /^- Received from SP(?:7[def]|8a) / : /^- Received from SP7[def] /).test(l));
       expect(later, `${id}'s line is its last "Received from" line before SP7d's`).toEqual([]);
     }
     // SP7e's line carries the hand-offs the SP7c spec §17 adds after the plan (rulings R47, R59, R62), and none of SP7c's
@@ -6821,5 +6824,112 @@ describe('master spec amendments (SP8a §13)', () => {
     expect(line('| SP8a |')).toBe('| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants |');
     expect(line('| SP8d |')).toBe('| SP8d | 1. block shapes: stairs, slabs, doors, fences and the like; 2. their collision and turning |');
     expect(line('- **Order:** ')).toContain('SP8a (textures) comes next. SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b.');
+  });
+
+  /** The master's text from one heading to the next. */
+  const section = (from: string, to: string): string => {
+    const at = text.indexOf(from);
+    const end = text.indexOf(to, at);
+    expect(at, from).toBeGreaterThan(-1);
+    expect(end, to).toBeGreaterThan(at);
+    return text.slice(at, end);
+  };
+
+  test('§1: `core/tiles.ts` beside the painters, the `?textures` page, and `textures/` under the determinism rules', () => {
+    const painters = layoutEntry(/^\s+textures\/painters\//);
+    expect(painters).toContain('core/tiles.ts (SP8a)');
+    expect(painters).toContain('layers.ts (SP8a), the layer table');
+    expect(line('    ui/textures/*')).toContain('(SP8a) the `?textures` page');
+    const banned = section('### Banned APIs', '### Deliberate ports from 09');
+    expect(banned).toContain('`textures/**` (SP8a: the tiles of `textures/painters/` are the same bytes in every engine) and the determinism files (`DET_FILES`');
+    expect(banned).toContain('`gen/**`, `world/blocks/**` and `textures/**` (SP8a): imported value bindings');
+    expect(banned).not.toContain('`gen/**` and `world/blocks/**`: imported value bindings');
+  });
+
+  test('"SP8a" became "SP8d" where it meant the shapes', () => {
+    expect(layoutEntry(/^\s+blocks\/kinds\.ts /)).toContain('until SP8d\'s SHAPE_BOXES');
+    expect(layoutEntry(/^\s+mesh\/greedy\.ts /)).toContain('boxes until SP8d\'s SHAPE_BOXES;');
+    const s22 = section('### 2.2 ', '### 2.3 ');
+    expect(s22).toContain('- **Until SP8d** box-model states use SHAPE cube and FULL_FACES 63');
+    expect(s22).toContain('`SHAPE_BOXES` in SP8d)');
+    expect(line('**Shape grid.** ')).toContain('The SP8d spec lists every box, and M1 enforces the grid.');
+    const s412 = section('### 4.12 ', '### 4.13 ');
+    for (const t of [
+      'recorded as two diff entries (SP8d)', 'stairs, doors, trapdoors (SP8d), wall torches and ladders', 'stairs and trapdoors take `half` (SP8d)',
+      'slabs take `slabType` (SP8d)', 'turns it into `slabType=double` (SP8d)', 'place both halves (SP8d)',
+    ]) expect(s412, t).toContain(t);
+    for (const [name, s] of [['kinds.ts', layoutEntry(/^\s+blocks\/kinds\.ts /)], ['greedy.ts', layoutEntry(/^\s+mesh\/greedy\.ts /)], ['§4.12', s412]] as const) {
+      expect(s, name).not.toContain('SP8a');
+    }
+    for (const old of ['**Until SP8a**', '`SHAPE_BOXES` in SP8a', 'SP8a\'s SHAPE_BOXES', 'The SP8a spec lists every box']) expect(text, old).not.toContain(old);
+  });
+
+  test('§2.2: `FACE_TEX` holds tile ids, and the layer table is `textures/layers.ts`', () => {
+    expect(line('`FACE_TEX` is ')).toContain('`FACE_TEX` is a `Uint16Array(MAX_STATES*6)` of tile ids (`core/tiles.ts`; 0 is "missing"); the layer table, `textures/layers.ts`, gives each tile its first texture-array layer and its variants (amended by SP8a).');
+    expect(text).not.toContain('of base texture-array layers');
+    expect(line('**Box-model shapes** ')).toContain('from the layers of tile `FACE_TEX[state*6+face]`');
+    expect(text).not.toContain('from layer `FACE_TEX[');
+  });
+
+  test('§2.6 and §7: the array at 32 px, and Medium\'s textures and tint', () => {
+    expect(line('| texture array (')).toBe('| texture array (32 px, ≈ 210 layers incl. variants, mips; amended by SP8a) | ≈ 1.1 MB |');
+    expect(line('| textures + tint + masks |')).toBe('| textures + tint + masks | ≈ 5.6 MB (SP8a: array 1.1, tint texture 4, two colour maps 0.5) | ≈ 10 MB | ≈ 40 MB |');
+  });
+
+  test('D writes `tintTH` with its own sampler, and the override byte stays 0', () => {
+    expect(line('- `tintTH` Uint8[3·256]')).toBe('- `tintTH` Uint8[3·256]: T and H per block column, written by D; the third byte, meant for an override, stays 0 (amended by SP8a).');
+    const written = '`tintTH` is written by D since SP8a, with its own sampler';
+    expect(line('| D (decorate) |')).toContain(written);
+    expect(line('**Pull model.** ')).toContain(written);
+    expect(line('**Tint.** ')).toBe('**Tint.** Stage D writes T and H per block column (quart-bilinear) into `tintTH` in aux, which feeds the tint texture. It has its own sampler, which reads only the noises of T and H. The override byte stays 0: no biome has a colour of its own (amended by SP8a, its spec §4.5).');
+    for (const old of ['`tintTH` waits for SP8a', 'T, H and an override per block', 'plus the override go into']) expect(text, old).not.toContain(old);
+  });
+
+  test('§4.4\'s face visibility: one face between two leaves, whole faces towards water, none of glass or ice towards a leaf', () => {
+    expect(line('- cutout faces against ')).toBe('- cutout faces against a neighbour that does not occlude them and is a different block; between two leaf blocks one face is drawn, the one that looks to +x, +y or +z (opaque leaves at Low draw none); a leaf block keeps its whole faces towards water, at any level; glass and ice drop theirs towards a leaf (amended by SP8a, its spec §4.6);');
+    expect(text).not.toContain('cutout leaves also render faces against leaves');
+  });
+
+  test('§4.6\'s terrain.frag: no layer-info texture, the trial\'s turning, the slow variation and the origin uniform', () => {
+    const frag = section('**terrain.frag:**', '**No Lambert and no sun term on terrain.**');
+    expect(frag).toContain('- `layer = base + hash(cell) % variants`: the vertex gives the tile\'s first layer and its variants, so there is no layer-info texture;');
+    expect(frag).toContain('a uniform with the floating origin modulo 1,024 enters the hash and the tint look-up, so no variant and no tint jumps when the origin moves');
+    expect(frag).toContain('- a quarter turn from the same hash on every tile that may turn (`randomRotate`), by `textureGrad` (set 1 of the SP8a spec §6\'s trial);');
+    expect(frag).toContain('- a slow variation of ±5 % over 64 blocks, from the tint texture\'s fourth byte (amended by SP8a);');
+    for (const old of ['usampler2D', 'hash(floor(worldPos))', 'rotation or mirror', 'macro variation from λ 64 world noise']) expect(frag, old).not.toContain(old);
+  });
+
+  test('§4.7: 32 × 32 tiles painted in about half a second, 1 to 4 variants, and the originality rule', () => {
+    const s47 = section('### 4.7 ', '### 4.8 ');
+    expect(s47).toContain('32 × 32 RGBA');
+    expect(s47).toContain('about half a second for all the tiles');
+    expect(s47).toContain('at most 12 colours a tile, 16 where two materials meet');
+    expect(s47).toContain('- 1 to 4 variants per tile');
+    for (const old of ['16×16', 'about 15 ms', '4-6 colour', '2-4 variants']) expect(s47, old).not.toContain(old);
+    const rule = 'Tiles are painted by our own code. Never open, copy, trace, measure or imitate a texture of Minecraft or of a texture pack.';
+    expect(line('- **Originality** ')).toContain(rule);
+    expect(s47).toContain(rule);
+    const claude = readFileSync(`${ROOT_DIR}CLAUDE.md`, 'utf8').split('\n').filter((l) => l.includes(rule));
+    expect(claude, 'the rule is one line of CLAUDE.md').toHaveLength(1);
+  });
+
+  test('§6.3\'s painter tests follow the SP8a spec §2.4', () => {
+    expect(line('- **Painters** ')).toBe('- **Painters** (the SP8a spec §2.4, for every tile and variant; amended by SP8a): a fingerprint of the bytes; mean within 10/255 per channel of the tile\'s target, and within 12/255 in linear light; the variants\' means ≤ 2/255 apart and their pixels ≥ 1/255 apart on average; the step across any edge ≤ 1.2 × the mean step inside plus half a level, for turned tiles after each quarter turn too; ≤ 12 colours a tile, 16 where two materials meet; one variant is enough for torch and ladder.');
+    for (const old of ['≤ 6 palette colours', 'mean |Δ| ≥ 4/255']) expect(text, old).not.toContain(old);
+  });
+
+  test('the frames of water and lava and the water tint go to SP11', () => {
+    const to = '→ SP11 (amended by SP8a)';
+    expect(section('### 4.7 ', '### 4.8 ')).toContain(`- 16-frame water and lava animation ${to};`);
+    const fancy = line('| Fancy |');
+    expect(fancy).toContain(`animated texture (SP8a's animation frames) ${to};`);
+    expect(fancy).not.toContain('cut to SP11');
+    const sp8a = spEntry('SP8a', 'SP8b').split('\n').find((l) => l.startsWith('- Received from SP7a '));
+    expect(sp8a).toContain(`water and lava animation frames (Fancy's animated texture) ${to};`);
+    expect(sp8a).toContain(`the water tint per biome (\`tint\` bits, §4.6) ${to}.`);
+    const sp11 = spEntry('SP11', 'SP12').split('\n');
+    const at = sp11.findIndex((l) => l.startsWith('- Received from SP7e '));
+    expect(at, 'SP11\'s "Received from SP7e" line').toBeGreaterThan(-1);
+    expect(sp11[at + 1]).toBe('- Received from SP8a (its spec §12, §13; amended by SP8a): the animation frames of water and lava (Fancy\'s animated texture), and the water tint per biome (`tint` bits, §4.6).');
   });
 });
