@@ -58,10 +58,11 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 // rulings R30, back to four shards): surfaceFuzz leaves for heavy-b; the new surfaceFuzzCaves (Task 35d) and cavesBiomes
 // join, by the slowest CI readings scaled by Task 35e's local cuts. SP7d (its spec §7.1, lever C): terrainScatter and
 // riverMouth leave for liveness; SP7d's new impactMap and select joined it, the shard with the least summed FILE_COST,
-// and leave for liveness by Task 11's re-read of FILE_COST (the least summed over the other files there).
+// and leave for liveness by Task 11's re-read of FILE_COST (the least summed over the other files there). SP8a Task 8a:
+// its new climateColors joins.
 const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
   'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
-  'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes');
+  'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'climateColors');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
@@ -93,11 +94,11 @@ const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessSp7a', 'liveness
 // rest. SP7f Task 7: its new cappedOffers joins, the shard with the least summed FILE_COST; Task 23f's simHarness too.
 // SP7f §10 (Task 26a, lever 5): decorateStage, regionHarness and surfaceScatter join from rest, whose job projected
 // about 5:12 on an EPYC 7763; impactMap and select leave for rest, by FILE_COST's re-read the least summed without them.
-// SP8a Task 3: its new textureTiles joins; Task 5a: paintCore and painters; Task 5b: tilePaint.
+// SP8a Task 3: its new textureTiles joins; Task 5a: paintCore and painters; Task 5b: tilePaint; Task 8a: gallery.
 const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
   'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
   'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
-  'paintCore', 'painters', 'tilePaint');
+  'paintCore', 'painters', 'tilePaint', 'gallery');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14; SP7d Task 27e, rulings R47): heavy-a, heavy-b, heavy-c and liveness are their files, rest excludes each of them', () => {
@@ -124,13 +125,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // SP7e Task 3's laptopParts, Task 48's current, Task 8's wake, Task 13's fluidReturn, Task 17's evaporation,
     // Task 23's bucketSlot, Task 29's goldens.sp7e, Task 34's lavaClock and Task 36's lavaStep join liveness: 22.
     // SP8a Task 3's textureTiles joins heavy-c: 18. Task 5a's paintCore and painters: 20. Task 5b's tilePaint: 21.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(39);
-    expect(HEAVY_C).toHaveLength(21);
+    // Task 8a's gallery: 22, and its climateColors joins heavy-a: 40 in heavy-a and heavy-b.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(40);
+    expect(HEAVY_C).toHaveLength(22);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(82);
+    expect(new Set(named).size).toBe(84);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 82);
+    expect(rest).toHaveLength(2 * 84);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
