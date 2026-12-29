@@ -169,7 +169,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     noiseStats: 0.1, palette: 0.1, pool: 0.1, presetsTab: 0.1, reclaim: 0.1, rng: 0.1, selectTool: 0.1,
     sessionValidation: 0.1, settingsPanel: 0.1, simClient: 0.1, simReader: 0.1, sliceView: 0.1, sp6aTrees: 0.1,
     spikeBench: 0.1, splineEdit: 0.1, stage: 0.1, surfaceConditions: 0.1, surfaceRules: 0.1, surfaceSource: 0.1,
-    painters: 1.1, paintCore: 0.2, tilePaint: 0.2, gallery: 1, textureClient: 0.1, climateColors: 0, textureTiles: 0,
+    // SP8a Task 14 (2026-12-29), with every tile painted: local, 4 workers; read again from CI at the exit.
+    painters: 1.5, gallery: 0.6, tilePaint: 0.4, paintCore: 0.2, textureClient: 0.2, climateColors: 0, textureTiles: 0,
     lavaStep: 7.3, lavaClock: 4.5, wake: 4.4, evaporation: 2.7, fluidReturn: 1.7, laptopParts: 0.1,
     toolbar: 0.1, aux: 0, base64url: 0, biomeSize: 0, blockDefs: 0, blockTags: 0, boxTable: 0, buildHud: 0,
     capabilityRules: 0, capacity: 0, clickAction: 0, columnSlices: 0, connectivity: 0, constants: 0, context: 0,
