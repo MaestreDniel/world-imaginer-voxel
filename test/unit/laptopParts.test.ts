@@ -114,8 +114,8 @@ describe('the table', () => {
     expect(PARTS.filter((p) => p.commands.length === 0).map((p) => p.id)).toEqual(['L0']);
   });
 
-  test('L7 runs SP7e\'s review links alone, each with its readings; FP7 keeps the whole smoke', () => {
-    expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual(['node test/tools/uiSmoke.ts --links sp7e']);
+  test('L7 runs SP7e\'s and SP8a\'s review links alone, each with its readings, on one build; FP7 keeps the whole smoke', () => {
+    expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual(['node test/tools/uiSmoke.ts --links sp7e', 'node test/tools/uiSmoke.ts --skip-build --links sp8a']);
     // It reads frame times (`SP7E_FRAMES_S`), so it waits for a quiet machine.
     expect(PARTS.find((p) => p.id === 'L7')!.needs).toEqual(['memory', 'load']);
     // It takes no shots, so its text does not say so.

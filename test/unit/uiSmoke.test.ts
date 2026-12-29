@@ -140,7 +140,8 @@ import {
   feetReading, readingHolds, readingVoxels, SP7E_ACTIONS, SP7E_AT, SP7E_NIGHT_VISION, SP7E_POSE_IDS, SP7E_POSES, SP7E_READINGS, SP7E_SEQUENCES, SP7E_SHOTS,
   framesText, recordFrames, SP7E_FRAMES_S, sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchFrames, watchReadings, type LinkFrames, type Sp7ePoseId,
   type Sp7eReading,
-  SP8A_NIGHT_VISION, SP8A_POSE_IDS, SP8A_POSES, sp8aShotFile, sp8aShotQuery, type CaveExamplePose,
+  SP8A_ACTIONS, SP8A_LINK_SET, SP8A_NIGHT_VISION, SP8A_POSE_IDS, SP8A_POSES, SP8A_READINGS, SP8A_SEQUENCES, SP8A_SHOTS, SP8A_STATE, sp8aLink, sp8aShotFile, sp8aShotQuery,
+  type CaveExamplePose, type Sp8aPoseId,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
 import { SIM_TPS } from '../../src/core/constants';
@@ -3696,6 +3697,29 @@ describe('SP7f\'s review links (SP7f spec §12)', () => {
   });
 });
 
+/** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T. */
+const generatedAt = (profile: Sp7aProfile, voxels: ReadonlyArray<readonly [number, number, number]>): Array<{ state: number; fluid: number }> => {
+  const ctx = createGenContext(seedFromInput('42'), resolveProfile(profile));
+  const store = createStore({ shared: false });
+  const never = (): boolean => false;
+  const done = new Set<string>();
+  return voxels.map(([x, y, z]) => {
+    const [cx, cz] = [x >> 4, z >> 4];
+    if (!done.has(`${cx},${cz}`)) {
+      done.add(`${cx},${cz}`);
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (store.proto(cx + dx, cz + dz) === null) expect(fillColumnT(store, ctx, cx + dx, cz + dz, never)).toBe(true);
+      expect(fillColumnD(store, ctx, cx, cz, never)).toBe(true);
+    }
+    store.enterRead();
+    try {
+      const v = store.final(cx, cz)!;
+      return { state: v.block(x & 15, y, z & 15), fluid: v.fluid(x & 15, y, z & 15) };
+    } finally {
+      store.exitRead();
+    }
+  });
+};
+
 describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => {
   type P3 = [number, number, number];
   type Sp7eFileAction = { at: P3; state: number; fluid: number; afterS: number; take?: true; tool?: 'cut' | 'paste'; to?: P3; undo?: true };
@@ -3832,29 +3856,6 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     // The reading's box holds the group and touches it on each side.
     for (const k of [0, 1, 2]) expect([Math.min(...[...group.values()].map((p) => p[k]!)), Math.max(...[...group.values()].map((p) => p[k]!))], `axis ${k}`).toEqual([r.from[k], r.to[k]]);
   });
-
-  /** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T. */
-  const generatedAt = (profile: Sp7aProfile, voxels: ReadonlyArray<readonly [number, number, number]>): Array<{ state: number; fluid: number }> => {
-    const ctx = createGenContext(seedFromInput('42'), resolveProfile(profile));
-    const store = createStore({ shared: false });
-    const never = (): boolean => false;
-    const done = new Set<string>();
-    return voxels.map(([x, y, z]) => {
-      const [cx, cz] = [x >> 4, z >> 4];
-      if (!done.has(`${cx},${cz}`)) {
-        done.add(`${cx},${cz}`);
-        for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (store.proto(cx + dx, cz + dz) === null) expect(fillColumnT(store, ctx, cx + dx, cz + dz, never)).toBe(true);
-        expect(fillColumnD(store, ctx, cx, cz, never)).toBe(true);
-      }
-      store.enterRead();
-      try {
-        const v = store.final(cx, cz)!;
-        return { state: v.block(x & 15, y, z & 15), fluid: v.fluid(x & 15, y, z & 15) };
-      } finally {
-        store.exitRead();
-      }
-    });
-  };
 
   test.each(LINKS.filter((id) => SP7E_ACTIONS[id].length > 0))('%s: each action\'s voxel holds the JSON\'s `seen` on the generated world', (id) => {
     const e = readSp7e().poses[id]!;
@@ -4145,14 +4146,140 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     expect(parseArgs(['--links', 'sp8a'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp8a' });
   });
 
-  test('the SP8a links: six places the player knows, each one picture', () => {
-    expect(Object.keys(SP8A_POSES)).toEqual(['meadow', 'river', 'entrance', 'lush', 'dripstone', 'abyss']);
+  type P3 = [number, number, number];
+  type Sp8aFilePose = {
+    x: number; y: number; z: number; yaw: number; pitch: number; profile: 'default'; at: [number, number]; from: string; shows: string;
+    action: Array<{ at: P3; state: number; fluid: number; afterS: number; tool?: 'paste'; to?: P3 }>; seen: Array<{ state: number; fluid: number }>;
+    readings: Sp7eReading[]; sequence: number[] | null; nightVision: boolean; shots: string[];
+  };
+  const readSp8a = () => JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp8a/links.examples.json', import.meta.url), 'utf8')) as {
+    id: string; seed: string; head: string; source: string; poses: Record<string, Sp8aFilePose>;
+  };
+  /** Task 14's six places, then task 24a's eleven in its table's order. */
+  const KNOWN = ['meadow', 'river', 'entrance', 'lush', 'dripstone', 'abyss'] as const;
+  const NEW = [
+    'borderSavanna', 'borderTaiga', 'borderForest', 'hillside', 'leavesWater', 'plants', 'glassFlow', 'abyssTorch', 'packedIce', 'badlands', 'savannaAfar',
+  ] as const;
+  /** The links that edit the world. */
+  const EDITED = ['leavesWater', 'plants', 'glassFlow', 'abyssTorch'] as const;
+  const cornerOf = (pose: CaveExamplePose): readonly [number, number] => pose.at ?? [Math.floor(pose.x), Math.floor(pose.z)];
+
+  test('the SP8a links: six places the player knows and the eleven of task 24a, in that order', () => {
+    expect(Object.keys(SP8A_POSES)).toEqual([...KNOWN, ...NEW]);
+    expect(SP8A_POSE_IDS).toEqual([...KNOWN, ...NEW]);
+    // The abyss with a torch is not here: it must be dark away from it.
     expect(SP8A_NIGHT_VISION).toEqual(['lush', 'dripstone', 'abyss']);
-    expect(sp8aShotFile('meadow')).toBe('review-textures-meadow.png');
+    expect([sp8aShotFile('meadow'), sp8aShotFile('leavesWater'), sp8aShotFile('plants', 6)])
+      .toEqual(['review-textures-meadow.png', 'review-textures-leaves-water.png', 'review-textures-plants-6s.png']);
   });
 
-  test('each place is an older link\'s or shot\'s, at its own corner; its page is that place at noon in the capture mode', () => {
-    expect(SP8A_POSES).toEqual({
+  // That each picture of `SP8A_SHOTS` is committed at 1400 × 900 is checked from task 24a2 on, which takes them.
+  test('the SP8A constants mirror links.examples.json; each place says what it must show', () => {
+    const file = readSp8a();
+    expect([file.id, file.seed]).toEqual(['sp8a.links.examples', '42']);
+    expect(file.head).toMatch(/^[0-9a-f]{40}$/);
+    expect(Object.keys(file.poses)).toEqual(SP8A_POSE_IDS);
+    for (const id of SP8A_POSE_IDS) {
+      const e = file.poses[id]!;
+      expect(Object.keys(e), id).toEqual(['x', 'y', 'z', 'yaw', 'pitch', 'profile', 'at', 'from', 'shows', 'action', 'seen', 'readings', 'sequence', 'nightVision', 'shots']);
+      const { at: _at, ...pose }: CaveExamplePose = SP8A_POSES[id];
+      expect({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: e.pitch, profile: e.profile }, id).toEqual(pose);
+      expect(e.at, id).toEqual(cornerOf(SP8A_POSES[id]));
+      expect(e.action, id).toEqual(SP8A_ACTIONS[id] ?? []);
+      expect(e.seen.length, id).toBe(e.action.length);
+      expect(e.readings, id).toEqual(SP8A_READINGS[id] ?? []);
+      expect(e.sequence, id).toEqual(SP8A_SEQUENCES[id] ?? null);
+      expect(e.nightVision, id).toBe(SP8A_NIGHT_VISION.includes(id));
+      expect(e.shots, id).toEqual((SP8A_SEQUENCES[id] ?? [null]).map((t) => sp8aShotFile(id, t)));
+      expect(e.from.length, id).toBeGreaterThan(10);
+      expect(e.shows.length, id).toBeGreaterThan(40);
+    }
+    expect(SP8A_SHOTS).toEqual(SP8A_POSE_IDS.flatMap((id) => file.poses[id]!.shots));
+    expect(new Set(SP8A_SHOTS).size).toBe(SP8A_SHOTS.length);
+  });
+
+  test('every link with an action has a reading, each at a second when its actions so far are done; the set runs them', () => {
+    expect(Object.keys(SP8A_ACTIONS)).toEqual(EDITED);
+    expect(Object.keys(SP8A_READINGS)).toEqual(EDITED);
+    for (const id of EDITED) {
+      const [actions, readings] = [SP8A_ACTIONS[id]!, SP8A_READINGS[id]!];
+      expect(readings.length, id).toBeGreaterThan(0);
+      const at = actions.map((a) => a.afterS);
+      expect(at, id).toEqual([...at].sort((a, b) => a - b));
+      // The page takes a reading by itself when its second comes, so one at an action's own second may be before it.
+      for (const r of readings) expect(at.includes(r.atS) || r.atS < at[0]!, `${id} at ${r.atS} s`).toBe(false);
+      expect(readings.some((r) => r.atS > at.at(-1)!), id).toBe(true);
+      for (const a of actions) expect(a.tool === undefined, id).toBe(a.to === undefined);
+    }
+    expect([SP8A_LINK_SET.actions, SP8A_LINK_SET.readings, SP8A_LINK_SET.sequences]).toEqual([SP8A_ACTIONS, SP8A_READINGS, SP8A_SEQUENCES]);
+  });
+
+  test('the readings are the plan\'s: leaves with water in them, the four plants and then water, the glass, one torch', () => {
+    const stateOf = (id: string) => REGISTRY.stateOf(REGISTRY.typeId(id));
+    expect(SP8A_STATE).toEqual({
+      glass: stateOf('glass'), oakLeaves: stateOf('oak_leaves'), shortGrass: stateOf('short_grass'), fern: stateOf('fern'), dandelion: stateOf('dandelion'), poppy: stateOf('poppy'),
+    });
+    expect(SP8A_STATE).toEqual({ glass: 31, oakLeaves: 66, shortGrass: 67, fern: 68, dandelion: 69, poppy: 70 });
+    const cells = (a: { readonly at: readonly number[]; readonly to?: readonly number[] }) => a.at.reduce((n, v, i) => n * (Math.abs((a.to ?? a.at)[i]! - v) + 1), 1);
+    const count = (id: Sp8aPoseId, of: object | string) => SP8A_READINGS[id]!.flatMap((r) => (r.kind === 'count' && JSON.stringify(r.of) === JSON.stringify(of) ? [[r.atS, r.min, r.max]] : []));
+    // One voxel holds the block and the water at once.
+    const both = SP8A_READINGS.leavesWater!.filter((r) => r.kind === 'voxel');
+    expect(both.map((r) => r.is)).toEqual([{ state: 66 }, 'water', { state: 66 }, 'water']);
+    expect([both[0]!.at, both[2]!.at]).toEqual([both[1]!.at, both[3]!.at]);
+    expect(count('leavesWater', { state: 66 })).toEqual([[2, 28, 28]]);
+    expect(SP8A_ACTIONS.leavesWater!.filter((a) => a.state === 66).reduce((n, a) => n + cells(a), 0)).toBe(28);
+    // A row of each plant; the water comes after their reading and leaves air with water in each row.
+    const rows = SP8A_ACTIONS.plants!.slice(0, 4);
+    expect(rows.map((a) => [a.state, cells(a), a.afterS])).toEqual([[68, 6, 0], [69, 6, 0], [70, 6, 0], [67, 6, 0]]);
+    for (const { state } of rows) expect(count('plants', { state })).toEqual([[1, 6, 6]]);
+    expect(SP8A_ACTIONS.plants!.slice(4).map((a) => [a.state, a.fluid, a.afterS])).toEqual([[0, SMOKE_FULL_BUCKET, 2]]);
+    expect([count('plants', { state: 0 }), count('plants', 'water')]).toEqual([[[6, 4, 4]], [[6, 4, 4]]]);
+    // The whole wall stands and the fall behind it has its 9 voxels of water.
+    expect(SP8A_ACTIONS.glassFlow!.map((a) => [a.state, cells(a)])).toEqual([[31, 45]]);
+    expect([count('glassFlow', { state: 31 }), count('glassFlow', 'water')]).toEqual([[[10, 45, 45]], [[10, 9, 9]]]);
+    expect(SP8A_ACTIONS.abyssTorch!.map((a) => [a.state, a.to])).toEqual([[SMOKE_STATE.torch, undefined]]);
+    expect(SP8A_SEQUENCES).toEqual({ plants: [1, 6], abyssTorch: [0, 3] });
+  });
+
+  test.each(EDITED)('%s: each action\'s voxel holds the JSON\'s `seen` on the generated world', (id) => {
+    const e = readSp8a().poses[id]!;
+    expect(generatedAt(e.profile, e.action.map((a) => a.at))).toEqual(e.seen);
+  });
+
+  test('each of the eleven opens at its own corner, open at the eye\'s height (terrainSolidAt)', () => {
+    const dc = createDensityContext(createGenContext(seedFromInput('42'), resolveProfile('default')));
+    for (const id of NEW) {
+      const pose: CaveExamplePose = SP8A_POSES[id];
+      expect([pose.x, pose.z], id).toEqual(cornerOf(pose));
+      for (const dx of [-1, 0]) for (const dz of [-1, 0]) expect(terrainSolidAt(aquiferOf(dc.ctx), dc, pose.x + dx, Math.floor(pose.y), pose.z + dz), `${id} ${dx},${dz}`).toBe(false);
+    }
+  });
+
+  test('the borders run from one biome into the other, the savanna\'s to its olive; the other places are in theirs', () => {
+    const ctx = createGenContext(seedFromInput('42'), resolveProfile('default'));
+    const p = newPointRecord();
+    /** The biome, temperature and humidity `d` blocks ahead of a link's eye. */
+    const ahead = (id: Sp8aPoseId, d: number) => {
+      const { x, z, yaw } = SP8A_POSES[id];
+      const r = (yaw * Math.PI) / 180;
+      samplePoint(ctx, Math.round(x + d * Math.sin(r)), Math.round(z - d * Math.cos(r)), false, p);
+      return { biome: SURFACE_BIOMES[p.biome]!, t: p.T, h: p.H };
+    };
+    const biomes = (id: Sp8aPoseId) => [...new Set([0, 40, 80, 120, 160].map((d) => ahead(id, d).biome))];
+    expect(biomes('borderSavanna')).toEqual(['birch_forest', 'savanna']);
+    expect(biomes('borderTaiga')).toEqual(['plains', 'taiga']);
+    expect(biomes('borderForest')).toEqual(['forest', 'dark_forest']);
+    expect(biomes('savannaAfar')).toEqual(['savanna']);
+    expect([ahead('packedIce', 0).biome, ahead('badlands', 0).biome]).toEqual(['frozen_peaks', 'badlands']);
+    // Task 17's place stayed at a humidity of 0.38, green; from about -0.4 down the savanna's grass is olive (ruling C94).
+    const dry = ahead('borderSavanna', 160);
+    expect(dry.t).toBeGreaterThan(0.4);
+    expect(dry.h).toBeLessThan(-0.4);
+  });
+
+  test('each known place is an older link\'s or shot\'s, at its own corner; every link opens its place, its page in the smoke at noon in the capture mode', () => {
+    const { meadow, river, entrance, lush, dripstone, abyss } = SP8A_POSES;
+    expect({ meadow, river, entrance, lush, dripstone, abyss }).toEqual({
       meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
       river: sp7ePose('currentRiver'),
       entrance: { ...entranceShotPose(), profile: 'default' },
@@ -4165,9 +4292,16 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
       const url = new URL(`/${sp8aShotQuery(id)}`, 'http://127.0.0.1');
       expect(decodeMapState(url.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: 'default' });
       const q = parseWorldQuery(url.searchParams);
-      const [x, z] = pose.at ?? [Math.floor(pose.x), Math.floor(pose.z)];
+      const [x, z] = cornerOf(pose);
       expect([q.at, q.y, q.yaw, q.pitch, q.rd, q.renderer, q.shot, q.time, url.searchParams.get('wiTest')], id)
         .toEqual([{ x, z }, pose.y, pose.yaw, pose.pitch, SHOT_RD, 'batch', true, 12, '1']);
+      // The link the user gets: the same place and world, the page as it opens by itself.
+      const link = sp8aLink(id);
+      expect(link, id).toMatch(/^\/\?at=-?\d+,-?\d+&y=-?[\d.]+&yaw=[\d.]+&pitch=-?[\d.]+&rd=12#/);
+      const own = new URL(link, 'http://127.0.0.1');
+      const lq = parseWorldQuery(own.searchParams);
+      expect([lq.at, lq.y, lq.yaw, lq.pitch, lq.rd, lq.renderer, lq.shot, own.searchParams.get('wiTest'), own.hash], id)
+        .toEqual([q.at, q.y, q.yaw, q.pitch, SHOT_RD, null, false, null, url.hash]);
     }
   });
 
