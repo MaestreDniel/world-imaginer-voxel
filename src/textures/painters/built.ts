@@ -4,9 +4,9 @@ import type { TileName } from '../../core/tiles';
 import { TILE_INFO } from '../layers';
 import { nearestTwo, sites, type Site } from './core/marks';
 import { stream, tileNoise, unit } from './core/noise';
-import { settle, toneRamp, toRgba, type Ramp } from './core/palette';
+import { CLEAR, settle, toneRamp, toRgba, type Ramp } from './core/palette';
 import { edgeDistance, N, sheet, turnPoint, turnTile, type Sheet } from './core/sheet';
-import { standIn, type Painter } from './core/standIn';
+import type { Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
@@ -26,22 +26,23 @@ const LAST = SIDE - 1;
 const SHEET = sheet;
 const TURN = turnPoint;
 const TURN_TILE = turnTile;
-const STAND_IN = standIn;
+const HOLE = CLEAR;
 
 /** Which drawing of a tile is used, 0 when not named: picked by eye among those that keep the tile rules. */
 const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { cobblestone: 86239, oak_log: 44, oak_log_end: 50, bricks: 57 };
 
-/** A painter that draws each variant on a sheet of its own; one settled ramp colours them all. */
+/** A painter that draws each variant on a sheet of its own, clear at first on a cutout tile; one settled ramp colours them all. */
 function drawn(ramp: Ramp, draw: (s: Sheet) => void): Painter {
   return (tile) => {
-    const { variants, target } = INFO[tile];
+    const { variants, target, cutout } = INFO[tile];
     const drawings = Array.from({ length: variants }, (_, v) => {
       const s = SHEET(tile, v, DRAWINGS[tile]);
+      if (cutout) s.px.fill(HOLE);
       draw(s);
       return s.px;
     });
     const settled = SETTLE(ramp, drawings, target);
-    return drawings.map((px) => RGBA(px, settled));
+    return drawings.map((px) => RGBA(px, settled, cutout ? () => 255 : undefined));
   };
 }
 
@@ -372,6 +373,157 @@ const bricks = drawn(FIRED, (s) => {
   }
 });
 
+// ---------------------------------------------------------------- glass
+
+/** The frame, the bevel in the light and in the shade, the glints. */
+const PANE: Ramp = [[180, 216, 221], [214, 238, 240], [136, 181, 191], [226, 244, 245]];
+/** The bevel is worn: along each side it shows in these lengths, in the variant's own order and with gaps of its own. */
+const WORN = [9, 5, 2] as const;
+/** Each variant's glints: the upper end, from which it runs down to the left, and the length. */
+const GLINTS = [[[21, 5, 8], [22, 8, 5]], [[12, 16, 7], [25, 9, 6]], [[14, 6, 5], [16, 7, 8]]] as const;
+
+/** A pane in a thin bevel, with one or two short slanted glints. */
+const glass = drawn(PANE, (s) => {
+  const r = STREAM(s.own);
+  // Panes join without a step: the outer ring is one tone all round, the same in every variant.
+  s.each((x, y) => (EDGE(x, y) === 0 ? 0 : undefined));
+  // The light falls from the upper left, so the bevel is lit above and on the left, and dark below and on the right.
+  for (const [lit, upright] of [[true, false], [true, true], [false, false], [false, true]] as const) {
+    const lengths = [...WORN];
+    let k = 1; // from the corner where both sides are lit, or both dark
+    while (lengths.length > 0) {
+      const [length] = lengths.splice(Math.floor(lengths.length * r()), 1);
+      for (let i = 0; i < length!; i++, k++) {
+        const along = lit ? k : LAST - k, across = lit ? 1 : LAST - 1;
+        s.set(upright ? across : along, upright ? along : across, lit ? 1 : 2);
+      }
+      k += 2 + Math.floor(3 * r());
+    }
+  }
+  for (const [x, y, length] of GLINTS[s.variant]!) for (let i = 0; i < length; i++) s.set(x - i, y + i, 3);
+});
+
+// ---------------------------------------------------------------- ladder
+
+/** Four woods from the shade to the light, the deep shade, and the cord in the light and in the shade. */
+const HEWN: Ramp = [[114, 83, 40], [147, 112, 57], [172, 135, 73], [196, 158, 92], [80, 57, 29], [206, 184, 136], [158, 134, 92]];
+/** The left column of each rail, and the top row of each rung. */
+const RAILS = [5, 23] as const, RUNGS = [2, 10, 18, 26] as const;
+/** The first and the last column of a rung: further out it would show on the plate's narrow sides. */
+const RUNG_FROM = 4, RUNG_TO = 27;
+
+/** Two hewn rails and four round rungs that pass over them, each tied with a turn of cord. */
+const ladder = drawn(HEWN, (s) => {
+  const r = STREAM(s.own);
+  for (const left of RAILS) {
+    // The axe left flat facets, one below the other all the way round the tile, each cut a little aslant.
+    let tone = 1;
+    for (let from = 0; from < SIDE;) {
+      const long = 4 + Math.floor(4 * r()), to = SIDE - from - long < 4 ? SIDE : from + long;
+      for (let y = from; y < to; y++) {
+        s.set(left, y, 2 + (tone & 1));
+        s.set(left + 1, y, tone);
+        s.set(left + 2, y + 1, tone);
+        s.set(left + 3, y, 4);
+      }
+      tone = tone === 1 ? (r() < 0.5 ? 0 : 2) : 1;
+      from = to;
+    }
+  }
+  RUNGS.forEach((top, k) => {
+    // Round wood: lit above, dark below, and a shadow where it lies on a rail.
+    for (let x = RUNG_FROM; x <= RUNG_TO; x++) {
+      s.set(x, top, 3);
+      s.set(x, top + 1, 1);
+      s.set(x, top + 2, 0);
+      if (s.get(x, top + 3) !== HOLE) s.set(x, top + 3, 4);
+    }
+    // The ends turn away from the light; feet have worn the middle here and there.
+    s.set(RUNG_FROM, top, 2);
+    s.set(RUNG_TO, top, 1);
+    s.set(RUNG_TO, top + 1, 0);
+    for (const [row, tone] of [[0, 2], [1, 2], [1, 0]] as const) {
+      const from = 10 + Math.floor(8 * r()), long = 2 + Math.floor(4 * r());
+      for (let i = 0; i < long; i++) s.set(from + i, top + row, tone);
+    }
+    // The cord goes over the rung aslant, by turns to the left and to the right.
+    RAILS.forEach((left, side) => {
+      for (let i = 0; i < 5; i++) {
+        const across = i >> 1, x = left + ((k + side) % 2 === 0 ? across : 2 - across);
+        s.set(x, top - 1 + i, i < 3 ? 5 : 6);
+        s.set(x + 1, top - 1 + i, i < 2 ? 5 : 6);
+      }
+    });
+  });
+});
+
+// ---------------------------------------------------------------- torch, wall_torch, torch_top
+
+/**
+ * Four glows from pale yellow to orange, three rags (burnt, charred, the cord), five woods from the dark fibre to the pale
+ * one. The glow is no brighter and the rag no darker than this, or the mean in linear light leaves the target.
+ */
+const PITCH: Ramp = [
+  [252, 240, 164], [242, 204, 92], [229, 158, 54], [211, 114, 40],
+  [84, 64, 54], [102, 80, 65], [154, 126, 91],
+  [124, 84, 44], [144, 102, 54], [155, 111, 61], [166, 120, 68], [182, 134, 79],
+];
+/** The torch's first column and row, and the size of its box's side; the rows of its glow and its rag. */
+const STICK_X = 12, STICK_Y = 12, STICK_WIDE = 8, STICK_HIGH = 20, GLOW = 6, RAG = 4;
+
+/** A split stick, a rag soaked in pitch tied round its head, and the glow that eats it. */
+const torch = drawn(PITCH, (s) => {
+  const colour = (u: number, v: number): number => {
+    if (v < GLOW) {
+      // Tongues rise from the rag, each column's to a height of its own; they are palest at their foot.
+      const tongue = 1.6 * NOISE(4 * u, 0, 8, 1, s.own);
+      return clamp(Math.floor((GLOW + 0.3 - v - tongue) / 1.5), 0, 3);
+    }
+    if (v < GLOW + RAG) {
+      // The cord falls as far on each side of the box as the rag is high, so it winds round the head.
+      const down = v - GLOW;
+      if (u >= 2 * down && u <= 2 * down + 2) return 6;
+      return UNIT(u, v, s.own) < 0.4 ? 5 : 4;
+    }
+    // The split runs down the grain: long upright fibres, which give way once by a pixel.
+    const at = u - (v > 15 ? 1 : 0);
+    if (at === 1) return 11;
+    if (at === 5) return 7;
+    return 9 + Math.round(1.4 * NOISE(4 * u, v, 8, 5, s.own + 1));
+  };
+  for (let v = 0; v < STICK_HIGH; v++) for (let u = 0; u < STICK_WIDE; u++) s.set(STICK_X + u, STICK_Y + v, colour(u, v));
+});
+
+/** How far apart the three places stand, along each axis, where a face of a wall torch can lie: by its facing, one of them shows. */
+const PLACES = 12;
+
+/** The same torch, held by the wall. */
+const wallTorch: Painter = () => torch('torch').map((p) => {
+  const out = new Uint8Array(p.length);
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
+    const u = x % PLACES, v = y - 4;
+    // Every pixel off the sticks is the torch's first, a clear one.
+    const from = u < STICK_WIDE && v >= 0 && v < STICK_HIGH ? 4 * ((STICK_Y + v) * SIDE + STICK_X + u) : 0;
+    out.set(p.subarray(from, from + 4), 4 * (y * SIDE + x));
+  }
+  return out;
+});
+
+/** The heart, two yellows, the rim. */
+const EMBER: Ramp = [[255, 244, 160], [255, 228, 100], [252, 204, 68], [240, 144, 40]];
+
+/** The burning head seen from above. */
+const torchTop = drawn(EMBER, (s) => {
+  const middle = (STICK_WIDE - 1) / 2;
+  s.each((x, y) => {
+    const u = x % PLACES, v = y % PLACES;
+    if (u >= STICK_WIDE || v >= STICK_WIDE) return undefined;
+    const a = u - middle, b = v - middle;
+    const out = Math.sqrt(a * a + b * b) + 0.7 * NOISE(4 * u, 4 * v, 4, 4, s.own);
+    return out < 1.6 ? 0 : out < 2.8 ? 1 : out < 3.6 ? 2 : 3;
+  });
+});
+
 export type BuiltTile =
   | 'cobblestone' | 'oak_planks' | 'oak_log' | 'oak_log_turned' | 'bricks' | 'glass' | 'ladder' | 'oak_log_end'
   | 'torch' | 'wall_torch' | 'torch_top';
@@ -383,10 +535,10 @@ export const BUILT: Readonly<Record<BuiltTile, Painter>> = {
   // The same bark, lying.
   oak_log_turned: () => oakLog('oak_log').map((p) => TURN_TILE(p, 1)),
   bricks,
-  glass: STAND_IN,
-  ladder: STAND_IN,
+  glass,
+  ladder,
   oak_log_end: oakLogEnd,
-  torch: STAND_IN,
-  wall_torch: STAND_IN,
-  torch_top: STAND_IN,
+  torch,
+  wall_torch: wallTorch,
+  torch_top: torchTop,
 };
