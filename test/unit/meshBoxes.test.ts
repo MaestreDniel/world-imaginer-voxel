@@ -207,6 +207,29 @@ describe('meshBoxes', () => {
     expect(facesOf(mesh(single(LADDER, beside)).passes[1].filter((q) => bounds(q)[3]! <= 72))).toEqual([0, 1, 2, 3, 4, 5]);
   });
 
+  test('ladders one above the other, in all four facings: no face at a joint, so no two quads on one plane; a single one keeps its 6', () => {
+    for (const f of ['north', 'east', 'south', 'west']) {
+      const state = facing(LADDER, f);
+      const stack = mesh(single(state, (x, y, z) => (x === 8 && (y === 7 || y === 9) && z === 8 ? state : AIR))).passes[1];
+      expect(stack, f).toHaveLength(14);
+      expect(new Set(stack.map((q) => bounds(q).join(' '))).size, f).toBe(14);
+      // The stack's two ends keep their caps: the lowest ladder's down face and the highest one's up face.
+      expect(stack.filter((q) => faceOf(q) >= 4).map((q) => [faceOf(q), bounds(q)[1]]), f).toEqual([[5, 56], [4, 80]]);
+      expect(mesh(single(state)).passes[1], f).toHaveLength(6);
+      // Across both of the section's borders too: a ladder through the whole padded view has its four sides alone.
+      const shaft = mesh(paddedFrom((x, _y, z) => (x === 8 && z === 8 ? state : AIR))).passes[1];
+      expect(shaft, f).toHaveLength(64);
+      expect(shaft.filter((q) => faceOf(q) >= 4), f).toEqual([]);
+    }
+  });
+
+  test('a ladder over one of another facing keeps its faces, and so does a torch over a torch', () => {
+    const over = (state: number, below: number): PaddedSection => single(state, (x, y, z) => (x === 8 && y === 7 && z === 8 ? below : AIR));
+    expect(mesh(over(LADDER, facing(LADDER, 'east'))).passes[1]).toHaveLength(12);
+    expect(mesh(over(TORCH, TORCH)).passes[1]).toHaveLength(2 * TORCH_PIECES.length);
+    expect(mesh(over(WALL_TORCH, WALL_TORCH)).passes[1]).toHaveLength(2 * WALL_TORCH_PIECES.length);
+  });
+
   test('a torch under water: none of its faces culled but the one on the boundary is', () => {
     // Water in every neighbour; only the stick's cap (y 0) lies on the voxel's boundary.
     const wet = (x: number, y: number, z: number): number => (x === 8 && y === 8 && z === 8 ? 0 : WATER_SOURCE);
