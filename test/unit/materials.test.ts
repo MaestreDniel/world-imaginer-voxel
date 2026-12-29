@@ -598,17 +598,18 @@ describe('the terrain shader places, varies and turns the tiles (SP8a spec §4.3
     }
   });
 
-  test('the two sides with a fringe are read half a texel off their upper and lower edge, with the gradients from before', () => {
-    const [grass, podzol] = [FIRST_LAYER[TILE_ID.grass_side]!, FIRST_LAYER[TILE_ID.podzol_side]!];
+  test('the grass\'s sides alone are read half a texel off their upper and lower edge, with the gradients from before', () => {
     const block = `  vec2 dx = dFdx(p), dy = dFdy(p);
-  if (vLayer == ${grass}u || vLayer == ${podzol}u) {
+  if (vLayer == ${FIRST_LAYER[TILE_ID.grass_side]!}u) {
     float e = min(0.25, exp2(ceil(max(0.0, log2(32.0 * max(length(dx), length(dy)))))) / 64.0);
     p.y = floor(p.y) + clamp(fract(p.y), e, 1.0 - e);
   }
   vec4 base = textureGrad(`;
     expect(TERRAIN_FRAGMENT.split(block)).toHaveLength(TURN_MODE === 'grad' ? 2 : 1);
-    // `vLayer` is the tile's first layer, whatever the variant, and neither side is ever turned.
-    for (const t of ['grass_side', 'podzol_side'] as const) expect(mayTurn(t), t).toBe(false);
+    // Not the podzol's: read so, its thin litter would be gone from a wall seen from aslant (rulings R27, R32).
+    expect(TERRAIN_FRAGMENT).not.toMatch(new RegExp(`\\b${FIRST_LAYER[TILE_ID.podzol_side]!}u`));
+    // `vLayer` is the tile's first layer, whatever the variant, and the side is never turned.
+    expect(mayTurn('grass_side')).toBe(false);
     // The lines in JS: at every level a pixel of 1 / 32 to 1 of a tile's texels blends no other row with an edge's.
     const edge = (rho: number): number => Math.min(0.25, 2 ** Math.ceil(Math.max(0, Math.log2(32 * rho))) / 64);
     for (const rho of [0.001, 1 / 32, 0.04, 1 / 16, 0.1, 0.125, 0.3, 0.5]) {
