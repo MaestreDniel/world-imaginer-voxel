@@ -151,7 +151,7 @@ const wool: Painter = (tile) => {
 
 // ---------------------------------------------------------------- dripstone
 
-/** The bottom of a pore, its shallow part, then the stone from dark to light. */
+/** The bottom of a pore, then the stone from dark to light; the second is also a shallow pore's. */
 const DRIPSTONE: Ramp = [[98, 71, 73], [117, 88, 81], [134, 104, 87], [147, 117, 94], [159, 130, 102], [173, 146, 115], [192, 168, 136]];
 const BODY = 3.1;
 
@@ -219,7 +219,7 @@ function pore(s: Sheet, r: Chance, [x, y]: readonly [number, number], size: numb
   hole.forEach(([a, b], i) => s.set(a, b, size > 2 && i < 2 ? 0 : 1));
 }
 
-/** Rounds the tones onto the sheet; the two darkest colours are for the pores. */
+/** Rounds the tones onto the sheet; the darkest colour is left to the pores. */
 function lay(s: Sheet, tones: Float64Array): void {
   s.each((x, y) => clamp(Math.round(tones[pixel(x, y)]!), 1, 6));
 }
