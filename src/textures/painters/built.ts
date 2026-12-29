@@ -1,5 +1,5 @@
 /** The painters of what is built (SP8a spec §2.4, §4.4). */
-import { detCos, detSin } from '../../core/detMath';
+import { detCos, detSin, detSmoothstep } from '../../core/detMath';
 import type { TileName } from '../../core/tiles';
 import { TILE_INFO } from '../layers';
 import { nearestTwo, sites, type Site } from './core/marks';
@@ -10,6 +10,7 @@ import { standIn, type Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
+const SMOOTHSTEP = detSmoothstep;
 const INFO = TILE_INFO;
 const NEAREST = nearestTwo;
 const SITES = sites;
@@ -28,7 +29,7 @@ const TURN_TILE = turnTile;
 const STAND_IN = standIn;
 
 /** Which drawing of a tile is used, 0 when not named: picked by eye among those that keep the tile rules. */
-const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { cobblestone: 38522, oak_log: 44, oak_log_end: 50, bricks: 57 };
+const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { cobblestone: 86239, oak_log: 44, oak_log_end: 50, bricks: 57 };
 
 /** A painter that draws each variant on a sheet of its own; one settled ramp colours them all. */
 function drawn(ramp: Ramp, draw: (s: Sheet) => void): Painter {
@@ -60,17 +61,20 @@ const COBBLE: Ramp = [
 /** One brush stroke on a stone's face, in the stone's frame: `v` across the strokes, `from` … `to` along them. */
 interface Stroke { readonly from: number; readonly to: number; readonly v: number; readonly half: number; readonly light: boolean }
 
+/** A stone, or the part in this tile of a stone that crosses the tile's edge. */
 interface Stone {
   /** It lies across the tile's edge, in the same colour in every variant. */
   readonly crosses: boolean;
-  /** All variants have it at this place, though a variant may move it. */
+  /** All variants show it at this place on the outer ring. */
   readonly shared: boolean;
-  /** Its middle, and the quarter turns that all of it has made. */
+  /** Its middle on the outer ring, and the quarter turns that all of it has made. */
   readonly x: number;
   readonly y: number;
   readonly q: number;
-  /** How far this variant moves it; not seen on the outer ring. */
+  /** How far this variant moves it further in. */
   readonly moved: readonly [x: number, y: number];
+  /** Its size on the outer ring, and further in. */
+  readonly ring: number;
   readonly size: number;
   readonly stretch: number;
   /** The long axis, and the way its strokes go. */
@@ -82,68 +86,77 @@ interface Stone {
 }
 
 const COOL = 2, PLUM = 5, GREEN = 8;
-/** The distance between two stones, and how near the edge those lie whose places all variants share. */
-const GAP = 7.8, BAND = 6;
-/** The stones that cross the edges: one where four blocks meet, one in the middle of each edge. `clear` keeps others off. */
-const CORNER = { x: -0.5, y: -0.5, q: 0, size: 1.1, stretch: 1, clear: 6.5, family: COOL } as const;
-const MIDDLE = { x: 15.5, y: -0.5, size: 1, clear: 9, family: GREEN } as const;
+/** The distance between two stones, how near the edge those lie whose places all variants share, and how far in the others. */
+const GAP = 8.8, BAND = 4, DEEP = 8;
+/** The stones that cross the edges: one where four blocks meet, a smaller one in the middle of each edge. `clear` keeps others off. */
+const CROSSING = [
+  { x: -0.5, y: -0.5, size: 0.95, clear: 8.5, family: GREEN },
+  { x: 15.5, y: -0.5, size: 0.8, clear: 6.5, family: COOL },
+] as const;
+/** How far a variant moves the part of a crossing stone, and a stone near the edge; and the depth at which it is all moved. */
+const PART_MOVE = 2.5, MOVE = 4.5, MOVED_AT = 5;
 /** The families of each variant's other stones, in the order they are placed. */
-const DEALT = [[COOL, COOL, PLUM, PLUM, PLUM, COOL], [COOL, PLUM, PLUM, COOL, COOL, PLUM], [COOL, PLUM, PLUM, COOL, COOL, PLUM]] as const;
+const DEALT = [[COOL, COOL, PLUM, PLUM, COOL, PLUM], [GREEN, COOL, PLUM, PLUM, COOL, PLUM], [PLUM, COOL, COOL, PLUM, PLUM, COOL]] as const;
 
-/** A stone at a place. Its strokes, and how far it is moved, are the variant's own. */
-function stoneOf(at: Site, own: () => number, family: number, crossing?: { readonly size: number; readonly stretch?: number }): Stone {
-  const r = STREAM(at.seed);
+/** A stone at a place; `r` gives its shape. Its strokes, and how far it is moved, are the variant's own. */
+function stoneOf(at: { readonly x: number; readonly y: number; readonly q: number; readonly shared: boolean }, r: () => number, own: () => number, family: number, ring?: number): Stone {
   const [x, y] = TURN(at.x, at.y, at.q);
   const long = r() * Math.PI, way = own() * 2 * Math.PI;
-  const size = crossing?.size ?? 0.8 + 0.45 * r(), stretch = crossing?.stretch ?? 0.95 + 0.35 * r();
-  const move = (): number => (at.shared && !crossing ? 6 * own() - 3 : 0);
+  const size = 0.8 + 0.45 * r(), stretch = 0.95 + 0.35 * r();
   const lit = Math.floor(3 * own());
+  const reach = ring !== undefined ? PART_MOVE : at.shared ? MOVE : 0;
+  const move = (): number => reach * (2 * own() - 1);
+  const moved = [move(), move()] as const;
   const strokes = Array.from({ length: 9 }, (_, k): Stroke => {
     const half = 2.5 + 1.8 * own(), middle = 3 * (own() - 0.5);
     return { from: middle - half, to: middle + half, v: 1.8 * ((k * 2) % 5 - 2) + 1.2 * (own() - 0.5), half: 0.9 + 0.6 * own(), light: k % 3 === lit };
   });
   return {
-    crosses: crossing !== undefined, shared: at.shared, x, y, q: at.q, moved: [move(), move()], size, stretch,
+    crosses: ring !== undefined, shared: at.shared, x, y, q: at.q, moved, ring: ring ?? size, size, stretch,
     long: [COS(long), SIN(long)], way: [COS(way), SIN(way)], strokes, family,
   };
 }
 
 /**
  * The nine stones of a variant. The tile turns, so what crosses its edges must look the same after each quarter turn, in
- * every variant: that repeats at each block, and draws a grid when it is all of one colour or when joints run along the
- * edges. So only three stones cross, a cool one and two green-grey ones, and the six others show no more than their rim
- * on the outer ring: each variant moves and colours them as it likes.
+ * every variant: that repeats at each block, and draws a grid when it is all of one colour, when joints run along the
+ * edges, or when the stones that cross are alike, which makes a chequer of them. So only three stones cross, of two
+ * colours and two sizes, and only on the outer ring are they fixed: further in, each of their parts (four quarters, four
+ * halves) has a shape of its own. The six others show no more than their rim on the ring: each variant moves and colours
+ * them as it likes.
  */
 function stonesOf(s: Sheet): readonly Stone[] {
   const own = STREAM(s.own);
-  const crossing = [CORNER, { ...MIDDLE, q: 0 }, { ...MIDDLE, q: 1 }];
-  const wrapped = (d: number): number => d - SIDE * Math.round(d / SIDE);
+  const parts = [0, 1, 2, 3].flatMap((q) => CROSSING.map((c) => {
+    const [x, y] = TURN(c.x, c.y, q);
+    return { ...c, x, y };
+  }));
   const free = (at: Site): boolean => {
     const [x, y] = TURN(at.x, at.y, at.q);
-    return crossing.every((c) => {
-      const [a, b] = TURN(c.x, c.y, c.q);
-      return square(wrapped(x - a)) + square(wrapped(y - b)) > square(c.clear);
-    });
+    return (at.shared || EDGE(x, y) >= DEEP) && parts.every((c) => square(x - c.x) + square(y - c.y) > square(c.clear));
   };
   const families = DEALT[s.variant]!;
   return [
-    ...crossing.map((c) => stoneOf({ x: c.x, y: c.y, q: c.q, seed: s.shared + c.family, shared: true }, own, c.family, c)),
-    ...SITES(s, { gap: GAP, band: BAND }).filter(free).map((at, i) => stoneOf(at, own, families[i % families.length]!)),
+    ...parts.map((c) => stoneOf({ x: c.x, y: c.y, q: 0, shared: true }, own, own, c.family, c.size)),
+    ...SITES(s, { gap: GAP, band: BAND }).filter(free).map((at, i) => stoneOf(at, STREAM(at.seed), own, families[i % families.length]!)),
   ];
 }
 
 /** Where a pixel lies: its stone, the offset from the stone's middle before its turn, and how far inside its joint. */
 function stoneAt(s: Sheet, stones: readonly Stone[], x: number, y: number): readonly [stone: number, dx: number, dy: number, inside: number] {
   let stone = 0, px = 0, py = 0, near = Infinity, second = Infinity, third = Infinity;
-  const onRing = EDGE(x, y) === 0;
+  const depth = EDGE(x, y), w = SMOOTHSTEP(0, MOVED_AT, depth); // 0 on the ring, which is the same in every variant
   stones.forEach((p, i) => {
-    if (onRing && !p.shared) return; // the outer ring is the same in every variant
-    let dx = x - p.x - (onRing ? 0 : p.moved[0]), dy = y - p.y - (onRing ? 0 : p.moved[1]);
-    dx -= SIDE * Math.round(dx / SIDE);
-    dy -= SIDE * Math.round(dy / SIDE);
+    if (depth === 0 && !p.shared) return;
+    let dx = x - p.x - p.moved[0] * w, dy = y - p.y - p.moved[1] * w;
+    if (!p.crosses) { // a crossing stone's other parts stand in the list
+      dx -= SIDE * Math.round(dx / SIDE);
+      dy -= SIDE * Math.round(dy / SIDE);
+    }
     for (let q = 0; q < p.q; q++) [dx, dy] = [dy, -dx];
-    const u = (dx * p.long[0] + dy * p.long[1]) / p.stretch, v = (dy * p.long[0] - dx * p.long[1]) * p.stretch;
-    const d = Math.sqrt(u * u + v * v) / p.size;
+    const stretch = p.crosses ? 1 + (p.stretch - 1) * w : p.stretch;
+    const u = (dx * p.long[0] + dy * p.long[1]) / stretch, v = (dy * p.long[0] - dx * p.long[1]) * stretch;
+    const d = Math.sqrt(u * u + v * v) / (p.ring + (p.size - p.ring) * w);
     if (d < near) { third = second; second = near; near = d; stone = i; px = dx; py = dy; }
     else if (d < second) { third = second; second = d; }
     else if (d < third) third = d;
@@ -163,7 +176,7 @@ const cobblestone = drawn(COBBLE, (s) => {
     if (EDGE(x, y) === 0 && !crosses) return COOL; // the next block does not know this stone's colour
     if (inside < 2.5) return family;
     // The face: strokes that all go one way, the later ones over the earlier; none comes near the tile's edge.
-    if (EDGE(x, y) < 2.5 + 1.5 * s.field(x, y, 8, 8, 3)) return family + 1;
+    if (EDGE(x, y) < 1.5 + 0.9 * s.field(x, y, 8, 8, 3)) return family + 1;
     const u = dx * way[0] + dy * way[1], v = dy * way[0] - dx * way[1];
     let light = false;
     for (const k of strokes) if (u >= k.from && u <= k.to && Math.abs(v - k.v) <= k.half) light = k.light;
