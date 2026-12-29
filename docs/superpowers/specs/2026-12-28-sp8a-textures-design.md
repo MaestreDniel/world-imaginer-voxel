@@ -407,7 +407,7 @@ Nothing here has a figure yet. Node's benches and most of the full pass were gre
 - [ ] **An old world:** one saved by `main` opens here without the "older generator" badge, with the same hash, and its wool in the new tones.
 - [ ] **The self-test in Firefox and in Chrome:** 69 of 69 goldens and the IndexedDB contract; `/?textures` says in both that all tiles match the record.
 - [ ] **The gallery against the game:** its wall of 25 blocks beside the same blocks in the world, near the origin and past x 1,024.
-- [ ] **The pictures:** the seven `assets/sp8a/afar-*.png` and `border-*.png` show podzol, grass and earth as they were before the last repaint, and are to be shot again or replaced. Still to look at: leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, a grass wall seen steeply from above, one plant's outline, the inventory's icons, dirt from 30 blocks.
+- [ ] **The pictures:** the review links' are in `assets/sp8a/review-textures-*.png` and three biomes from afar in `afar-*.png`, all shot with the final tiles. Still to look at: leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
 - [ ] **To judge, with pictures:** packed ice near the sky's colour, the badlands' thin bands, the light floor and the abyss with textures.
 - [ ] **To ask the user:** a warm dark forest leans to the swamp's olive green (§2.2 told only the reverse case).
 - [ ] **The user's check in Chrome and in Firefox,** and their word for the merge.

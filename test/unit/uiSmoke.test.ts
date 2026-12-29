@@ -4161,7 +4161,7 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     'borderSavanna', 'borderTaiga', 'borderForest', 'hillside', 'leavesWater', 'plants', 'glassFlow', 'abyssTorch', 'packedIce', 'badlands', 'savannaAfar',
   ] as const;
   /** The links that edit the world. */
-  const EDITED = ['leavesWater', 'plants', 'glassFlow', 'abyssTorch'] as const;
+  const EDITING = ['leavesWater', 'plants', 'glassFlow', 'abyssTorch'] as const;
   const cornerOf = (pose: CaveExamplePose): readonly [number, number] => pose.at ?? [Math.floor(pose.x), Math.floor(pose.z)];
 
   test('the SP8a links: six places the player knows and the eleven of task 24a, in that order', () => {
@@ -4173,7 +4173,6 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
       .toEqual(['review-textures-meadow.png', 'review-textures-leaves-water.png', 'review-textures-plants-6s.png']);
   });
 
-  // That each picture of `SP8A_SHOTS` is committed at 1400 × 900 is checked from task 24a2 on, which takes them.
   test('the SP8A constants mirror links.examples.json; each place says what it must show', () => {
     const file = readSp8a();
     expect([file.id, file.seed]).toEqual(['sp8a.links.examples', '42']);
@@ -4198,10 +4197,22 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     expect(new Set(SP8A_SHOTS).size).toBe(SP8A_SHOTS.length);
   });
 
+  test('each picture of the set is committed in assets/sp8a, 1400 × 900', () => {
+    for (const file of SP8A_SHOTS) {
+      const png = readFileSync(new URL(`../../docs/superpowers/specs/assets/sp8a/${file}`, import.meta.url));
+      expect(png.subarray(1, 4).toString('latin1'), file).toBe('PNG');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([VIEWPORT.width, VIEWPORT.height]);
+    }
+  });
+
+  test('each link that edits tells the user how to do it by hand', () => {
+    for (const [id, e] of Object.entries(readSp8a().poses)) expect(e.shows.includes('By hand: '), id).toBe(e.action.length > 0);
+  });
+
   test('every link with an action has a reading, each at a second when its actions so far are done; the set runs them', () => {
-    expect(Object.keys(SP8A_ACTIONS)).toEqual(EDITED);
-    expect(Object.keys(SP8A_READINGS)).toEqual(EDITED);
-    for (const id of EDITED) {
+    expect(Object.keys(SP8A_ACTIONS)).toEqual(EDITING);
+    expect(Object.keys(SP8A_READINGS)).toEqual(EDITING);
+    for (const id of EDITING) {
       const [actions, readings] = [SP8A_ACTIONS[id]!, SP8A_READINGS[id]!];
       expect(readings.length, id).toBeGreaterThan(0);
       const at = actions.map((a) => a.afterS);
@@ -4241,7 +4252,7 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     expect(SP8A_SEQUENCES).toEqual({ plants: [1, 6], abyssTorch: [0, 3] });
   });
 
-  test.each(EDITED)('%s: each action\'s voxel holds the JSON\'s `seen` on the generated world', (id) => {
+  test.each(EDITING)('%s: each action\'s voxel holds the JSON\'s `seen` on the generated world', (id) => {
     const e = readSp8a().poses[id]!;
     expect(generatedAt(e.profile, e.action.map((a) => a.at))).toEqual(e.seen);
   });
@@ -4267,7 +4278,7 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     };
     const biomes = (id: Sp8aPoseId) => [...new Set([0, 40, 80, 120, 160].map((d) => ahead(id, d).biome))];
     expect(biomes('borderSavanna')).toEqual(['birch_forest', 'savanna']);
-    expect(biomes('borderTaiga')).toEqual(['plains', 'taiga']);
+    expect(biomes('borderTaiga')).toEqual(['meadow', 'taiga']);
     expect(biomes('borderForest')).toEqual(['forest', 'dark_forest']);
     expect(biomes('savannaAfar')).toEqual(['savanna']);
     expect([ahead('packedIce', 0).biome, ahead('badlands', 0).biome]).toEqual(['frozen_peaks', 'badlands']);
@@ -4281,7 +4292,8 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     const { meadow, river, entrance, lush, dripstone, abyss } = SP8A_POSES;
     expect({ meadow, river, entrance, lush, dripstone, abyss }).toEqual({
       meadow: { x: 0.5, y: 125, z: 0.5, yaw: 270, pitch: -12, profile: 'default' },
-      river: sp7ePose('currentRiver'),
+      // SP7e's river, seen from over the water: its own link (`currentRiver`) opens under it.
+      river: { x: 64, y: 67, z: 467, yaw: 320, pitch: -12, profile: 'default' },
       entrance: { ...entranceShotPose(), profile: 'default' },
       lush: sp6bPose('lush'),
       dripstone: sp6bPose('dripstone'),

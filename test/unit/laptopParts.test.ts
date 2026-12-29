@@ -116,6 +116,8 @@ describe('the table', () => {
 
   test('L7 runs SP7e\'s and SP8a\'s review links alone, each with its readings, on one build; FP7 keeps the whole smoke', () => {
     expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual(['node test/tools/uiSmoke.ts --links sp7e', 'node test/tools/uiSmoke.ts --skip-build --links sp8a']);
+    // SP8a's links are read even when one of SP7e's is red; no other part goes on.
+    expect(PARTS.filter((p) => p.goesOn === true).map((p) => p.id)).toEqual(['L7']);
     // It reads frame times (`SP7E_FRAMES_S`), so it waits for a quiet machine.
     expect(PARTS.find((p) => p.id === 'L7')!.needs).toEqual(['memory', 'load']);
     // It takes no shots, so its text does not say so.
@@ -209,6 +211,14 @@ describe('runPart', () => {
     expect(result.commands.map((c) => [c.command, c.code])).toEqual([['one', 0], ['two', 1]]);
     const kept = result.commands[1]!.output.trimEnd().split('\n');
     expect([kept.length, kept[0], kept.at(-1)]).toEqual([200, 'line 51', 'line 250']);
+    expect(e?.ok).toBe(false);
+    expect(ledger()).toEqual([e]);
+  });
+
+  test('a part whose commands go on runs them all after a red one, and stays red', () => {
+    const e = run(part({ commands: ['one', 'two', 'three'], goesOn: true }), 7, (c) => ({ code: c === 'one' ? 1 : 0, output: c }));
+    expect(ran).toEqual(['one', 'two', 'three']);
+    expect((JSON.parse(text(`${FIRST}.json`)) as { commands: { code: number }[] }).commands.map((c) => c.code)).toEqual([1, 0, 0]);
     expect(e?.ok).toBe(false);
     expect(ledger()).toEqual([e]);
   });
