@@ -52,14 +52,16 @@ export interface DrawnOptions {
   readonly alpha?: (i: number) => number;
   /** How far the drawings' mean stands off the target, inside what the tile rules allow. */
   readonly lean?: FlatColor;
+  /** How many of the drawings, from the first, settle the ramp; all when not given. The others take it as it comes. */
+  readonly settledBy?: number;
 }
 
 /** The painter that draws every variant and colours them all with one ramp, settled on the tile's target. */
-export function drawn(ramp: Ramp, draw: (s: Sheet) => void, { alpha, lean = [0, 0, 0] }: DrawnOptions = {}): Painter {
+export function drawn(ramp: Ramp, draw: (s: Sheet) => void, { alpha, lean = [0, 0, 0], settledBy }: DrawnOptions = {}): Painter {
   return (tile) => {
     const { target, cutout } = INFO[tile];
     const drawings = drawAll(tile, draw);
-    const colours = SETTLE(ramp, drawings, [target[0] + lean[0], target[1] + lean[1], target[2] + lean[2]]);
+    const colours = SETTLE(ramp, drawings.slice(0, settledBy), [target[0] + lean[0], target[1] + lean[1], target[2] + lean[2]]);
     return drawings.map((px) => RGBA(px, colours, alpha ?? (cutout ? () => 255 : undefined)));
   };
 }
