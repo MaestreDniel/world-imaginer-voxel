@@ -28,7 +28,7 @@ const TURN_TILE = turnTile;
 const STAND_IN = standIn;
 
 /** Which drawing of a tile is used, 0 when not named: picked by eye among those that keep the tile rules. */
-const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { cobblestone: 305, oak_log: 44, oak_log_end: 50, bricks: 57 };
+const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = { cobblestone: 38522, oak_log: 44, oak_log_end: 50, bricks: 57 };
 
 /** A painter that draws each variant on a sheet of its own; one settled ramp colours them all. */
 function drawn(ramp: Ramp, draw: (s: Sheet) => void): Painter {
@@ -54,18 +54,23 @@ const COBBLE: Ramp = [
   [33, 34, 60], [51, 51, 77],
   [69, 76, 98], [89, 99, 123], [119, 128, 144],
   [87, 79, 88], [114, 107, 105], [141, 134, 120],
-  [74, 83, 91], [98, 108, 113], [127, 137, 134],
+  [73, 81, 95], [97, 106, 119], [126, 133, 140],
 ];
 
 /** One brush stroke on a stone's face, in the stone's frame: `v` across the strokes, `from` … `to` along them. */
-interface Stroke { readonly from: number; readonly to: number; readonly v: number; readonly half: number; readonly light: boolean; readonly own: boolean }
+interface Stroke { readonly from: number; readonly to: number; readonly v: number; readonly half: number; readonly light: boolean }
 
 interface Stone {
+  /** It lies across the tile's edge, in the same colour in every variant. */
+  readonly crosses: boolean;
+  /** All variants have it at this place, though a variant may move it. */
   readonly shared: boolean;
   /** Its middle, and the quarter turns that all of it has made. */
   readonly x: number;
   readonly y: number;
   readonly q: number;
+  /** How far this variant moves it; not seen on the outer ring. */
+  readonly moved: readonly [x: number, y: number];
   readonly size: number;
   readonly stretch: number;
   /** The long axis, and the way its strokes go. */
@@ -76,44 +81,54 @@ interface Stone {
   readonly family: number;
 }
 
-/** The distance between two stones, and how near the edge those lie that all variants share. */
-const GAP = 8.6, BAND = 3;
 const COOL = 2, PLUM = 5, GREEN = 8;
-/** The families of each variant's own stones, in the order they are placed. */
-const DEALT = [[PLUM, COOL, PLUM, COOL], [COOL, PLUM, PLUM, GREEN], [PLUM, GREEN, COOL, PLUM]] as const;
+/** The distance between two stones, and how near the edge those lie whose places all variants share. */
+const GAP = 7.8, BAND = 6;
+/** The stones that cross the edges: one where four blocks meet, one in the middle of each edge. `clear` keeps others off. */
+const CORNER = { x: -0.5, y: -0.5, q: 0, size: 1.1, stretch: 1, clear: 6.5, family: COOL } as const;
+const MIDDLE = { x: 15.5, y: -0.5, size: 1, clear: 9, family: GREEN } as const;
+/** The families of each variant's other stones, in the order they are placed. */
+const DEALT = [[COOL, COOL, PLUM, PLUM, PLUM, COOL], [COOL, PLUM, PLUM, COOL, COOL, PLUM], [COOL, PLUM, PLUM, COOL, COOL, PLUM]] as const;
 
-function stoneOf(at: Site, own: () => number, family: number, corner = false): Stone {
+/** A stone at a place. Its strokes, and how far it is moved, are the variant's own. */
+function stoneOf(at: Site, own: () => number, family: number, crossing?: { readonly size: number; readonly stretch?: number }): Stone {
   const r = STREAM(at.seed);
   const [x, y] = TURN(at.x, at.y, at.q);
-  const long = r() * Math.PI, way = (corner ? own() : r()) * 2 * Math.PI;
-  const size = 0.8 + 0.45 * r(), stretch = corner ? 1 : 0.95 + 0.35 * r();
-  const lit = Math.floor(3 * r());
+  const long = r() * Math.PI, way = own() * 2 * Math.PI;
+  const size = crossing?.size ?? 0.8 + 0.45 * r(), stretch = crossing?.stretch ?? 0.95 + 0.35 * r();
+  const move = (): number => (at.shared && !crossing ? 6 * own() - 3 : 0);
+  const lit = Math.floor(3 * own());
   const strokes = Array.from({ length: 9 }, (_, k): Stroke => {
-    const mine = corner || k >= 4; // the others are the same in every variant
-    const q = mine ? own : r;
-    const half = 2.5 + 1.8 * q(), middle = 3 * (q() - 0.5);
-    return {
-      from: middle - half, to: middle + half, v: 1.8 * ((k * 2) % 5 - 2) + 1.2 * (q() - 0.5), half: 0.9 + 0.6 * q(),
-      light: k % 3 === lit, own: mine,
-    };
+    const half = 2.5 + 1.8 * own(), middle = 3 * (own() - 0.5);
+    return { from: middle - half, to: middle + half, v: 1.8 * ((k * 2) % 5 - 2) + 1.2 * (own() - 0.5), half: 0.9 + 0.6 * own(), light: k % 3 === lit };
   });
-  return { shared: at.shared, x, y, q: at.q, size, stretch, long: [COS(long), SIN(long)], way: [COS(way), SIN(way)], strokes, family };
+  return {
+    crosses: crossing !== undefined, shared: at.shared, x, y, q: at.q, moved: [move(), move()], size, stretch,
+    long: [COS(long), SIN(long)], way: [COS(way), SIN(way)], strokes, family,
+  };
 }
 
 /**
- * The stones of a variant. The tile turns, so what crosses its edges looks the same after each quarter turn: one stone
- * lies on the corner where four blocks meet, or their joints would cross there, and four more on the edges. Those are
- * cool, the ground of the wall; the ones inside are the variant's own, and bring the other colours.
+ * The nine stones of a variant. The tile turns, so what crosses its edges must look the same after each quarter turn, in
+ * every variant: that repeats at each block, and draws a grid when it is all of one colour or when joints run along the
+ * edges. So only three stones cross, a cool one and two green-grey ones, and the six others show no more than their rim
+ * on the outer ring: each variant moves and colours them as it likes.
  */
 function stonesOf(s: Sheet): readonly Stone[] {
   const own = STREAM(s.own);
-  const fromCorner = (v: number): number => Math.min(v + 0.5, SIDE - 0.5 - v);
-  const others = SITES(s, { gap: GAP, band: BAND }).filter((at) => square(fromCorner(at.x)) + square(fromCorner(at.y)) > square(GAP));
+  const crossing = [CORNER, { ...MIDDLE, q: 0 }, { ...MIDDLE, q: 1 }];
+  const wrapped = (d: number): number => d - SIDE * Math.round(d / SIDE);
+  const free = (at: Site): boolean => {
+    const [x, y] = TURN(at.x, at.y, at.q);
+    return crossing.every((c) => {
+      const [a, b] = TURN(c.x, c.y, c.q);
+      return square(wrapped(x - a)) + square(wrapped(y - b)) > square(c.clear);
+    });
+  };
   const families = DEALT[s.variant]!;
-  let dealt = 0;
   return [
-    stoneOf({ x: -0.5, y: -0.5, q: 0, seed: s.shared, shared: true }, own, COOL, true),
-    ...others.map((at) => stoneOf(at, own, at.shared ? COOL : families[dealt++ % families.length]!)),
+    ...crossing.map((c) => stoneOf({ x: c.x, y: c.y, q: c.q, seed: s.shared + c.family, shared: true }, own, c.family, c)),
+    ...SITES(s, { gap: GAP, band: BAND }).filter(free).map((at, i) => stoneOf(at, own, families[i % families.length]!)),
   ];
 }
 
@@ -123,7 +138,7 @@ function stoneAt(s: Sheet, stones: readonly Stone[], x: number, y: number): read
   const onRing = EDGE(x, y) === 0;
   stones.forEach((p, i) => {
     if (onRing && !p.shared) return; // the outer ring is the same in every variant
-    let dx = x - p.x, dy = y - p.y;
+    let dx = x - p.x - (onRing ? 0 : p.moved[0]), dy = y - p.y - (onRing ? 0 : p.moved[1]);
     dx -= SIDE * Math.round(dx / SIDE);
     dy -= SIDE * Math.round(dy / SIDE);
     for (let q = 0; q < p.q; q++) [dx, dy] = [dy, -dx];
@@ -144,15 +159,14 @@ const cobblestone = drawn(COBBLE, (s) => {
   s.each((x, y) => {
     const [i, dx, dy, inside] = stoneAt(s, stones, x, y);
     if (inside < 1.1) return s.field(x, y, 4, 4, 2) > 0.1 ? 1 : 0;
-    const { way, strokes, family } = stones[i]!;
+    const { crosses, way, strokes, family } = stones[i]!;
+    if (EDGE(x, y) === 0 && !crosses) return COOL; // the next block does not know this stone's colour
     if (inside < 2.5) return family;
-    // The face: strokes that all go one way, the later ones over the earlier.
+    // The face: strokes that all go one way, the later ones over the earlier; none comes near the tile's edge.
+    if (EDGE(x, y) < 2.5 + 1.5 * s.field(x, y, 8, 8, 3)) return family + 1;
     const u = dx * way[0] + dy * way[1], v = dy * way[0] - dx * way[1];
     let light = false;
-    for (const k of strokes) {
-      if (k.own && EDGE(x, y) < 2.5 + 1.5 * s.field(x, y, 8, 8, 3)) continue;
-      if (u >= k.from && u <= k.to && Math.abs(v - k.v) <= k.half) light = k.light;
-    }
+    for (const k of strokes) if (u >= k.from && u <= k.to && Math.abs(v - k.v) <= k.half) light = k.light;
     return family + (light ? 2 : 1);
   });
 });
