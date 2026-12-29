@@ -14,7 +14,8 @@
  * The page is 1400 × 900 CSS px at DPR 1. The steps, in order, each with its checks:
  * - selftest: `?selftest=1` matches every golden in a real module worker, and its IndexedDB section passes the KV contract;
  * - textures: `?textures` (SP8a spec §5) paints every tile, each matches `test/textures.lock.json`, and no page error
- *   comes; at 360 × 740 (`PHONE_VIEWPORT`, put back to `VIEWPORT`) the page is no wider than the window;
+ *   comes; at 360 × 740 (`PHONE_VIEWPORT`, put back to `VIEWPORT`) neither the index nor a block's detail is wider than
+ *   the window;
  * - load: `?map` at seed 42, the default profile and view (0, 0, 64 blocks/px) settles its first preview;
  * - number: `rivers.gorgeDepth` typed in the Parameters tab;
  * - knot: a knot of `shape.offset` dragged in the spline drawer (one undo step; the statistics refresh);
@@ -196,7 +197,7 @@
  * `preset-archipelago-map.png` (`biome`) and `preset-floating_islands-islandMask.png` (`islandMask`): 4096 × 4096
  * blocks centred on the window at 16 blocks/px, a 256 × 256 px clip of the map.
  * The `textures` step saves `gallery.png` (the whole page, joined from bands of at most 4096 px: `PAGE_BAND_PX`; no band
- * may repeat another, and the last block must read in it as it does in the window) and `gallery-phone.png` (the window at
+ * may repeat another, and the last block's card must read in it as it does in the window) and `gallery-phone.png` (the window at
  * 360 × 740).
  * The 3D steps save `start.png`, `world.png`, `world-mesh.png`, `world-mesh-water.png`, `stream.png`,
  * `stream-mesh.png`, `review-overlay-full.png` and `review-overlay-split.png` (SP4c spec §8.7, 1920 × 1080) into DIR as
@@ -3910,15 +3911,15 @@ class Smoke {
 const patchOf = (s: MapUrlState): Record<string, unknown> => s.patch as Record<string, unknown>;
 const without = (patch: Record<string, unknown>, key: string): Record<string, unknown> => Object.fromEntries(Object.entries(patch).filter(([k]) => k !== key));
 
-/** Saves `gallery.png`, the whole gallery, and checks that it is: no band twice, and its last block as the window shows it. */
+/** Saves `gallery.png`, the whole gallery, and checks that it is: no band twice, and its last card as the window shows it. */
 async function saveGallery(t: Smoke): Promise<void> {
   const p = t.page;
   const whole = await p.wholePage();
   t.save('gallery.png', whole.png);
   t.check(whole.repeated.length === 0, `textures: gallery.png joins ${whole.bands} bands, none of them twice`, whole.repeated);
-  // The last block, scrolled into the window, against the same place of the picture.
+  // The last block's card, scrolled into the window, against the same place of the picture.
   const at = await p.eval<{ id: string; page: Box; window: Box }>(`(() => {
-    const e = [...document.querySelectorAll('.gallery-block')].at(-1);
+    const e = [...document.querySelectorAll('.gallery-card')].at(-1);
     e.scrollIntoView();
     const r = e.getBoundingClientRect();
     const box = { x: Math.ceil(r.left), y: Math.ceil(r.top), width: Math.floor(r.width) - 1, height: Math.floor(r.height) - 1 };
@@ -3928,7 +3929,7 @@ async function saveGallery(t: Smoke): Promise<void> {
   const shown = await p.pixels((await p.capture()).png.toString('base64'), at.window);
   const saved = await p.pixels(whole.png.toString('base64'), at.page);
   const share = pixelDiffShare(shown.rgba, saved.rgba, PARITY_TOL);
-  t.check(share === 0, `textures: gallery.png shows the last block, ${at.id}, as the window does (${at.page.width} × ${at.page.height} px at y ${at.page.y})`, `${(100 * share).toFixed(2)} % of its pixels differ`);
+  t.check(share === 0, `textures: gallery.png shows the last card, ${at.id}, as the window does (${at.page.width} × ${at.page.height} px at y ${at.page.y})`, `${(100 * share).toFixed(2)} % of its pixels differ`);
   await p.eval('(scrollTo(0, 0), true)');
 }
 
@@ -3962,6 +3963,11 @@ async function runSmoke(t: Smoke): Promise<void> {
   const wide = await p.eval<number>('document.documentElement.scrollWidth');
   t.check(wide <= PHONE_VIEWPORT.width, `textures: at ${PHONE_VIEWPORT.width} px the page is ${wide} px wide`, wide);
   if (t.shots !== null) t.save('gallery-phone.png', (await p.capture()).png);
+  const detail = await p.eval<{ section: boolean; wide: number }>(`(() => {
+    document.getElementById('gallery-card-grass_block').click();
+    return { section: document.getElementById('gallery-grass_block') !== null, wide: document.documentElement.scrollWidth };
+  })()`);
+  t.check(detail.section && detail.wide <= PHONE_VIEWPORT.width, `textures: a click on grass's card opens its detail, and the page is ${detail.wide} px wide`, detail);
   await setViewport(p, VIEWPORT.width, VIEWPORT.height);
   t.check(t.errors.length === errorsBefore, 'textures: no page error', t.errors.slice(errorsBefore));
 

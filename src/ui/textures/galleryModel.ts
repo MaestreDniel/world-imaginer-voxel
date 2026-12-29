@@ -72,6 +72,17 @@ export function galleryBlocks(): readonly GalleryBlock[] {
   return [...blocks, block('lava', 'Lava', 'fluids', [{ label: 'Surface', tile: 'lava' }])];
 }
 
+/** The face a block's card shows: the top of a tinted block, which holds its climate's colour, else the first face. */
+export function cardFace(b: GalleryBlock): GalleryFace {
+  return (b.tint === null ? undefined : b.faces.find((f) => f.label === 'Top')) ?? b.faces[0]!;
+}
+
+/** Whether the gallery's search for `text` keeps a block: its title or its key holds it, ignoring case. */
+export function galleryMatches(b: GalleryBlock, text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return b.title.toLowerCase().includes(t) || b.key.includes(t);
+}
+
 /** The block that `?textures=<key>` names; null for none or an unknown name. */
 export function galleryFocus(q: URLSearchParams): string | null {
   const key = q.get('textures');

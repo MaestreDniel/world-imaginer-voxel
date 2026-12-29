@@ -6,7 +6,7 @@ import { mayTurn, TILE_INFO } from '../../src/textures/layers';
 import { paintTile, tileFingerprint } from '../../src/textures/paint';
 import { turnTile } from '../../src/textures/painters/core/sheet';
 import { tilePixels } from '../../src/ui/common/tilePixels';
-import { changedTiles, galleryBlocks, galleryFocus, wallPixels } from '../../src/ui/textures/galleryModel';
+import { cardFace, changedTiles, galleryBlocks, galleryFocus, wallPixels } from '../../src/ui/textures/galleryModel';
 import { mountGalleryPage } from '../../src/ui/textures/galleryPage';
 import { REGISTRY } from '../../src/world/blocks/index';
 import { installDom } from './fixtures/domShim';
@@ -29,6 +29,10 @@ describe('the gallery\'s model', () => {
     expect(faces('stone')).toEqual([['All faces', 'stone']]);
     expect(faces('grass_block')).toEqual([['Sides', 'grass_side'], ['Top', 'grass_top'], ['Bottom', 'dirt']]);
     expect(faces('oak_log')).toEqual([['Sides', 'oak_log'], ['Top and bottom', 'oak_log_end'], ['Lying', 'oak_log_turned']]);
+  });
+  test('a card shows the top of a tinted block, else the first face', () => {
+    const face = (key: string) => cardFace(galleryBlocks().find((b) => b.key === key)!).tile;
+    expect([face('grass_block'), face('stone'), face('oak_log'), face('podzol')]).toEqual(['grass_top', 'stone', 'oak_log', 'podzol_side']);
   });
   test('the focus is a known key or null', () => {
     const f = (q: string) => galleryFocus(new URLSearchParams(q));
@@ -69,9 +73,12 @@ describe('tilePixels', () => {
 
 describe('the gallery\'s page', () => {
   let dom: ReturnType<typeof installDom>;
+  let replaceState: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     vi.useFakeTimers();
     dom = installDom();
+    replaceState = vi.fn();
+    vi.stubGlobal('history', { replaceState });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -79,13 +86,33 @@ describe('the gallery\'s page', () => {
     vi.restoreAllMocks();
   });
   const mount = (search = 'textures') => mountGalleryPage(dom.body as unknown as HTMLElement, new URLSearchParams(search));
-  /** The `putImageData` calls on the canvases of one block's section, or of the page. */
-  const puts = (key?: string): number =>
-    (key === undefined ? dom.body : dom.el(`gallery-${key}`)).querySelectorAll('canvas').reduce((n, c) => n + c.canvasCalls.putImageData, 0);
+  const keys = galleryBlocks().map((b) => b.key);
+  const card = (key: string) => dom.el(`gallery-card-${key}`);
+  /** The keys of the cards that show, in the page's order. */
+  const cards = (): string[] => dom.body.querySelectorAll('button')
+    .filter((b) => b.id.startsWith('gallery-card-') && !b.hidden && !b.parentElement!.parentElement!.hidden).map((b) => b.id.slice('gallery-card-'.length));
+  /** The ids of the open details: at most one. */
+  const details = (): string[] => dom.body.querySelectorAll('section').map((s) => s.id);
+  /** The `putImageData` calls on the canvases under the element with this id, or on the page's. */
+  const puts = (id?: string): number =>
+    (id === undefined ? dom.body : dom.el(id)).querySelectorAll('canvas').reduce((n, c) => n + c.canvasCalls.putImageData, 0);
+  const press = (key: string): void => { dom.document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key })); };
+  const search = (text: string): void => {
+    dom.el('gallery-search').value = text;
+    dom.el('gallery-search').dispatchEvent(new Event('input'));
+  };
+  /** The last address written, once the writer's pause is over. */
+  const address = (): unknown => {
+    vi.runAllTimers();
+    return replaceState.mock.calls.at(-1)?.[2];
+  };
 
-  test('mounting makes one section per block, under its group, and paints nothing before the first step', () => {
+  test('mounting makes one card per block, under its group, no detail, and paints nothing before the first step', () => {
     const page = mount();
-    expect(dom.body.querySelectorAll('section').map((s) => s.id)).toEqual(galleryBlocks().map((b) => `gallery-${b.key}`));
+    expect(cards()).toEqual(keys);
+    expect(cards().map((k) => card(k).textContent)).toEqual(galleryBlocks().map((b) => b.title));
+    expect(details()).toEqual([]);
+    expect(dom.el('gallery-detail').hidden).toBe(true);
     expect(dom.body.querySelectorAll('h2').map((h) => h.textContent)).toEqual(['Building', 'Wool', 'Terrain', 'Fluids']);
     expect(dom.el('gallery-climate').options.map((o) => o.value)).toEqual(CLIMATE_POINTS.map((p) => p.name));
     expect(puts()).toBe(0);
@@ -105,34 +132,121 @@ describe('the gallery\'s page', () => {
     page.dispose();
   });
 
-  test('choosing the savanna redraws the grass block and not the stone', () => {
+  test('a click on a card shows its block\'s faces, variants, wall and levels, and no other block\'s', () => {
     const page = mount();
     vi.runAllTimers();
-    const before = { grass: puts('grass_block'), stone: puts('stone') };
+    card('stone').click();
+    expect(details()).toEqual(['gallery-stone']);
+    expect(dom.el('gallery-detail').hidden).toBe(false);
+    const text = dom.el('gallery-stone').textContent;
+    const variants = TILE_INFO.stone.variants;
+    for (const part of ['Stone', 'All faces: stone', `Variant ${variants}`, 'Wall of 5 × 5 blocks', '32 × 32', '1 × 1']) expect(text).toContain(part);
+    // The face, its variants, the six levels and the wall.
+    expect(dom.el('gallery-stone').querySelectorAll('canvas').map((c) => c.canvasCalls.putImageData)).toEqual(Array(1 + variants + 6 + 1).fill(1));
+    expect(address()).toBe('?textures=stone');
+    card('dirt').click();
+    expect(details()).toEqual(['gallery-dirt']);
+    page.dispose();
+  });
+
+  test('Next and Previous go round the blocks; Escape and Close close, and give the focus back to the card', () => {
+    const page = mount();
+    card('stone').click();
+    expect(dom.document.activeElement.id).toBe('gallery-detail');
+    const after = keys[keys.indexOf('stone') + 1]!;
+    dom.el('gallery-next').click();
+    expect(details()).toEqual([`gallery-${after}`]);
+    expect(address()).toBe(`?textures=${after}`);
+    press('Escape');
+    expect(details()).toEqual([]);
+    expect(dom.el('gallery-detail').hidden).toBe(true);
+    expect(dom.document.activeElement).toBe(card(after));
+    expect(address()).toBe('?textures');
+    card(keys[0]!).click();
+    dom.el('gallery-previous').click();
+    expect(details()).toEqual([`gallery-${keys.at(-1)}`]);
+    dom.el('gallery-next').click();
+    expect(details()).toEqual([`gallery-${keys[0]}`]);
+    dom.el('gallery-close').click();
+    expect(details()).toEqual([]);
+    expect(dom.document.activeElement).toBe(card(keys[0]!));
+    page.dispose();
+  });
+
+  test('`?textures=<key>` opens that block at once, painted and scrolled to, before the first step', () => {
+    const page = mount('textures=stone');
+    expect(details()).toEqual(['gallery-stone']);
+    expect(dom.el('gallery-stone').querySelectorAll('canvas').filter((c) => c.canvasCalls.putImageData !== 1)).toEqual([]);
+    expect(puts('gallery-card-stone')).toBe(1);
+    expect(puts('gallery-card-dirt')).toBe(0);
+    expect(dom.el('gallery-detail').scrolledIntoView).toHaveLength(1);
+    vi.runAllTimers();
+    expect(dom.el('gallery-status').textContent).toBe('All tiles match the record');
+    expect(dom.body.querySelectorAll('canvas').filter((c) => c.canvasCalls.putImageData !== 1)).toEqual([]);
+    page.dispose();
+  });
+
+  test('the search keeps the cards whose title or key holds the text, and says when there is none', () => {
+    const page = mount();
+    search(' WOOL ');
+    expect(cards()).toHaveLength(16);
+    expect(dom.el('gallery-none').textContent).toBe('');
+    search('oak_log');
+    expect(cards()).toEqual(['oak_log']);
+    search('zzz');
+    expect(cards()).toEqual([]);
+    expect(dom.el('gallery-none').textContent).toBe('No block matches “zzz”');
+    search('');
+    expect(cards()).toEqual(keys);
+    expect(dom.el('gallery-none').textContent).toBe('');
+    page.dispose();
+  });
+
+  test('with a search, Next stays among the cards shown; a new search closes the detail and keeps the focus', () => {
+    const page = mount();
+    search('wool');
+    const wools = cards();
+    card(wools.at(-1)!).click();
+    dom.el('gallery-next').click();
+    expect(details()).toEqual([`gallery-${wools[0]}`]);
+    dom.el('gallery-search').focus();
+    search('stone');
+    expect(details()).toEqual([]);
+    expect(dom.document.activeElement.id).toBe('gallery-search');
+    expect(address()).toBe('?textures');
+    page.dispose();
+  });
+
+  test('choosing the savanna redraws grass\'s card and open detail, and not stone\'s card', () => {
+    const page = mount();
+    vi.runAllTimers();
+    card('grass_block').click();
+    const read = () => ({ card: puts('gallery-card-grass_block'), detail: puts('gallery-grass_block'), stone: puts('gallery-card-stone') });
+    const before = read();
     const climate = dom.el('gallery-climate');
     climate.value = 'Savanna';
     climate.dispatchEvent(new Event('change'));
-    expect(puts('grass_block')).toBeGreaterThan(before.grass);
-    expect(puts('stone')).toBe(before.stone);
+    expect(read().card).toBe(before.card + 1);
+    expect(read().detail).toBeGreaterThan(before.detail);
+    expect(read().stone).toBe(before.stone);
     page.dispose();
   });
 
-  test('`?textures=<key>` scrolls to that block', () => {
-    const page = mount('textures=stone');
-    expect(dom.el('gallery-stone').scrolledIntoView).toHaveLength(1);
-    expect(dom.el('gallery-dirt').scrolledIntoView).toHaveLength(0);
-    page.dispose();
-  });
-
-  test('dispose() leaves no timer', () => {
+  test('dispose() leaves no timer and no key listener', () => {
+    const added = vi.spyOn(dom.document, 'addEventListener');
+    const removed = vi.spyOn(dom.document, 'removeEventListener');
     const page = mount();
     vi.advanceTimersToNextTimer();
-    expect(vi.getTimerCount()).toBe(1);
+    card('stone').click();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    expect(added.mock.calls.map((c) => c[0])).toEqual(['keydown']);
     page.dispose();
     expect(vi.getTimerCount()).toBe(0);
+    expect(removed.mock.calls.map((c) => [c[0], c[1]])).toEqual(added.mock.calls.map((c) => [c[0], c[1]]));
+    expect(dom.body.children).toEqual([]);
   });
 
-  test('a painter that throws shows its message in its section, and the rest go on', async () => {
+  test('a painter that throws shows its message on its card and in its detail, and the rest go on', async () => {
     // Fresh modules: `paintTile` keeps what it painted for the tests above.
     vi.resetModules();
     const { PAINTERS } = await import('../../src/textures/painters/index');
@@ -140,10 +254,12 @@ describe('the gallery\'s page', () => {
     const fresh = await import('../../src/ui/textures/galleryPage');
     const page = fresh.mountGalleryPage(dom.body as unknown as HTMLElement, new URLSearchParams('textures'));
     vi.runAllTimers();
-    expect(dom.el('gallery-stone').textContent).toContain('no stone today');
-    expect(puts('stone')).toBe(0);
-    expect(puts('dirt')).toBeGreaterThan(0);
+    expect(card('stone').textContent).toContain('no stone today');
+    expect(puts('gallery-card-stone')).toBe(0);
+    expect(puts('gallery-card-dirt')).toBe(1);
     expect(dom.el('gallery-status').textContent).toBe('Differ from the record: stone');
+    card('stone').click();
+    expect(dom.el('gallery-stone').textContent).toContain('no stone today');
     page.dispose();
   });
 });
