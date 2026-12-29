@@ -41,7 +41,7 @@ const TAU = 6.283185307179586;
 const CLEAR_OF_EDGE = 4.5;
 
 /** Which drawing of each look is used: picked by eye among those that keep the tile rules. */
-const DRAWING = { felt: 137, dripstone_block: 457, dripstone_top: 84, obsidian: 478 } as const;
+const DRAWING = { felt: 137, dripstone_block: 457, dripstone_top: 84, obsidian: 1796 } as const;
 
 const between = (r: Chance, lo: number, hi: number): number => lo + (hi - lo) * r();
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -299,6 +299,8 @@ interface Shell {
   readonly cos: number;
   readonly sin: number;
   readonly tone: number;
+  /** How strong its light is. */
+  readonly force: number;
 }
 
 function shell(r: Chance, own: boolean): Shell {
@@ -310,6 +312,7 @@ function shell(r: Chance, own: boolean): Shell {
   return {
     x, y, q: 0, radius, squash: between(r, 0.7, 1),
     cos: COS(angle), sin: SIN(angle), tone: own ? between(r, -0.5, 0.5) : between(r, -0.3, 0.3),
+    force: own ? 1 : 0.8,
   };
 }
 
@@ -329,11 +332,17 @@ function strike(h: Shell, put: (x: number, y: number, out: number, reach: number
   }
 }
 
-/** Darkest by the blow, lightest at the far rim, a little stronger along the scar's outline. */
-const sheen = (out: number, reach: number): number => 1.1 * (2 * reach - 1) * (0.7 + 0.3 * out);
+/**
+ * The light on a scar, in tones: it rises from the dark hollow by the blow to the far end, and there a crescent one
+ * pixel wide stands a clear step above it. Without that step a scar rounds to one or two tones and cannot be read.
+ */
+function sheen(h: Shell, out: number, reach: number): number {
+  const lit = reach > 0.7 && h.radius * (1 - Math.sqrt(out)) < 1.1;
+  return h.force * (2.8 * reach - 1.6 + (lit ? 0.7 : 0));
+}
 const glass = (tone: number): number => clamp(Math.round(2 + tone), 0, 4);
 
-/** The 60 scars that every block has, each of 15 once a quarter turn: small, and close to the middle tone. */
+/** The 60 scars that every block has, each of 15 once a quarter turn: smaller and in weaker light. */
 function sharedScars(seed: number): Uint8Array {
   const r = STREAM(seed), px = new Uint8Array(SIDE * SIDE).fill(2);
   for (let k = 0; k < 15; k++) {
@@ -343,7 +352,7 @@ function sharedScars(seed: number): Uint8Array {
       const i = pixel(x, y);
       if (out >= nearest[i]!) return;
       nearest[i] = out;
-      px[i] = glass(h.tone + sheen(out, reach));
+      px[i] = glass(h.tone + sheen(h, out, reach));
     });
   }
   return px;
@@ -363,7 +372,7 @@ const obsidian: Painter = (tile) => {
       const h = shell(r, true), gleams = v === 1 && k === OWN_SCARS;
       strike(h, (x, y, out, reach, side) => {
         const gleam = gleams && out > 0.6 && reach > 0.7 && Math.abs(side) < 2;
-        s.set(x, y, gleam ? (Math.abs(side) < 1.2 ? 5 : 4) : glass(h.tone + sheen(out, reach)));
+        s.set(x, y, gleam ? (Math.abs(side) < 1.2 ? 5 : 4) : glass(h.tone + sheen(h, out, reach)));
       });
     }
   });
