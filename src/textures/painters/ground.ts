@@ -1,11 +1,11 @@
 /** The painters of other ground, and lava (SP8a spec §2.4, §4.4). */
 import { detCos, detSin, detSmoothstep } from '../../core/detMath';
 import { TILE_INFO } from '../layers';
-import { sites, stamp, walk } from './core/marks';
-import { stream } from './core/noise';
-import { settle, toRgba, type Ramp } from './core/palette';
-import { edgeDistance, N, type Sheet } from './core/sheet';
-import { standIn, type Painter } from './core/standIn';
+import { nearestTwo, sites, stamp, walk, type Site } from './core/marks';
+import { stream, tileNoise, unit } from './core/noise';
+import { settle, toneRamp, toRgba, type Ramp, type Tone } from './core/palette';
+import { edgeDistance, N, turnPoint, type Sheet } from './core/sheet';
+import type { Painter } from './core/standIn';
 import { dirtRamp, dirtSheet, drawAll, sandPainter, sandstonePainter, sandstoneTopPainter, settled, shadeUnder } from './hill';
 
 const COS = detCos;
@@ -15,12 +15,16 @@ const INFO = TILE_INFO;
 const SITES = sites;
 const STAMP = stamp;
 const WALK = walk;
+const NEAREST = nearestTwo;
 const STREAM = stream;
+const NOISE = tileNoise;
+const UNIT = unit;
 const SETTLE = settle;
+const TONES = toneRamp;
 const RGBA = toRgba;
 const EDGE = edgeDistance;
+const TURN = turnPoint;
 const SIDE = N;
-const STAND_IN = standIn;
 const DIRT_RAMP = dirtRamp;
 const DIRT_SHEET = dirtSheet;
 const DRAW_ALL = drawAll;
@@ -262,6 +266,221 @@ const redSandstone = SANDSTONE(RED_ROCK, [0, 4, 6, 11, 20, 22, 28]);
 /** One bed of the red rock seen from above, worn smooth. */
 const redSandstoneTop = SANDSTONE_TOP(RED_ROCK);
 
+/** Where a pixel lies in the block round its nearest place. */
+interface Spot {
+  readonly at: Site;
+  /** The offset from that place, before the place's own turn. */
+  readonly dx: number;
+  readonly dy: number;
+  readonly near: number;
+  /** How much farther the second place is: about 0 at the block's rim, and most in its middle. */
+  readonly depth: number;
+  /** On the line between two blocks, one pixel wide. */
+  readonly joint: boolean;
+  /** Not on that line, but touching it. */
+  readonly rim: boolean;
+}
+
+/** Fills the sheet with blocks that touch, one round each place; `tone` colours a pixel by where it lies in its block. */
+function fitted(
+  s: Sheet, list: readonly Site[], shape: (x: number, y: number) => { sx?: number; sy?: number; slant?: number },
+  tone: (spot: Spot, x: number, y: number) => number,
+): void {
+  const at = (x: number, y: number): number => (y & (SIDE - 1)) * SIDE + (x & (SIDE - 1));
+  const cells = Array.from({ length: SIDE * SIDE }, (_, i) => {
+    const x = i % SIDE, y = (i - x) / SIDE;
+    return NEAREST(list, x, y, shape(x, y));
+  });
+  const around = (x: number, y: number): readonly number[] => [at(x + 1, y), at(x, y + 1), at(x - 1, y), at(x, y - 1)];
+  const depth = cells.map(([, near, second]) => second - near);
+  // Of two neighbours in different blocks the one nearer to their border is the joint: the same after a quarter turn.
+  const joint = cells.map(([site], i) =>
+    around(i % SIDE, Math.floor(i / SIDE)).some((j) => cells[j]![0] !== site && depth[i]! <= depth[j]!));
+  s.each((x, y) => {
+    const i = at(x, y), [site, near] = cells[i]!, place = list[site]!, [a, b] = TURN(place.x, place.y, place.q);
+    let dx = x - a, dy = y - b;
+    dx -= SIDE * Math.round(dx / SIDE);
+    dy -= SIDE * Math.round(dy / SIDE);
+    for (let q = 0; q < place.q; q++) [dx, dy] = [dy, -dx];
+    const rim = !joint[i] && around(x, y).some((j) => joint[j]);
+    return tone({ at: place, dx, dy, near, depth: depth[i]!, joint: joint[i]!, rim }, x, y);
+  });
+}
+
+const CALCITE: Ramp = [[190, 192, 192], [206, 208, 206], [215, 217, 214], [223, 224, 219], [231, 231, 225], [244, 244, 239]];
+
+/** The way the crystals point. */
+const LEAN = 1.05;
+
+/** Long pale crystals that lean together; the joints only hinted. */
+function calcite(s: Sheet): void {
+  // A lean does not survive a quarter turn, so the crystals at the edges are as wide as long.
+  const shape = (x: number, y: number): { sx: number; sy: number; slant: number } => {
+    const long = 1 + 0.35 * SMOOTHSTEP(0, 5, EDGE(x, y));
+    return { sx: long, sy: 1 / long, slant: LEAN };
+  };
+  fitted(s, SITES(s, { gap: 6.4, band: 3.6 }), shape, ({ at, dx, dy, joint, rim }, x, y) => {
+    // Two faces meet in a ridge along the crystal, and the one in the light is a tone paler. Either can be.
+    const turn = UNIT(at.seed, 2), side = at.shared ? TAU * turn : LEAN + (turn < 0.5 ? TAU / 4 : -TAU / 4);
+    const face = 2 + Math.floor(2 * UNIT(at.seed, 1)), facing = dx * COS(side) + dy * SIN(side);
+    const hint = s.field(x, y, 6, 6, 2);
+    if (joint && hint > -0.3) return hint > 0.6 ? 0 : hint > 0.1 ? 1 : 2;
+    if (rim && facing > 1 && hint > 0.35) return 5;
+    return facing > 0.3 ? face + 1 : face;
+  });
+}
+
+const BEDROCK: Ramp = [[2, 2, 4], [20, 20, 23], [27, 27, 30], [33, 33, 37], [41, 41, 46], [63, 63, 71]];
+
+/** A few huge wedged blocks with black joints and a cold edge of light. Nothing small. */
+function bedrock(s: Sheet): void {
+  // One block lies on the corner where four tiles meet: without it four joints would cross there, on every corner.
+  const gap = 10.5, corner: Site = { x: -0.5, y: -0.5, q: 0, seed: s.shared, shared: true };
+  const fromCorner = (v: number): number => Math.min(v + 0.5, SIDE - 0.5 - v);
+  const clear = ({ x, y }: Site): boolean => fromCorner(x) * fromCorner(x) + fromCorner(y) * fromCorner(y) > gap * gap;
+  const list = [corner, ...SITES(s, { gap, band: 5 }).filter(clear)];
+  fitted(s, list, () => ({}), ({ at, dx, dy, near, depth, joint, rim }, x, y) => {
+    if (joint) return 0;
+    // Each variant lights the blocks its own way, the shared ones too: the same light at every joint would show.
+    const side = TAU * UNIT(at.seed, at.q, s.own), facing = (dx * COS(side) + dy * SIN(side)) / near;
+    if (rim && facing > 0.5) return s.field(x, y, 6, 6, 2) > 0 ? 5 : 4;
+    // The crown is flat; what falls away from it, far from the light, is a tone darker.
+    return (UNIT(at.seed, 1) < 0.5 ? 2 : 3) + (depth < 5 && facing < -0.2 ? -1 : 0);
+  });
+}
+
+const PACKED_ICE: Ramp = [[74, 116, 199], [82, 126, 209], [90, 135, 217], [101, 147, 227], [114, 160, 236], [172, 207, 250]];
+
+/** Glacier ice pressed into large splinters, deep blue in the joints, white where an edge catches light. */
+function packedIce(s: Sheet): void {
+  const slant = -0.75, stretch = 1.7, cos = COS(slant), sin = SIN(slant);
+  const shape = { sx: stretch, sy: 1 / stretch, slant };
+  fitted(s, SITES(s, { gap: 11, band: 4.4, turned: false }), () => shape, ({ at, dx, dy, joint, rim }, x, y) => {
+    const along = (dx * cos + dy * sin) / stretch, across = (dy * cos - dx * sin) * stretch; // below 0 towards the upper left
+    const n = s.field(x, y, 6, 6, 2, 'all');
+    // The long sides carry the deepest joints and all of the light: lit ends would draw hooks.
+    const flank = Math.abs(across) > Math.abs(along);
+    if (joint && n > -0.1) return flank && n > 0.15 ? 0 : 1;
+    if (rim && flank && across < 0 && n > 0.05) return 5;
+    // A ridge runs over the splinter, and its upper face is a tone lighter.
+    const tilt = 0.5 * (UNIT(at.seed, 2) - 0.5);
+    return (UNIT(at.seed, 1) < 0.4 ? 2 : 3) + (across < tilt * along ? 1 : 0);
+  });
+}
+
+const ICE: Ramp = [[120, 162, 238], [138, 178, 250], [145, 183, 252], [153, 189, 253], [180, 211, 255], [226, 240, 255]];
+
+/** Lake ice: a smooth pale sheet with slanted reflections; one variant has a white crack, the others trapped air. */
+function ice(s: Sheet): void {
+  s.each((x, y) => {
+    const along = x + y + 4 * s.field(x, y, 3, 3, 2, 'all');
+    const v = 0.55 * SIN(2 * TAU * along / SIDE) + 0.5 * s.field(x, y, 4, 4, 1, 'all');
+    return v < -0.42 ? 1 : v < 0.42 ? 2 : 3;
+  });
+  const r = STREAM(s.own + 5);
+  const cracked = s.variant === 0;
+  if (cracked) iceCrack(s, r);
+  // Marks well apart, or two would join into a figure; and none by the crack, which lies along x + y = 29.
+  const places = SITES(s, { gap: 6.5, band: 4.5, turned: false, salt: 4 })
+    .filter((at) => !at.shared && !(cracked && Math.abs(at.x + at.y - 29) < 9));
+  places.slice(0, cracked ? 2 : 6).forEach((at, k) => {
+    const x = Math.round(at.x), y = Math.round(at.y);
+    if (cracked || k >= 4) {
+      // A glint, on the slant of the reflections.
+      const long = 2 + Math.floor(3 * r());
+      for (let i = 0; i < long; i++) s.set(x - 1 + i, y + 1 - i, 4);
+      return;
+    }
+    // A bubble: its bright cap, and its shade below.
+    s.set(x, y, 4);
+    if (r() < 0.5) s.set(x + 1, y, 4);
+    s.set(x + 1, y + 1, 0);
+  });
+}
+
+/** The white crack: it rises to the right in three runs, whitest in the middle, and splits once at each bend. */
+function iceCrack(s: Sheet, r: () => number): void {
+  let x = 7, y = 22, lie = -0.9;
+  const mark = (a: number, b: number, v: number): void => { if (EDGE(a, b) >= 3) s.set(a, b, v); };
+  for (let run = 0; run < 3; run++) {
+    // The twig leaves on the outer side of the bend.
+    if (run > 0) WALK(x, y, lie + (run === 1 ? -0.4 : 0.6), 3 + r(), 0.1, r, (a, b) => mark(a, b, 4));
+    lie = (run === 1 ? -0.25 : -0.95) + 0.3 * (r() - 0.5);
+    let ex = x, ey = y;
+    WALK(x, y, lie, 6 + 2 * r(), 0.05, r, (a, b, t) => {
+      mark(a, b, run === 1 && t < 0.7 ? 5 : 4);
+      ex = a; ey = b;
+    });
+    x = ex; y = ey;
+  }
+}
+
+/** Fired clay's tones: pinhole, groove, its shade, the body, the light, the lip, then a cool and a warm stain. */
+const FIRED: readonly Tone[] = [[-0.07, -1], [-0.035, -1], [-0.015, 0], [0, 0], [0.014, 0], [0.032, 1], [-0.006, -1], [0.005, 1]];
+
+/** Fired clay, almost smooth: short lines left by the fingers that come and go, a pinhole or two. */
+function firedClay(s: Sheet): void {
+  s.each((x, y) => {
+    const v = s.field(x, y, 3, 8, 1, 'all') + 0.4 * s.field(x, y, 6, 16, 2, 'all'), stain = s.field(x, y, 3, 7, 3, 'all');
+    return v < -0.45 ? 2 : v > 0.45 ? 4 : stain < -0.4 ? 6 : stain > 0.4 ? 7 : 3;
+  });
+  // Six level grooves. Each sways a row, fades out and comes back; where it is deep, its lower lip catches the light.
+  const place = STREAM(s.shared + 9);
+  for (let k = 0; k < 6; k++) {
+    const row = 2.6 + (k * SIDE) / 6 + 3.4 * (place() - 0.5);
+    for (let x = 0; x < SIDE; x++) {
+      const depth = s.field(x, 0, 3, 1, 40 + k, 'x');
+      if (depth <= 0.05) continue;
+      const y = Math.max(1, Math.min(SIDE - 3, Math.round(row + 0.9 * s.field(x, 0, 3, 1, 30 + k, 'x'))));
+      s.set(x, y, depth > 0.45 ? 1 : 2);
+      if (depth > 0.2) s.set(x, y + 1, depth > 0.6 ? 5 : 4);
+    }
+  }
+  const r = STREAM(s.own + 11);
+  for (let k = 0; k <= (s.variant & 1); k++) {
+    const x = 5 + Math.floor(22 * r()), y = 5 + Math.floor(22 * r());
+    s.set(x, y, 0);
+    s.set(x + 1, y + 1, 5);
+  }
+}
+
+/** The one painter of the seven terracottas: the drawing comes from the tile's name, the tones from its block's colour. */
+const terracotta: Painter = (tile) => SETTLED(TONES(INFO[tile].target, FIRED), firedClay)(tile);
+
+// Three tones of crust, the glow at its rim, then the melt from orange to yellow.
+const LAVA: Ramp = [
+  [96, 30, 22], [134, 42, 18], [168, 56, 14], [200, 74, 12], [226, 98, 14], [241, 126, 20], [250, 160, 36], [255, 200, 78],
+];
+
+/** Plates of cooling crust adrift on the melt. */
+function lava(s: Sheet): void {
+  // Where the melt runs hot its channels are wide. Each variant has its own hot places, and as much heat as the others.
+  let mean = 0;
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) mean += NOISE(x, y, 4, 4, s.own + 1) / (SIDE * SIDE);
+  const heat = (x: number, y: number): number => {
+    const own = SMOOTHSTEP(2, 7, EDGE(x, y));
+    return (1 - own) * NOISE(x, y, 3, 3, s.shared + 1) + own * (NOISE(x, y, 4, 4, s.own + 1) - mean);
+  };
+  // Six plates in every variant of the drawing in use.
+  const plates = SITES(s, { gap: 10.9, band: 5, turned: false });
+  s.each((x, y) => {
+    // The places are looked up a little aside, so no channel runs straight.
+    const [, near, second] = NEAREST(plates, x + 1.6 * NOISE(x, y, 5, 5, s.shared + 3), y + 1.6 * NOISE(x, y, 5, 5, s.shared + 4));
+    const crust = second - near + NOISE(x, y, 8, 8, s.shared + 2) - 3.5 * heat(x, y);
+    return crust < -0.6 ? 7 : crust < 0.9 ? 6 : crust < 2.3 ? 5 : crust < 3.6 ? 4 : crust < 4.6 ? 3 : 2;
+  });
+  // The crust wrinkles as it drifts: strokes that stay on the plates, thin at both ends.
+  const plate = s.px.map((v) => (v <= 2 ? 1 : 0));
+  STAMP(s, SITES(s, { gap: 4, band: 2.5, turned: false, salt: 7 }), (r, put, at) => {
+    const tone = Math.floor(3.4 * r()), long = 4 + 5 * r(), wide = r() < 0.6;
+    const on = (x: number, y: number): void => { if (plate[(y & (SIDE - 1)) * SIDE + (x & (SIDE - 1))] === 1) put(x, y, tone); };
+    WALK(at.x - long / 2, at.y, 1.2 * r() - 0.6, long, 0.25, r, (x, y, t) => {
+      on(x, y);
+      if (wide && t > 0.25 && t < 0.8) on(x, y + 1);
+    });
+  });
+}
+
 export type GroundTile =
   | 'coarse_dirt' | 'podzol_top' | 'mud' | 'clay' | 'calcite' | 'bedrock' | 'red_sand' | 'red_sandstone'
   | 'red_sandstone_top' | 'ice' | 'packed_ice' | 'terracotta' | 'white_terracotta' | 'orange_terracotta'
@@ -272,20 +491,20 @@ export const GROUND: Readonly<Record<GroundTile, Painter>> = {
   podzol_top: podzolTopTile,
   mud: SETTLED(MUD, mud),
   clay: SETTLED(CLAY, clay),
-  calcite: STAND_IN,
-  bedrock: STAND_IN,
+  calcite: SETTLED(CALCITE, calcite),
+  bedrock: SETTLED(BEDROCK, bedrock),
   red_sand: redSand,
   red_sandstone: redSandstone,
   red_sandstone_top: redSandstoneTop,
-  ice: STAND_IN,
-  packed_ice: STAND_IN,
-  terracotta: STAND_IN,
-  white_terracotta: STAND_IN,
-  orange_terracotta: STAND_IN,
-  yellow_terracotta: STAND_IN,
-  brown_terracotta: STAND_IN,
-  red_terracotta: STAND_IN,
-  light_gray_terracotta: STAND_IN,
+  ice: SETTLED(ICE, ice),
+  packed_ice: SETTLED(PACKED_ICE, packedIce),
+  terracotta,
+  white_terracotta: terracotta,
+  orange_terracotta: terracotta,
+  yellow_terracotta: terracotta,
+  brown_terracotta: terracotta,
+  red_terracotta: terracotta,
+  light_gray_terracotta: terracotta,
   podzol_side: podzolSide,
-  lava: STAND_IN,
+  lava: SETTLED(LAVA, lava),
 };

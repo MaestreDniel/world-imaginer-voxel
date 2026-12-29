@@ -104,3 +104,14 @@ describe('the other earths (SP8a task 12a)', () => {
     }
   });
 });
+
+describe('the other ground (SP8a task 12b)', () => {
+  const ground = TILE_NAMES.filter((t) => TILE_INFO[t].family === 'ground');
+  test('every tile is painted', () => expect(ground.filter(isStandIn)).toEqual([]));
+  test('each terracotta has its own drawing', () => {
+    const clay = ground.filter((t) => t.endsWith('terracotta'));
+    expect(clay).toHaveLength(7);
+    const dark = clay.map((t) => { const p = paintTile(t)[0]!; const m = meanOf(p, false)[1]; return Array.from({ length: 1024 }, (_, i) => (p[4 * i + 1]! < m - 2 ? 1 : 0)).join(''); });
+    expect(new Set(dark).size).toBe(7);
+  });
+});
