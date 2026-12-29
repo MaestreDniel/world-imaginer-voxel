@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { TILE_INFO } from '../../src/textures/layers';
+import { paintTile } from '../../src/textures/paint';
 import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
 import { isStandIn, PAINTERS } from '../../src/textures/painters/index';
@@ -83,4 +84,23 @@ describe('the hill: earth and grass (SP8a task 9a)', () => {
 describe('the hill: sands, gravel, snow (SP8a task 9b)', () => {
   test('every tile is painted', () =>
     expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'hill' && isStandIn(t))).toEqual([]));
+});
+
+describe('the other earths (SP8a task 12a)', () => {
+  test('every tile is painted', () => expect((['coarse_dirt', 'podzol_top', 'podzol_side', 'mud', 'clay', 'red_sand', 'red_sandstone', 'red_sandstone_top'] as const).filter(isStandIn)).toEqual([]));
+  test('the podzol\'s side is litter over the dirt block\'s own earth', () => {
+    const row = (p: Uint8Array, y: number) => Array.from({ length: 32 }, (_, x) => p.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 3).join());
+    const dirt = new Set(paintTile('dirt').flatMap((p) => Array.from({ length: 32 }, (_, y) => row(p, y)).flat()));
+    for (const [v, p] of paintTile('podzol_side').entries()) {
+      expect(row(p, 0).filter((c) => dirt.has(c)), `variant ${v}: litter above`).toEqual([]);
+      for (let y = 20; y < 32; y++) expect(row(p, y).every((c) => dirt.has(c)), `variant ${v}, row ${y}`).toBe(true);
+    }
+  });
+  test('red is not the yellow one in another colour', () => {
+    const order = (t: TileName) => { const p = paintTile(t)[0]!; const m = meanOf(p, false)[0]; return Array.from({ length: 1024 }, (_, i) => p[4 * i]! > m); };
+    for (const [a, b] of [['sand', 'red_sand'], ['sandstone', 'red_sandstone']] as const) {
+      const [p, q] = [order(a), order(b)];
+      expect(p.filter((x, i) => x !== q[i]).length, b).toBeGreaterThan(200);
+    }
+  });
 });

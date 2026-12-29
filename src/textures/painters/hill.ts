@@ -33,10 +33,12 @@ const TAU = 6.283185307179586;
 const DRAWING: Partial<Record<TileName, number>> = {
   grass_top: 202, dirt: 158, stone: 167, gravel: 6519, snow_block: 681, sand: 35, sandstone: 888, sandstone_top: 810,
   grass_side: 392,
+  coarse_dirt: 1402, podzol_top: 463, mud: 216, clay: 1555,
+  podzol_side: 606, red_sand: 874, red_sandstone: 1236, red_sandstone_top: 1935,
 };
 
 /** Every variant of the tile, drawn on its own sheet. */
-function drawAll(tile: TileName, draw: (s: Sheet) => void): readonly Uint8Array[] {
+export function drawAll(tile: TileName, draw: (s: Sheet) => void): readonly Uint8Array[] {
   return Array.from({ length: INFO[tile].variants }, (_, v) => {
     const s = SHEET(tile, v, DRAWING[tile]);
     draw(s);
@@ -45,7 +47,7 @@ function drawAll(tile: TileName, draw: (s: Sheet) => void): readonly Uint8Array[
 }
 
 /** The painter of a tile of one material: its ramp settled on the tile's target. */
-function settled(ramp: Ramp, draw: (s: Sheet) => void, alpha?: (i: number) => number): Painter {
+export function settled(ramp: Ramp, draw: (s: Sheet) => void, alpha?: (i: number) => number): Painter {
   return (tile) => {
     const drawings = drawAll(tile, draw);
     const colours = SETTLE(ramp, drawings, INFO[tile].target);
