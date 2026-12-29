@@ -69,6 +69,18 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
     expect(near[0]).toEqual(['abyss_stone', 30]);
   });
 
+  test('the 16 wools are SP8a\'s own colours (design §2.2); black stays clear of obsidian', () => {
+    const wools: Record<string, Rgb> = {
+      white: [242, 234, 216], orange: [234, 128, 54], magenta: [168, 52, 118], light_blue: [122, 170, 198],
+      yellow: [222, 190, 50], lime: [156, 180, 62], pink: [222, 142, 150], gray: [112, 110, 118],
+      light_gray: [186, 182, 170], cyan: [48, 134, 126], purple: [106, 62, 130], blue: [46, 78, 134],
+      brown: [98, 59, 39], green: [60, 104, 66], red: [180, 48, 44], black: [24, 17, 12],
+    };
+    for (const [name, c] of Object.entries(wools)) expect(FLAT_COLORS.get(`${name}_wool`), name).toEqual(c);
+    expect([...FLAT_COLORS.keys()].filter((k) => k.endsWith('_wool'))).toHaveLength(16);
+    expect(dist(FLAT_COLORS.get('black_wool')!, FLAT_COLORS.get('obsidian')!)).toBeGreaterThan(30);
+  });
+
   test('the Voxels palette reads every block colour from FLAT_COLORS', () => {
     const voxel = VOXEL_COLORS as Readonly<Record<string, Rgb | undefined>>;
     for (const name of BLOCK_NAMES) expect(voxel[name], name).toBe(FLAT_COLORS.get(name));

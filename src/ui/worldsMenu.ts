@@ -1,8 +1,8 @@
 /**
  * The start screen and the worlds menu of `/` (SP5b spec §1.1, §1.2, D1, D2; replaces SP4a's `ui/world/startScreen.ts`),
  * on the loading screen's background (`mountBackdrop`).
- * - Start (D1): the title, New world, Load world and Settings, then the small links Map (`?map`) and Selftest
- *   (`?selftest=1`), and the screen's notice row (`#start-notice`), which shows the world page's refusal carried here
+ * - Start (D1): the title, New world, Load world and Settings, then the small links Map (`?map`), Selftest
+ *   (`?selftest=1`) and Textures (`?textures`, SP8a spec §5), and the screen's notice row (`#start-notice`), which shows the world page's refusal carried here
  *   as `?notice=<code>` (`noticeOfQuery`). A `#` hash is ignored. Settings opens the Settings screen over the start
  *   screen (§1.4, D9; `mountSettingsPanel`), its render distance "Default" naming no number and its choices 4 … 16 (no
  *   capability probe runs here), every change kept in `wi.world.settings` as the world page keeps it.
@@ -268,8 +268,11 @@ export function mountWorldsMenu(root: HTMLElement, o: WorldsMenuOptions): { disp
   const selftest = el('a', '', 'Selftest');
   selftest.id = 'start-selftest';
   selftest.href = '?selftest=1';
+  const textures = el('a', '', 'Textures');
+  textures.id = 'start-textures';
+  textures.href = '?textures';
   const links = el('nav', 'loading-links');
-  links.append(map, selftest);
+  links.append(map, selftest, textures);
   const startNoticeRow = el('div');
   startNoticeRow.id = 'start-notice';
   start.append(title, actions, links, startNoticeRow);

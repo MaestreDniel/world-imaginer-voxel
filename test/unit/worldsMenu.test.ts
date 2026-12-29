@@ -173,13 +173,14 @@ describe('mountWorldsMenu: the start screen and New world (SP5b spec §1.1, §1.
 
   const worlds = (kv: MemoryKV) => kv.dump('worlds').map(([, v]) => v as WorldRecord);
 
-  test('the start screen shows the three buttons and the two links, and ignores a `#` hash', async () => {
+  test('the start screen shows the three buttons and the three links, and ignores a `#` hash', async () => {
     const { loadManifest } = mount();
     expect(dom.el('start-title').textContent).toBe('world-imaginer-voxel');
     expect(['start-new', 'start-load', 'start-settings'].map((id) => dom.el(id).textContent)).toEqual(['New world', 'Load world', 'Settings']);
     expect(['start-new', 'start-load', 'start-settings'].map((id) => dom.el(id).tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON']);
     expect([dom.el('start-map').textContent, dom.el('start-map').href]).toEqual(['Map', '?map']);
     expect([dom.el('start-selftest').textContent, dom.el('start-selftest').href]).toEqual(['Selftest', '?selftest=1']);
+    expect([dom.el('start-textures').textContent, dom.el('start-textures').href]).toEqual(['Textures', '?textures']);
     expect(shown('start-new')).toBe(true);
     expect(shown('new-create')).toBe(false);
     expect(dom.el('start-notice').textContent).toBe('');

@@ -2,7 +2,8 @@
  * The creative palette (SP5a spec §4.4, D10): an overlay like the help, over the paused world and above the hotbar.
  * A search box (not focused at opening), then every placeable block in four groups, Building, Wool and Terrain (§1.1's categories, each type in registry order)
  * and Fluids (the water, lava and empty buckets); a click on a swatch writes the hotbar's active slot, and hovering one
- * names it in the line under the grid. The search keeps the swatches whose display name holds the typed text, ignoring
+ * names it in the line under the grid; under that line a link opens the texture gallery (`?textures`, SP8a spec §5) in a
+ * new tab, so the world stays open. The search keeps the swatches whose display name holds the typed text, ignoring
  * case, and hides the groups left empty. Text only through `textContent`; no `confirm` or `alert`.
  *
  * The page opens it on E and closes it first on M and H (`paletteFirst`). Opening releases the pointer lock. While it
@@ -31,7 +32,8 @@ export interface Palette {
   dispose(): void;
 }
 
-const GROUP_TITLES: Readonly<Record<PaletteGroup, string>> = {
+/** The groups' headings, here and in the texture gallery. */
+export const GROUP_TITLES: Readonly<Record<PaletteGroup, string>> = {
   building: 'Building', wool: 'Wool', terrain: 'Terrain', fluids: 'Fluids',
 };
 
@@ -91,6 +93,12 @@ export function mountPalette(host: HTMLElement, o: { hotbar: Hotbar; requestLock
   const name = el('div', 'palette-name');
   name.id = 'palette-name';
 
+  const textures = el('a', 'palette-textures', 'Textures (new tab)');
+  textures.id = 'palette-textures';
+  textures.href = '?textures';
+  textures.setAttribute('target', '_blank');
+  textures.setAttribute('rel', 'noopener');
+
   const swatch = (slot: Slot): HTMLButtonElement => {
     const b = el('button', 'palette-swatch');
     const key = slotKey(slot);
@@ -132,7 +140,7 @@ export function mountPalette(host: HTMLElement, o: { hotbar: Hotbar; requestLock
   };
   search.addEventListener('input', render);
   render();
-  panel.append(search, groups, name);
+  panel.append(search, groups, name, textures);
   overlay.append(panel);
   host.append(overlay);
   // A click on the backdrop around the panel returns to the world: it closes and requests the lock (the click is a user

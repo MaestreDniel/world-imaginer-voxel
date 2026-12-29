@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
-import { TILE_NAMES } from '../../src/core/tiles';
+import { describe, expect, test } from 'vitest';
+import { TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { TILE_INFO } from '../../src/textures/layers';
+import { paintTile } from '../../src/textures/paint';
 import { LINEAR_OF_BYTE } from '../../src/textures/painters/core/palette';
 import { turnTile } from '../../src/textures/painters/core/sheet';
 import { isStandIn, PAINTERS } from '../../src/textures/painters/index';
@@ -53,4 +54,104 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
 test('every tile has a painter, and no other name; `missing` is not a stand-in', () => {
   expect(Object.keys(PAINTERS).sort()).toEqual([...TILE_NAMES].sort());
   expect(isStandIn('missing')).toBe(false);
+});
+
+describe('the caves (SP8a task 10)', () => {
+  test('every tile is painted', () =>
+    expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'cave' && isStandIn(t))).toEqual([]));
+  test('the abyss rocks stay darker than deepslate', () => {
+    const top = (t: TileName) => Math.max(...paintTile(t).flatMap((p) => [...meanOf(p, false)]));
+    for (const t of ['abyss_stone', 'abyss_stone_veined', 'cracked_abyss_stone', 'abyss_shale', 'abyss_shale_top'] as const) {
+      expect(top(t), t).toBeLessThan(top('deepslate') - 4);
+    }
+  });
+  test('the vein meets every side at its middle, in every variant', () => {
+    const violet = (p: Uint8Array, x: number, y: number) => { const i = 4 * (32 * y + x); return p[i + 2]! - p[i + 1]!; };
+    for (const [v, p] of paintTile('abyss_stone_veined').entries()) {
+      for (const [name, at] of [['west', [0, 1]], ['east', [31, 1]], ['north', [1, 0]], ['south', [1, 31]]] as const) {
+        const side = (k: number) => (name === 'west' || name === 'east' ? violet(p, at[0], k) : violet(p, k, at[1]));
+        const middle = Math.max(side(15), side(16));
+        const rest = [4, 8, 24, 28].map(side);
+        expect(middle, `variant ${v}, ${name}`).toBeGreaterThan(Math.max(...rest));
+      }
+    }
+  });
+});
+
+describe('wool, dripstone, obsidian (SP8a task 13)', () => {
+  const look = TILE_NAMES.filter((t) => TILE_INFO[t].family === 'look');
+  test('every tile is painted', () => expect(look.filter(isStandIn)).toEqual([]));
+  test('the wools share one drawing', () => {
+    const shape = (t: TileName) => paintTile(t).map((p) => {
+      const seen = new Map<string, number>();
+      return Array.from({ length: 1024 }, (_, i) => { const c = p.subarray(4 * i, 4 * i + 3).join(); if (!seen.has(c)) seen.set(c, seen.size); return seen.get(c); });
+    });
+    const white = shape('white_wool');
+    for (const t of ['red_wool', 'gray_wool', 'yellow_wool'] as const) expect(shape(t), t).toEqual(white);
+  });
+  test('felt is almost smooth: its lightest and darkest pixels stay close', () => {
+    for (const t of look.filter((n) => n.endsWith('_wool'))) for (const p of paintTile(t)) {
+      const g = Array.from({ length: 1024 }, (_, i) => p[4 * i + 1]!);
+      expect(Math.max(...g) - Math.min(...g), t).toBeLessThanOrEqual(48);
+    }
+  });
+});
+
+describe('the hill: earth and grass (SP8a task 9a)', () => {
+  const alphas = (t: TileName) => paintTile(t).map((p) => p.filter((_, i) => i % 4 === 3));
+  test('every tile is painted', () =>
+    expect((['dirt', 'stone', 'grass_top', 'grass_side'] as const).filter(isStandIn)).toEqual([]));
+  test('the whole grass top takes the tint', () => {
+    for (const [v, a] of alphas('grass_top').entries()) expect(a.filter((x) => x !== 255).length, `variant ${v}`).toBe(0);
+  });
+  test('the grass side: tinted at the top, earth at the foot, the fringe deep and uneven', () => {
+    for (const [v, a] of alphas('grass_side').entries()) {
+      expect(new Set(a), `variant ${v}`).toEqual(new Set([128, 255]));
+      expect(a.subarray(0, 3 * 32).every((x) => x === 255), `variant ${v}: rows 0-2`).toBe(true);
+      expect(a.subarray(24 * 32).every((x) => x === 128), `variant ${v}: rows 24-31`).toBe(true);
+      const depth = Array.from({ length: 32 }, (_, x) => Array.from({ length: 32 }, (_, y) => a[y * 32 + x]!).lastIndexOf(255) + 1);
+      expect(Math.max(...depth) - Math.min(...depth), `variant ${v}`).toBeGreaterThanOrEqual(5);
+    }
+  });
+  test('its earth is the dirt block\'s own', () => {
+    const colours = (p: Uint8Array, a: number) => new Set(Array.from({ length: 1024 }, (_, i) => i)
+      .filter((i) => p[4 * i + 3] === a).map((i) => p.subarray(4 * i, 4 * i + 3).join()));
+    const dirt = new Set(paintTile('dirt').flatMap((p) => [...colours(p, 128)]));
+    for (const p of paintTile('grass_side')) for (const c of colours(p, 128)) expect(dirt.has(c), c).toBe(true);
+  });
+});
+
+describe('the hill: sands, gravel, snow (SP8a task 9b)', () => {
+  test('every tile is painted', () =>
+    expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'hill' && isStandIn(t))).toEqual([]));
+});
+
+describe('the other earths (SP8a task 12a)', () => {
+  test('every tile is painted', () => expect((['coarse_dirt', 'podzol_top', 'podzol_side', 'mud', 'clay', 'red_sand', 'red_sandstone', 'red_sandstone_top'] as const).filter(isStandIn)).toEqual([]));
+  test('the podzol\'s side is litter over the dirt block\'s own earth', () => {
+    const row = (p: Uint8Array, y: number) => Array.from({ length: 32 }, (_, x) => p.subarray(4 * (32 * y + x), 4 * (32 * y + x) + 3).join());
+    const dirt = new Set(paintTile('dirt').flatMap((p) => Array.from({ length: 32 }, (_, y) => row(p, y)).flat()));
+    for (const [v, p] of paintTile('podzol_side').entries()) {
+      expect(row(p, 0).filter((c) => dirt.has(c)), `variant ${v}: litter above`).toEqual([]);
+      for (let y = 20; y < 32; y++) expect(row(p, y).every((c) => dirt.has(c)), `variant ${v}, row ${y}`).toBe(true);
+    }
+  });
+  test('red is not the yellow one in another colour', () => {
+    const order = (t: TileName) => { const p = paintTile(t)[0]!; const m = meanOf(p, false)[0]; return Array.from({ length: 1024 }, (_, i) => p[4 * i]! > m); };
+    for (const [a, b] of [['sand', 'red_sand'], ['sandstone', 'red_sandstone']] as const) {
+      const [p, q] = [order(a), order(b)];
+      expect(p.filter((x, i) => x !== q[i]).length, b).toBeGreaterThan(200);
+    }
+  });
+});
+
+describe('the other ground (SP8a task 12b)', () => {
+  const ground = TILE_NAMES.filter((t) => TILE_INFO[t].family === 'ground');
+  test('every tile is painted', () => expect(ground.filter(isStandIn)).toEqual([]));
+  test('each terracotta has its own drawing', () => {
+    const clay = ground.filter((t) => t.endsWith('terracotta'));
+    expect(clay).toHaveLength(7);
+    const dark = clay.map((t) => { const p = paintTile(t)[0]!; const m = meanOf(p, false)[1]; return Array.from({ length: 1024 }, (_, i) => (p[4 * i + 1]! < m - 2 ? 1 : 0)).join(''); });
+    expect(new Set(dark).size).toBe(7);
+  });
 });

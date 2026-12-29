@@ -214,6 +214,13 @@ describe('mountHelp (SP4a spec §7.4, D31)', () => {
     expect(o.openMap).not.toHaveBeenCalled();
   });
 
+  test('`help-textures`, the last of the links, opens the gallery in a new tab, so the world stays open (SP8a spec §5)', () => {
+    mount();
+    const link = dom.el('help-textures');
+    expect([link.tagName, link.href, link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['A', '?textures', '_blank', 'noopener']);
+    expect(dom.el('world-help').querySelector('nav')!.children.at(-1)).toBe(link);
+  });
+
   test('the button reads `Map (M)`, calls `openMap` and closes the help; no `?map` link is left (SP4c spec §1.6, D20)', () => {
     const order: string[] = [];
     const { help, o } = mount();
