@@ -12,9 +12,9 @@ import { caveTagAt } from '../../src/gen/caves/tags';
 import { createDensityContext } from '../../src/gen/density/context';
 import { probe } from '../../src/gen/density/probe';
 import { createMeshScratch, MESH_PASS_XRAY, meshColumnPayload, payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
-import { AIR, DEEPSLATE, DIRT, STONE, TORCH } from '../../src/world/blocks/index';
-import { NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { FACE_DOWN, FACE_EAST, FACE_UP } from '../../src/world/blocks/kinds';
+import { AIR, DEEPSLATE, DIRT, GLASS, ICE, OAK_LEAVES, STONE, TORCH } from '../../src/world/blocks/index';
+import { FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { allocAux } from '../../src/world/store/aux';
 import { finalAt, protoAt, REC_AUX_A, REC_AUX_B } from '../../src/world/store/columnTable';
@@ -709,6 +709,82 @@ describe('the face references (SP4a spec §9.2, ruling P32)', () => {
     expect(brute.opaque.includes(key(7, 319, 8, FACE_UP))).toBe(true);
     expect(brute.opaque.includes(key(7, 319, 8, FACE_EAST))).toBe(true);
     expect(brute.opaque.some((k) => k < 256 * 6 && k % 6 === FACE_DOWN)).toBe(false);
+  });
+
+  test('leaves (SP8a spec §4.6): bruteFaces and the mesher agree on a pair, beside glass, ice and each fluid, holding water, and on a 3 × 3 × 3 block with a glass wall', () => {
+    /** Voxels of column (1, 1), by local x, y and z: a state, a fluid byte, or both. */
+    const states = new Map<string, number>();
+    const fluids = new Map<string, number>();
+    const put = (x: number, y: number, z: number, s: number) => states.set(`${x},${y},${z}`, s);
+    // Two leaves west to east (over the sections' and the columns' seams too), one above the other, north to south.
+    put(1, 100, 1, OAK_LEAVES); put(2, 100, 1, OAK_LEAVES);
+    put(15, 100, 1, OAK_LEAVES); put(16, 100, 1, OAK_LEAVES);
+    put(5, 95, 1, OAK_LEAVES); put(5, 96, 1, OAK_LEAVES);
+    put(8, 100, 1, OAK_LEAVES); put(8, 100, 2, OAK_LEAVES);
+    // Glass and ice on each side of a leaf in turn.
+    for (const [row, other] of [[4, GLASS], [8, ICE]] as const) {
+      put(1, 100, row, other); put(2, 100, row, OAK_LEAVES);
+      put(5, 100, row, OAK_LEAVES); put(6, 100, row, other);
+      put(9, 100, row, OAK_LEAVES); put(9, 101, row, other);
+      put(12, 100, row, other); put(12, 101, row, OAK_LEAVES);
+    }
+    // The four fluids east of a leaf.
+    [WATER_SOURCE, packFluid(FLUID_WATER, 7), packFluid(FLUID_WATER, 0, true), LAVA_SOURCE].forEach((f, i) => {
+      put(1 + 4 * i, 100, 12, OAK_LEAVES);
+      fluids.set(`${2 + 4 * i},100,12`, f);
+    });
+    // Two leaves that hold water, one a source and one an eighth, beside the same water.
+    put(5, 110, 12, OAK_LEAVES); put(6, 110, 12, OAK_LEAVES);
+    fluids.set('5,110,12', WATER_SOURCE); fluids.set('6,110,12', packFluid(FLUID_WATER, 7)); fluids.set('7,110,12', packFluid(FLUID_WATER, 7));
+    // Three by three by three leaves, and a glass wall on their west side.
+    for (let y = 120; y < 123; y++) for (let z = 6; z < 9; z++) {
+      put(5, y, z, GLASS);
+      for (let x = 6; x < 9; x++) put(x, y, z, OAK_LEAVES);
+    }
+
+    const s = createStore({ shared: false, maxBlockBytes: 32 * MiB, maxByteBytes: 32 * MiB });
+    for (let cz = 0; cz < 3; cz++) for (let cx = 0; cx < 3; cx++) {
+      const w = s.claimColumn(cx, cz, 0);
+      for (let sy = 0; sy < 24; sy++) {
+        const blocks = new Uint16Array(4096);
+        const fluid = new Uint8Array(4096);
+        for (let i = 0; i < 4096; i++) {
+          const y = sy * 16 - 64 + (i >> 8);
+          const at = `${16 * (cx - 1) + (i & 15)},${y},${16 * (cz - 1) + (i >> 4 & 15)}`;
+          blocks[i] = y < 0 ? STONE : states.get(at) ?? AIR;
+          fluid[i] = fluids.get(at) ?? NO_FLUID;
+        }
+        w.setFinal(sy, blocks, new Uint8Array(4096).fill(0xf0), fluid);
+      }
+      w.commit(3);
+    }
+    const brute = bruteFaces(regionView(s, 0, 0, 3, 3), 1, 1);
+    const mesh = meshFaceCounts(meshColumnPayload(s.neighborhood(1, 1), createMeshScratch(), { ao: true, smoothLight: true }));
+    expect([...mesh.opaque]).toEqual([...brute.opaque]);
+    expect([...mesh.water]).toEqual([...brute.water]);
+
+    /** The faces the brute force gives a voxel, and how many a set of them has. */
+    const faces = (x: number, y: number, z: number): number[] => [...brute.opaque]
+      .filter((k) => Math.floor(k / 6) === (y + 64) * 256 + z * 16 + x).map((k) => k % 6);
+    const [N, E, S, W, U, D] = [FACE_NORTH, FACE_EAST, FACE_SOUTH, FACE_WEST, FACE_UP, FACE_DOWN];
+    expect([faces(1, 100, 1), faces(2, 100, 1)]).toEqual([[N, E, S, W, U, D], [N, E, S, U, D]]);
+    expect([faces(5, 95, 1), faces(5, 96, 1)]).toEqual([[N, E, S, W, U, D], [N, E, S, W, U]]);
+    expect([faces(8, 100, 1), faces(8, 100, 2)]).toEqual([[N, E, S, W, U, D], [E, S, W, U, D]]);
+    for (const row of [4, 8]) {
+      expect([faces(1, 100, row), faces(6, 100, row), faces(9, 101, row), faces(12, 100, row)], `row ${row}`)
+        .toEqual([[N, S, W, U, D], [N, E, S, U, D], [N, E, S, W, U], [N, E, S, W, D]]);
+      for (const [x, y] of [[2, 100], [5, 100], [9, 100], [12, 101]] as const) expect(faces(x, y, row), `row ${row}, leaf ${x}`).toHaveLength(6);
+    }
+    for (const x of [1, 5, 9, 13]) expect(faces(x, 100, 12), `the leaf at ${x} beside its fluid`).toHaveLength(6);
+    expect([faces(5, 110, 12), faces(6, 110, 12)]).toEqual([[N, E, S, W, U, D], [N, E, S, U, D]]);
+    // The block: 6 outer sides of 9 faces and, on each axis, 2 inner planes of 9; its glass wall keeps all but its east.
+    let leaves = 0;
+    let glass = 0;
+    for (let y = 120; y < 123; y++) for (let z = 6; z < 9; z++) {
+      glass += faces(5, y, z).length;
+      for (let x = 6; x < 9; x++) leaves += faces(x, y, z).length;
+    }
+    expect([leaves, glass]).toEqual([6 * 9 + 3 * 2 * 9, 9 + 4 * 3]);
   });
 
   test('meshFaceCounts keeps duplicates; bruteFaces throws for a column whose neighbours are outside the view', () => {

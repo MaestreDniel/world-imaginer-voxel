@@ -2,11 +2,15 @@
  * The padded greedy mesher of opaque and cutout cubes (SP4a spec §5.2-§5.5; master §4.4), over one section's 18³
  * padded view (`world/store/padded.ts`):
  * - **visibility:** a neighbour occludes a face when it is PASS opaque with the facing bit in `fullFaces`; an opaque
- *   face is drawn against a non-occluder, a cutout face against a non-occluder that is a different block, except that
- *   leaves also draw their faces against the same leaves (master §4.4). Opaque faces go to pass 0, cutout to pass 1;
+ *   face is drawn against a non-occluder, a cutout face against a non-occluder that is a different block, except for
+ *   leaves (below). Opaque faces go to pass 0, cutout to pass 1;
  *   PASS none and translucent states are not meshed here (water is `mesh/fluid.ts`'s, and SP4a has no translucent
  *   state), nor are `SHAPE` box states (`mesh/boxes.ts`'s; SP5a spec §1.3) and cross states (plants; SP8a spec §4.6);
- * - **cutout against water, lava and ice** (SP5a spec §1.3, D12): a cutout face (glass, ice) is not drawn against a
+ * - **leaves** (SP8a spec §4.6; the pass is double-sided, so two faces on one plane would flicker): between two leaves
+ *   one face is drawn, the one looking east, south or up; glass and ice draw none towards a leaf, which draws its own;
+ *   towards water and lava, listed or not, a leaf keeps its whole face, so a shallow flow opens no hole above it (the
+ *   cutout material's depth offset puts the leaf before the water on their one plane);
+ * - **cutout against water, lava and ice** (SP5a spec §1.3, D12): any other cutout face (glass, ice) is not drawn against a
  *   voxel holding water or lava, whose own face is drawn there (both materials are double-sided, so two coplanar faces
  *   would flicker); a glass face is not drawn against ice, while ice's face against glass is; in a reveal mesh (SP7b
  *   spec §4.2, D30) a cutout face toward a fluid voxel the `listed` mask marks (fluid listed for a spring offset not yet
@@ -30,6 +34,7 @@
 import { FULL_FACES, GLASS, ICE, PASS, SHAPE, TINT } from '../world/blocks/index';
 import { FLUID_LAVA, FLUID_WATER, fluidType } from '../world/blocks/fluid';
 import { ALL_FACES, PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX, SHAPE_CROSS } from '../world/blocks/kinds';
+import { LEAVES } from '../world/blocks/tags';
 import type { PaddedSection } from '../world/store/padded';
 import type { MeshBuilder, MeshPass } from './builder';
 import { AXIS_N, AXIS_U, AXIS_V, OPPOSITE, ORIGIN, SIGN, STRIDE, cornerLight, mergeSlice, quadCorners, type QuadSink } from './faces';
@@ -43,6 +48,7 @@ export { LAVA_LAYER } from './tiles';
 const PASS_OF = PASS;
 const FULL_FACES_OF = FULL_FACES;
 const TINT_OF = TINT;
+const LEAVES_OF = LEAVES;
 const SHAPE_OF = SHAPE;
 const BOX = SHAPE_BOX;
 const CROSS = SHAPE_CROSS;
@@ -68,22 +74,19 @@ const LAYOUT = PACK_LAYOUT;
 const FACE_LAYER_OF = FACE_LAYER;
 const BITS_OF_LAYER = LAYER_BITS;
 
-/** The per-state tables the mesher reads (the registry's `PASS`, `FULL_FACES` and `TINT`, or injected ones). */
+/** The per-state tables the mesher reads (the registry's `PASS`, `FULL_FACES`, `TINT` and `LEAVES`, or injected ones). */
 export interface MeshTables {
   readonly pass: Uint8Array;
   readonly fullFaces: Uint8Array;
   readonly tint: Uint8Array;
-  /**
-   * Per state, non-zero for a leaves state, whose cutout faces are drawn against the same state (master §4.4: "cutout
-   * leaves also render faces against leaves"). Absent: no leaves (SP4a's world has none; SP8a supplies the table).
-   */
+  /** Per state, non-zero for a leaves state, whose faces follow the rules of leaves (SP8a spec §4.6). Absent: no leaves. */
   readonly leaves?: Uint8Array;
   /** Per state and face (`6 · state + face`), the layer it shows. Absent: `FACE_LAYER`; tests give invented states theirs. */
   readonly faceLayer?: Uint16Array;
 }
 
 /** The registry's own tables (never written). */
-export const DEFAULT_MESH_TABLES: MeshTables = { pass: PASS_OF, fullFaces: FULL_FACES_OF, tint: TINT_OF };
+export const DEFAULT_MESH_TABLES: MeshTables = { pass: PASS_OF, fullFaces: FULL_FACES_OF, tint: TINT_OF, leaves: LEAVES_OF };
 
 export interface MeshOptions {
   readonly ao: boolean;
@@ -139,7 +142,8 @@ const WORDS = new Uint32Array(4);
  * Meshes the opaque and cutout cube faces of the padded section `p` into `b` (passes 0 and 1), adding to what `b` holds
  * (SP4a spec §5.2-§5.5; SP5a spec §1.3: box states are `meshBoxes`'; SP8a spec §4.6: crossed plants are skipped).
  * `listed` (SP7b spec §4.2, D30; the mesh job's `MeshScratch.revealListed`, 18³ by `padIndex`, or null): where it is 1, a
- * cutout face toward that voxel skips its fluid clause; the same-block rule and the glass/ice rule are unchanged.
+ * cutout face toward that voxel skips its fluid clause; the same-block rule and the glass/ice rule are unchanged, and a
+ * leaf has no fluid clause.
  */
 export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = DEFAULT_MESH_TABLES, listed: Uint8Array | null = null): void {
   const { blocks, light, fluid } = p;
@@ -172,11 +176,16 @@ export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
           const ns = blocks[q]!;
           if (pass[ns] === OPAQUE && (full[ns]! & oppBit) !== 0) continue;
           if (ps === CUTOUT) {
-            if (ns === s && (leaves === undefined || leaves[s] === 0)) continue;
-            if (s === GLASS_STATE && ns === ICE_STATE) continue;
-            // A fluid voxel listed for a not-done offset counts as air (D30).
-            const ft = typeOf(fluid[q]!);
-            if ((ft === WATER || ft === LAVA) && (listed === null || listed[q] === 0)) continue;
+            const leaf = leaves !== undefined && leaves[s] !== 0;
+            if (leaves !== undefined && leaves[ns] !== 0) {
+              if (!leaf || !(f === 1 || f === 2 || f === 4)) continue; // the pair's one face: east, south, up
+            } else if (!leaf) {
+              if (ns === s) continue;
+              if (s === GLASS_STATE && ns === ICE_STATE) continue;
+              // A fluid voxel listed for a not-done offset counts as air (D30).
+              const ft = typeOf(fluid[q]!);
+              if ((ft === WATER || ft === LAVA) && (listed === null || listed[q] === 0)) continue;
+            }
           }
           MASK_B[m] = CORNER_LIGHT(light, blocks, solid, o, q, su, sv, VERTS);
           MASK_A[m] = (KA_PRESENT | faceLayer[6 * s + f]! | tint[s]! << KA_TINT | faceBits | (VERTS[0]! & 3) << KA_AO

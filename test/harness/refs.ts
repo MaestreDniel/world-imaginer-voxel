@@ -142,8 +142,10 @@ const faceKey = (lx: number, y: number, lz: number, face: number): number => ((y
  * Every visible unit face of column (cx, cz) of `view` by SP4a spec §5.2's rules, one sorted, unique key per face
  * (`faceKey`), in two categories (ruling P32):
  * - `opaque`: the faces of PASS opaque and cutout states (passes 0 and 1) against a neighbour that does not occlude
- *   them (PASS opaque with the facing bit in `fullFaces`), a cutout face also not against the same block unless
- *   `leaves` marks it (SP4a's world has no cutout state); and the faces of any other voxel holding lava against a
+ *   them (PASS opaque with the facing bit in `fullFaces`), a cutout face also not against the same block. Leaves (the
+ *   states `leaves` marks; SP8a spec §4.6): of the two faces where leaves touch leaves, only the one whose normal points
+ *   up its axis, to +x, +y or +z; any other cutout block shows nothing where it touches a leaf, and a leaf shows its face
+ *   to every other cutout block and to any fluid; and the faces of any other voxel holding lava against a
  *   neighbour that does not occlude them (SP5a spec §1.3: lava meshes in pass 0): one not holding lava; one holding
  *   lava, through a side face as a side strip only (SP7a spec §6.2-§6.3, below);
  * - `water`: the faces of water voxels (fluid type water) against a neighbour that does not occlude them (§5.6): one
@@ -211,6 +213,9 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
   /** Whether voxel (x, y, z), holding fluid type `t`, has its drawn top below its voxel's top at any of its four corners. */
   const topBelow = (x: number, y: number, z: number, t: number): boolean =>
     [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]].some(([X, Z]) => topDrop(x, y, z, t, X!, Z!) > 0);
+  const isLeaf = (s: number): boolean => (leaves?.[s] ?? 0) !== 0;
+  /** Whether a cutout block of state `s` leaves out its face to a neighbour of state `ns`, `up` when it looks to +x, +y or +z. */
+  const cutoutHidden = (s: number, ns: number, up: boolean): boolean => (isLeaf(ns) ? !(isLeaf(s) && up) : ns === s);
   const opaque: number[] = [];
   const water: number[] = [];
   for (let y = -64; y < 320; y++) {
@@ -233,7 +238,7 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
           // hide it (SP7a spec §6.2; rulings R27 item 3).
           if (occluded && !(dy > 0 && (wet || lava) && topBelow(x, y, z, ft))) continue;
           const nt = typeAt(x + dx, y + dy, z + dz);
-          if (solid && !occluded && !(ps === PASS_CUTOUT && ns === s && (leaves === undefined || leaves[s] === 0))) opaque.push(faceKey(lx, y, lz, f));
+          if (solid && !occluded && !(ps === PASS_CUTOUT && cutoutHidden(s, ns, dx + dy + dz > 0))) opaque.push(faceKey(lx, y, lz, f));
           if (lava && (nt !== FLUID_LAVA || (dy === 0 && stripShows(x, y, z, dx, dz, FLUID_LAVA, FLUID_LAVA)))) opaque.push(faceKey(lx, y, lz, f));
           if (!wet) continue;
           const shows = nt === FLUID_NONE ? true

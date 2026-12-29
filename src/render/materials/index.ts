@@ -134,6 +134,8 @@ export function createMaterialSystem(
       vertexShader: terrainVertex(s.variant),
       fragmentShader: TERRAIN_FRAGMENT,
       side: cutout ? DoubleSide : FrontSide,
+      // A leaf's whole face lies on one plane with the side of the water beside it, and wins there (SP8a spec §4.6).
+      ...(cutout ? { polygonOffset: true, polygonOffsetFactor: -1 / 8, polygonOffsetUnits: -1 } : {}),
     });
   const terrainOpaque = terrain(false);
   const terrainCutout = terrain(true);
