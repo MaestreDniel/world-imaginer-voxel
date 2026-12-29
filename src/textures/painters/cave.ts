@@ -121,7 +121,8 @@ const deepslate = painted(
   (s) => {
     s.each(() => 1);
     layers(s, SITES(s, { gap: 3.1, band: 4, turned: false, sx: 1.25 }), (r, put, at) => {
-      // What repeats on every block stays in the middle tones; the darker, paler and warm flakes are the variant's own.
+      // What repeats on every block stays in the middle tones; the darker and paler flakes, and most of the warm ones,
+      // are the variant's own.
       const light = at.shared ? 0.4 * NOISE(at.x, at.y, 4, 4, s.shared) : 1.4 * NOISE(at.x, at.y, 4, 4, s.own);
       const tone = Math.max(1, Math.min(3, Math.round(2.1 + light + between(r, -0.7, 0.7))));
       const angle = -0.52 + 0.22 * NOISE(at.x, at.y, 3, 3, s.shared + 1);

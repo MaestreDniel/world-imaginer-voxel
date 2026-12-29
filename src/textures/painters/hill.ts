@@ -327,6 +327,9 @@ function gravel(s: Sheet): void {
 /**
  * The lowest pebble lies on the corners, where four blocks meet, a quarter of it in each. Its outline is uneven but the
  * same after every turn, and the others lie over its rim: whole and round, it would stand out on every corner.
+ *
+ * From 1 px inside, the field that shapes it is partly the variant's own, and it marks `rim`: with a new drawing, check
+ * that the shared pebbles stand alike in every variant.
  */
 function cornerPebble(s: Sheet, mine: () => number, marks: readonly Uint8Array[]): void {
   const radius = 5.2;

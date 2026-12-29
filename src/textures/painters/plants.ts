@@ -274,6 +274,7 @@ const fern = drawn(BRACKEN, (s) => {
 /**
  * How far a flower's mean stands off its target. Less red: bright petals among green leaves weigh more in linear light,
  * so at the target itself the flower would turn too red from afar. More green and less blue: fresh leaves, not dusty ones.
+ * Measure after any retouch: the dandelion's red stands 11.3 off in linear light, where the bound is 12.
  */
 const FLOWER_LEAN: FlatColor = [-8, 4, -7];
 

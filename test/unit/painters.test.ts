@@ -28,12 +28,19 @@ test.each(TILE_NAMES.filter((t) => t !== 'missing'))('%s meets the tile rules', 
     atMost(`variant ${v}, mean against the target`, apart(means[v]!, target), 10);
     atMost(`variant ${v}, linear mean against the target`, apart(linearMeanOf(p, cutout), linearTarget), 12);
     atMost(`variant ${v}, colours`, coloursOf(p, cutout), maxColours);
+    // Every pixel is judged; the wrong ones of a kind make one line, with their count and the first of them.
+    const wrongAlpha: string[] = [], wrongClear: string[] = [];
     for (let i = 0; i < 1024; i++) {
       const alpha = p[4 * i + 3]!;
       const right = cutout ? alpha === 0 || alpha === 255 : tint === 'none' ? alpha === 128 : alpha >= 128;
-      if (!right) failures.push(`${t} variant ${v}, alpha at ${i % 32},${i >> 5}: ${alpha}`);
-      if (cutout && alpha === 0) atMost(`variant ${v}, clear pixel ${i % 32},${i >> 5} against the mean`, apart([...p.subarray(4 * i, 4 * i + 3)], means[v]!), 1);
+      if (!right) wrongAlpha.push(`${i % 32},${i >> 5}: ${alpha}`);
+      if (cutout && alpha === 0) {
+        const off = apart([...p.subarray(4 * i, 4 * i + 3)], means[v]!);
+        if (!(off <= 1)) wrongClear.push(`${i % 32},${i >> 5}: ${off} > 1`);
+      }
     }
+    if (wrongAlpha.length > 0) failures.push(`${t} variant ${v}, alpha: ${wrongAlpha.length} wrong pixels, the first at ${wrongAlpha[0]}`);
+    if (wrongClear.length > 0) failures.push(`${t} variant ${v}, clear pixels against the mean: ${wrongClear.length} wrong, the first at ${wrongClear[0]}`);
     for (let w = 0; w < v; w++) {
       atMost(`variants ${w} and ${v}, means`, apart(means[w]!, means[v]!), 2);
       if (!isStandIn(t)) atLeast(`variants ${w} and ${v}, pixel gap`, pixelGap(tiles[w]!, p), 1);

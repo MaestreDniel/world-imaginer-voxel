@@ -62,8 +62,8 @@ function coloured(tile: TileName, ramp: Ramp, drawings: readonly Uint8Array[]): 
 /**
  * A speck for every pixel of every variant, −0.5 … 0.5 or a little more. The outer `rim` rings are the same in all
  * variants, on a turning tile after each quarter turn too. Inside, the variants' specks add up to nothing at every
- * pixel: no place is light or dark in all of them, so a wall shows no lattice. Rim and inside each have mean 0, or the
- * rim would frame every block.
+ * pixel: no place is light or dark in all of them, so the inside draws no lattice on a wall, and only the rim comes
+ * back at every block. Rim and inside each have mean 0, or the rim would frame every block.
  */
 function specks(sheets: readonly Sheet[], rim: number, turned: boolean): readonly Float64Array[] {
   const n = sheets.length, even = Math.sqrt(n / (n - 1)); // keeps the contrast of the rim
