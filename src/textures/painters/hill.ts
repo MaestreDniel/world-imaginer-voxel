@@ -66,8 +66,8 @@ function inside(s: Sheet, x: number, y: number, v: number): void {
 /** The four neighbours, clockwise from the right. */
 const AROUND = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 
-// Greens from the shade up, then the dry straw.
-const GRASS: Ramp = [[72, 124, 46], [82, 140, 50], [95, 159, 53], [106, 172, 58], [122, 188, 66], [136, 168, 64]];
+// Greens from the shade up, then the dry straw, close to the green: a yellower one turns orange in the savanna.
+const GRASS: Ramp = [[72, 124, 46], [82, 140, 50], [95, 159, 53], [106, 172, 58], [122, 188, 66], [126, 176, 64]];
 
 /** Grass from above: tufts of blades that open round their root, with shade between them, over an even sward. */
 function grassTop(s: Sheet): void {

@@ -165,7 +165,7 @@ function layLitter(s: Sheet, first: number): void {
     }
     for (let x = shared ? 0 : 3.5; x < (shared ? 1 : 29); x += 3.2) {
       const root = Math.round(x + 2 * r() - 1), tip = r() < 0.6 ? 4 : r() < 0.6 ? 3 : 5;
-      needle(root, rim[root & (SIDE - 1)]! - 2.5, TAU / 4 + 1.6 * r() - 0.8, 3 + 3.5 * r(), (t) => (t > 0.35 ? tip : 3));
+      needle(root, rim[shared ? 0 : root & (SIDE - 1)]! - 2.5, TAU / 4 + 1.6 * r() - 0.8, 3 + 3.5 * r(), (t) => (t > 0.35 ? tip : 3));
     }
   }
   SHADE_UNDER(s, first);
