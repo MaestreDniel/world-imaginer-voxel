@@ -15,6 +15,8 @@ export interface SharedUniforms {
   readonly albedo: IUniform<DataArrayTexture | CompressedArrayTexture>;
   /** The floating origin modulo 1,024 (`originModOf` on each axis), which turns scene cells into the world's (SP8a spec §4.3). */
   readonly originMod: IUniform<Vector3>;
+  /** T, H and the slow variation per block column (`render/tintTexture.ts`), bytes: `texelFetch` at the block modulo 1,024 (SP8a spec §4.5). */
+  readonly tintMap: IUniform<DataTexture>;
   /** The lightmap (`render/lightmap.ts`), linear. */
   readonly lightmap: IUniform<DataTexture>;
   /** The fog's start and end in blocks from the eye, `fogRange` (SP4b spec §6.3). */
@@ -63,11 +65,14 @@ export function originModOf(v: number): number {
   return ((v % PLACEMENT_PERIOD) + PLACEMENT_PERIOD) % PLACEMENT_PERIOD;
 }
 
-/** Shared uniforms over `albedo` and the lightmap texture, at full day until the first `setFrameUniforms`. */
-export function createSharedUniforms(albedo: DataArrayTexture | CompressedArrayTexture, lightmap: DataTexture): SharedUniforms {
+/** Shared uniforms over `albedo`, the lightmap texture and the tint map, at full day until the first `setFrameUniforms`. */
+export function createSharedUniforms(
+  albedo: DataArrayTexture | CompressedArrayTexture, lightmap: DataTexture, tintMap: DataTexture,
+): SharedUniforms {
   return {
     albedo: { value: albedo },
     originMod: { value: new Vector3() },
+    tintMap: { value: tintMap },
     lightmap: { value: lightmap },
     fogStart: { value: 0 },
     fogEnd: { value: 1 },
@@ -131,7 +136,7 @@ function litUniforms(u: SharedUniforms): Uniforms {
 
 /** The terrain's uniforms without the X-ray toggle: the ghost's base (it is never collapsed, SP6a spec §5.3). */
 function terrainBaseUniforms(u: SharedUniforms): Uniforms {
-  return { ...litUniforms(u), albedo: u.albedo, originMod: u.originMod };
+  return { ...litUniforms(u), albedo: u.albedo, originMod: u.originMod, tintMap: u.tintMap };
 }
 
 /** Terrain's uniforms (opaque and cutout share them all): the base and the X-ray toggle its vertex shader collapses on. */

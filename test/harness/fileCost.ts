@@ -122,7 +122,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // alone at 58.8 would start `simHandler` last and end `liveness` 6 to 9 s later (four workers modelled).
     // SP8a Task 3's `textureTiles` runs in 8 ms on the laptop: 0 here until a CI run is read (SP8a Task 14).
     // Task 5a's `paintCore` and `painters` hold their laptop seconds, the painters still flat stand-ins, until the same run.
-    // So do Task 5b's `tilePaint`, Task 7a's `textureClient`, and Task 8a's `gallery` and `climateColors`.
+    // So do Task 5b's `tilePaint`, Task 7a's `textureClient`, Task 8a's `gallery` and `climateColors`, and
+    // Task 16's `tintTexture`.
     surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
@@ -169,7 +170,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     noiseStats: 0.1, palette: 0.1, pool: 0.1, presetsTab: 0.1, reclaim: 0.1, rng: 0.1, selectTool: 0.1,
     sessionValidation: 0.1, settingsPanel: 0.1, simClient: 0.1, simReader: 0.1, sliceView: 0.1, sp6aTrees: 0.1,
     spikeBench: 0.1, splineEdit: 0.1, stage: 0.1, surfaceConditions: 0.1, surfaceRules: 0.1, surfaceSource: 0.1,
-    painters: 1.1, paintCore: 0.2, tilePaint: 0.2, gallery: 1, textureClient: 0.1, climateColors: 0, textureTiles: 0,
+    painters: 1.1, paintCore: 0.2, tilePaint: 0.2, gallery: 1, textureClient: 0.1, climateColors: 0, tintTexture: 0.1,
+    textureTiles: 0,
     lavaStep: 7.3, lavaClock: 4.5, wake: 4.4, evaporation: 2.7, fluidReturn: 1.7, laptopParts: 0.1,
     toolbar: 0.1, aux: 0, base64url: 0, biomeSize: 0, blockDefs: 0, blockTags: 0, boxTable: 0, buildHud: 0,
     capabilityRules: 0, capacity: 0, clickAction: 0, columnSlices: 0, connectivity: 0, constants: 0, context: 0,

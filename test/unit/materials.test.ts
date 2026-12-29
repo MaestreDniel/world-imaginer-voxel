@@ -1,6 +1,6 @@
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { AdditiveBlending, Color, DoubleSide, GLSL3, NoColorSpace, SRGBColorSpace, Vector3, type ShaderMaterial } from 'three';
+import { AdditiveBlending, Color, DataTexture, DoubleSide, GLSL3, NoColorSpace, SRGBColorSpace, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, test } from 'vitest';
 import { skyColors, sunDirection } from '../../src/daynight/dayNight';
 import { FLUID_FOG_GLSL, FOG_GLSL } from '../../src/render/materials/glsl/common.glsl';
@@ -262,6 +262,35 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
     for (const name of ['skyZenith', 'skyHorizon', 'sunDir']) expect(m.sky.uniforms[name], name).toBe(m.terrainOpaque.uniforms[name]);
     expect(m.water.uniforms['albedo']).toBeUndefined();
     expect(m.terrainCutout.uniforms['albedo']).toBe(m.terrainOpaque.uniforms['albedo']);
+  });
+
+  test('tintMap is in the uniforms of the opaque, cutout and ghost materials, and in none of water, sky or X-ray (SP8a spec §4.5)', () => {
+    for (const v of VARIANTS) {
+      const m = SYSTEMS[v];
+      const u = m.terrainOpaque.uniforms['tintMap']!;
+      expect(u, v).toBeDefined();
+      for (const t of [m.terrainCutout, m.ghost]) expect(t.uniforms['tintMap'], `${v} ${t.name}`).toBe(u);
+      for (const t of [m.water, m.sky, m.xray]) expect(t.uniforms['tintMap'], `${v} ${t.name}`).toBeUndefined();
+      // Without `maps`, one texel of the meadow, not a square of 4 MB.
+      const { image, colorSpace } = u.value as DataTexture;
+      expect([image.width, image.height, ...(image.data as Uint8Array)]).toEqual([1, 1, 128, 80, 0, 128]);
+      expect(colorSpace).toBe(NoColorSpace);
+    }
+  });
+
+  test('the tint map it is given is the one drawn, and stays its owner\'s; the stand-in goes with the materials', () => {
+    const own = new DataTexture(new Uint8Array(4), 1, 1);
+    let freed = 0;
+    own.addEventListener('dispose', () => { freed++; });
+    const given = createMaterialSystem({ variant: 'mesh', ao: true, smoothLight: true }, ALBEDO, { tintMap: own });
+    expect(given.terrainOpaque.uniforms['tintMap']!.value).toBe(own);
+    given.dispose();
+    expect(freed).toBe(0);
+
+    const m = system('mesh');
+    (m.terrainOpaque.uniforms['tintMap']!.value as DataTexture).addEventListener('dispose', () => { freed++; });
+    m.dispose();
+    expect(freed).toBe(1);
   });
 
   test('setFrameUniforms writes the sky stops in linear and the sun direction of t', () => {
