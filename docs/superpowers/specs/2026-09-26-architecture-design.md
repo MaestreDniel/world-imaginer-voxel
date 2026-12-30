@@ -410,7 +410,7 @@ Byte offsets (amended by SP3a): `WORLD_SURFACE_WG` 0, `OCEAN_FLOOR_WG` 512, `WOR
 ```ts
 type Seed64 = readonly [lo: number, hi: number];   // u32 words, value = hi·2^32 + lo, normalised with >>> 0 (SP1); Hash64 alike
 type RegenScope = 'live' | 'remesh' | 'decorate' | 'terrain' | 'climate';
-type SubProjectId = 'SP0'|'SP1'|'SP2a'|'SP2b'|'SP3a'|'SP3b'|'SP3c'|'SP3d'|'SP3e'|'SP4a'|'SP4b'|'SP4c'|'SP5a'|'SP5b'|'SP5c'|'SP6a'|'SP6b'|'SP7a'|'SP7b'|'SP7c'|'SP7d'|'SP7e'|'SP7f'|'SP8a'|'SP8b'|'SP8c'|'SP8d'|'SP9'|'SP10'|'SP11'|'SP12';
+type SubProjectId = 'SP0'|'SP1'|'SP2a'|'SP2b'|'SP3a'|'SP3b'|'SP3c'|'SP3d'|'SP3e'|'SP4a'|'SP4b'|'SP4c'|'SP5a'|'SP5b'|'SP5c'|'SP6a'|'SP6b'|'SP7a'|'SP7b'|'SP7c'|'SP7d'|'SP7e'|'SP7f'|'SP8a'|'SP8b1'|'SP8b2'|'SP8b3'|'SP8c'|'SP8d'|'SP9'|'SP10'|'SP11'|'SP12';
 type StageId = 'climate'|'shape'|'surfaceEst'|'biome2d'|'terrain'|'decorate'|'light'|'mesh'|'lod'|'map';
 interface ParamMeta { path: string; label: string; doc: string; unit?: string;
   kind: 'number'|'int'|'bool'|'enum'|'noise'|'spline'|'json'|'boxTable'|'featureList'|'structureSets';
@@ -1969,6 +1969,8 @@ SP7d was split on 2026-12-15 into SP7d and SP7f (the user: "Dos SP: primero simp
 
 SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textures first, at the user's word.
 
+SP8b was split on 2026-12-30 into SP8b1 (ores, ice and surface lava lakes), SP8b2 (trees and plants) and SP8b3 (decorated caves), in a chain: the three parts proposed below on 2026-12-27, confirmed by the first one's design (the SP8b1 spec §11).
+
 **SP4a — The world in 3D, loaded once** (L; SP3b). Spec: `2026-10-20-sp4a-static-world-renderer-design.md`.
 - The week-1 spike (RegionBatch, the shared store in the browser); RegionMesh as the second `SectionRenderer`, selected without `WEBGL_multi_draw` (Firefox); the one-shot load around the spawn or a chosen point (rings, the coordinator's core, T/D/L/MESH_COLUMN jobs on the shared store); the D skeleton with the final heightmaps; the exact light job (FULL_FACES-aware, water stopping the sky fall and dimming by 1 per block); the padded greedy mesher with `PACK_LAYOUT`, AO, smooth light and connectivity; the still-water mesher; materials v1 with Fast water, the flat-colour array, sky dome with sun, elevation-based day/night, fog; the spectator controller, floating origin, FPS limiter, HUD counts, `ui/help.ts` with the key map as data; a minimal start screen at `/` (the full start and worlds menu is SP5b's); the loading screen with panoramas, tips and progress; the flight route.
 - **Deliverable:** fly through the RD12 world around the spawn with day/night and translucent oceans, after a start screen and a loading screen, in Chrome and Firefox.
@@ -2085,17 +2087,33 @@ SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textu
 - **Exit:** painter determinism and quality unit tests; texture array ≤ 2 MB; glass meshed in the cutout pass; visual checklist.
 - **Cut line:** animation frames (→ SP11).
 
-**SP8b — Decorate content: features, ores, vegetation, cave decoration** (L; SP7a, SP8a)
-- Placed-feature data, modifiers and pull-model priority writes; trees (9 species families) and plant patches; cave decoration (glow lichen, cave vines with berries, moss, dripstone, and the **abyss** decoration set: dark crystals, dead roots, fossils, the exclusive mineral — concrete list in this SP's spec); ores; freeze_top_layer; lava lakes feeding settle (D step 1); tuning mode (keep every proto) and the decorate-scope Apply path.
-- **Deliverable:** forests with groves and clearings; decorated lush, dripstone and abyss caves; ores everywhere.
-- Received from SP5a (its spec §10, D20, D23): once D places features, a voxel's generated value is D's output before the diff overlay, not the proto, and that output must stay readable while edits exist; generated emitters (glow lichen, glow berries, lava lakes) set `REC_DIFF_FLAG`'s scan gate or replace it.
-- Received from SP6a (its spec §14; amended by SP6a): ores in stone, never in tagged air; cave decoration (glow lichen, cave vines, moss, dripstone) reads cave floors and ceilings from the scan's lower runs and the tag; block-light emitters lift caves above the floor; D's first feature reads the decorated copy (the SP4a spec :735); R4 gated with cave walls; a feature placed in tagged air keeps its voxel's tag (the X-ray treats a non-opaque feature as hollow, an opaque one as wall).
-- Received from SP6b (its spec §16; amended by SP6b): the abyss's faintly glowing crystals or gems, exclusive to the abyss, and its light gothic touch (the user's words in SP6b's entry); the abyss mineral (O2) placed by the nibble or `caveBiomeQ`; cave decoration (glow lichen, cave vines, pointed dripstone, moss carpets, roots) reads the scan's per-run `floorBiome` and `ceilBiome` and the nibble; `secondaryDepthRange` if its rules need a noisy depth (the SP6b spec D18); emitters lift caves above the light floor.
-- Received from SP7a (its spec §17; amended by SP7a): lava lakes as a D step-1 feature feeding settle (the SP7a spec §4.2's step 1); freeze_top_layer's ice on sky-exposed water (rule 5, S3's ice parts); the generated-value layer extended from fluid to blocks (the SP7a spec D23); plants with `hold`/`displace` in settle (already read from the table); seagrass and kelp in flooded caves; floors under settle's spills re-skinned if wanted (the SP7a spec §5); the decorate-scope Apply path (springs stay Terrain scope).
-- Received from SP7b (its spec §17; amended by SP7b): SP8a's first two SP7b notes when decorate content (trees and plants beside falls) enters generation: a face kept toward a neighbour column's listed flow survives that set's static remesh, and R1's brute force gains the cutout-versus-fluid cull.
+**SP8b1 — Ores, ice and surface lava lakes** (M; SP7a, SP8a)
+- Ores; freeze_top_layer; lava lakes feeding settle (D step 1), which its design places in T (its §2.3). Spec: `2026-12-30-sp8b1-ores-ice-lava-design.md`.
+- **Deliverable:** ores everywhere; ice on cold water; small lava lakes on dry land; rock where generated water meets lava.
+- Received from SP5a (its spec §10, D20, D23): once D places features, a voxel's generated value is D's output before the diff overlay, not the proto, and that output must stay readable while edits exist.
+- Received from SP6a (its spec §14; amended by SP6a): ores in stone, never in tagged air; D's first feature reads the decorated copy (the SP4a spec :735); R4 gated with cave walls; a feature placed in tagged air keeps its voxel's tag (the X-ray treats a non-opaque feature as hollow, an opaque one as wall).
+- Received from SP7a (its spec §17; amended by SP7a): lava lakes as a D step-1 feature feeding settle (the SP7a spec §4.2's step 1); freeze_top_layer's ice on sky-exposed water (rule 5, S3's ice parts); the generated-value layer extended from fluid to blocks (the SP7a spec D23).
 - Received from SP7e (its spec §19; amended by SP7e): the generated contacts of water and lava turned to rock by the generator, with a `GENERATOR_VERSION` bump, and with it the bound of `A2.contacts`, recorded until then; its lava lakes must place their lava so that two neighbours cannot disagree: the settle reads 5 × 5 columns, stage D sees 3 × 3 (placing them in T, as springs are, avoids it).
-- **Exit:** O1, O2, V1-V6, S3 (all parts); R4 asserted with caves, water and leaves (if it fails, §2.6 and §7 memory budgets are re-derived by amendment); DT1 with features; U1 (a decorate edit re-runs only D, L and mesh in tuning mode); P1: D ≤ 3 ms p50; AU4 re-run over the SP8b block states if SP8c is already done.
-- **Cut line:** jungle and dark-oak giant trees, boulders, fossils (→ SP12).
+- **Exit:** O1, S3 (all parts), `A6`, `A2.contacts`; R4 asserted with caves and water (if it fails, §2.6 and §7 memory budgets are re-derived by amendment); DT1 with features (`DT1.blocks`); P1: D ≤ 3 ms p50.
+- **Cut line:** the fourth deepslate variant, the hover names, the X-ray's film over ice (→ SP8b2).
+
+**SP8b2 — Trees and plants** (L; SP8b1)
+- Placed-feature data, modifiers and pull-model priority writes; trees (9 species families) and plant patches, seagrass among them; tuning mode (keep every proto) and the decorate-scope Apply path; the X-ray hole under plants (`docs/backlog.md`).
+- **Deliverable:** forests with groves and clearings.
+- Received from SP7a (its spec §17; amended by SP7a): plants with `hold`/`displace` in settle (already read from the table); the decorate-scope Apply path (springs stay Terrain scope).
+- Received from SP7b (its spec §17; amended by SP7b): SP8a's first two SP7b notes when decorate content (trees and plants beside falls) enters generation: a face kept toward a neighbour column's listed flow survives that set's static remesh, and R1's brute force gains the cutout-versus-fluid cull.
+- **Exit:** V1-V6; R4 read again and asserted with caves, water and leaves (if it fails, §2.6 and §7 memory budgets are re-derived by amendment); DT1 with features; U1 (a decorate edit re-runs only D, L and mesh in tuning mode); P1: D ≤ 3 ms p50; AU4 re-run over the block states of SP8b1 and SP8b2 if SP8c is already done.
+- **Cut line:** jungle and dark-oak giant trees, boulders (→ SP12).
+
+**SP8b3 — Decorated caves** (M; SP8b2)
+- Cave decoration (glow lichen, cave vines with berries, moss, dripstone, and the **abyss** decoration set: dark crystals, dead roots, fossils, the exclusive mineral — concrete list in this SP's spec).
+- **Deliverable:** decorated lush, dripstone and abyss caves.
+- Received from SP5a (its spec §10, D20, D23): generated emitters (glow lichen, glow berries, lava lakes) set `REC_DIFF_FLAG`'s scan gate or replace it.
+- Received from SP6a (its spec §14; amended by SP6a): cave decoration (glow lichen, cave vines, moss, dripstone) reads cave floors and ceilings from the scan's lower runs and the tag; block-light emitters lift caves above the floor; a feature placed in tagged air keeps its voxel's tag (the X-ray treats a non-opaque feature as hollow, an opaque one as wall).
+- Received from SP6b (its spec §16; amended by SP6b): the abyss's faintly glowing crystals or gems, exclusive to the abyss, and its light gothic touch (the user's words in SP6b's entry); the abyss mineral (O2) placed by the nibble or `caveBiomeQ`; cave decoration (glow lichen, cave vines, pointed dripstone, moss carpets, roots) reads the scan's per-run `floorBiome` and `ceilBiome` and the nibble; `secondaryDepthRange` if its rules need a noisy depth (the SP6b spec D18); emitters lift caves above the light floor.
+- Received from SP7a (its spec §17; amended by SP7a): seagrass and kelp in flooded caves; floors under settle's spills re-skinned if wanted (the SP7a spec §5).
+- **Exit:** O2; DT1 with features; P1: D ≤ 3 ms p50.
+- **Cut line:** fossils (→ SP12).
 
 **SP8c — Audio** (M; SP7a, SP5a; can run in parallel with SP8a/SP8b)
 - `audio/synth` DSP generators and `AUDIO_SYNTH` jobs; `audio/model` pure decision logic; `sound/engine` with buses, gesture resume and persisted volumes; block SFX by `SOUND` group and footsteps; splash/swim/lava; ambience estimator, beds (wind, surf, cave, abyss) and grains (drips, birds, crickets, abyss rumbles) with the three fixed reverbs; positional emitters from mesh jobs with clustering and voice caps; generative music with the frequency setting (Always / Frequent / Standard / Never); sound packs (`wi10-sounds`) in IndexedDB (the `packs` store, by a `wi10` version bump).
@@ -2120,7 +2138,7 @@ SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textu
 - **Exit:** M1 (shape parts); block-state unit tests; R1 with shapes (same-model culling rule); visual checklist.
 - **Cut line:** fence gates and trapdoors (→ SP12).
 
-**SP9 — Structures** (L; SP8b, SP8a, SP8d)
+**SP9 — Structures** (L; SP8b3, SP8a, SP8d)
 - random_spread sets; jigsaw-lite with a start cache; templates using block states (village with 4 palettes via `withType`, ruins, desert temple, jungle temple, igloo); state rotation/mirroring per piece; the beardifier DAG leaf; stamping in D; map markers.
 - **Deliverable:** villages whose streets follow the terrain; temples with foundations.
 - Received from SP6a (its spec §14; amended by SP6a): structures merging with caves without abrupt cuts (the user: "intentaríamos analizar como fusionarlas con la generación"): a structure's piece boxes shrink carvers through the SP6a spec §2.4's shrink term and add a continuous roof term to the noise caves, as the wet roof does, so no carver or cave ends on a box face; the beard term (§3.6) stays the density's join; structures can read the tag to sit in or avoid cave air.
@@ -2174,20 +2192,22 @@ SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textu
 
 ### Critical path and parallelism
 
-Critical path: SP0 → SP1 → SP2a → SP2b → SP3a → SP3b → SP4a → SP4b → SP4c → SP5a → SP5b → SP5c → SP6a → SP6b → SP7a → SP8b → SP9 → SP10 → SP11 → SP12.
+Critical path: SP0 → SP1 → SP2a → SP2b → SP3a → SP3b → SP4a → SP4b → SP4c → SP5a → SP5b → SP5c → SP6a → SP6b → SP7a → SP8b1 → SP8b2 → SP8b3 → SP9 → SP10 → SP11 → SP12.
 
-In parallel: SP8a's texture parts after SP4a (alongside SP4b-SP7f; the block shapes are SP8d, after SP8a and SP5a); SP7b and SP7c after SP7a, in that order, then SP7d after SP7c, then SP7e and SP7f after SP7d in either order (alongside SP8a/SP8b; SP7f and SP8b both bump `GENERATOR_VERSION`, and whichever merges second records from the other's push); SP8c after SP7a (alongside SP8a/SP8b); the persistence codec and `.wiworld` format after SP3a; SP3c, SP3d and SP3e alongside SP4 (done before SP4a started); the cloud parts of SP11 after SP4a and its LOD parts after SP4b (the fill mask flips at SP4b's per-column reveal).
+In parallel: SP8a's texture parts after SP4a (alongside SP4b-SP7f; the block shapes are SP8d, after SP8a and SP5a); SP7b and SP7c after SP7a, in that order, then SP7d after SP7c, then SP7e and SP7f after SP7d in either order (alongside SP8a/SP8b1; SP7f and SP8b1 both bump `GENERATOR_VERSION`, and whichever merges second records from the other's push); SP8c after SP7a (alongside SP8a/SP8b1); the persistence codec and `.wiworld` format after SP3a; SP3c, SP3d and SP3e alongside SP4 (done before SP4a started); the cloud parts of SP11 after SP4a and its LOD parts after SP4b (the fill mask flips at SP4b's per-column reveal).
 
-Visible value in every SP: a map in SP2a (edited live in SP2b), voxel slices in SP3a, terrain in SP3b, flight in SP4a, streaming in SP4b, teleport and live editing from the map in SP4c, building and walking in SP5a, saved worlds in SP5b, the selection tool in SP5c, caves and the X-ray in SP6a, cave biomes in SP6b, water in SP7a, the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, big lakes that stay full and a bucket that leaves nothing behind in SP7d, lava and the tools meeting the water in SP7e, the water fronts in SP7f. The riskiest integrations sit early: the SAB store and the u16 state format in SP3a, BatchedMesh in SP4a week 1, and fluid byte → light → mesh → edit → diff → IDB → reload in SP3a-SP5b.
+Visible value in every SP: a map in SP2a (edited live in SP2b), voxel slices in SP3a, terrain in SP3b, flight in SP4a, streaming in SP4b, teleport and live editing from the map in SP4c, building and walking in SP5a, saved worlds in SP5b, the selection tool in SP5c, caves and the X-ray in SP6a, cave biomes in SP6b, water in SP7a, the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, big lakes that stay full and a bucket that leaves nothing behind in SP7d, lava and the tools meeting the water in SP7e, the water fronts in SP7f. The riskiest integrations sit early: the SAB store and the u16 state format in SP3a, BatchedMesh in SP4a week 1, and fluid byte → light → mesh → edit → diff → IDB → reload in SP3a-SP5b. Next come the ores, the ice and the lava lakes in SP8b1; by SP8b3 the trees, the plants and the decorated caves are in too.
 
 ### The remaining sub-projects in parts (2026-12-27)
 
-The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f), and asked for this division to be written here. Eight entries of this section are left after SP7e, with SP8a split in two. The parts below are a **first proposal**: each sub-project's design confirms or changes its own, and the entries above stay the list of what each must deliver.
+The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f), and asked for this division to be written here. Ten entries of this section are left after SP7e, with SP8a split in two and SP8b in three. The parts below are a **first proposal**: each sub-project's design confirms or changes its own, and the entries above stay the list of what each must deliver.
 
 | Sub-project | Parts proposed |
 |---|---|
 | SP8a | 1. textures: painters, tint, cutout leaves, glass and plants (complete, 2026-12-30) |
-| SP8b | 1. the decoration stage with ores, ice and lava lakes; 2. trees and plants; 3. decorated caves |
+| SP8b1 | 1. the decoration stage with ores, ice and lava lakes |
+| SP8b2 | 1. trees and plants |
+| SP8b3 | 1. decorated caves |
 | SP8c | 1. effects and ambience; 2. music and sound packs |
 | SP8d | 1. block shapes: stairs, slabs, doors, fences and the like; 2. their collision and turning |
 | SP9 | 1. the structure system and the villages; 2. temples, ruins and igloos |
@@ -2196,7 +2216,7 @@ The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f)
 | SP12 | 1. the extreme presets; 2. the volcano, the continental profile and the final tuning |
 
 - **Size:** one subject a part, about 20 to 25 tasks, and its own spec, plan and merge. About 17 parts in all.
-- **Order:** SP8a (textures) is complete (2026-12-30). SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b. SP8b needs SP8a, and from SP9 on each follows the one before. SP8c does not depend on the textures: it can go before or after them.
+- **Order:** SP8a (textures) is complete (2026-12-30). SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b3. SP8b1 needs SP8a, SP8b2 needs SP8b1 and SP8b3 needs SP8b2, and from SP9 on each follows the one before. SP8c does not depend on the textures: it can go before or after them.
 - When a part is designed, its entry is written above under its own name, and the points in "Received from" are shared out among the parts, none dropped.
 - **Waiting in `docs/backlog.md`, with no sub-project yet** (the user's notes, 2026-12-30; added by SP8a): flatter plains and plateaus, and gentle badlands with the extreme relief as a variant ("Terrain"; best fit SP12, part 2, or before SP9 if the villages should stand on the flatter ground), and the lakes on the map ("Map"; best fit SP10, part 1). A proposal: the user decides.
 

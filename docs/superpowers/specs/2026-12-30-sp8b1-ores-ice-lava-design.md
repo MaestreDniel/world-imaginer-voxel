@@ -371,3 +371,8 @@ With them: the `SP…` patterns in `masterSpec.test.ts`, which do not accept a d
 - What a frozen sea costs in quads, frame time and GPU memory.
 - Old worlds against the new generation: read in the code, not run.
 - `R4` and `R1` on their own regions with these changes.
+
+## Threshold log
+In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIGHTEN or LOOSEN and its approval.
+
+- 2026-12-30 — SP8b1 Task 1a: A6 misplaced max 0, perKm2 14 to 28; O1 present min 0.95, iron min 30, outOfBand max 0, diamondBelow16 min 1, pattern min 0.001, visible 5 to 10; S3 iceNoSky max 0, iceShare min 0.95, iceBiome min 0.9; A2 contacts max 0, all on quick and full; DT1 blocks max 0, every tier (TIGHTEN, new parts, §6), each parked at 'SP8b1' until it starts. R4 medianQuads and p95Quads activeFrom 'SP8b' → 'SP8b1', the first of SP8b's three parts (§11), so no later than before; their bounds stay. The tool prints LOOSEN there only because 'SP8b' is no longer in its order.
