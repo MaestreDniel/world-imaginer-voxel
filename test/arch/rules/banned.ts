@@ -15,12 +15,13 @@ const MATH_ALLOWED = new Set(['abs', 'floor', 'ceil', 'round', 'trunc', 'sign', 
  * the SP3a, SP3b and SP3c golden digests (SP3a spec §6.4, SP3b spec §9, SP3c spec §7), the SP3e golden digests with
  * the preset window search and the column-point digest they share with SP2a's (SP3e spec §6), the SP6a golden digests
  * (SP6a spec §12.3), the SP6b golden digests (SP6b spec §14.3), the SP7a golden digests (SP7a spec §15.3),
- * the SP7e golden digest (SP7e spec §11). Exported for the master-spec check (`masterSpec.test.ts`: master "Banned APIs"
- * lists exactly these).
+ * the SP7e golden digest (SP7e spec §11), the SP8b1 golden digest (SP8b1 spec §6). Exported for the master-spec check
+ * (`masterSpec.test.ts`: master "Banned APIs" lists exactly these).
  */
 export const DET_FILES: ReadonlySet<string> = new Set(['metrics/sp1Goldens.ts', 'metrics/sp1Fixtures.ts', 'metrics/sp2aGoldens.ts', 'metrics/biomeShares.ts', 'metrics/liveness.ts', 'metrics/splineStats.ts', 'metrics/crossSection.ts',
   'metrics/region.ts', 'metrics/sp3aGoldens.ts', 'metrics/sp3bGoldens.ts', 'metrics/sp3cGoldens.ts', 'metrics/sp3eGoldens.ts',
-  'metrics/pointDigest.ts', 'metrics/sp6aGoldens.ts', 'metrics/sp6bGoldens.ts', 'metrics/sp7aGoldens.ts', 'metrics/sp7eGoldens.ts']);
+  'metrics/pointDigest.ts', 'metrics/sp6aGoldens.ts', 'metrics/sp6bGoldens.ts', 'metrics/sp7aGoldens.ts', 'metrics/sp7eGoldens.ts',
+  'metrics/sp8b1Goldens.ts']);
 /**
  * Directories outside core/ and gen/ that follow the core determinism rules: the block registry, whose ids and tables
  * are hashed into goldens (SP3a spec §2.5), and the textures, whose tiles are the same bytes in every engine (SP8a spec

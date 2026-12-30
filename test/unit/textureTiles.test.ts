@@ -14,7 +14,7 @@ test('names are unique, missing is 0, and the count is the plan\'s', () => {
   expect(new Set(TILE_NAMES).size).toBe(TILE_NAMES.length);
   expect(TILE_ID.missing).toBe(0);
   TILE_NAMES.forEach((n, i) => expect(TILE_ID[n]).toBe(i));
-  expect([TILE_NAMES.length, LAYER_COUNT]).toEqual([73, layersMode ? 254 : 209]);
+  expect([TILE_NAMES.length, LAYER_COUNT]).toEqual([87, layersMode ? 303 : 258]);
   expect(LAYER_COUNT).toBeLessThanOrEqual(384);
 });
 

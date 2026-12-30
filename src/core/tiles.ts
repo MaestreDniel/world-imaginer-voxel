@@ -27,6 +27,10 @@ export const TILE_NAMES = [
   'dripstone_top', 'obsidian', 'dripstone_block',
   // What has holes: leaves and plants.
   'oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy',
+  // The ores, in stone and then in deepslate.
+  'coal_ore', 'iron_ore', 'copper_ore', 'gold_ore', 'lapis_ore', 'diamond_ore', 'ruby_ore',
+  'deepslate_coal_ore', 'deepslate_iron_ore', 'deepslate_copper_ore', 'deepslate_gold_ore',
+  'deepslate_lapis_ore', 'deepslate_diamond_ore', 'deepslate_ruby_ore',
 ] as const;
 
 export type TileName = (typeof TILE_NAMES)[number];

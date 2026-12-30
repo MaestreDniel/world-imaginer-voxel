@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { FULL_FACES, OAK_LEAVES, OBSIDIAN, OPACITY, PASS, REGISTRY, SHAPE, STONE, TYPE_NAMES } from '../../src/world/blocks/index';
 import { MAX_STATES } from '../../src/world/blocks/registry';
 import {
-  CATEGORY, CATEGORY_BUILDING, CATEGORY_NONE, CATEGORY_ORDER, CATEGORY_TERRAIN, CATEGORY_VALUES, CATEGORY_WOOL, CLIMBABLE,
-  displayName, LEAVES, PLACEABLE, REACTION_ROCK, SLIPPERY,
+  CATEGORY, CATEGORY_BUILDING, CATEGORY_NONE, CATEGORY_ORDER, CATEGORY_ORE, CATEGORY_TERRAIN, CATEGORY_VALUES, CATEGORY_WOOL, CLIMBABLE,
+  displayName, LEAVES, ORE_SUFFIX, PLACEABLE, REACTION_ROCK, SLIPPERY,
 } from '../../src/world/blocks/tags';
 
 /** The type names whose entry in a per-type table is `code`. */
@@ -23,6 +23,12 @@ const SP3C = [
 const SP6B = ['moss_block', 'dripstone_block', 'abyss_stone', 'abyss_stone_veined', 'cracked_abyss_stone', 'abyss_shale', 'abyss_ash'];
 /** SP8a's five types (SP8a spec §4.6), in id order. */
 const SP8A = ['oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy'];
+/** SP8b1's 14 ores (SP8b1 spec §4.3), in id order. */
+const SP8B1 = [
+  'coal_ore', 'iron_ore', 'copper_ore', 'gold_ore', 'lapis_ore', 'diamond_ore', 'ruby_ore',
+  'deepslate_coal_ore', 'deepslate_iron_ore', 'deepslate_copper_ore', 'deepslate_gold_ore', 'deepslate_lapis_ore',
+  'deepslate_diamond_ore', 'deepslate_ruby_ore',
+];
 
 describe('block tags, per type (SP5a spec §1.1)', () => {
   test('every table holds one entry per type id', () => {
@@ -34,13 +40,13 @@ describe('block tags, per type (SP5a spec §1.1)', () => {
 
   test('PLACEABLE is false only for air and wall_torch', () => {
     expect(named(PLACEABLE, 0)).toEqual(['air', 'wall_torch']);
-    expect(named(PLACEABLE)).toHaveLength(61);
+    expect(named(PLACEABLE)).toHaveLength(75);
   });
 
-  test('CATEGORY: building the 7 of spec §1.1, wool the 16, terrain stone, bedrock, ice, the 22 SP3c types, SP6b\'s 7, obsidian and SP8a\'s 5, none air and wall_torch', () => {
-    expect(CATEGORY_VALUES).toEqual(['none', 'building', 'wool', 'terrain']);
-    expect([CATEGORY_NONE, CATEGORY_BUILDING, CATEGORY_WOOL, CATEGORY_TERRAIN]).toEqual([0, 1, 2, 3]);
-    expect(CATEGORY_ORDER).toEqual(['building', 'wool', 'terrain']);
+  test('CATEGORY: building the 7 of spec §1.1, wool the 16, terrain stone, bedrock, ice, the 22 SP3c types, SP6b\'s 7, obsidian and SP8a\'s 5, ore SP8b1\'s 14, none air and wall_torch', () => {
+    expect(CATEGORY_VALUES).toEqual(['none', 'building', 'wool', 'terrain', 'ore']);
+    expect([CATEGORY_NONE, CATEGORY_BUILDING, CATEGORY_WOOL, CATEGORY_TERRAIN, CATEGORY_ORE]).toEqual([0, 1, 2, 3, 4]);
+    expect(CATEGORY_ORDER).toEqual(['building', 'wool', 'terrain', 'ore']);
     expect(named(CATEGORY, CATEGORY_BUILDING)).toEqual(['oak_planks', 'oak_log', 'cobblestone', 'bricks', 'glass', 'torch', 'ladder']);
     expect(named(CATEGORY, CATEGORY_WOOL)).toEqual(WOOLS);
     expect(named(CATEGORY, CATEGORY_TERRAIN).sort()).toEqual(['stone', 'bedrock', 'ice', ...SP3C, ...SP6B, 'obsidian', ...SP8A].sort());
@@ -66,6 +72,14 @@ describe('block tags, per type (SP5a spec §1.1)', () => {
     expect(named(CATEGORY, CATEGORY_TERRAIN).slice(-6)).toEqual(['obsidian', ...SP8A]);
     expect(displayName(t)).toBe('Obsidian');
     for (const table of [OPACITY, PASS, SHAPE, FULL_FACES]) expect(table[OBSIDIAN]).toBe(table[STONE]);
+  });
+
+  test('SP8b1\'s 14 ores, the types whose name ends with `ORE_SUFFIX`, are placeable and make the ore category (SP8b1 spec §4.3)', () => {
+    expect(ORE_SUFFIX).toBe('_ore');
+    expect(TYPE_NAMES.filter((n) => n.endsWith(ORE_SUFFIX))).toEqual(SP8B1);
+    expect(named(CATEGORY, CATEGORY_ORE)).toEqual(SP8B1);
+    for (const name of SP8B1) expect(PLACEABLE[REGISTRY.typeId(name)], name).toBe(1);
+    expect(displayName(REGISTRY.typeId('deepslate_ruby_ore'))).toBe('Deepslate ruby ore');
   });
 
   test('REACTION_ROCK is what water and lava make where they meet: cobblestone, stone and obsidian, type 57 (SP7e spec §6.3, §10.1)', () => {

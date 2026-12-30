@@ -44,16 +44,16 @@ function windowViews(p: Sp3ePreset, store: VoxelStore): ColumnView[] {
   return out;
 }
 
-test('5 unique SP3e keys, in the spec\'s order, chained into allGoldenKeys before SP6a\'s, SP6b\'s, SP7a\'s and SP7e\'s: 69 goldens', () => {
+test('5 unique SP3e keys, in the spec\'s order, chained into allGoldenKeys before SP6a\'s, SP6b\'s, SP7a\'s, SP7e\'s and SP8b1\'s: 70 goldens', () => {
   const keys = sp3eGoldenKeys();
   expect(keys).toEqual([
     'sp3e.region.T.amplified', 'sp3e.region.T.archipelago', 'sp3e.region.T.floating_islands',
     'sp3e.column.point.archipelago', 'sp3e.column.point.floating_islands',
   ]);
-  expect(allGoldenKeys().slice(-15, -10)).toEqual(keys);
-  expect(allGoldenKeys().slice(-17, -15)).toEqual(['sp3c.registry', 'sp3c.surface.ops']);
-  expect(allGoldenKeys()).toHaveLength(69);
-  expect(new Set(allGoldenKeys()).size).toBe(69);
+  expect(allGoldenKeys().slice(-16, -11)).toEqual(keys);
+  expect(allGoldenKeys().slice(-18, -16)).toEqual(['sp3c.registry', 'sp3c.surface.ops']);
+  expect(allGoldenKeys()).toHaveLength(70);
+  expect(new Set(allGoldenKeys()).size).toBe(70);
 });
 
 test('unknown SP3e keys throw, directly and through computeAnyGolden', () => {

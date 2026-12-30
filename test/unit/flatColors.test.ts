@@ -30,7 +30,7 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
   });
 
   test('every registry block type except air has an entry, and nothing else does', () => {
-    expect(BLOCK_NAMES).toHaveLength(62);
+    expect(BLOCK_NAMES).toHaveLength(76);
     expect([...FLAT_COLORS.keys()].sort()).toEqual([...BLOCK_NAMES].sort());
     expect(FLAT_COLORS.has('air')).toBe(false);
     // Lava is no type (air plus a fluid byte): its colour lives outside the table (SP5a spec §1.3).
@@ -44,7 +44,7 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
       ['abyss_ash', [92, 88, 86]],
     ];
     for (const [name, c] of sp6b) expect(FLAT_COLORS.get(name), name).toEqual(c);
-    expect([...FLAT_COLORS.keys()].slice(-13, -6)).toEqual(sp6b.map(([n]) => n));
+    expect([...FLAT_COLORS.keys()].slice(-27, -20)).toEqual(sp6b.map(([n]) => n));
     const others: [string, Rgb][] = [
       ...FLAT_COLORS, ['sky', VOXEL_COLORS.sky], ['water', VOXEL_COLORS.water], ['lava', LAVA_COLOR], ['unknown', VOXEL_COLORS.unknown],
     ];
@@ -69,6 +69,23 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
     const obsidian = FLAT_COLORS.get('obsidian')!;
     const near = all.filter(([n]) => n !== 'obsidian').map(([n, c]): [string, number] => [n, dist(obsidian, c)]).sort((a, b) => a[1] - b[1]);
     expect(near[0]).toEqual(['abyss_stone', 30]);
+  });
+
+  test('SP8b1\'s 14 ores (SP8b1 spec §4.3), the last entries: a vivid colour each in stone, a deeper one in deepslate, ≥ 26 from every other', () => {
+    const ores: [string, Rgb][] = [
+      ['coal_ore', [44, 50, 64]], ['iron_ore', [206, 172, 150]], ['copper_ore', [214, 104, 60]], ['gold_ore', [250, 204, 50]],
+      ['lapis_ore', [44, 70, 186]], ['diamond_ore', [110, 226, 236]], ['ruby_ore', [214, 24, 72]],
+      ['deepslate_coal_ore', [4, 6, 20]], ['deepslate_iron_ore', [178, 120, 98]], ['deepslate_copper_ore', [186, 80, 24]],
+      ['deepslate_gold_ore', [202, 150, 16]], ['deepslate_lapis_ore', [26, 42, 130]], ['deepslate_diamond_ore', [60, 170, 190]],
+      ['deepslate_ruby_ore', [142, 8, 48]],
+    ];
+    expect([...FLAT_COLORS].slice(-14)).toEqual(ores);
+    const others: [string, Rgb][] = [
+      ...FLAT_COLORS, ['sky', VOXEL_COLORS.sky], ['water', VOXEL_COLORS.water], ['lava', LAVA_COLOR], ['unknown', VOXEL_COLORS.unknown],
+    ];
+    for (const [name, c] of ores) {
+      for (const [other, o] of others) if (other !== name) expect(dist(c, o), `${name} / ${other}`).toBeGreaterThanOrEqual(26);
+    }
   });
 
   test('the 16 wools are SP8a\'s own colours (design §2.2); black stays clear of obsidian', () => {

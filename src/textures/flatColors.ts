@@ -10,7 +10,9 @@
  * each ≥ 24 from every other type, the sky, water, lava and unknown; the abyss's rock stays darker than deepslate. SP7e
  * appends obsidian (SP7e spec §11), 30 from abyss_stone, its nearest. SP8a appends its five blocks with holes (SP8a
  * spec §4.6), each ≥ 24 from every other type, the sky, water, lava and unknown, and replaces the flat colours with
- * painted textures; this table stays as the average colour (SP11's LOD), and as each painted tile's target.
+ * painted textures; this table stays as the average colour (SP11's LOD), and as each painted tile's target. SP8b1
+ * appends its 14 ores (SP8b1 spec §4.3), a vivid colour near the mineral each and a deeper one in deepslate, ≥ 26 from
+ * every other type, the sky, water, lava and unknown.
  */
 
 /** An sRGB colour, 0-255 per channel. */
@@ -85,6 +87,21 @@ const ENTRIES: readonly (readonly [string, FlatColor])[] = [
   ['fern', [66, 118, 28]],
   ['dandelion', [131, 146, 58]],
   ['poppy', [131, 82, 44]],
+  // SP8b1's ores (SP8b1 spec §4.3), in state order.
+  ['coal_ore', [44, 50, 64]],
+  ['iron_ore', [206, 172, 150]],
+  ['copper_ore', [214, 104, 60]],
+  ['gold_ore', [250, 204, 50]],
+  ['lapis_ore', [44, 70, 186]],
+  ['diamond_ore', [110, 226, 236]],
+  ['ruby_ore', [214, 24, 72]],
+  ['deepslate_coal_ore', [4, 6, 20]],
+  ['deepslate_iron_ore', [178, 120, 98]],
+  ['deepslate_copper_ore', [186, 80, 24]],
+  ['deepslate_gold_ore', [202, 150, 16]],
+  ['deepslate_lapis_ore', [26, 42, 130]],
+  ['deepslate_diamond_ore', [60, 170, 190]],
+  ['deepslate_ruby_ore', [142, 8, 48]],
 ];
 
 /** The flat colour of each block type, by type name (every registry type but air). */

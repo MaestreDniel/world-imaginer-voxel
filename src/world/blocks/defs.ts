@@ -7,7 +7,8 @@
  * gains one). SP6b appends its cave-biome types (SP6b spec §4, D36): 7 terrain types without properties, state ids
  * 58 … 64, opaque full cubes, carvable, `EMIT` 0. SP7e appends `obsidian` (SP7e spec §11), state 65: an
  * opaque full cube, not carvable, which the generator never places. SP8a appends the blocks with holes (SP8a spec
- * §4.6), states 66 … 70: oak leaves and four crossed plants, placed by hand only.
+ * §4.6), states 66 … 70: oak leaves and four crossed plants, placed by hand only. SP8b1 appends its 14 ores (SP8b1
+ * spec §4.3), states 71 … 84: seven minerals in stone, then the same in deepslate, opaque full cubes, not carvable.
  *
  * `FACE_TEX` holds tile ids (`core/tiles.ts`, SP8a spec §4.1): most types show the tile of their own name on all six
  * faces, and air shows `missing`. `test/textures.lock.json` locks the faces. `SOUND` none is air's only (never played).
@@ -42,9 +43,9 @@ const terrain = (name: string, sound: Sound, tint: Tint, over: { readonly carvab
 });
 
 /**
- * An opaque full cube that no stage carves, SP5a's (SP5a spec §1.1) and SP7e's obsidian: `OPACITY` 15, `PASS` opaque,
- * `SHAPE` cube, `FULL_FACES` 63, `EMIT` 0, `CARVABLE` and `REPLACEABLE` false, `COLLIDE` cube, `FLUID_MODE` block, `TINT`
- * none, `FACE_TEX` its own tile unless given.
+ * An opaque full cube that no stage carves, SP5a's (SP5a spec §1.1), SP7e's obsidian and SP8b1's ores: `OPACITY` 15,
+ * `PASS` opaque, `SHAPE` cube, `FULL_FACES` 63, `EMIT` 0, `CARVABLE` and `REPLACEABLE` false, `COLLIDE` cube,
+ * `FLUID_MODE` block, `TINT` none, `FACE_TEX` its own tile unless given.
  */
 const cube = (name: string, sound: Sound, faceTex: FaceTex = ownTile(name)): BlockDef => ({
   name,
@@ -184,4 +185,19 @@ export const BLOCK_DEFS: readonly BlockDef[] = Object.freeze([
   plant('fern', 'grass'),
   plant('dandelion', 'none'),
   plant('poppy', 'none'),
+  // SP8b1's ores (SP8b1 spec §4.3), states 71 … 84: in stone, then in deepslate.
+  cube('coal_ore', 'stone'),
+  cube('iron_ore', 'stone'),
+  cube('copper_ore', 'stone'),
+  cube('gold_ore', 'stone'),
+  cube('lapis_ore', 'stone'),
+  cube('diamond_ore', 'stone'),
+  cube('ruby_ore', 'stone'),
+  cube('deepslate_coal_ore', 'stone'),
+  cube('deepslate_iron_ore', 'stone'),
+  cube('deepslate_copper_ore', 'stone'),
+  cube('deepslate_gold_ore', 'stone'),
+  cube('deepslate_lapis_ore', 'stone'),
+  cube('deepslate_diamond_ore', 'stone'),
+  cube('deepslate_ruby_ore', 'stone'),
 ]);

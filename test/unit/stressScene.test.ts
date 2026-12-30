@@ -121,8 +121,8 @@ describe('the stress scene (SP4a spec §1.1, ruling P21)', () => {
     const onAFace = new Set<number>();
     for (let s = 0; s < REGISTRY.stateCount; s++) if (s !== AIR) for (let f = 0; f < 6; f++) onAFace.add(FACE_LAYER[6 * s + f]!);
     for (const l of layers) expect(onAFace.has(l), `layer ${l}`).toBe(true);
-    // Each layer's own variants: tiles of 1 and of 3.
-    expect([...solid.get('variants')!].sort()).toEqual([0, 2]);
+    // Each layer's own variants, less one: tiles of 1, of 3 and of 4 (the ores in deepslate).
+    expect([...solid.get('variants')!].sort()).toEqual([0, 2, 3]);
   });
 
   test('each row\'s sphere contains its vertices', () => {

@@ -6470,25 +6470,39 @@ describe('master spec amendments (SP7f §16)', () => {
 describe('master spec amendments (SP7e §11)', () => {
   test('§1\'s metrics entry and "Banned APIs" name sp7eGoldens.ts (the sp7e.* golden), which exists', () => {
     const entry = layoutEntry(/^\s+metrics\/\*\.ts\s/);
-    expect(entry).toContain('SP7e: sp7eGoldens.ts, the sp7e.* golden)');
+    expect(entry).toContain('SP7e: sp7eGoldens.ts, the sp7e.* golden;');
     expect(existsSync(`${ROOT_DIR}src/metrics/sp7eGoldens.ts`), 'src/metrics/sp7eGoldens.ts does not exist').toBe(true);
     expect(DET_FILES.has('metrics/sp7eGoldens.ts')).toBe(true);
     const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
-    // Moved from the SP7a describe: the list's end and its "amended by".
-    expect(line).toContain('and the SP7a goldens, `metrics/sp7aGoldens.ts`, and the SP7e golden, `metrics/sp7eGoldens.ts`):');
-    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a and SP7e)');
+    expect(line).toContain('and the SP7a goldens, `metrics/sp7aGoldens.ts`, and the SP7e golden, `metrics/sp7eGoldens.ts`,');
+    // The list's end and its "amended by" moved to 'master spec amendments (SP8b1 §4.11, §6)'.
   });
 
-  test('§2.2\'s terrain palette gains obsidian, id 65, then SP8a\'s five, ids 66 to 70: 63 types and 71 states', () => {
+  test('§2.2\'s terrain palette gains obsidian, id 65, then SP8a\'s five, ids 66 to 70, then SP8b1\'s 14 ores, ids 71 to 84: 77 types and 85 states', () => {
     const para = text.split('\n').find((l) => l.startsWith('**Terrain palette**'));
     expect(para, 'no Terrain palette paragraph in §2.2').toBeDefined();
     expect(REGISTRY.stateKey(65)).toBe('obsidian');
     expect(para).toContain('SP7e appends `obsidian`, id 65, a property-less full cube, not carvable (the generator never places it)');
     expect(para).toContain('`SOUND` stone; the `sp7e.registry` golden hashes state 65 (amended by SP7e).');
     expect([66, 67, 68, 69, 70].map((s) => REGISTRY.stateKey(s))).toEqual(['oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy']);
-    expect([REGISTRY.typeCount, REGISTRY.stateCount]).toEqual([63, 71]);
-    expect(para!.endsWith(' (amended by SP7e). SP8a appends `oak_leaves`, `short_grass`, `fern`, `dandelion` and `poppy`, ids 66 to 70, placed by hand only, so the registry holds 63 types and 71 states (amended by SP8a).')).toBe(true);
+    expect(REGISTRY.stateKey(71)).toBe('coal_ore');
+    expect(REGISTRY.stateKey(84)).toBe('deepslate_ruby_ore');
+    expect([REGISTRY.typeCount, REGISTRY.stateCount]).toEqual([77, 85]);
+    expect(para!.endsWith(' (amended by SP7e). SP8a appends `oak_leaves`, `short_grass`, `fern`, `dandelion` and `poppy`, ids 66 to 70, placed by hand only, so the registry holds 63 types and 71 states (amended by SP8a). SP8b1 appends the seven ores in stone, then in deepslate, ids 71 to 84, so the registry holds 77 types and 85 states (amended by SP8b1).')).toBe(true);
     expect(para).not.toContain('58 types');
+  });
+});
+
+describe('master spec amendments (SP8b1 §4.11, §6)', () => {
+  test('§1\'s metrics entry and "Banned APIs" name sp8b1Goldens.ts (the sp8b1.* golden), which exists', () => {
+    const entry = layoutEntry(/^\s+metrics\/\*\.ts\s/);
+    expect(entry).toContain('SP7e: sp7eGoldens.ts, the sp7e.* golden; SP8b1: sp8b1Goldens.ts, the sp8b1.* golden)');
+    expect(existsSync(`${ROOT_DIR}src/metrics/sp8b1Goldens.ts`), 'src/metrics/sp8b1Goldens.ts does not exist').toBe(true);
+    expect(DET_FILES.has('metrics/sp8b1Goldens.ts')).toBe(true);
+    const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
+    // Moved from the SP7e describe: the list's end and its "amended by".
+    expect(line).toContain('and the SP7e golden, `metrics/sp7eGoldens.ts`, and the SP8b1 golden, `metrics/sp8b1Goldens.ts`):');
+    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a, SP7e and SP8b1)');
   });
 });
 
@@ -6514,15 +6528,16 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(line('| 7 | finite')).toContain('since SP7e set on small lava too, and read by the walk for the push of a current');
   });
 
-  test('§2.7: the schema number (8 since SP8a), `lavaSim`, the export file\'s version 2, the timers in the trailer', () => {
+  test('§2.7: the schema number (8 since SP8a, 9 since SP8b1), `lavaSim`, the export file\'s version 2, the timers in the trailer', () => {
     const s27 = section('### 2.7 ', '\n## 3. ');
-    expect(SCHEMA_VERSION).toBe(8);
+    expect(SCHEMA_VERSION).toBe(9);
     expect(WIWORLD_VERSION).toBe(2);
     expect(s27).toContain(`\`u32 version\` = ${WIWORLD_VERSION} (1 before SP7e; both are read)`);
     expect(s27).toContain('and an optional `lavaSim: 1`, the same mark for lava');
     expect(s27).toContain(`An open and an import both write today's \`schemaVersion\`, ${SCHEMA_VERSION}, over migrated parameters`);
     expect(s27).toContain('Since SP7e the number is 7: migration 6 → 7 changes nothing, the number itself is the guard');
-    expect(s27).toContain(`Since SP8a it is ${SCHEMA_VERSION}, by a migration 7 → 8 that changes nothing either`);
+    expect(s27).toContain('Since SP8a it is 8, by a migration 7 → 8 that changes nothing either');
+    expect(s27).toContain(`Since SP8b1 it is ${SCHEMA_VERSION}, by a migration 8 → 9 that changes nothing either: it guards the 14 ores SP8b1 adds (amended by SP8b1, its design §4.11).`);
     expect(s27).toContain('bit 17 a drying timer, bits 18-30 the age of a tick that a full step put off, bit 31 lava\'s turn');
     expect(s27).toContain('past 65,535 records the timers are the ones left out');
     expect([TICK_TIMER, TICK_AGE_SHIFT, TICK_AGE_MAX, TICK_LAVA_TURN]).toEqual([2 ** 17, 18, 8191, 2 ** 31]);
@@ -6612,7 +6627,8 @@ describe('SP7e: the documents as built (its spec §22)', () => {
       ['2026-10-29-sp5b-saved-worlds-design.md', [
         `\`u32 version\` = ${WIWORLD_VERSION} (1 until SP7e`, `the import writes \`schemaVersion\` ${SCHEMA_VERSION}`,
       ]],
-      ['2026-11-17-sp7a-water-design.md', ['`SCHEMA_VERSION` is 7 since SP7e', `and ${SCHEMA_VERSION} since SP8a, by the same kind of step`]],
+      ['2026-11-17-sp7a-water-design.md', ['`SCHEMA_VERSION` is 7 since SP7e', 'and 8 since SP8a, by the same kind of step', `and ${SCHEMA_VERSION} since SP8b1, by the same kind of step`]],
+      ['2026-12-28-sp8a-textures-design.md', [`SP8b1 takes the number to ${SCHEMA_VERSION} in the same way`]],
       ['2026-11-01-sp5c-selection-tool-design.md', [
         '**Cut since SP7e** (amended by SP7e, its spec §6.3, §6.4)', '**Move since SP7e** (amended by SP7e, its spec §6.3, §6.4)',
         '(Delivered by SP7e: the cap is 256 updates a tick, not 8k',

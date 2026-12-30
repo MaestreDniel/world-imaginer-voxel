@@ -70,7 +70,21 @@
     "short_grass": "short_grass",
     "fern": "fern",
     "dandelion": "dandelion",
-    "poppy": "poppy"
+    "poppy": "poppy",
+    "coal_ore": "coal_ore",
+    "iron_ore": "iron_ore",
+    "copper_ore": "copper_ore",
+    "gold_ore": "gold_ore",
+    "lapis_ore": "lapis_ore",
+    "diamond_ore": "diamond_ore",
+    "ruby_ore": "ruby_ore",
+    "deepslate_coal_ore": "deepslate_coal_ore",
+    "deepslate_iron_ore": "deepslate_iron_ore",
+    "deepslate_copper_ore": "deepslate_copper_ore",
+    "deepslate_gold_ore": "deepslate_gold_ore",
+    "deepslate_lapis_ore": "deepslate_lapis_ore",
+    "deepslate_diamond_ore": "deepslate_diamond_ore",
+    "deepslate_ruby_ore": "deepslate_ruby_ore"
   },
   "tiles": {
     "grass_top": "2ccce8301d023801",
@@ -144,7 +158,21 @@
     "short_grass": "6863179c4d77a7ef",
     "fern": "1ee2892a164d71dd",
     "dandelion": "6b48b098e29657c6",
-    "poppy": "e56eb908f4223888"
+    "poppy": "e56eb908f4223888",
+    "coal_ore": "1f808cde0e6bd943",
+    "iron_ore": "eccc9bb9f66fda49",
+    "copper_ore": "cbd0000801865fd7",
+    "gold_ore": "1fdf98378b867039",
+    "lapis_ore": "c37f258f7fd47135",
+    "diamond_ore": "ce03b44e7cd686dd",
+    "ruby_ore": "920143a04a0ce7a3",
+    "deepslate_coal_ore": "18bb231b95a75565",
+    "deepslate_iron_ore": "349ed6f319a4d265",
+    "deepslate_copper_ore": "225218dec1544b25",
+    "deepslate_gold_ore": "5970dbb037fb5645",
+    "deepslate_lapis_ore": "41e70f580d415dc5",
+    "deepslate_diamond_ore": "bf09f92ac052bf25",
+    "deepslate_ruby_ore": "6602536917142d25"
   },
   "climate": "7c96e384bdb343f1"
 }

@@ -99,6 +99,21 @@ export const VOXEL_COLORS = {
   fern: flat('fern'),
   dandelion: flat('dandelion'),
   poppy: flat('poppy'),
+  // SP8b1's ores (SP8b1 spec §4.3), in state order.
+  coal_ore: flat('coal_ore'),
+  iron_ore: flat('iron_ore'),
+  copper_ore: flat('copper_ore'),
+  gold_ore: flat('gold_ore'),
+  lapis_ore: flat('lapis_ore'),
+  diamond_ore: flat('diamond_ore'),
+  ruby_ore: flat('ruby_ore'),
+  deepslate_coal_ore: flat('deepslate_coal_ore'),
+  deepslate_iron_ore: flat('deepslate_iron_ore'),
+  deepslate_copper_ore: flat('deepslate_copper_ore'),
+  deepslate_gold_ore: flat('deepslate_gold_ore'),
+  deepslate_lapis_ore: flat('deepslate_lapis_ore'),
+  deepslate_diamond_ore: flat('deepslate_diamond_ore'),
+  deepslate_ruby_ore: flat('deepslate_ruby_ore'),
 } as const satisfies Record<string, Rgb>;
 
 const COLOR_OF_TYPE: Readonly<Record<string, Rgb | undefined>> = VOXEL_COLORS;

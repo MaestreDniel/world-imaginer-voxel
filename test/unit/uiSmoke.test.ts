@@ -307,9 +307,9 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
   test('the Voxels legend\'s labels: every state of the state-id lock in id order, as the page writes them, then water and the sea line', () => {
     const labels = voxelLegendLabels(readFileSync(new URL('../stateIds.lock.json', import.meta.url), 'utf8'));
     expect(labels).toEqual([...voxelLegend().map((k) => k.label), 'water, darker with depth', 'sea level 63']);
-    expect(labels).toHaveLength(73);
+    expect(labels).toHaveLength(87);
     expect(labels.slice(0, 4)).toEqual(['air', 'stone', 'bedrock', 'grass_block']);
-    // The 71 state keys (SP5a's 33 appended, then SP6b's 7, SP7e's obsidian and SP8a's 5), then the two fluid and sea keys.
+    // The 85 state keys (SP5a's 33 appended, then SP6b's 7, SP7e's obsidian, SP8a's 5 and SP8b1's 14), then the two fluid and sea keys.
     expect(labels.slice(56, 58)).toEqual(['red_wool', 'black_wool']);
     expect(() => voxelLegendLabels('{"stone":1,"air":0,"bedrock":3}')).toThrow(/state ids/);
   });
@@ -1297,11 +1297,11 @@ describe('UI smoke test: the build and walk steps (SP5a spec §6.4)', () => {
     expect(z).toBeCloseTo(-1, 12);
   });
 
-  test('the palette lists 64 swatches: PLACEABLE\'s 61 types (SP6b\'s 7, obsidian and SP8a\'s 5 among them) and the 3 buckets', () => {
+  test('the palette lists 78 swatches: PLACEABLE\'s 75 types (SP6b\'s 7, obsidian, SP8a\'s 5 and SP8b1\'s 14 among them) and the 3 buckets', () => {
     const placeable = PLACEABLE.reduce((n, v) => n + v, 0);
-    expect(placeable).toBe(61);
+    expect(placeable).toBe(75);
     expect(PALETTE_SWATCHES).toBe(placeable + 3);
-    expect(PALETTE_SWATCHES).toBe(64);
+    expect(PALETTE_SWATCHES).toBe(78);
     expect(paletteGroups('').reduce((n, g) => n + g.items.length, 0)).toBe(PALETTE_SWATCHES);
   });
 

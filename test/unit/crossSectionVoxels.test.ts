@@ -71,8 +71,8 @@ describe('the Voxels palette (SP3a spec §5.2)', () => {
   test('every registry state takes its type\'s colour; the non-air types are ≥ 24 apart from each other, sky, water, lava and unknown (SP3c spec §8, SP5a spec §1.3)', () => {
     const dist = (a: Rgb, b: Rgb): number => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
     const colors = VOXEL_COLORS as Readonly<Record<string, Rgb>>;
-    expect(REGISTRY.stateCount).toBe(71);
-    expect(REGISTRY.typeCount).toBe(63);
+    expect(REGISTRY.stateCount).toBe(85);
+    expect(REGISTRY.typeCount).toBe(77);
     const named: [string, Rgb][] = [
       ['sky (air)', VOXEL_COLORS.sky], ['water', VOXEL_COLORS.water], ['lava', VOXEL_COLORS.lava], ['unknown', VOXEL_COLORS.unknown],
     ];
@@ -87,7 +87,7 @@ describe('the Voxels palette (SP3a spec §5.2)', () => {
       const name = REGISTRY.typeName(t);
       if (name !== 'air') named.push([name, colors[name]!]);
     }
-    expect(named).toHaveLength(4 + 62);
+    expect(named).toHaveLength(4 + 76);
     const close: string[] = [];
     for (let i = 0; i < named.length; i++) {
       for (let j = i + 1; j < named.length; j++) {
@@ -129,8 +129,12 @@ describe('the Voxels palette (SP3a spec §5.2)', () => {
       'obsidian',
       // SP8a's appended types (SP8a spec §4.6): 5 states at 66 … 70.
       'oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy',
+      // SP8b1's appended types (SP8b1 spec §4.3): 14 states at 71 … 84.
+      'coal_ore', 'iron_ore', 'copper_ore', 'gold_ore', 'lapis_ore', 'diamond_ore', 'ruby_ore',
+      'deepslate_coal_ore', 'deepslate_iron_ore', 'deepslate_copper_ore', 'deepslate_gold_ore', 'deepslate_lapis_ore',
+      'deepslate_diamond_ore', 'deepslate_ruby_ore',
     ]);
-    expect(legend).toHaveLength(71);
+    expect(legend).toHaveLength(85);
     for (const k of legend) expect(k.rgb).toEqual(voxelRgb(k.state, 0, 0));
     expect(legend[0]!.rgb).toEqual(VOXEL_COLORS.sky);
   });
