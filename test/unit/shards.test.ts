@@ -170,7 +170,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       // SP7c spec §1 (lever 1), SP7e Task 6: U2's leaf range 1/3 (`METRICS_U2_PART`); 0/3, with U4, in `region-params`.
       // SP7e Task 44: its sim cases (lavaSim), over the budget in `persist-render`; DT1's lava case beside them (R52).
       'caves-presets-params': { files: [C, PARAMS, m('lavaSim'), m('dt1Lava')], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' } },
-      'caves-biomes-edit': { files: [C, m('edit')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
+      // SP8b1 Task 19a: O1 and A6 (features) on the job's third worker.
+      'caves-biomes-edit': { files: [C, m('edit'), m('features')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
       // SP7f §10 (lever 2): E6 and E7 in a file of their own, so no worker is held by the whole of E1-E7.
       'persist-render': [m('persist'), m('persistCopies'), m('render'), m('g1')],
       'region-params': { files: [m('region'), PARAMS], env: { METRICS_U2_PART: '0/3' } },
@@ -214,7 +215,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     for (const f of [T, C, W, PARAMS, F2]) expect(rest.filter((a) => a === f), f).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/noise.metric.ts');
     expect(rest).not.toContain('test/metrics/fluidSim.metric.ts');
-    expect(rest).toHaveLength(2 * 18);
+    expect(rest).toHaveLength(2 * 19);
   });
 
   test('the caves\' default-group part beside another file is the split\'s smallest (SP7d Task 11d, rulings R24): `caves` alone holds the four costliest regions, the rider the two cheapest', () => {
@@ -260,7 +261,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/dt1Lava\.metric\.ts test\/metrics\/lavaSim\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts test\/metrics\/features\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/persistCopies\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
     expect(r.stdout).not.toMatch(/^rest: .*params\.metric\.ts/m);
