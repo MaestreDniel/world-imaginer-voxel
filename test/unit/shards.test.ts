@@ -136,7 +136,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
     expect(new Set(named).size).toBe(90);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 89);
+    expect(rest).toHaveLength(2 * 90);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
