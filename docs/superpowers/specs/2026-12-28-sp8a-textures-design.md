@@ -426,12 +426,17 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
 
 | Figure | Before the fix | After the fix |
 |---|---|---|
-| Sending one column's tint | 0.4 to 23 ms | TO-MEASURE |
-| Sending the tint in the whole flight (97 s) | 22.8 s | TO-MEASURE |
-| The longest frames | 70 ms (`main` has none like them) | TO-MEASURE |
+| Sending one column's tint | 0.4 to 23 ms | 0.02 ms |
+| Uploading textures in the whole flight (97 s) | 22.8 s | 0.07 s, both runs (`main` 0.01 s) |
+| The longest frame of the flying and refilling legs (L1 to L6) | 70 ms | 44 and 41 ms (`main` 29 and 43) |
+| Frame p95 in L1 / L3 | 21.0 / 15.7 ms | 5.3 / 5.3 ms, one frame of that screen, as on `main` |
 
 **The cause.** Each column shown queued 16 update ranges of one row. For each range three calls `texSubImage2D` with the whole 4 MB array and `UNPACK_SKIP_ROWS`, and Firefox copies the array from its first byte to that row on every call. So a column cost more the further down the square it lay. The same 16 × 16 texels from a buffer of their own, 1 KB, cost 0.02 ms.
 
 **The fix** (`render/tintTexture.ts`, `upload`; §4.5). The renderer sends the columns itself before each draw, each from a packed buffer of 1,024 bytes. The square's bytes, on the page and on the GPU, are the same as before. More than 200 columns at once go as one whole square, in one call with nothing to skip, so that no frame pays for thousands of calls. In the same Firefox, on a page with only these uploads (medians of 25, at three heights of the square), the whole square cost 1.8 to 2.0 ms in the call and 3.6 to 4.1 ms with the wait for the GPU; one column cost 0.02 ms in the call. By the calls alone the two cost the same at about 100 columns, with the wait counted for the square at about 200. The limit is the higher one, an estimate from those figures and not a measured crossing. A test over three's own state code checks the size of what each column sends ("THE FIREFOX GUARD", `tintTexture.test.ts`).
 
 **Nothing else has this pattern.** No other texture uses update ranges: the lightmap is sent whole when it changes, 1 KB, and the tiles and the colour maps are sent once. The meshes' and the ghost's buffers do use them, but there three gives `bufferSubData` the range's own offset and length, with nothing to skip.
+
+**How it was read.** A copy of Firefox 161 of its own, on an invisible display (Weston, headless), flew the bench's legs L0 to L6 from a build of `main` and from this branch, one after the other. The first display ran at about 190 Hz: `main` twice, the fault once, the fix twice. After each flight with the fix the GPU's square was read back and equalled the page's in all its 4,194,304 bytes. No gate reads Firefox. The Chrome figures of §15.4 are from before the fix and were not read again.
+
+**What stays: less room on the GPU in Firefox.** On a display of about 318 Hz, where the graphics card sets the pace, two flights of each build gave in the hover at the spawn (L0) about 224 frames a second on `main` and about 203 here, a tenth fewer; the ways far from the spawn ran at 250 to 315 on both. So in the heaviest views Firefox does not hold 240 on this card, before this part or with it, and it does so a little less now. RegionMesh sends about 2.4 million triangles there, against about 0.4 million by Chrome's way (`docs/backlog.md`, "Performance").
