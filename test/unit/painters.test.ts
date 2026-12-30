@@ -225,6 +225,29 @@ describe('the built blocks: wood and stone (SP8a task 11a)', () => {
     expect(paintTile('oak_log_turned')).toEqual(paintTile('oak_log').map((p) => turnTile(p, 1))));
 });
 
+describe('cobblestone is pieces of the stone (SP8a spec §15.2, the user on 2026-12-30)', () => {
+  const pixels = (t: TileName) => paintTile(t).map((p) => Array.from({ length: 1024 }, (_, i) => [...p.subarray(4 * i, 4 * i + 3)]));
+  const mean = (a: readonly number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const stone = pixels('stone').flat();
+  const channel = (c: number) => mean(stone.map((p) => p[c]!));
+  // In levels of 255. Before, the ochre stones stood 30 off the stone's tint and the joints 10.
+  test('every colour has the stone\'s tint, and the lighter half of it the stone\'s light', () => {
+    const [r, g, b] = [channel(0), channel(1), channel(2)];
+    for (const [v, p] of pixels('cobblestone').entries()) {
+      const off = p.map((q) => Math.max(Math.abs(q[0]! - q[1]! - (r - g)), Math.abs(q[2]! - q[1]! - (b - g))));
+      expect.soft(Math.max(...off), `variant ${v}: the furthest from the stone's tint`).toBeLessThanOrEqual(3);
+      const lighter = p.map(mean).sort((a, c) => c - a).slice(0, 512);
+      expect.soft(Math.abs(mean(lighter) - mean([r, g, b])), `variant ${v}: the lighter half against the stone`).toBeLessThanOrEqual(8);
+    }
+  });
+  test('it stays rough: its tones spread by at least 18 levels round their mean', () => {
+    for (const [v, p] of pixels('cobblestone').entries()) {
+      const tone = p.map(mean), m = mean(tone);
+      expect(Math.sqrt(mean(tone.map((a) => (a - m) ** 2))), `variant ${v}`).toBeGreaterThanOrEqual(18);
+    }
+  });
+});
+
 describe('the built blocks: glass, ladder, torches (SP8a task 11b)', () => {
   const solid = (t: TileName, v = 0) => (x: number, y: number) => paintTile(t)[v]![4 * (32 * y + x) + 3] === 255;
   const all = (fn: (x: number, y: number) => void) => { for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) fn(x, y); };

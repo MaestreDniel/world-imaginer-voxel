@@ -30,13 +30,18 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 
 // ---------------------------------------------------------------- cobblestone
 
-/** Two damp joints, then the rim, the face and the light of the three families: cool, plum, green-grey. */
+/**
+ * Two dark joints, then the rim, the face and the light of the three families: dark, pale, middle. All are the stone's
+ * own neutral grey, and the faces lie about its lightness (`STONE` in `hill.ts`): the user wants pieces of that rock.
+ */
 const COBBLE: Ramp = [
-  [33, 34, 60], [51, 51, 77],
-  [69, 76, 98], [89, 99, 123], [119, 128, 144],
-  [87, 79, 88], [114, 107, 105], [141, 134, 120],
-  [73, 81, 95], [97, 106, 119], [126, 133, 140],
+  [60, 60, 60], [78, 78, 78],
+  [106, 106, 106], [122, 122, 122], [133, 133, 133],
+  [114, 114, 114], [134, 134, 134], [143, 143, 143],
+  [110, 110, 110], [128, 128, 128], [137, 137, 137],
 ];
+/** The joints pull the mean down, so the tile stands this far over its target: the faces come as near the stone as they may. */
+const COBBLE_LEAN = [6, 6, 6] as const;
 
 /** One brush stroke on a stone's face, in the stone's frame: `v` across the strokes, `from` … `to` along them. */
 interface Stroke { readonly from: number; readonly to: number; readonly v: number; readonly half: number; readonly light: boolean }
@@ -65,18 +70,18 @@ interface Stone {
   readonly family: number;
 }
 
-const COOL = 2, PLUM = 5, GREEN = 8;
+const DARK = 2, PALE = 5, MIDDLE = 8;
 /** The distance between two stones, how near the edge those lie whose places all variants share, and how far in the others. */
 const GAP = 8.8, BAND = 4, DEEP = 8;
 /** The stones that cross the edges: one where four blocks meet, a smaller one in the middle of each edge. `clear` keeps others off. */
 const CROSSING = [
-  { x: -0.5, y: -0.5, size: 0.95, clear: 8.5, family: GREEN },
-  { x: 15.5, y: -0.5, size: 0.8, clear: 6.5, family: COOL },
+  { x: -0.5, y: -0.5, size: 0.95, clear: 8.5, family: MIDDLE },
+  { x: 15.5, y: -0.5, size: 0.8, clear: 6.5, family: DARK },
 ] as const;
 /** How far a variant moves the part of a crossing stone, and a stone near the edge; and the depth at which it is all moved. */
 const PART_MOVE = 2.5, MOVE = 4.5, MOVED_AT = 5;
 /** The families of each variant's other stones, in the order they are placed. */
-const DEALT = [[COOL, COOL, PLUM, PLUM, COOL, PLUM], [GREEN, COOL, PLUM, PLUM, COOL, PLUM], [PLUM, COOL, COOL, PLUM, PLUM, COOL]] as const;
+const DEALT = [[DARK, DARK, PALE, PALE, DARK, PALE], [MIDDLE, DARK, PALE, PALE, DARK, PALE], [PALE, DARK, DARK, PALE, PALE, DARK]] as const;
 
 /** A stone at a place; `r` gives its shape. Its strokes, and how far it is moved, are the variant's own. */
 function stoneOf(at: { readonly x: number; readonly y: number; readonly q: number; readonly shared: boolean }, r: () => number, own: () => number, family: number, ring?: number): Stone {
@@ -99,9 +104,9 @@ function stoneOf(at: { readonly x: number; readonly y: number; readonly q: numbe
 
 /**
  * The nine stones of a variant. The tile turns, so what crosses its edges must look the same after each quarter turn, in
- * every variant: that repeats at each block, and draws a grid when it is all of one colour, when joints run along the
+ * every variant: that repeats at each block, and draws a grid when it is all of one grey, when joints run along the
  * edges, or when the stones that cross are alike, which makes a chequer of them. So only three stones cross, of two
- * colours and two sizes, and only on the outer ring are they fixed: further in, each of their parts (four quarters, four
+ * greys and two sizes, and only on the outer ring are they fixed: further in, each of their parts (four quarters, four
  * halves) has a shape of its own. The six others show no more than their rim on the ring: each variant moves and colours
  * them as it likes.
  */
@@ -146,14 +151,14 @@ function stoneAt(s: Sheet, stones: readonly Stone[], x: number, y: number): read
   return [stone, px, py, (a === 0 ? 0 : a * b / Math.sqrt(a * a + b * b)) + 0.8 * s.field(x, y, 8, 8, 1)];
 }
 
-/** Field stones laid by hand: a few big rounded stones, each its own colour, sunk in dark damp joints. */
+/** Field stones laid by hand: a few big rounded stones, each its own grey, sunk in dark joints. */
 const cobblestone = DRAWN(COBBLE, (s) => {
   const stones = stonesOf(s);
   s.each((x, y) => {
     const [i, dx, dy, inside] = stoneAt(s, stones, x, y);
     if (inside < 1.1) return s.field(x, y, 4, 4, 2) > 0.1 ? 1 : 0;
     const { crosses, way, strokes, family } = stones[i]!;
-    if (EDGE(x, y) === 0 && !crosses) return COOL; // the next block does not know this stone's colour
+    if (EDGE(x, y) === 0 && !crosses) return DARK; // the next block does not know this stone's colour
     if (inside < 2.5) return family;
     // The face: strokes that all go one way, the later ones over the earlier; none comes near the tile's edge.
     if (EDGE(x, y) < 1.5 + 0.9 * s.field(x, y, 8, 8, 3)) return family + 1;
@@ -162,7 +167,7 @@ const cobblestone = DRAWN(COBBLE, (s) => {
     for (const k of strokes) if (u >= k.from && u <= k.to && Math.abs(v - k.v) <= k.half) light = k.light;
     return family + (light ? 2 : 1);
   });
-});
+}, { lean: COBBLE_LEAN });
 
 // ---------------------------------------------------------------- oak_planks
 
