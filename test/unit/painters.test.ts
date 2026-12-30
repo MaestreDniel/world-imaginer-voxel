@@ -451,3 +451,21 @@ describe('the crossed plants (SP8a task 20)', () => {
     }
   });
 });
+
+const ORES = ['coal', 'iron', 'copper', 'gold', 'lapis', 'diamond', 'ruby'] as const;
+const same = (p: Uint8Array, q: Uint8Array, i: number) => [0, 1, 2, 3].every((c) => p[4 * i + c] === q[4 * i + c]);
+const all = Array.from({ length: 1024 }, (_, i) => i);
+const ring = all.filter((i) => i % 32 === 0 || i % 32 === 31 || i < 32 || i >= 992);
+describe.each([['stone', '']] as const)('the ores in %s (SP8b1 §4.3)', (host, prefix) => {
+  test.each(ORES)('%s: painted; the outer ring is the rock\'s own; 15 to 36 % of the tile is not', (ore) => {
+    const t = `${prefix}${ore}_ore` as TileName, rock = paintTile(host);
+    expect(isStandIn(t)).toBe(false);
+    paintTile(t).forEach((p, v) => {
+      const r = rock[v % rock.length]!;
+      expect(ring.filter((i) => !same(p, r, i)), `variant ${v}`).toEqual([]);
+      const marked = all.filter((i) => !same(p, r, i)).length / 1024;
+      expect(marked, `variant ${v}`).toBeGreaterThan(0.15);
+      expect(marked, `variant ${v}`).toBeLessThan(0.36);
+    });
+  });
+});

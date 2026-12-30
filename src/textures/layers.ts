@@ -129,13 +129,14 @@ const ROWS: Readonly<Record<TileName, Row>> = {
   dandelion: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
   poppy: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
 
-  coal_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
-  iron_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
-  copper_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
-  gold_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
-  lapis_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
-  diamond_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
-  ruby_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  // In stone, not the blocks' flat colours, which name the mineral: the approved sketches' means, mostly rock.
+  coal_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [102, 102, 104] },
+  iron_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [130, 125, 122] },
+  copper_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [134, 119, 111] },
+  gold_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [145, 134, 112] },
+  lapis_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [114, 116, 129] },
+  diamond_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [127, 135, 138] },
+  ruby_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [136, 110, 115] },
   // Deepslate has a direction, so a fourth variant stands in for the turns.
   deepslate_coal_ore: { family: 'ore', variants: 4, maxColours: 16 },
   deepslate_iron_ore: { family: 'ore', variants: 4, maxColours: 16 },
