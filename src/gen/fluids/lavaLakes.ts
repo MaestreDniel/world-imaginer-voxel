@@ -8,8 +8,9 @@
  * - A cell of an outline stays when its top is the level most of the outline's tops share, its own biome is one of the
  *   five, T_eff there is at or above the snow line, the voxel below and the four beside it are solid, and it lies in a
  *   full 3 × 3 of such cells (no ribbons along a terrace). The largest piece counts; the outline with most cells wins.
- * - No lake under 16 cells, at a level of y −62 or under, or with fluid within 2 cells, from 4 below the level to 2
- *   above. Every one of these checks comes before the first write: a refused chunk keeps its bytes.
+ * - No lake under 16 cells, at a level of y −62 or under, or with fluid within 2 cells in the lake's own chunk, from 4
+ *   below the level to 2 above (the next chunk's cannot touch the lava, whose sides are solid in cells 0 and 15). Every
+ *   one of these checks comes before the first write: a refused chunk keeps its bytes.
  * - The lava takes the ground's own top layers, 1 to 3 deep by the distance to the edge, less over hollow rock, so it
  *   opens no air and every side and floor is solid. Rim and bed become stone with some cobblestone, over any ore.
  * - The cave byte of the lava is 0, as a spring's is, so it stays an endless source.
@@ -274,7 +275,8 @@ export function lavaLakeColumn(ctx: GenContext, c: FeatureColumn, marks: Uint8Ar
     const h = HASH2(seed, x, z);
     if (near > 5 || (near > 2 && (h & 255) > (near === 4 ? 150 : 70))) continue;
     const rock = ((h >>> 8) & 255) < 60 ? COBBLESTONE_ : STONE_;
-    // Beside the lava the whole wall, down to the deepest bed; farther out the ground's top only. Never the bedrock.
+    // Beside the lava the whole wall, down to the deepest bed; farther out the layer at the level and the one over it,
+    // which lie inside the ground where it is higher. Never the bedrock.
     const lo = near <= 2 ? Math.max(1, level - MAX_DEPTH) : level;
     for (let y = Math.min(383, level + 1); y >= lo; y--) {
       const j = 256 * y + p;

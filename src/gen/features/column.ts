@@ -1,12 +1,13 @@
 /**
- * T's feature steps after the surface pass (SP8b1 spec §3): the springs, then the ores where the context's options have
- * them. `FeatureColumn` is what they read and write of a column: T's own scratches, or the surface probe's, which both
- * call `featureColumn`. Follows the gen determinism rules.
+ * T's feature steps after the surface pass (SP8b1 spec §3): the springs, then the ores and the lava lakes where the
+ * context's options have them. `FeatureColumn` is what they read and write of a column: T's own scratches, or the surface
+ * probe's, which both call `featureColumn`. Follows the gen determinism rules.
  */
 import { LAVA_SOURCE, WATER_SOURCE } from '../../world/blocks/fluid';
 import type { CaveColumnPass } from '../biomes/cavePicker';
 import type { ColumnSample } from '../column/columnStage';
 import type { GenContext } from '../context';
+import { lavaLakeColumn } from '../fluids/lavaLakes';
 import { springProbesOf, springsColumn, type SpringList } from '../fluids/springs';
 import { hotMask, orePlanOf, oresColumn } from './ores';
 
@@ -15,6 +16,7 @@ const SPRING_PROBES = springProbesOf;
 const ORES_COLUMN = oresColumn;
 const ORE_PLAN = orePlanOf;
 const HOT_MASK = hotMask;
+const LAVA_LAKE_COLUMN = lavaLakeColumn;
 const WATER_SOURCE_ = WATER_SOURCE;
 const LAVA_SOURCE_ = LAVA_SOURCE;
 
@@ -58,12 +60,14 @@ function writeSprings(list: SpringList, c: FeatureColumn): void {
 
 /**
  * Runs the feature steps on column (c.sample.cx, c.sample.cz) as the surface pass left it: the springs, whose accepted
- * list stays in `springs`, then the ores if `ctx.options.ores`. Where `marks` is given (98,304 entries, cleared by the
- * caller), an ore's voxel gets its row index + 1.
+ * list stays in `springs`, then the ores if `ctx.options.ores`, then the lava lake if `ctx.options.lavaLakes` (its rim
+ * goes over any ore). Where `marks` is given (98,304 entries, cleared by the caller), an ore's voxel gets its row index + 1
+ * and a lake's lava, rim and bed `MARK_LAVA_LAKE`.
  */
 export function featureColumn(ctx: GenContext, c: FeatureColumn, springs: SpringList, marks: Uint8Array | null): void {
   const { sample } = c;
   SPRINGS_COLUMN(ctx, sample, c.pass, c.solid, c.state, c.tags, c.fluid, c.top, SPRING_PROBES(ctx), springs);
   writeSprings(springs, c);
   if (ctx.options.ores) ORES_COLUMN(ORE_PLAN(ctx), sample.cx, sample.cz, c.solid, c.state, HOT_MASK(c.biomes, HOT), marks);
+  if (ctx.options.lavaLakes) LAVA_LAKE_COLUMN(ctx, c, marks);
 }

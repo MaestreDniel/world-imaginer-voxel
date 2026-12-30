@@ -1,16 +1,28 @@
 /**
  * The lava-lake step (SP8b1 spec §4.7) on columns made by hand: what a lake holds, that it is sealed, opens no air and
  * leaves the tops right, where none is laid, and the draws that `lavaLakeDraw` and `lavaLakeCentres` share with it.
+ * Then the lakes of stage T on generated ground, at sites that `test/tools/lavaLakeRoom.ts` prints.
  */
 import { describe, expect, test } from 'vitest';
+import { ISLAND_RUN_MIN_BOTTOM } from '../../src/core/constants';
 import { hash3 } from '../../src/core/hash';
-import { MARK_LAVA_LAKE } from '../../src/core/params/featureTables';
+import { LAVA_LAKE_CHANCE, MARK_LAVA_LAKE } from '../../src/core/params/featureTables';
+import { resolveProfile } from '../../src/core/params/profiles';
+import { seedFromInput } from '../../src/core/seed';
 import { biomeId, type SurfaceBiome } from '../../src/gen/biomes/registry';
+import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
+import { findSpawn } from '../../src/gen/column/spawn';
+import { createGenContext, type GenContext } from '../../src/gen/context';
 import type { FeatureColumn } from '../../src/gen/features/column';
 import { lavaLakeCentres, lavaLakeColumn, lavaLakeDraw } from '../../src/gen/fluids/lavaLakes';
-import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { COBBLESTONE, SAND, STONE } from '../../src/world/blocks/index';
+import { tEff } from '../../src/gen/surface/scan';
+import { fillColumnD, fillColumnT, genRegionInProcess } from '../../src/metrics/region';
+import { FLUID_LAVA, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, COBBLESTONE, SAND, STONE } from '../../src/world/blocks/index';
+import type { ColumnView } from '../../src/world/store/api';
+import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
+import { topDownHeightmaps } from '../harness/heightmaps';
 
 const VOXELS = 98304;
 const CTX = ctxFor('42');
@@ -54,10 +66,10 @@ function holed(cx: number): FeatureColumn {
 const bytes = (c: FeatureColumn) =>
   [c.solid, c.state, c.tags, c.fluid, c.top, c.topFluid].map((a) => a.slice());
 
-/** The first `n` chunks (cx ≥ 0, cz 0) whose draw is under the savanna's chance, so under the desert's too. */
+/** The first `n` chunks (cx ≥ 0, cz 0) whose draw is under the desert's chance, `flat`'s biome. */
 function chunks(n: number): number[] {
   const out: number[] = [];
-  for (let cx = 0; out.length < n; cx++) if (lavaLakeDraw(CTX.seed, cx, 0) < 1 / 57) out.push(cx);
+  for (let cx = 0; out.length < n; cx++) if (lavaLakeDraw(CTX.seed, cx, 0) < LAVA_LAKE_CHANCE.desert) out.push(cx);
   return out;
 }
 const FORTY = chunks(40);
@@ -185,6 +197,24 @@ describe('lava lakes (SP8b1 §4.7)', () => {
     expect(lay(wet(3))).toBe(true);
   });
 
+  test('the water is looked for from 4 below the level to 2 above', () => {
+    const lake = flat();
+    lay(lake);
+    const cells = lavaOf(lake).filter((j) => j >= at(LEVEL)).map((j) => j - at(LEVEL));
+    // Two cells west of the lake's westmost cell, or east of its eastmost: outside it, so the outline stays the same.
+    const west = cells.reduce((a, b) => ((b & 15) < (a & 15) ? b : a)), east = cells.reduce((a, b) => ((b & 15) > (a & 15) ? b : a));
+    const p = (west & 15) >= 2 ? west - 2 : east + 2;
+    expect((p >> 4) === ((west & 15) >= 2 ? west : east) >> 4).toBe(true);
+    const laid = [-5, -4, 2, 3].map((dy) => {
+      const c = flat(), j = at(LEVEL + dy) + p;
+      c.solid[j] = 0;
+      c.fluid[j] = WATER_SOURCE;
+      c.topFluid[p] = LEVEL + dy;
+      return lay(c);
+    });
+    expect(laid).toEqual([true, false, false, true]);
+  });
+
   test('a level at y −62 or under has none; above it the bedrock stays', () => {
     expect(lay(flat({ level: -62 }))).toBe(false);
     const c = flat({ level: -61 }), bedrock = c.state.slice(0, 256);
@@ -237,5 +267,100 @@ describe('lava lakes (SP8b1 §4.7)', () => {
     const again = flat();
     lay(again);
     expect(bytes(again)).toEqual(bytes(first));
+  });
+});
+
+/** The first three chunks of seed 42 with a lake, by biome, and three of `floating_islands` whose lake lies on an island. */
+const SITES: Readonly<Record<'desert' | 'savanna' | 'badlands' | 'windswept_hills' | 'stony_peaks', readonly (readonly [cx: number, cz: number])[]>> = {
+  desert: [[-20405, -7174], [-1820, -17320], [-21943, 28983]],
+  savanna: [[-12808, -16306], [-22066, -20119], [19138, -11025]],
+  badlands: [[-11670, 28528], [10217, -6884], [6366, 28025]],
+  windswept_hills: [[-840, -29576], [-19445, -2854], [-17389, -25513]],
+  stony_peaks: [[-3212, 16329], [12264, 15170], [11656, -15209]],
+};
+const ISLAND_SITES = [[-23886, 25643], [-7295, -23875], [-14100, 10493]] as const;
+
+describe('lava lakes in stage T (SP8b1 §4.7)', () => {
+  const NEVER = (): boolean => false;
+  const ON = ctxFor('42', {}, { lavaLakes: true });
+  const [ISLANDS_ON, ISLANDS_OFF] = [{ lavaLakes: true }, {}]
+    .map((o) => createGenContext(seedFromInput('42'), resolveProfile('floating_islands'), o)) as [GenContext, GenContext];
+
+  const proto = (ctx: GenContext, cx: number, cz: number): ColumnView => {
+    const store = createStore({ shared: false, maxBlockBytes: 4 << 20, maxByteBytes: 4 << 20 });
+    fillColumnT(store, ctx, cx, cz, NEVER);
+    return store.proto(cx, cz)!;
+  };
+  /** The voxel indices of the lake's lava: from the top of its position down, untagged, where a spring's lies buried. */
+  const lakeOf = (v: ColumnView): number[] => {
+    const out: number[] = [];
+    for (let p = 0; p < 256; p++) {
+      for (let y = topDownHeightmaps(v, p & 15, p >> 4)[0] - 1; v.fluid(p & 15, y, p >> 4) === LAVA_SOURCE && v.cave(p & 15, y, p >> 4) === 0; y--) out.push(at(y) + p);
+    }
+    return out;
+  };
+
+  test('every site has its lake, and aux A equals a scan from the top on one of each biome and an island', () => {
+    for (const list of Object.values(SITES)) for (const [cx, cz] of list) expect([cx, cz, lakeOf(proto(ON, cx, cz)).length > 15]).toEqual([cx, cz, true]);
+    const views = [...Object.values(SITES).map((list) => proto(ON, ...list[0]!)), proto(ISLANDS_ON, ...ISLAND_SITES[0])];
+    expect(views).toHaveLength(6);
+    for (const v of views) {
+      expect(lakeOf(v).length).toBeGreaterThan(15);
+      const { worldSurfaceWG, oceanFloorWG } = v.aux()!;
+      for (let p = 0; p < 256; p++) expect([p, worldSurfaceWG[p], oceanFloorWG[p]]).toEqual([p, ...topDownHeightmaps(v, p & 15, p >> 4)]);
+    }
+  });
+
+  test('T gives the step its own column\'s temperature: the same lake with the snow line just under its coldest cell, none just over the warmest', () => {
+    const [cx, cz] = SITES.windswept_hills[0]!;
+    const { lapse, lapseBase } = ON.params.surface;
+    const lake = lakeOf(proto(ON, cx, cz));
+    const level = lake.reduce((a, j) => Math.max(a, (j >> 8) - 64), -64);
+    const s = buildColumnSample(ON, cx, cz, newColumnSample());
+    const T = (p: number): number => readField(s, 'T', 16 * cx + (p & 15), 16 * cz + (p >> 4));
+    const cells = lake.filter((j) => (j >> 8) - 64 === level).map((j) => j & 255);
+    const coldest = Math.min(...cells.map((p) => tEff(T(p), level, lapse, lapseBase)));
+    // Over every position and without the height term, so that no other outline finds a warm place.
+    const warmest = Math.max(...Array.from({ length: 256 }, (_, p) => T(p)));
+    // The parameter takes hundredths.
+    const at100 = (n: number): number[] => lakeOf(proto(ctxFor('42', { surface: { snowline: n / 100 } }, { lavaLakes: true }), cx, cz));
+    expect(at100(Math.floor(100 * coldest))).toEqual(lake);
+    expect(at100(Math.ceil(100 * warmest))).toEqual([]);
+    expect(Math.ceil(100 * warmest) - Math.floor(100 * coldest)).toBeLessThan(10);
+  });
+
+  test.each(ISLAND_SITES)('on the island at (%i, %i): sealed after D, and no lava runs that does not with lakes off (Review Focus 4)', (cx, cz) => {
+    const [on, off] = [ISLANDS_ON, ISLANDS_OFF].map((ctx) => {
+      const store = createStore({ shared: false });
+      genRegionInProcess(store, ctx, cx - 2, cz - 2, 5, 5);
+      expect(fillColumnD(store, ctx, cx, cz, NEVER)).toBe(true);
+      return store;
+    }) as [VoxelStore, VoxelStore];
+    const lake = lakeOf(on.proto(cx, cz)!), v = on.final(cx, cz)!, was = off.final(cx, cz)!;
+    expect(lake.length).toBeGreaterThan(15);
+    // An island: under the ground that holds the lake there is air again, far over the land.
+    let under = (lake[0]! >> 8) - 64;
+    while (v.block(lake[0]! & 15, under, (lake[0]! >> 4) & 15) !== AIR || v.fluid(lake[0]! & 15, under, (lake[0]! >> 4) & 15) === LAVA_SOURCE) under--;
+    expect(under).toBeGreaterThanOrEqual(ISLAND_RUN_MIN_BOTTOM - 1);
+    const inLake = new Set(lake), leaks: string[] = [], runs: string[] = [];
+    for (const j of lake) {
+      const x = j & 15, y = (j >> 8) - 64, z = (j >> 4) & 15;
+      expect(v.fluid(x, y, z)).toBe(LAVA_SOURCE);
+      for (const [dx, dy, dz] of [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as const) {
+        if (v.block(x + dx, y + dy, z + dz) === AIR && !inLake.has(at(y + dy) + 16 * (z + dz) + x + dx)) leaks.push(`(${x}, ${y}, ${z}) to (${dx}, ${dy}, ${dz})`);
+      }
+    }
+    for (let j = 0; j < VOXELS; j++) {
+      const p = [j & 15, (j >> 8) - 64, (j >> 4) & 15] as const;
+      if (fluidType(v.fluid(...p)) === FLUID_LAVA && !inLake.has(j) && fluidType(was.fluid(...p)) !== FLUID_LAVA) runs.push(p.join(', '));
+    }
+    expect([leaks, runs]).toEqual([[], []]);
+  });
+
+  test('the spawn lies on cell 0 of its chunk, outside the cells 1 to 14 that a lake can take', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const { x, z } = findSpawn(ctxFor(String(seed)));
+      expect([seed, x & 15, z & 15]).toEqual([seed, 0, 0]);
+    }
   });
 });

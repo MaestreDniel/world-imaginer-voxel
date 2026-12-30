@@ -7,7 +7,7 @@ import {
   LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, LIGHT_RUN, MESH_P50_MAX_MS, MESH_P99_MAX_MS, MESH_RUN, measureBracketed, P1_MAX_REGRESSION, parseBenchExempt,
   parseSimBenchEnv, PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
   CARVER_PATH_SOURCES, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
-  DECORATE_P99_MAX_MS, decorateHeavyLine, parseBenchOnly, sentinelLine,
+  DECORATE_P99_MAX_MS, decorateHeavyLine, LIGHT_LAKE_RUN, parseBenchOnly, sentinelLine, UNRECORDED_ROWS,
 } from '../bench/gates';
 import { SENTINEL_BENCH_ROW } from '../harness/sentinels';
 
@@ -399,17 +399,18 @@ test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner a
     'map.tile.b64.biome', 'map.tile.b16.relief', 'worker.configure', 'map.tile.b256.biome', 'map.tile.b256.relief',
     'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
     'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
-    'light.column', 'light.column.lava', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+    'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
     'sim.classify', 'sim.tick', 'persist.flush.flood',
     'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
   ]);
-  expect(BENCH_ROWS).toHaveLength(51);
+  expect(BENCH_ROWS).toHaveLength(52);
   // SP7a §13.5 (D14, D32): light.column's lava twin on a region holding generated lava (light.column.lava), measured
   // right after light.column; then D with its settle (decorate.column) on light.column's region. SP7b §13.3: the
   // arrival BFS alone (reveal.table) right after decorate.column, the reveal manager's step (reveal.frame) right after
   // mesh.section, where each is measured. SP8a §4.5: D's tint sampler alone (decorate.tint) right after decorate.column.
-  expect(BENCH_ROWS.slice(-21, -12)).toEqual([
-    'light.column', 'light.column.lava', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush',
+  // SP8b1 §7: the light job on columns with a lava lake (light.column.lake), measured right after light.column.lava.
+  expect(BENCH_ROWS.slice(-22, -12)).toEqual([
+    'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush',
   ]);
   expect(BENCH_ROWS.slice(BENCH_ROWS.indexOf('density.corner'), BENCH_ROWS.indexOf('density.corner') + 3)).toEqual(['density.corner', 'density.cornerInlined', 'terrain.real']);
   // SP7a §13.5 (D32): T's aquifer step alone, measured right after terrain.real; then SP6b §12.5's (D25) cave-biome step
@@ -442,9 +443,10 @@ test('decorate.heavy (SP7f spec §6.5): one printed line per region, nearest-ran
   expect(BENCH_ROWS as readonly string[]).not.toContain('decorate.heavy');
 });
 
-test('test/baselines.json records every bench row, so none is silently ungated', () => {
+test('test/baselines.json records every bench row but the ones UNRECORDED_ROWS names, so none is silently ungated', () => {
+  expect(UNRECORDED_ROWS).toEqual(['light.column.lake']);
   const baseline = JSON.parse(readFileSync(new URL('../baselines.json', import.meta.url), 'utf8')) as Baselines;
-  expect(Object.keys(baseline.kernels)).toEqual([...BENCH_ROWS]);
+  expect(Object.keys(baseline.kernels)).toEqual(BENCH_ROWS.filter((row) => !UNRECORDED_ROWS.includes(row)));
   for (const [name, k] of Object.entries(baseline.kernels)) {
     expect(k.nsPerEval, name).toBeGreaterThan(0);
     expect(k.ratio, name).toBeGreaterThan(0);
@@ -480,6 +482,8 @@ test('terrain.islands run options (SP3e §7): exactly one warm-up call, so its 2
 
 test('light.column and mesh.section run options (SP4a §9.3): one probe, one warm-up and 256 or 1024 timed calls', async () => {
   expect(LIGHT_RUN).toEqual({ iterations: 256, time: 0, warmupIterations: 1, warmupTime: 0 });
+  // SP8b1 §7: light.column.lake's 48 columns, five times each.
+  expect(LIGHT_LAKE_RUN).toEqual({ ...LIGHT_RUN, iterations: 5 * 48 });
   expect(MESH_RUN).toEqual({ iterations: 1024, time: 0, warmupIterations: 1, warmupTime: 0 });
   // The row walks its 256 columns (1024 sections) cyclically: the probe and the warm-up take the first two, which the
   // last two timed calls then take again, so each is timed exactly once.

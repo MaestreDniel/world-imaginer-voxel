@@ -3,10 +3,11 @@ import { canonicalJSON } from '../../src/core/params/canonical';
 import { DEFAULT_DENSITY_TREE } from '../../src/core/params/defaultTrees';
 import type { JsonValue } from '../../src/core/params/json';
 import { noiseFor, type GenContext } from '../../src/gen/context';
-import { ORE_NAMES, ORE_ROWS } from '../../src/core/params/featureTables';
+import { LAVA_LAKE_CHANCE, ORE_NAMES, ORE_ROWS } from '../../src/core/params/featureTables';
 import { cavePickerOf } from '../../src/gen/biomes/cavePicker';
 import { DEEPSLATE_ORES, STONE_ORES } from '../../src/gen/features/ores';
 import { aquiferColumn, aquiferOf, createAquiferScratch } from '../../src/gen/fluids/aquifer';
+import { lavaLakeDraw } from '../../src/gen/fluids/lavaLakes';
 import { terrainStage, terrainSurfaceDebug } from '../../src/gen/pipeline/terrainStage';
 import { createSurfaceContext, surfaceContextOf, surfaceNoiseSource, type SurfaceContext } from '../../src/gen/surface/context';
 import { surfaceProbe, surfaceProbeColumn } from '../../src/gen/surface/probe';
@@ -14,7 +15,7 @@ import { RuleValidationError } from '../../src/gen/surface/rules';
 import { newSurfaceScan, surfaceScanSettings, type SurfaceScan } from '../../src/gen/surface/scan';
 import { CAVE_KIND, caveKindOf } from '../../src/core/constants';
 import { AIR, BEDROCK, REGISTRY, STONE } from '../../src/world/blocks/index';
-import { FLUID_WATER, fluidType } from '../../src/world/blocks/fluid';
+import { FLUID_WATER, fluidType, LAVA_SOURCE } from '../../src/world/blocks/fluid';
 import { newCaveColumnPass } from '../../src/gen/biomes/cavePicker';
 import type { ColumnView } from '../../src/world/store/api';
 import { createStore } from '../../src/world/store/store';
@@ -434,6 +435,54 @@ describe('surfaceProbe (spec §3.6)', () => {
     expect(a.tags).toEqual(b.tags);
     expect(a.water).toEqual(b.water);
     expect({ ...a.scan, cavePicker: null }).toEqual({ ...b.scan, cavePicker: null });
+  });
+
+  test('with lava lakes on: `lavaLake` at the lava, the rim and the bed of a site, T\'s blocks; elsewhere the answer without them (SP8b1 §4.10)', () => {
+    // The desert site of seed 42 that lavaLakes.test.ts names first.
+    const [cx, cz] = [-20405, -7174] as const;
+    const onCtx = ctxFor('42', {}, { lavaLakes: true });
+    const on = createSurfaceContext(onCtx), off = createSurfaceContext(ctxFor('42', {}, {}));
+    const view = generate(onCtx, cx, cz), plain = generate(ctxFor('42', {}, {}), cx, cz);
+    const at = (x: number, y: number, z: number) => surfaceProbe(on, 16 * cx + x, y, 16 * cz + z);
+    /** Lava of the lake: a source that is not there with lakes off. */
+    const lava = (x: number, y: number, z: number): boolean => view.fluid(x, y, z) === LAVA_SOURCE && plain.fluid(x, y, z) !== LAVA_SOURCE;
+    const seen = { lava: 0, bed: 0, rim: 0 };
+    const bad: string[] = [];
+    for (let y = -63; y <= 319; y++) {
+      for (let p = 0; p < 256; p++) {
+        const x = p & 15, z = p >> 4, got = at(x, y, z);
+        if (got.state !== view.block(x, y, z)) bad.push(`(${x}, ${y}, ${z}): probe ${got.state}, block ${view.block(x, y, z)}`);
+        // Lava lies in cells 1 to 14, so its sides are in the column.
+        const bed = !lava(x, y, z) && y < 319 && lava(x, y + 1, z);
+        const rim = !lava(x, y, z) && !bed && ((x > 0 && lava(x - 1, y, z)) || (x < 15 && lava(x + 1, y, z)) || (z > 0 && lava(x, y, z - 1)) || (z < 15 && lava(x, y, z + 1)));
+        const kind = lava(x, y, z) ? 'lava' : bed ? 'bed' : rim ? 'rim' : null;
+        if (kind !== null) {
+          seen[kind]++;
+          if (got.path.join('|') !== 'lavaLake') bad.push(`(${x}, ${y}, ${z}), ${kind}: ${got.path.join('|')}`);
+        } else if (got.path[0] !== 'lavaLake') {
+          const without = surfaceProbe(off, 16 * cx + x, y, 16 * cz + z);
+          if (got.state !== without.state || got.path.join('|') !== without.path.join('|')) bad.push(`(${x}, ${y}, ${z}): ${got.path.join('|')}, without lakes ${without.path.join('|')}`);
+        }
+      }
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+    expect(seen.lava).toBeGreaterThan(15);
+    expect(seen.bed).toBeGreaterThan(15);
+    expect(seen.rim).toBeGreaterThan(10);
+  });
+
+  test('lakes on change nothing in a column whose draw is over the greatest chance (SP8b1 §4.7)', () => {
+    const greatest = Math.max(...Object.values(LAVA_LAKE_CHANCE));
+    const none = FIXTURES.filter(([, col]) => lavaLakeDraw(CTX.seed, col[0], col[1]) >= greatest);
+    expect(none.length).toBeGreaterThan(3);
+    const onCtx = ctxFor('42', {}, { lavaLakes: true }), offCtx = ctxFor('42', {}, {});
+    for (const [name, col] of none) {
+      const [a, b] = [onCtx, offCtx].map((c) => generate(c, col[0], col[1])) as [ColumnView, ColumnView];
+      for (let sy = 0; sy < 24; sy++) {
+        expect([name, sy, a.sectionBlocks(sy), a.sectionFluid(sy), a.sectionCave(sy)]).toEqual([name, sy, b.sectionBlocks(sy), b.sectionFluid(sy), b.sectionCave(sy)]);
+      }
+      expect([a.aux(), a.auxB()]).toEqual([b.aux(), b.auxB()]);
+    }
   });
 
   test('a SurfaceContext built apart answers alike', () => {

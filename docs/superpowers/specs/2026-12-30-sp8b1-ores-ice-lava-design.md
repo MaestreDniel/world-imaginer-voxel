@@ -133,17 +133,17 @@ The raw generated value stays for the saves (`entryFor`). Two readers outside `S
 ### 4.7 Lava lakes (`src/gen/fluids/lavaLakes.ts`)
 - **At most one a chunk,** from one draw. An outline counts only if the draw is under the chance of the biome at its own centre:
 
-| Biome | Room for one [t] | Chance per chunk |
+| Biome | Room for one (task 7) | Chance per chunk |
 |---|---|---|
-| desert | 26 % | 1/51 |
-| savanna | 29 % | 1/57 |
-| badlands | 11 % | 1/22 |
-| windswept hills | 18 % | 1/36 |
-| stony peaks | 7 % | 1/14 |
+| desert | 31.8 % | 1/63 |
+| savanna | 29.9 % | 1/59 |
+| badlands | 15.8 % | 1/31 |
+| windswept hills | 14.4 % | 1/28 |
+| stony peaks | 5.7 % | 1/11 |
 
-They aim at one lake per 225 × 225 blocks: calculated for the trial's lakes, not yet read (§6, `A6`). Task 7 reads the room again, since the rules below are stricter.
+They aim at one lake per 225 × 225 blocks, 19.8 a km². Task 7 read the room with the rules below, over 1,800 chunks a biome that lie inside it (`test/tools/lavaLakeRoom.ts`; the trial's figures were 26, 29, 11, 18 and 7 %). With these chances a second reading gave 19.1 to 20.9 lakes a km² by biome; `A6` reads the world's own density (§6).
 - **Mountains** are read as those last two biomes (*my call*). Jagged peaks, snowy slopes and frozen peaks wear snow; the volcano's lava is SP12's.
-- **Shape:** eight outlines of three overlapping discs; the one with most cells wins. A cell needs its *own* surface biome among the five, T_eff at or above the snow line, the ground's top at the lake's level, any solid block below and on four sides (sand too), and a place in a full 3 × 3 of the outline. At least 16 cells, in one piece, with no fluid within 2.
+- **Shape:** eight outlines of three overlapping discs; the one with most cells wins. A cell needs its *own* surface biome among the five, T_eff at or above the snow line, the ground's top at the lake's level, any solid block below and on four sides (sand too), and a place in a full 3 × 3 of the outline. At least 16 cells, in one piece, with no fluid within 2 in the lake's own chunk (the next chunk's cannot touch it: cells 0 and 15 beside the lava are solid).
 - **Lava lies only in cells 1 to 14,** 1 to 3 deep. It takes the ground's own top layers, so no air is opened. Rim and bed then become stone with some cobblestone. Disc sizes, depth by distance, rim width and the cobblestone's share are `sp8b1/m2`'s.
 - **Size, told plainly:** usually 5 to 8 blocks wide; the widest found was 12 [t]. The 14 allowed is almost never reached.
 - **Endless:** the cave byte is 0, as the springs' is, and such lava is already always endless.

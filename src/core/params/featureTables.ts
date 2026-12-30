@@ -54,9 +54,14 @@ export const HOT_BIOMES = Object.freeze(['desert', 'savanna', 'badlands', 'volca
 /** A lava lake's value in a feature column's `marks` (lava, rim and bed); an ore's is its row index + 1, 1 to 8. */
 export const MARK_LAVA_LAKE = 9;
 
-/** Chance of a lava lake per chunk, by the biome at the lake's centre; no other biome has one. */
+/**
+ * Chance of a lava lake per chunk, by the biome at the lake's centre; no other biome has one. It is the chance of the
+ * draw, which does not know the terrain: 0.00507 (19.8 lakes a km², at 256 m² a chunk) ÷ the room, as 1 / N. The room is
+ * the share of chunks inside the biome where T finds a place for a lake, read by `test/tools/lavaLakeRoom.ts` over 1,800
+ * chunks of three seeds each: desert 31.8 %, savanna 29.9 %, badlands 15.8 %, windswept hills 14.4 %, stony peaks 5.7 %.
+ */
 export const LAVA_LAKE_CHANCE = Object.freeze({
-  desert: 1 / 51, savanna: 1 / 57, badlands: 1 / 22, windswept_hills: 1 / 36, stony_peaks: 1 / 14,
+  desert: 1 / 63, savanna: 1 / 59, badlands: 1 / 31, windswept_hills: 1 / 28, stony_peaks: 1 / 11,
 });
 
 /** Multiplies every chance of `LAVA_LAKE_CHANCE`. */
