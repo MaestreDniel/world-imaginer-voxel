@@ -21,9 +21,26 @@ const AXES = BOX_AXES;
 const BIOMES = BOX_BIOMES;
 const SCHEMA_ = SCHEMA;
 
+/** The SP8b1 steps that run (its spec §4.11). All off until the switch-on, which deletes the option. */
+export interface GenOptions {
+  readonly ores: boolean;
+  readonly lavaLakes: boolean;
+  readonly contacts: boolean;
+  readonly ice: boolean;
+}
+
+export const GEN_OPTIONS_OFF: GenOptions = { ores: false, lavaLakes: false, contacts: false, ice: false };
+export const GEN_OPTIONS_ON: GenOptions = { ores: true, lavaLakes: true, contacts: true, ice: true };
+
+/** The options of a context made without any: those a test context set on the global object, else all off. */
+export function ambientGenOptions(): GenOptions {
+  return (globalThis as { wiGenOptions?: GenOptions }).wiGenOptions ?? GEN_OPTIONS_OFF;
+}
+
 export interface GenContext {
   readonly seed: Seed64;
   readonly params: Params;
+  readonly options: GenOptions;
   /** climate.scaleMul (divides world coordinates before the climate stage). */
   readonly scale: number;
   /** Largest |u| of a clamped climate field (uMax(clampSigma) of climate.C). */
@@ -53,7 +70,8 @@ function noiseOf(ctx: { noise: ReadonlyMap<string, NormalNoiseT> }, name: string
   return n;
 }
 
-export function createGenContext(seed: Seed64, params: Params): GenContext {
+/** A context for (seed, params). Without `options`, the ambient ones; with them, a missing field is off. */
+export function createGenContext(seed: Seed64, params: Params, options?: Partial<GenOptions>): GenContext {
   const noise = new Map<string, NormalNoiseT>();
   for (const inst of NOISES(SCHEMA_, params)) noise.set(inst.seedName, new Normal(seed, inst.seedName, inst.def));
   const table = params.biomes.table;
@@ -62,7 +80,8 @@ export function createGenContext(seed: Seed64, params: Params): GenContext {
     return { index, lo: Float64Array.from(AXES, (a) => row[a][0]), hi: Float64Array.from(AXES, (a) => row[a][1]), wSign: row.wSign, priority: row.priority };
   });
   const ctx: GenContext = {
-    seed, params, scale: params.climate.scaleMul, uLimit: U_MAX(params.climate.C.clampSigma), noise,
+    seed, params, options: options === undefined ? ambientGenOptions() : { ...GEN_OPTIONS_OFF, ...options },
+    scale: params.climate.scaleMul, uLimit: U_MAX(params.climate.C.clampSigma), noise,
     offset: COMPILE(params.shape.offset), sigma: COMPILE(params.shape.sigma), jag: COMPILE(params.shape.jag),
     boxes, lakeSeed: DERIVE(seed, 'lakes.cells'), zoomSeed: DERIVE(seed, 'biomes.zoom'),
   };

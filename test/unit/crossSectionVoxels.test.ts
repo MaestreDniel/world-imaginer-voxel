@@ -446,6 +446,8 @@ describe('the Voxels hover rule id (SP3c spec §6: a surfaceProbe job, the map h
     expect(ruleSuffix([])).toBe(' · rule none');
     expect(ruleSuffix(GRASS)).toBe(' · rule root.rules[1].then.rules[3].then.rules[6].then.rules[7]');
     expect(ruleSuffix(['root', 'root.rules[2]', 'root.rules[2].then'])).toBe(' · rule root.rules[2].then');
+    // A voxel the vein pass wrote (SP8b1 §4.10): the probe's path is its row alone.
+    expect(ruleSuffix(['ores.iron_upper'])).toBe(' · rule ores.iron_upper');
   });
   test('voxelPosition: the readout\'s integer voxel (⌊xᵢ⌋, y, ⌊zᵢ⌋), the one the slice job samples', () => {
     const line: Segment = { ax: -3, az: 0, bx: 7, bz: 5 };

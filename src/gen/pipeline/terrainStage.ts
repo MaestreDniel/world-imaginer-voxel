@@ -36,7 +36,9 @@
  *   (`springProbesOf`) for the voxels outside the column; each accepted spring becomes air plus a source (water; lava
  *   for the lava kind) with cave byte 0 in the solidity and fluid scratches, so the voxels around it keep the skin of a
  *   solid run and the seed sections see it. `top` and the heightmaps are unchanged (a spring lies at or below `top` − 2).
- * - Seed sections (SP7a spec §1.7): after the springs step (so springs seed too), `seedSectionsOf` over the solidity
+ * - Ores (SP8b1 spec §4.2), where the context's options have them: right after the springs (`featureColumn` runs both),
+ *   the veins turn solid stone and deepslate of the state scratch into their ores; nothing else changes.
+ * - Seed sections (SP7a spec §1.7): after the feature steps (so springs seed too), `seedSectionsOf` over the solidity
  *   and the fluid scratch, the sections holding an in-column seed, for aux B (T writes no bit in the fluid byte: the
  *   proto carries no bit 6).
  * - Fill: y = −64 bedrock; a solid voxel its surface state; anything else air (with the aquifer's or a spring's fluid
@@ -62,7 +64,6 @@
  * handing the step's inputs (the sample, the cave-biome pass, the carved solidity and the cave bytes) to the caller.
  */
 import { MIN_Y } from '../../core/constants';
-import { LAVA_SOURCE, WATER_SOURCE } from '../../world/blocks/fluid';
 import { AIR, BEDROCK } from '../../world/blocks/index';
 import type { TerrainWriter } from '../../world/store/api';
 import {
@@ -71,9 +72,10 @@ import {
 import { carveColumn, densityTopColumn } from '../caves/carve';
 import { carverCacheOf } from '../caves/carverCache';
 import { caveReadersOf, createPreTags, tagColumn } from '../caves/tags';
-import { buildColumnSample, latticeIndex, newColumnSample, type ColumnSample } from '../column/columnStage';
+import { buildColumnSample, latticeIndex, newColumnSample, readField, type ColumnSample } from '../column/columnStage';
 import type { GenContext } from '../context';
 import { fillDensityColumn, type DensityBounds } from '../density/bounds';
+import { featureColumn, type FeatureColumn } from '../features/column';
 import { aquiferColumn, aquiferOf, createAquiferScratch } from '../fluids/aquifer';
 import { seedSectionsOf } from '../fluids/settle';
 import { newSpringList, springProbesOf, springsColumn, type SpringList } from '../fluids/springs';
@@ -87,6 +89,7 @@ const BEDROCK_ = BEDROCK;
 const BUILD = buildColumnSample;
 const NEW_SAMPLE = newColumnSample;
 const LATTICE = latticeIndex;
+const READ_FIELD = readField;
 const FILL = fillDensityColumn;
 const SURFACE_CONTEXT = surfaceContextOf;
 const SURFACE_PASS = surfacePass;
@@ -108,8 +111,7 @@ const SPRINGS_COLUMN = springsColumn;
 const NEW_SPRING_LIST = newSpringList;
 const NEW_PRE_TAGS = createPreTags;
 const SPRING_PROBES = springProbesOf;
-const WATER_SOURCE_ = WATER_SOURCE;
-const LAVA_SOURCE_ = LAVA_SOURCE;
+const FEATURE_COLUMN = featureColumn;
 
 const SAMPLE = NEW_SAMPLE();
 /** Solidity per voxel `((y + 64)·16 + lz)·16 + lx` (fillDensityColumn's order): section sy is 4096·sy … + 4095. */
@@ -142,6 +144,13 @@ const DEBUG_PASS = NEW_PASS();
 const QUART_BIOMES = new Uint8Array(16 * 1536);
 /** The springs step's accepted springs (SP7a §3; `springsColumn`'s list). */
 const SPRINGS = NEW_SPRING_LIST();
+/** Per column index `lz·16 + lx`: the surface scan's `T`; stale unless the options have lava lakes, its only reader. */
+const TEMPERATURE = new Float64Array(256);
+/** The stage's scratches as the feature steps take them (SP8b1 spec §3). */
+const FEATURES: FeatureColumn = {
+  sample: SAMPLE, pass: PASS, solid: SOLID, state: STATE, tags: TAG, fluid: FLUID_V, top: TOP, topFluid: TOP_FLUID,
+  biomes: BIOMES, temperature: TEMPERATURE,
+};
 const BLOCKS = new Uint16Array(4096);
 const FLUID = new Uint8Array(4096);
 const CAVE = new Uint8Array(4096);
@@ -173,9 +182,9 @@ export function newAquiferStepInputs(): AquiferStepInputs {
 /**
  * The highest solid y per position of a column's solidity `solid` (98,304 entries, index `256·(y + 64) + p`, p = lz·16
  * + lx; the y −64 entries are ignored) into `top[p]`: scanned from y 319 down to y −63, Y0 when none (bedrock at Y0 is
- * not stone). Water v0's top loop, kept for aux A (SP7a §1.7).
+ * not stone). Water v0's top loop, kept for aux A (SP7a §1.7); the surface probe's feature steps read it too.
  */
-function columnTops(solid: Uint8Array, top: Int32Array): void {
+export function columnTops(solid: Uint8Array, top: Int32Array): void {
   for (let p = 0; p < 256; p++) {
     let t = Y0;
     for (let i = 98048 + p; i >= 256; i -= 256) {
@@ -222,18 +231,10 @@ export function columnCaveBiomes(inp: CavePickerInputs, s: ColumnSample, tags: U
   }
 }
 
-/**
- * Writes the accepted springs of `list` into the column's scratches (SP7a §3.1): each spring voxel becomes non-solid
- * with a source (`WATER_SOURCE`, `LAVA_SOURCE` for the lava kind, 2) and cave byte 0; the water scratch, the states and
- * `top` are not read again, so they are left as they are.
- */
-function writeSprings(list: SpringList): void {
-  for (let k = 0; k < list.n; k++) {
-    const j = list.pos[k]!;
-    SOLID[j] = 0;
-    FLUID_V[j] = list.kind[k] === 2 ? LAVA_SOURCE_ : WATER_SOURCE_;
-    TAG[j] = 0;
-  }
+/** The surface scan's `T` of s's column into `TEMPERATURE`. */
+function fillTemperature(s: ColumnSample): void {
+  const x0 = 16 * s.cx, z0 = 16 * s.cz;
+  for (let p = 0; p < 256; p++) TEMPERATURE[p] = READ_FIELD(s, 'T', x0 + (p & 15), z0 + (p >> 4));
 }
 
 /** The stage's surface-pass cave argument (its picker and `PASS`): rebuilt only when the picker inputs change. */
@@ -296,8 +297,8 @@ export function terrainStage(ctx: GenContext, cx: number, cz: number, w: Terrain
   SURFACE_BIOMES(s, ctx, BIOMES);
   if (stop()) return false;
   SURFACE_PASS(sc, s, SOLID, WATER_V, BIOMES, STATE, undefined, TAG, caveScan);
-  SPRINGS_COLUMN(ctx, s, PASS, SOLID, STATE, TAG, FLUID_V, TOP, SPRING_PROBES(ctx), SPRINGS);
-  writeSprings(SPRINGS);
+  if (ctx.options.lavaLakes) fillTemperature(s);
+  FEATURE_COLUMN(ctx, FEATURES, SPRINGS, null);
   const seeds = SEED_SECTIONS(SOLID, FLUID_V);
   for (let sy = 0; sy < 24; sy++) {
     if (stop()) return false;
