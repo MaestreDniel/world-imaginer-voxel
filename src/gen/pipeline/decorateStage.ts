@@ -17,10 +17,15 @@
  *   among the seeds (`findSprings`, SP7b spec §3.4) go to the settle as its spring seeds, so it runs in two phases (the
  *   springs withheld, then added; the same bytes, SP7b D17) and reports K's spring flow; a window with no spring runs
  *   the one phase (the same fixed point).
- * - The writes: `w.clearGeneratedFluid()` (a stopped earlier D's layer released), then for each section
+ * - Step 2, the contacts (SP8b1 spec §4.8; with `ctx.options.contacts`): the settle runs in rounds that turn the voxels
+ *   where water and lava touch to rock (`SettleContacts`), so no byte has bit 6. The pairs that touch in the protos are the
+ *   caller's to find, since the settle never visits them: each column's are kept beside its seeds (`presetPairs`). K's
+ *   rock goes into the final blocks with fluid 0 (`place`).
+ * - The writes: `w.clearGeneratedFluid()` (a stopped earlier D's layers released), then for each section
  *   `w.shareFinal(sy, ZERO_LIGHT)` (the final blocks, fluid and cave share the proto slots; the all-zero light is
  *   uniform and stores no slot, SP4a spec §2.5), then for each section the settle changed `w.replaceFluid` (copy-on-
- *   write: blocks and cave stay shared) and `w.setGeneratedFluid` (the layer references the settled entry). An
+ *   write: blocks and cave stay shared) and `w.setGeneratedFluid` (the layer references the settled entry). A section
+ *   where D placed a block gets `w.replaceBlocks`, `w.setGeneratedBlocks` and `w.setGeneratedFluid` instead. An
  *   unchanged section stays shared and carries no bit 6, since the proto carries none (§1.7); bit 6 in the settled
  *   bytes marks only the water/lava contacts (§4.1; SP7f spec §6.1).
  * - Step 2b, the reveal table (SP7b spec §3.3, §3.5, D19), after the settled writes and before the overlay, so it is
@@ -42,20 +47,21 @@
  *   byte 0, with a diff or without. It moves no block and is saved nowhere, so `decorate` keeps its stage version.
  * `resetSeedMemo` and `seedMemoStatsInto` are the seed memo's test hooks.
  * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries,
- * far reads and voxels no entry names). freeze_top_layer (SP8b) is a later step. Never commits: the caller does
- * (`fillColumnD`, `metrics/region.ts`). Follows the gen determinism rules.
+ * far reads, voxels no entry names, contact rounds and rocks). freeze_top_layer (SP8b) is a later step. Never commits: the
+ * caller does (`fillColumnD`, `metrics/region.ts`). Follows the gen determinism rules.
  */
 import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../../core/constants';
 import { colKey } from '../../core/coords';
 import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter as ColumnWriterT, NeighborhoodReader as NeighborhoodReaderT } from '../../world/store/api';
-import { NO_FLUID } from '../../world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType, NO_FLUID } from '../../world/blocks/fluid';
 import { isPassable } from '../../world/blocks/fluidRules';
-import { EMIT, FLUID_MODE } from '../../world/blocks/index';
+import { EMIT, FLUID_MODE, OBSIDIAN, STONE } from '../../world/blocks/index';
 import { writeTint } from '../column/tintSampler';
 import type { GenContext } from '../context';
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../fluids/reveal';
 import {
-  createSettleScratch, isInColumnSeed, isSeedTarget, settleWindow, type SeedColumn, type SettleFlowSink, type SettleSink, type SettleSource,
+  createSettleContacts, createSettleScratch, isInColumnSeed, isSeedTarget, settleWindow, type SeedColumn, type SettleFlowSink, type SettleSink,
+  type SettleSource,
 } from '../fluids/settle';
 import { settleFarOf } from '../fluids/springs';
 import { writeFinalHeightmaps } from './finalHeightmaps';
@@ -66,11 +72,17 @@ const WRITE_TINT = writeTint;
 const EMITS = EMIT;
 const Y_MIN = MIN_Y;
 const DRY = NO_FLUID;
+const LAVA = FLUID_LAVA;
+const WATER = FLUID_WATER;
+const typeOf = fluidType;
+const STOOD = OBSIDIAN;
+const SUNK = STONE;
 const PASSABLE = isPassable;
 const SEED = isInColumnSeed;
 const TARGET = isSeedTarget;
 const SETTLE = settleWindow;
 const CREATE_SCRATCH = createSettleScratch;
+const CREATE_CONTACTS = createSettleContacts;
 const MODES = FLUID_MODE;
 const FIND_SPRINGS = findSprings;
 const ARRIVAL = arrivalTable;
@@ -116,6 +128,10 @@ let emitting = false;
 const SETTLED: Uint8Array[] = [];
 /** 1 for each section of K the current run's settle changed. */
 const CHANGED = new Uint8Array(24);
+/** K's sections with a block D placed (`place`): one scratch per section index (the proto's blocks plus the placed ones). */
+const PLACED: Uint16Array[] = [];
+/** 1 for each section of K the current run placed a block in. */
+const PLACED_IN = new Uint8Array(24);
 
 /** The window's sections, at (dz + R)·SIDE + (dx + R) for column and then ·24 + sy, set once per run. */
 const SRC_BLOCKS: Array<Uint16Array | number> = [];
@@ -127,7 +143,9 @@ const SCRATCH = CREATE_SCRATCH();
 let seeds = new Int32Array(4096);
 let nSeeds = 0;
 const BOX = new Int32Array(4);
-const STATS = new Int32Array(7);
+const STATS = new Int32Array(11);
+/** The settle's contact rock (SP8b1): the pairs of the protos and the rock found, by window key; empty between runs. */
+const CONTACTS = CREATE_CONTACTS();
 
 /**
  * Step 2b's state (SP7b): the window's springs (settle-packed, ascending; grown with the seeds), K's spring flow from the
@@ -153,7 +171,10 @@ let kz0 = 0;
 const at16 = (e: Uint16Array | number, i: number): number => (typeof e === 'number' ? e : e[i]!);
 const at8 = (e: Uint8Array | number, i: number): number => (typeof e === 'number' ? e : e[i]!);
 
-/** The proto window over the views (SP7a spec §4.2), WIDTH voxels from x0 and from z0, read section by section. */
+/**
+ * The proto window over the views (SP7a spec §4.2), WIDTH voxels from x0 and from z0, read section by section; its blocks
+ * with the settle's contact rock laid.
+ */
 const SOURCE: SettleSource & { x0: number; z0: number; x1: number; z1: number } = {
   x0: 0,
   z0: 0,
@@ -163,6 +184,10 @@ const SOURCE: SettleSource & { x0: number; z0: number; x1: number; z1: number } 
     const u = x - wx0;
     const v = z - wz0;
     const yy = y - Y_MIN;
+    if (CONTACTS.rocks.size > 0) {
+      const rock = CONTACTS.rocks.get((yy * WIDTH + v) * WIDTH + u);
+      if (rock !== undefined) return rock;
+    }
     return at16(SRC_BLOCKS[((v >> 4) * SIDE + (u >> 4)) * 24 + (yy >> 4)]!, ((yy & 15) << 8) | ((v & 15) << 4) | (u & 15));
   },
   fluid(x, y, z) {
@@ -208,10 +233,11 @@ function addSeed(x: number, y: number, z: number): void {
  * The seed memo (SP7f spec §6.5), one per worker: what the scans of a source column find, so the 25 windows that hold it
  * scan it once. A column's own list is good while its proto's stamp is (`protoStamp`), a border's while both columns' are,
  * so a column freed and made again, or another store's, is scanned anew. Each list keeps its scan's order, so the settle
- * gets the same seeds in the same order with and without the memo.
+ * gets the same seeds in the same order with and without the memo. The lists of touching pairs (SP8b1 spec §4.8) are kept
+ * in the same way, made only by a run with the contacts on and not counted by the memo's stats.
  */
 interface ColumnSeeds {
-  /** The column's stamp: a different one drops the three lists. */
+  /** The column's stamp: a different one drops all its lists. */
   readonly stamp: number;
   own: Int32Array | null;
   /** The seeds of the border with the +x and with the +z neighbour, and that neighbour's stamp. */
@@ -219,6 +245,12 @@ interface ColumnSeeds {
   eastStamp: number;
   south: Int32Array | null;
   southStamp: number;
+  /** The pairs inside the column (`pairsIn`), and those of the same two borders (`pairsAcross`) with their own stamps. */
+  pairs: Int32Array | null;
+  eastPairs: Int32Array | null;
+  eastPairsStamp: number;
+  southPairs: Int32Array | null;
+  southPairsStamp: number;
 }
 const SEED_MEMO = new Map<number, ColumnSeeds>();
 /** The most columns the memo holds; the one it has held longest goes first. */
@@ -255,7 +287,10 @@ function seedsOf(col: number): ColumnSeeds {
   if (m === undefined || m.stamp !== stamp) {
     SEED_MEMO.delete(key);
     if (SEED_MEMO.size >= MEMO_COLUMNS) SEED_MEMO.delete(SEED_MEMO.keys().next().value!);
-    m = { stamp, own: null, east: null, eastStamp: -1, south: null, southStamp: -1 };
+    m = {
+      stamp, own: null, east: null, eastStamp: -1, south: null, southStamp: -1,
+      pairs: null, eastPairs: null, eastPairsStamp: -1, southPairs: null, southPairsStamp: -1,
+    };
     SEED_MEMO.set(key, m);
   }
   return m;
@@ -346,6 +381,163 @@ function scanBoundary(a: number, b: number, alongX: boolean): Int32Array {
   return takeScan();
 }
 
+/** The proto fluid's type at (lx, y, lz) of source column `col`, 0 above and below the world. */
+function protoType(col: number, lx: number, y: number, lz: number): number {
+  const yy = y - Y_MIN;
+  return yy < 0 || yy >= 384 ? 0 : typeOf(at8(SRC_FLUID[col * 24 + (yy >> 4)]!, ((yy & 15) << 8) | (lz << 4) | lx));
+}
+
+/** Whether section `sy` of source column `col` holds proto lava. */
+function hasLava(col: number, sy: number): boolean {
+  const f = SRC_FLUID[col * 24 + sy]!;
+  if (typeof f === 'number') return typeOf(f) === LAVA;
+  for (let i = 0; i < 4096; i++) if (typeOf(f[i]!) === LAVA) return true;
+  return false;
+}
+
+/** Added to the y of a listed lava voxel that has water right below it: a candidate for stone (`presetPairs`). */
+const OVER_WATER = 512;
+
+/**
+ * The lava voxels of source column `col`'s proto that touch water inside the column: one with water above or beside it as
+ * it is, and one with water right below with `OVER_WATER` added to its y (a voxel with both twice).
+ */
+function pairsIn(col: number): Int32Array {
+  nScanned = 0;
+  for (let sy = 0; sy < 24; sy++) {
+    if (!hasLava(col, sy)) continue;
+    for (let i = 0; i < 4096; i++) {
+      const lx = i & 15;
+      const lz = (i >> 4) & 15;
+      const y = Y_MIN + 16 * sy + (i >> 8);
+      if (protoType(col, lx, y, lz) !== LAVA) continue;
+      if (protoType(col, lx, y + 1, lz) === WATER
+        || (lx > 0 && protoType(col, lx - 1, y, lz) === WATER) || (lx < 15 && protoType(col, lx + 1, y, lz) === WATER)
+        || (lz > 0 && protoType(col, lx, y, lz - 1) === WATER) || (lz < 15 && protoType(col, lx, y, lz + 1) === WATER)) found(lx, y, lz);
+      if (protoType(col, lx, y - 1, lz) === WATER) found(lx, y + OVER_WATER, lz);
+    }
+  }
+  return takeScan();
+}
+
+/** The proto lava voxels beside water across the boundary between source columns `a` and `b` (`scanBoundary`'s), relative to `a`. */
+function pairsAcross(a: number, b: number, alongX: boolean): Int32Array {
+  nScanned = 0;
+  for (let sy = 0; sy < 24; sy++) {
+    const fa = SRC_FLUID[a * 24 + sy]!;
+    const fb = SRC_FLUID[b * 24 + sy]!;
+    if (fa === DRY || fb === DRY || (typeof fa === 'number' && fa === fb)) continue;
+    for (let ly = 0; ly < 16; ly++) {
+      const y = Y_MIN + 16 * sy + ly;
+      for (let t = 0; t < 16; t++) {
+        const p = protoType(a, alongX ? 15 : t, y, alongX ? t : 15);
+        const q = protoType(b, alongX ? 0 : t, y, alongX ? t : 0);
+        if (p === LAVA && q === WATER) found(alongX ? 15 : t, y, alongX ? t : 15);
+        else if (p === WATER && q === LAVA) found(alongX ? 16 : t, y, alongX ? t : 16);
+      }
+    }
+  }
+  return takeScan();
+}
+
+/** `pairsIn` of source column `col`, from the memo or the scan. */
+function columnPairs(col: number): Int32Array {
+  return (seedsOf(col).pairs ??= pairsIn(col));
+}
+
+/** `pairsAcross` of the boundary between source columns `a` and `b`, from the memo or the scan. */
+function boundaryPairs(a: number, b: number, alongX: boolean): Int32Array {
+  const m = seedsOf(a);
+  const stamp = STAMPS[b]!;
+  if (alongX) {
+    if (m.eastPairs === null || m.eastPairsStamp !== stamp) {
+      m.eastPairs = pairsAcross(a, b, true);
+      m.eastPairsStamp = stamp;
+    }
+    return m.eastPairs;
+  }
+  if (m.southPairs === null || m.southPairsStamp !== stamp) {
+    m.southPairs = pairsAcross(a, b, false);
+    m.southPairsStamp = stamp;
+  }
+  return m.southPairs;
+}
+
+/** The window keys of the proto lava that turns (`presetPairs`' first pass). */
+const TURNED = new Set<number>();
+
+/**
+ * Adds source column `col`'s `list` of pairs to the contacts' preset: with `below` false its lava beside or below water, to
+ * obsidian (proto lava is a source), and with `below` true the water under its other lava, to stone.
+ */
+function addPairs(col: number, list: Int32Array, below: boolean): void {
+  const ox = 16 * (col % SIDE);
+  const oz = 16 * ((col / SIDE) | 0);
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i]!;
+    const yy = s >> 10;
+    if ((yy >= OVER_WATER) !== below) continue;
+    const lava = ((below ? yy - OVER_WATER : yy) * WIDTH + oz + ((s >> 5) & 31)) * WIDTH + ox + (s & 31);
+    if (!below) {
+      TURNED.add(lava);
+      CONTACTS.preset.push(lava, STOOD);
+    } else if (!TURNED.has(lava)) CONTACTS.preset.push(lava - WIDTH * WIDTH, SUNK);
+  }
+}
+
+/**
+ * The pairs of water and lava that touch in the window's protos as the contacts' preset (SP8b1 spec §4.8, step 1). Twice
+ * over the columns: whether lava turns is known only once every border is read, and the water below it turns only if it
+ * does not.
+ */
+function presetPairs(): void {
+  TURNED.clear();
+  for (let col = 0; col < SIDE * SIDE; col++) {
+    addPairs(col, columnPairs(col), false);
+    if (col % SIDE < SIDE - 1) addPairs(col, boundaryPairs(col, col + 1, true), false);
+    if (col < SIDE * (SIDE - 1)) addPairs(col, boundaryPairs(col, col + SIDE, false), false);
+  }
+  for (let col = 0; col < SIDE * SIDE; col++) addPairs(col, columnPairs(col), true);
+}
+
+/** Puts block `state` with no fluid at K's voxel (lx, y, lz), in the scratches the writes and the later steps read. */
+function place(lx: number, y: number, lz: number, state: number): void {
+  const yy = y - Y_MIN;
+  const sy = yy >> 4;
+  const i = ((yy & 15) << 8) | (lz << 4) | lx;
+  if (PLACED_IN[sy] === 0) {
+    PLACED_IN[sy] = 1;
+    const b = (PLACED[sy] ??= new Uint16Array(4096));
+    const pb = SECTION_BLOCKS[sy]!;
+    if (typeof pb === 'number') b.fill(pb);
+    else b.set(pb);
+    SECTION_BLOCKS[sy] = b;
+    if (CHANGED[sy] === 0) {
+      CHANGED[sy] = 1;
+      const f = (SETTLED[sy] ??= new Uint8Array(4096));
+      const pf = SECTION_FLUID[sy]!;
+      if (typeof pf === 'number') f.fill(pf);
+      else f.set(pf);
+      SECTION_FLUID[sy] = f;
+    }
+  }
+  PLACED[sy]![i] = state;
+  SETTLED[sy]![i] = DRY;
+}
+
+/** Places K's contact rock, of all the window's. Records how many. */
+function placeRocks(): void {
+  let n = 0;
+  for (const [key, state] of CONTACTS.rocks) {
+    const lx = wx0 + (key % WIDTH) - kx0;
+    const lz = wz0 + (((key / WIDTH) | 0) % WIDTH) - kz0;
+    if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16) continue;
+    place(lx, Y_MIN + ((key / (WIDTH * WIDTH)) | 0), lz, state);
+    n++;
+  }
+  STATS[8] = n;
+}
+
 /** Receives K's settled voxels (after convergence), each into its section's scratch over the proto's fluid. */
 const SINK: SettleSink = {
   set(x, y, z, byte) {
@@ -429,8 +621,9 @@ function source(nb: NeighborhoodReaderT, dx: number, dz: number): ColumnViewT {
 
 /**
  * Step 2, the settle (SP7a spec §4.2): the window's sections, the seeds, the springs among them (SP7b spec §3.4), then
- * `settleWindow` with K as the box into SETTLED/CHANGED, two-phase with the springs (K's spring flow into FLOW). False
- * when `stop()` returned true (nothing written anywhere). Records the stats.
+ * `settleWindow` with K as the box into SETTLED/CHANGED, two-phase with the springs (K's spring flow into FLOW), in rounds
+ * with the contacts on (SP8b1 spec §4.8), whose rock stays in CONTACTS. False when `stop()` returned true (nothing written
+ * anywhere). Records the stats.
  */
 function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): boolean {
   wx0 = 16 * (nb.cx - R);
@@ -443,6 +636,10 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   SOURCE.z1 = wz0 + WIDTH;
   nSeeds = 0;
   CHANGED.fill(0);
+  // `findSprings` reads the protos through SOURCE: no rock may lie in it yet.
+  CONTACTS.rocks.clear();
+  CONTACTS.preset.length = 0;
+  const contacts = ctx.options.contacts ? CONTACTS : null;
   for (let col = 0; col < SIDE * SIDE; col++) {
     // The stamp before the sections: if the column is made again between the two reads, its new sections are kept under
     // the old stamp, which no later read matches, and never old sections under the new stamp.
@@ -463,6 +660,7 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
       boundarySeeds(k * SIDE + row, (k + 1) * SIDE + row, false);
     }
   }
+  if (contacts !== null) presetPairs();
   BOX[0] = kx0;
   BOX[1] = kz0;
   BOX[2] = kx0 + 16;
@@ -470,14 +668,21 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   if (springs.length < nSeeds) springs = new Int32Array(seeds.length);
   nSprings = FIND_SPRINGS(SOURCE, seeds, nSeeds, springs);
   nFlow = 0;
-  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop, MODES, nSprings > 0 ? springs : null, nSprings, FLOW, FAR_OF(ctx));
+  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop, MODES, nSprings > 0 ? springs : null, nSprings, FLOW, FAR_OF(ctx), contacts);
   if (visits < 0) return false;
+  if (CONTACTS.rocks.size > 0) {
+    // A spring that turned to rock is none.
+    let n = 0;
+    for (let i = 0; i < nSprings; i++) if (!CONTACTS.rocks.has(springs[i]!)) springs[n++] = springs[i]!;
+    nSprings = n;
+  }
   let changed = 0;
   for (let sy = 0; sy < 24; sy++) changed += CHANGED[sy]!;
   STATS[0] = visits;
   STATS[1] = nSeeds;
   STATS[2] = changed;
   STATS[5] = SCRATCH.farReads;
+  STATS[7] = contacts === null ? 0 : contacts.rounds;
   return true;
 }
 
@@ -504,10 +709,11 @@ function reveal(w: ColumnWriterT): void {
 
 /**
  * Test and bench hook: the last completed run's [visits, seeds, changedSections, springs, revealEntries, farReads,
- * dropped] into `out[0 … 6]` (the settle's pops, the seeds it was given, K's sections it changed, the springs found among
- * the seeds, the entries of K's reveal table: 0 without one or when truncated, the voxels it read outside its window: 0
- * unless they could change K, K's spring-flow voxels the table may not name, SP7f spec §6.4); an `out` shorter than 7
- * takes its first values.
+ * dropped, rounds, rocks] into `out[0 … 8]` (the settle's pops, the seeds it was given, K's sections it changed, contact
+ * rock not counted, the springs found among the seeds, the entries of K's reveal table: 0 without one or when truncated,
+ * the voxels it read outside its window: 0 unless they could change K, K's spring-flow voxels the table may not name, SP7f
+ * spec §6.4, the settles run with the contacts on, 0 with them off, and K's contact rocks, SP8b1 spec §4.8); a shorter
+ * `out` takes the first values.
  */
 export function decorateStatsInto(out: Int32Array): void {
   out[0] = STATS[0]!;
@@ -517,6 +723,8 @@ export function decorateStatsInto(out: Int32Array): void {
   out[4] = STATS[4]!;
   out[5] = STATS[5]!;
   out[6] = STATS[6]!;
+  out[7] = STATS[7]!;
+  out[8] = STATS[8]!;
 }
 
 /** Test hook: empties the seed memo. */
@@ -526,7 +734,7 @@ export function resetSeedMemo(): void {
 
 /**
  * Test hook: the last run's [hits, misses] of the seed memo (65 lists a run: 25 columns, 40 borders) and the columns it
- * holds now, into `out[0 … 2]`; a shorter `out` takes its first values.
+ * holds now, into `out[0 … 2]`; the lists of touching pairs are not counted; a shorter `out` takes its first values.
  */
 export function seedMemoStatsInto(out: Int32Array): void {
   out[0] = memoHits;
@@ -536,10 +744,10 @@ export function seedMemoStatsInto(out: Int32Array): void {
 
 /**
  * Decorates column K = (nb.cx, nb.cz) through `w` (a writer of K reopened at Proto): the steps over the 3 × 3, the
- * settle over the 5 × 5, the shares and the settled sections with their generated-fluid layer, the reveal table (SP7b),
- * the overlay of `diff` (SP5a; null, the default, overlays nothing), the final heightmaps and the tint (`tintTH`: T and
- * H of every block column, one byte each, SP8a spec §4.5). False, with nothing written, as soon as `stop()` returns
- * true.
+ * settle over the 5 × 5, the shares, K's contact rock (SP8b1), the tint (`tintTH`: T and H of every block column, one byte
+ * each, SP8a spec §4.5), the changed sections with their generated layers, the reveal table (SP7b), the overlay of `diff`
+ * (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing written, as soon as `stop()`
+ * returns true.
  */
 export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: ColumnWriterT, stop: () => boolean, diff: ColumnDiffT | null = null): boolean {
   for (let dz = -1; dz <= 1; dz++) {
@@ -561,11 +769,19 @@ export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: Colum
       SECTION_BLOCKS[sy] = k.sectionBlocks(sy);
       SECTION_FLUID[sy] = k.sectionFluid(sy);
     }
+    for (let sy = 0; sy < 24; sy++) if (CHANGED[sy] === 1) SECTION_FLUID[sy] = SETTLED[sy]!;
+    PLACED_IN.fill(0);
+    placeRocks();
+    WRITE_TINT(ctx, nb.cx, nb.cz, w.aux().tintTH);
     for (let sy = 0; sy < 24; sy++) {
-      if (CHANGED[sy] === 0) continue;
-      w.replaceFluid(sy, SETTLED[sy]!);
-      w.setGeneratedFluid(sy);
-      SECTION_FLUID[sy] = SETTLED[sy]!;
+      if (PLACED_IN[sy] === 1) {
+        w.replaceBlocks(sy, PLACED[sy]!, SETTLED[sy]!);
+        w.setGeneratedBlocks(sy);
+        w.setGeneratedFluid(sy);
+      } else if (CHANGED[sy] === 1) {
+        w.replaceFluid(sy, SETTLED[sy]!);
+        w.setGeneratedFluid(sy);
+      }
     }
     reveal(w);
     if (diff !== null && rebuild(diff)) {
@@ -580,9 +796,9 @@ export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: Colum
       if (emitting) w.setDiffFlag();
     }
     WRITE_HEIGHTMAPS(blockAt, fluidAt, w.aux());
-    WRITE_TINT(ctx, nb.cx, nb.cz, w.aux().tintTH);
   } finally {
-    // Holds no slot view past the run.
+    // Holds no slot view past the run, and no rock.
+    CONTACTS.rocks.clear();
     SECTION_BLOCKS.length = 0;
     SECTION_FLUID.length = 0;
     SRC_BLOCKS.length = 0;

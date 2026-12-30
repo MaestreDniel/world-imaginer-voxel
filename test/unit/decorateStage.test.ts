@@ -18,6 +18,9 @@
  * `decorateStatsInto` reports on `SETTLE_WINDOWS[0]`'s spring column, and no slot (`REC_REVEAL` −1) for a column with no
  * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
  * SP8a (spec §4.5): D writes `tintTH`, the bytes of T and H of the column sample.
+ * SP8b1 (spec §4.5, §4.8): with the option, the voxels where water meets lava are rock in the final set and in the
+ * generated layers: the pairs that touch in the protos (inside a column, over a border, over two sections), the stops, a
+ * record used again, and neighbours decorated in either order.
  */
 import { beforeAll, describe, expect, test } from 'vitest';
 import { climateByte } from '../../src/core/climateByte';
@@ -27,16 +30,19 @@ import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { STAGES } from '../../src/core/stage/registry';
 import { hex64, fnv1a64Bytes } from '../../src/core/hash';
+import { revealEntryIndex } from '../../src/core/revealEntry';
 import { decorateStage, decorateStatsInto, resetSeedMemo, seedMemoStatsInto } from '../../src/gen/pipeline/decorateStage';
 import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
 import { createSettleScratch, seedSectionsOf, settleWindow, type SettleFar, type SettleSource } from '../../src/gen/fluids/settle';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { writeFinalHeightmaps } from '../../src/gen/pipeline/finalHeightmaps';
 import { fillColumnD, fillColumnT } from '../../src/metrics/region';
-import { FLUID_WATER, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, GLASS, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
+import { FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, COBBLESTONE, GLASS, OAK_PLANKS, OBSIDIAN, STONE, TORCH } from '../../src/world/blocks/index';
 import type { AuxBView, AuxView, ColumnDiff, ColumnWriter } from '../../src/world/store/api';
-import { finalAt, protoAt, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, SECTIONS, STATUS_DECORATED, STATUS_PROTO } from '../../src/world/store/columnTable';
+import {
+  finalAt, protoAt, REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, SECTIONS, STATUS_DECORATED, STATUS_PROTO,
+} from '../../src/world/store/columnTable';
 import { FINAL_BLOCKS, FINAL_FLUID, PROTO_BLOCKS, PROTO_FLUID } from '../../src/world/store/section';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
@@ -50,6 +56,9 @@ const MiB = 1 << 20;
 const NEVER = () => false;
 /** Seed '42', the COAST column of terrainStage.test.ts (sea and land mixed) and its neighbours. */
 const ctx = ctxFor('42');
+/** The same with the contacts turned to rock (SP8b1), and with every SP8b1 step off whatever the ambient option. */
+const ctxRock = ctxFor('42', {}, { contacts: true });
+const ctxOff = ctxFor('42', {}, {});
 const CX = -1667;
 const CZ = -2000;
 
@@ -469,21 +478,24 @@ function synthetic(world: WorldFn, skip: (cx: number, cz: number) => boolean = (
   return s;
 }
 
+interface RunStats { visits: number; seeds: number; changed: number; springs: number; entries: number; rounds: number; rocks: number }
 /** D of (KX, KZ) on `s` through `fillColumnD`, then the stats of the run. */
-function runD(s: VoxelStore, diff: ColumnDiff | null = null): { visits: number; seeds: number; changed: number; springs: number; entries: number } {
-  expect(fillColumnD(s, ctx, KX, KZ, NEVER, diff)).toBe(true);
-  const out = new Int32Array(5);
+function runD(s: VoxelStore, diff: ColumnDiff | null = null, c: GenContext = ctx): RunStats {
+  expect(fillColumnD(s, c, KX, KZ, NEVER, diff)).toBe(true);
+  const out = new Int32Array(9);
   decorateStatsInto(out);
-  return { visits: out[0]!, seeds: out[1]!, changed: out[2]!, springs: out[3]!, entries: out[4]! };
+  return { visits: out[0]!, seeds: out[1]!, changed: out[2]!, springs: out[3]!, entries: out[4]!, rounds: out[7]!, rocks: out[8]! };
 }
 
-/** K's final descriptors (blocks, fluid per section), its layer mask and its 24 layer entries. */
+/** K's final descriptors (blocks, fluid per section), its two layers' masks and their 24 entries each. */
 function finalState(s: VoxelStore, cx = KX, cz = KZ): number[] {
   const base = s.table.find(cx, cz);
   const out: number[] = [];
   for (let sy = 0; sy < SECTIONS; sy++) out.push(s.table.ints[finalAt(base, sy) + FINAL_BLOCKS]!, s.table.ints[finalAt(base, sy) + FINAL_FLUID]!);
   out.push(s.table.ints[base + REC_GEN_FLUID_MASK]!);
   for (let sy = 0; sy < SECTIONS; sy++) out.push(s.table.ints[base + REC_GEN_FLUID + sy]!);
+  out.push(s.table.ints[base + REC_GEN_BLOCK_MASK]!);
+  for (let sy = 0; sy < SECTIONS; sy++) out.push(s.table.ints[base + REC_GEN_BLOCKS + sy]!);
   return out;
 }
 
@@ -973,5 +985,198 @@ describe("D's step 2b: the reveal table (SP7b spec §3.3, §3.5, D19)", () => {
     expect(table).not.toBeNull();
     expect(r.entries).toBe(table.length - 3);
     expect(r.entries).toBeGreaterThan(15);
+  });
+});
+
+describe("D's contact rock (SP8b1 spec §4.5, §4.8)", () => {
+  const L = (AIR << 8) | LAVA_SOURCE;
+  const W = (AIR << 8) | WATER_SOURCE;
+  const ROCK = OBSIDIAN << 8;
+  /** Voxels of a world of stone, by place (x − X0, y, z − Z0), with their value. */
+  type Voxels = ReadonlyArray<readonly [x: number, y: number, z: number, value: number]>;
+  const inStone = (voxels: Voxels): WorldFn => {
+    const at = new Map(voxels.map(([x, y, z, v]) => [`${X0 + x},${y},${Z0 + z}`, v]));
+    return (x, y, z) => at.get(`${x},${y},${z}`) ?? STONE << 8;
+  };
+  const INSIDE: Voxels = [[4, 50, 4, L], [5, 50, 4, W]];
+  const BORDER_AND_BELOW: Voxels = [[15, 50, 4, L], [16, 50, 4, W], [15, 49, 4, W]];
+  const blockMask = (s: VoxelStore): number => s.table.ints[s.table.find(KX, KZ) + REC_GEN_BLOCK_MASK]!;
+  /** The slots in use of each pool, none of them waiting to be reclaimed. */
+  const usedSlots = (s: VoxelStore): number[] => {
+    s.drain();
+    return [s.blockPool, s.bytePool].map((p) => p.slotCount() - p.freeCount());
+  };
+  /** K's values (state << 8 | fluid), 98,304 of them by column voxel index: the final set's, or the generated layers'. */
+  const valuesOf = (s: VoxelStore, which: 'final' | 'generated' | 'proto', cx = KX, cz = KZ): Uint32Array => {
+    const v = s[which](cx, cz)!;
+    const out = new Uint32Array(98304);
+    for (let sy = 0; sy < SECTIONS; sy++) {
+      const b = v.sectionBlocks(sy);
+      const f = v.sectionFluid(sy);
+      for (let i = 0; i < 4096; i++) out[4096 * sy + i] = ((typeof b === 'number' ? b : b[i]!) << 8) | (typeof f === 'number' ? f : f[i]!);
+    }
+    return out;
+  };
+  /** The voxels where `got` is not `want`: `x,y,z` in K, then `got`'s value. */
+  const differing = (got: Uint32Array, want: Uint32Array): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (let i = 0; i < got.length; i++) if (got[i] !== want[i]) out[`${i & 15},${(i >> 8) - 64},${(i >> 4) & 15}`] = got[i]!;
+    return out;
+  };
+
+  test.each<{ name: string; voxels: Voxels; rock: Record<string, number> }>([
+    { name: 'inside one column', voxels: INSIDE, rock: { '4,50,4': ROCK } },
+    { name: 'over the +x border', voxels: [[15, 50, 4, L], [16, 50, 4, W]], rock: { '15,50,4': ROCK } },
+    { name: 'over the +z border', voxels: [[4, 50, 15, L], [4, 50, 16, W]], rock: { '4,50,15': ROCK } },
+    { name: 'K holds only the water', voxels: [[-1, 50, 4, L], [0, 50, 4, W]], rock: {} },
+    { name: 'water over lava, two sections', voxels: [[4, 47, 4, L], [4, 48, 4, W]], rock: { '4,47,4': ROCK } },
+    { name: 'lava over water, two sections', voxels: [[4, 48, 4, L], [4, 47, 4, W]], rock: { '4,47,4': STONE << 8 } },
+    { name: 'border and below', voxels: BORDER_AND_BELOW, rock: { '15,50,4': ROCK } },
+  ])('$name: the rock, and nothing else of K, changes in the final set and in the generated layers', ({ voxels, rock }) => {
+    const s = synthetic(inStone(voxels));
+    const r = runD(s, null, ctxRock);
+    const proto = valuesOf(s, 'proto');
+    expect(differing(valuesOf(s, 'final'), proto)).toEqual(rock);
+    expect(differing(valuesOf(s, 'generated'), proto)).toEqual(rock);
+    expect([r.rounds, r.rocks]).toEqual([1, Object.keys(rock).length]);
+  });
+
+  test('an edit in a section with contact rock: the final set holds both, the generated layers the rock alone', () => {
+    const s = synthetic(inStone(INSIDE));
+    const [sy, idx] = [(50 + 64) >> 4, (((50 + 64) & 15) << 8) | (4 << 4)];
+    runD(s, { sy: Uint8Array.of(sy, sy), idx: Uint16Array.of(idx | 4, idx | 9), value: Uint32Array.of(AIR << 8, GLASS << 8) }, ctxRock);
+    const proto = valuesOf(s, 'proto');
+    expect(differing(valuesOf(s, 'final'), proto)).toEqual({ '4,50,4': AIR << 8, '9,50,4': GLASS << 8 });
+    expect(differing(valuesOf(s, 'generated'), proto)).toEqual({ '4,50,4': ROCK });
+  });
+
+  test('the option off: the touching pair stays as T left it, no section takes a slot and no block mask is set', () => {
+    const s = synthetic(inStone(INSIDE));
+    const before = usedSlots(s);
+    const r = runD(s, null, ctxOff);
+    const proto = valuesOf(s, 'proto');
+    expect(differing(valuesOf(s, 'final'), proto)).toEqual({});
+    expect(differing(valuesOf(s, 'generated'), proto)).toEqual({});
+    // Aux A's slot, as every D takes.
+    expect(usedSlots(s)).toEqual([before[0], before[1]! + 1]);
+    expect(blockMask(s)).toBe(0);
+    expect([r.rounds, r.rocks]).toEqual([0, 0]);
+  });
+
+  /** 8 × 8 sources at y 80 over open air (over 1,024 visits), above a floor whose top layer holds rows of lava sources. */
+  const pouring: WorldFn = (x, y, z) => {
+    if (y < 59) return STONE << 8;
+    if (y === 59) return (x & 3) === 0 ? L : STONE << 8;
+    return y === 80 && x >= X0 - 4 && x < X0 + 4 && z >= Z0 && z < Z0 + 8 ? W : AIR << 8;
+  };
+  test.each<{ name: string; world: WorldFn; settles: boolean }>([
+    { name: 'border and below', world: inStone(BORDER_AND_BELOW), settles: false },
+    { name: 'water poured on lava', world: pouring, settles: true },
+  ])('Review Focus 3, $name: a stop at each of the polls writes nothing, and a whole run after them is a fresh store\'s', ({ world, settles }) => {
+    const fresh = synthetic(world);
+    const before = finalState(fresh);
+    let polls = 0;
+    expect(fillColumnD(fresh, ctxRock, KX, KZ, () => { polls++; return false; })).toBe(true);
+    const out = new Int32Array(9);
+    decorateStatsInto(out);
+    expect(out[8]).toBeGreaterThan(0);
+    // Polls inside the settle too, in more than one round.
+    if (settles) expect([polls > 9 * 10 + 2, out[7]! > 1]).toEqual([true, true]);
+
+    const s = synthetic(world);
+    expect(finalState(s)).toEqual(before);
+    for (let k = 1; k <= polls; k++) {
+      let n = 0;
+      expect(fillColumnD(s, ctxRock, KX, KZ, () => ++n === k), `stop at poll ${k}`).toBe(false);
+      expect(finalState(s), `stop at poll ${k}`).toEqual(before);
+      expect(blockMask(s), `stop at poll ${k}`).toBe(0);
+      expect(statusOf(s, KX, KZ)).toBe(STATUS_PROTO);
+    }
+    runD(s, null, ctxRock);
+    for (const which of ['final', 'generated'] as const) expect(differing(valuesOf(s, which), valuesOf(fresh, which)), which).toEqual({});
+    expect(blockMask(s)).toBe(blockMask(fresh));
+    expect(usedSlots(s)).toEqual(usedSlots(fresh));
+  }, 60_000);
+
+  test('Review Focus 3: a record that held contact rock, decorated again without it, keeps no mask and no slot', () => {
+    const s = synthetic(inStone(BORDER_AND_BELOW));
+    // Written but not committed, so the column can be opened again.
+    expect(decorateStage(ctxRock, s.neighborhood(KX, KZ), s.reopenColumn(KX, KZ, 1), NEVER)).toBe(true);
+    expect(blockMask(s)).toBe(1 << ((50 + 64) >> 4));
+    runD(s, null, ctxOff);
+    expect(blockMask(s)).toBe(0);
+    const fresh = synthetic(inStone(BORDER_AND_BELOW));
+    runD(fresh, null, ctxOff);
+    expect(usedSlots(s)).toEqual(usedSlots(fresh));
+    expect(differing(valuesOf(s, 'generated'), valuesOf(s, 'proto'))).toEqual({});
+  });
+
+  test('neighbours agree: the 3 × 3 columns round C1 (seed 1) decorated in row order and in reverse hold the same values', () => {
+    const c1 = ctxFor('1', {}, { contacts: true });
+    const [cx, cz] = [151, 28];
+    const cols: Array<readonly [number, number]> = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) cols.push([cx + dx, cz + dz]);
+    /** D of the nine in `order`, on a store of its own and from an empty memo, and their contact rocks in all. */
+    const decorated = (order: ReadonlyArray<readonly [number, number]>): { s: VoxelStore; rocks: number } => {
+      const s = createStore({ shared: true, maxBlockBytes: 32 * MiB, maxByteBytes: 32 * MiB });
+      for (let dz = -R - 1; dz <= R + 1; dz++) for (let dx = -R - 1; dx <= R + 1; dx++) expect(fillColumnT(s, c1, cx + dx, cz + dz, NEVER)).toBe(true);
+      resetSeedMemo();
+      const out = new Int32Array(9);
+      let rocks = 0;
+      for (const [x, z] of order) {
+        expect(fillColumnD(s, c1, x, z, NEVER)).toBe(true);
+        decorateStatsInto(out);
+        rocks += out[8]!;
+      }
+      return { s, rocks };
+    };
+    const rows = decorated(cols);
+    const reverse = decorated([...cols].reverse());
+    expect(rows.rocks).toBeGreaterThan(0);
+    expect(reverse.rocks).toBe(rows.rocks);
+    for (const [x, z] of cols) expect(differing(valuesOf(reverse.s, 'final', x, z), valuesOf(rows.s, 'final', x, z)), `column (${x}, ${z})`).toEqual({});
+  }, 60_000);
+
+  test('no entry of the reveal table names a contact rock: a water and a lava spring of one rock face, run together', () => {
+    // `rockFace`'s water spring at y 75, and a lava spring 5 below it in the same face.
+    const s = synthetic((x, y, z) => (x === X0 + 8 && y === 70 && z === Z0 + 8 ? L : rockFace(x, y, z)));
+    const r = runD(s, null, ctxRock);
+    expect(r.springs).toBe(2);
+    const g = s.generated(KX, KZ)!;
+    const p = s.proto(KX, KZ)!;
+    const rocks = new Set<number>();
+    for (let i = 0; i < 98304; i++) {
+      const [lx, y, lz] = [i & 15, (i >> 8) - 64, (i >> 4) & 15];
+      if (g.block(lx, y, lz) !== p.block(lx, y, lz)) rocks.add(i);
+    }
+    expect(rocks.size).toBe(r.rocks);
+    expect(g.block(7, 70, 8)).toBe(COBBLESTONE);
+    const named = [...s.final(KX, KZ)!.revealTable()!.subarray(3)].map(revealEntryIndex);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((i) => rocks.has(i))).toEqual([]);
+  });
+
+  test('a neighbour freed, claimed again without its water: the pair kept for that border is not laid', () => {
+    const s = synthetic(inStone([[15, 50, 4, L], [16, 50, 4, W]]));
+    resetSeedMemo();
+    // Not committed, so K runs again.
+    expect(decorateStage(ctxRock, s.neighborhood(KX, KZ), s.reopenColumn(KX, KZ, 1), NEVER)).toBe(true);
+    expect(blockMask(s)).not.toBe(0);
+    s.freeColumn(KX + 1, KZ);
+    claimProto(s, inStone([]), KX + 1, KZ);
+    expect(runD(s, null, ctxRock).rocks).toBe(0);
+    expect(s.final(KX, KZ)!.fluid(15, 50, 4)).toBe(LAVA_SOURCE);
+  });
+
+  test("the memo's counts name the seed lists alone: 65 a run with the contacts on, 51 of them kept for the next column", () => {
+    const s = synthetic(inStone(BORDER_AND_BELOW), undefined, 1);
+    resetSeedMemo();
+    const out = new Int32Array(3);
+    runD(s, null, ctxRock);
+    seedMemoStatsInto(out);
+    expect([...out]).toEqual([0, 65, 25]);
+    expect(fillColumnD(s, ctxRock, KX + 1, KZ, NEVER)).toBe(true);
+    seedMemoStatsInto(out);
+    expect([...out]).toEqual([51, 14, 30]);
   });
 });

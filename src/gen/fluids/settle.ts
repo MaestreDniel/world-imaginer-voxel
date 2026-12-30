@@ -677,7 +677,9 @@ function findLava(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, num
 /**
  * Lists in `FOUND` every voxel of the window that turns in the converged state (SP8b1 spec §4.8's table): lava with water
  * beside or above it, to obsidian where it is a source and to cobblestone elsewhere; water right below lava that does not
- * itself turn, to stone. Two voxels the settle never went to are not looked at (the preset's). Returns whether any turns.
+ * itself turn, to stone. Two voxels the settle never went to are not looked at (the preset's). Returns whether `rocks` grows
+ * by them: a voxel it already holds is no reason for another round (a caller whose `block` does not answer it would never
+ * end).
  */
 function findRocks(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>): boolean {
   FOUND.length = 0;
@@ -702,7 +704,8 @@ function findRocks(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, nu
     findLava(sc, src, rocks, x, y, z + 1);
     if ((mergedAt(sc, src, rocks, x, y + 1, z) & MERGED_TYPE) === LAVA && !besideWater(sc, src, rocks, x, y + 1, z)) FOUND.push(key, SUNK);
   }
-  return FOUND.length > 0;
+  for (let i = 0; i < FOUND.length; i += 2) if (!rocks.has(FOUND[i]!)) return true;
+  return false;
 }
 
 /** Lays in `rocks` what the last `findRocks` listed. */

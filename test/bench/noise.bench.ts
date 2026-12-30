@@ -942,6 +942,47 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   if (runs('decorate.column')) expect(dc2, 'decorate.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + decCols.length);
   // SP7d §6.1: reveal.table without decorate.column (a filter) still reads each column's stats: one untimed call each.
   else if (runs('reveal.table')) for (let k = 0; k < decCols.length; k++) decorateCall();
+  // SP8b1 §4.8, §7: decorate.column.contacts — D with the contacts on, timed as decorate.column times it, on the 64 columns
+  // (−40, −8) … (−33, −1) of the amplified world (seed '42'), full of lava and water, their 5 × 5s generated to T on a store
+  // of their own; each column timed once, the seed memo warm as there. No gate yet (Task 11). Its line is printed here, so
+  // that a filtered run shows it too: the rounds, K's contact rocks and how many columns settled again on the far reads.
+  if (runs('decorate.column.contacts')) {
+    const rockGen = createGenContext(seedFromInput('42'), resolveProfile('amplified'), { contacts: true });
+    const rockStore = createStore({ shared: true });
+    const rockCols: (readonly [number, number])[] = [];
+    for (let z = -8; z < 0; z++) for (let x = -40; x < -32; x++) rockCols.push([x, z]);
+    for (let z = -8 - SETTLE_RADIUS; z < SETTLE_RADIUS; z++) {
+      for (let x = -40 - SETTLE_RADIUS; x < -32 + SETTLE_RADIUS; x++) {
+        if (!fillColumnT(rockStore, rockGen, x, z, never)) throw new Error(`decorate.column.contacts: T of (${x}, ${z}) stopped`);
+      }
+    }
+    const stats = new Int32Array(9);
+    const [took, rounds, rocks, far] = [0, 1, 2, 3].map(() => new Float64Array(rockCols.length)) as [Float64Array, Float64Array, Float64Array, Float64Array];
+    let rcc = 0;
+    await measure('decorate.column.contacts', 1, () => {
+      const k = rcc++ % rockCols.length;
+      const [x, z] = rockCols[k]!;
+      const t0 = performance.now();
+      const ok = DECORATE(rockGen, rockStore.neighborhood(x, z), rockStore.reopenColumn(x, z, 1), never);
+      const ms = performance.now() - t0;
+      if (!ok) throw new Error(`decorate.column.contacts: D of (${x}, ${z}) stopped`);
+      decorateStatsInto(stats);
+      took[k] = ms;
+      rounds[k] = stats[7]!;
+      rocks[k] = stats[8]!;
+      far[k] = stats[5]!;
+      rockStore.drain();
+      sink += stats[0]!;
+      return { overriddenDuration: ms };
+    }, { ...LIGHT_RUN, iterations: rockCols.length }, () => { rcc = 0; });
+    expect(rcc, 'decorate.column.contacts: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + rockCols.length);
+    const sorted = took.slice().sort();
+    const at = (p: number): string => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!.toFixed(3);
+    console.log(
+      `decorate.column.contacts p50 ${at(0.5)} ms, p90 ${at(0.9)} ms, p99 ${at(0.99)} ms (${rockCols.length} columns; at most ${Math.max(...rounds)} rounds, `
+      + `${rocks.reduce((n, v) => n + v, 0)} rocks, ${far.filter((n) => n > 0).length} columns settled again on the far reads)`,
+    );
+  }
   // SP8a §4.5: decorate.tint — D's tint sampler alone (`writeTint`, inside decorate.column's time too): one evaluation is
   // the next of decorate.column's columns, cyclic, into one buffer. It reads no store and no column cache, so nothing is
   // set up for it. Recorded; only the ratio gated.
