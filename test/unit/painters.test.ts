@@ -177,7 +177,21 @@ describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12
     expect(Math.sqrt(common.reduce((sum, a) => sum + (a - mean) ** 2, 0) / 1024)).toBeLessThan(1.3);
   });
 
-  test('no dark dot on a wall of stone: none stands more than 4 levels under all that lies two pixels round it', () => {
+  test('no spot where four blocks of stone meet: round the corner, what all blocks share spans under 2.2 levels', () => {
+    // The mean of all variants and turns, over 3 × 3 pixels, up to 7 px from the corner. It spanned 3.2 with a spot there.
+    const all = paintTile('stone').flatMap((p) => [0, 1, 2, 3].map((q) => turnTile(p, q)));
+    const common = (x: number, y: number) => all.reduce((sum, p) => sum + p[4 * ((y & 31) * 32 + (x & 31)) + 1]!, 0) / all.length;
+    const near: number[] = [];
+    for (let y = -8; y < 8; y++) for (let x = -8; x < 8; x++) {
+      if (Math.hypot(x + 0.5, y + 0.5) >= 7.5) continue;
+      let sum = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) sum += common(x + i, y + j);
+      near.push(sum / 9);
+    }
+    expect(Math.max(...near) - Math.min(...near)).toBeLessThan(2.2);
+  });
+
+  test('no dark dot on a wall of stone: none stands more than 3 levels under all that lies two pixels round it', () => {
     // A wall of 12 × 8 blocks by the game's own variants and turns; the ring of 5 × 5 pixels holds a dot of up to 3 × 3.
     // The user saw the grid in the dashes of two pixels, 14 levels dark, that lay in the same places of every block.
     const tiles = paintTile('stone').map((p) => [0, 1, 2, 3].map((q) => turnTile(p, q)));
@@ -192,9 +206,9 @@ describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12
       for (let k = -2; k <= 2; k++) for (const [i, j] of [[k, -2], [k, 2], [-2, k], [2, k]] as const) ring = Math.min(ring, wall[(y + j) * wide + x + i]!);
       const under = ring - wall[y * wide + x]!;
       deepest = Math.max(deepest, under);
-      if (under > 4) dots++;
+      if (under > 3) dots++;
     }
-    expect({ dots, deepest: Math.max(4, deepest) }).toEqual({ dots: 0, deepest: 4 });
+    expect({ dots, deepest: Math.max(3, deepest) }).toEqual({ dots: 0, deepest: 3 });
   });
 
   test('no pixel of the packed ice glints in two variants, and one variant has no glint, so the glints draw no rows', () => {

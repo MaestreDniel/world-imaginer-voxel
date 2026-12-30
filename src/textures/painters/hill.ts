@@ -156,6 +156,12 @@ function stone(s: Sheet): void {
 }
 
 /**
+ * Which drawing of the shared part `stonePatch` uses, picked by eye: with some, a dark spot stands wherever four blocks
+ * meet; with others the joints are so even that they frame every block.
+ */
+const STONE_JOINTS = 147039;
+
+/**
  * The sheet's `field`, made to hide the joints: the part all blocks share is narrower and fainter, and each noise is
  * shifted by a chance of its own, or its lattice would lie along the edges of every block.
  */
@@ -165,7 +171,7 @@ function stonePatch(s: Sheet, x: number, y: number, cells: number, salt: number)
   const w = SMOOTHSTEP(0, 8, EDGE(x, y)), mine = noise(s.own, x, y);
   if (w === 1) return 0.9 * mine;
   let common = 0;
-  for (let q = 0; q < 4; q++) common += noise(s.shared, ...TURN(x, y, q)); // the same after every turn
+  for (let q = 0; q < 4; q++) common += noise(s.shared + STONE_JOINTS, ...TURN(x, y, q)); // the same after every turn
   return 0.9 * (0.41 * common * (1 - w) + mine * w) / Math.sqrt(w * w + (1 - w) * (1 - w));
 }
 
