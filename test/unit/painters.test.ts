@@ -183,6 +183,30 @@ describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12
   });
 });
 
+describe('gravel blends in a little better (SP8a spec §15.2, the user on 2026-12-30)', () => {
+  // Levels of 255. Tone is the mean of the three channels, warmth is red less blue.
+  const spread = (a: readonly number[]) => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
+  const tones = (p: Uint8Array) => Array.from({ length: 1024 }, (_, i) => (p[4 * i]! + p[4 * i + 1]! + p[4 * i + 2]!) / 3);
+  const warmth = (p: Uint8Array) => Array.from({ length: 1024 }, (_, i) => p[4 * i]! - p[4 * i + 2]!);
+
+  test('its pebbles are close in colour and its gaps and lips soft, but they are still pebbles', () => {
+    // Before, the tones spread by 19.5 to 20.8 and the warmth by 17.0 to 17.9. The stone's tones spread by about 3.
+    for (const [v, p] of paintTile('gravel').entries()) {
+      expect.soft(spread(tones(p)), `variant ${v}: tones`).toBeLessThan(15);
+      expect.soft(spread(tones(p)), `variant ${v}: still pebbles`).toBeGreaterThan(9);
+      expect.soft(spread(warmth(p)), `variant ${v}: warmth`).toBeLessThan(10);
+    }
+  });
+
+  test('what it repeats in every block is fainter, so a wall shows less of the grid', () => {
+    // The mean of all variants and turns. Before, it spread by 12.4 in tone and 10.1 in warmth.
+    const all = paintTile('gravel').flatMap((p) => [0, 1, 2, 3].map((q) => turnTile(p, q)));
+    const common = (of: (p: Uint8Array) => number[]) => { const each = all.map(of); return Array.from({ length: 1024 }, (_, i) => each.reduce((sum, a) => sum + a[i]!, 0) / each.length); };
+    expect.soft(spread(common(tones)), 'tone').toBeLessThan(9);
+    expect.soft(spread(common(warmth)), 'warmth').toBeLessThan(5);
+  });
+});
+
 describe('the other earths (SP8a task 12a)', () => {
   test('every tile is painted', () => expect((['coarse_dirt', 'podzol_top', 'podzol_side', 'mud', 'clay', 'red_sand', 'red_sandstone', 'red_sandstone_top'] as const).filter(isStandIn)).toEqual([]));
   test('the podzol\'s side is litter over the dirt block\'s own earth', () => {

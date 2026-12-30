@@ -362,6 +362,7 @@ The plants differ from their sketches in small things: the grass is brighter and
 - **On the midway pictures (2026-12-29):** grass hillsides stay as they are, with their earth showing on steep slopes; podzol goes back to the sketch's reddish brown; the torch is to look like the sketch's, a thin stick with a dark rag and a flame with an outline of its own; the glass's frame is to be thin, as in the sketch.
 - **Later the same day** ("Me parece bien 1a y 2a"): the third dandelion gets back the sketch's white seed clock, as an exception for that tile alone, and the hotbar keeps its dark backing. The clock is a little creamier and airier than the sketch's, since a whiter one broke the distance to the tile's target.
 - **After the review links (2026-12-30):** the stone and the packed ice looked a little more cracked than the user would like, so both are smoother: the stone has no crack and no pit, the packed ice no dark joints and no white rims. The other tiles stay.
+- **On a picture from the game (2026-12-30):** the gravel is to blend in a little better. Its pebbles are closer to each other in colour, its gaps less dark and its lips less bright, and its mean leans up to 4 levels towards the stone's grey; the layout stays. The pictures named in §15.5 show it as it was.
 
 ### 15.3 Limits left as they are
 - **A standing torch from afar** loses its foot from 60 to 70 blocks on, and hangs about one screen pixel over the floor. Keeping the lower pixels first would cut the stick in two, so it was not done.

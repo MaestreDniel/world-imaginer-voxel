@@ -1,5 +1,6 @@
 /** The painters of the hill: grass, earth, stone, sand and snow (SP8a spec §2.4, §4.4). */
 import { detCos, detSin } from '../../core/detMath';
+import type { FlatColor } from '../flatColors';
 import { TILE_INFO } from '../layers';
 import { drawAll, drawn, sheetOf } from './core/drawn';
 import { sites, stamp, walk } from './core/marks';
@@ -235,18 +236,21 @@ function hangTuft(s: Sheet, middle: number, shared: boolean, r: () => number): v
   });
 }
 
-// The violet of the gaps, then grey, rosy and ochre pebbles: each in shade, plain and lit.
+// The gaps, faintly violet, then grey, rosy and ochre pebbles: each in shade, plain and lit. All are muted and close to
+// each other: stronger, single pebbles stood out of the rock around them and were found again in every block.
 const GRAVEL: Ramp = [
-  [114, 104, 113],
-  [137, 137, 145], [154, 155, 158], [174, 175, 175],
-  [149, 132, 127], [170, 153, 143], [189, 173, 161],
-  [149, 136, 117], [174, 159, 131], [190, 177, 152],
+  [127, 120, 123],
+  [143, 140, 143], [156, 153, 153], [165, 163, 162],
+  [147, 137, 134], [163, 152, 147], [172, 162, 155],
+  [147, 138, 129], [164, 155, 141], [172, 164, 151],
 ];
+/** Its mean stands a little off the target, towards the stone's grey. */
+const GRAVEL_LEAN: FlatColor = [-4, -2, -1];
 
 /** Where the light falls on a pebble: the tone, shade to lit, of a pixel at `d` of its radius and (dx, dy) from its middle. */
 type Light = (d: number, dx: number, dy: number) => 0 | 1 | 2;
 
-/** A light from any side; it leaves a bright lip on half of the pebbles. */
+/** A light from any side; it leaves a paler lip on half of the pebbles. */
 function lightFrom(r: () => number): Light {
   const side = TAU * r(), lip = r() < 0.5, lx = COS(side), ly = SIN(side);
   return (d, dx, dy) => {
@@ -256,7 +260,7 @@ function lightFrom(r: () => number): Light {
 }
 
 /**
- * River gravel: small pebbles of many colours heaped on each other, wet and violet in the gaps.
+ * River gravel: small dusty pebbles of three kinds of rock heaped on each other, a little darker in the gaps.
  *
  * Where blocks meet, all of them must show the same outlines and colours. The light is every block's own even there: it
  * only shades a pebble's rim, and the same light at every joint would draw a grid on the wall.
@@ -280,7 +284,8 @@ function gravel(s: Sheet): void {
 
 /**
  * The lowest pebble lies on the corners, where four blocks meet, a quarter of it in each. Its outline is uneven but the
- * same after every turn, and the others lie over its rim: whole and round, it would stand out on every corner.
+ * same after every turn, and the others lie over its rim: whole and round, it would stand out on every corner. It is
+ * rosy, the family nearest to the tile's mean: a grey one drew a star there.
  *
  * From 1 px inside, the field that shapes it is partly the variant's own, and it marks `rim`: with a new drawing, check
  * that the shared pebbles stand alike in every variant.
@@ -293,7 +298,7 @@ function cornerPebble(s: Sheet, mine: () => number, marks: readonly Uint8Array[]
       const [a, b] = TURN(x, y, q), i = b * SIDE + a;
       const d = Math.sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5)) / radius + 0.4 * s.field(a, b, 9, 9, 5);
       if (d >= 1 + 0.5 / radius) continue;
-      s.px[i] = d < 1 ? 1 + light(d, x + 0.5, y + 0.5) : 0;
+      s.px[i] = d < 1 ? 4 + light(d, x + 0.5, y + 0.5) : 0;
       if (d < 1) for (const m of marks) m[i] = 1;
     }
   }
@@ -464,7 +469,7 @@ export const HILL: Readonly<Record<HillTile, Painter>> = {
   grass_top: DRAWN(GRASS, grassTop, { alpha: () => 255 }),
   dirt: DRAWN(DIRT, dirtGround),
   stone: DRAWN(STONE, stone),
-  gravel: DRAWN(GRAVEL, gravel),
+  gravel: DRAWN(GRAVEL, gravel, { lean: GRAVEL_LEAN }),
   snow_block: DRAWN(SNOW, snow),
   sand: sandPainter(SAND),
   sandstone: sandstonePainter(SANDSTONE),
