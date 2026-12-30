@@ -120,9 +120,9 @@ describe('loadParams (D33)', () => {
     }
   });
 
-  test('currentSchema: at 8 the same object; an older record through migrate, numbered 8', () => {
-    const at8 = world('a', { schemaVersion: 8 });
-    expect(currentSchema(at8)).toBe(at8);
+  test('currentSchema: at 9 the same object; an older record through migrate, numbered 9', () => {
+    const at9 = world('a', { schemaVersion: 9 });
+    expect(currentSchema(at9)).toBe(at9);
     // An edited tree at schema 3: the 3 → 4 step writes noodles.thickness 0.11 and maxY 64.
     const doc = { density: { defs: {} } };
     const old = world('b', { schemaVersion: 3, params: doc });
@@ -130,19 +130,21 @@ describe('loadParams (D33)', () => {
     const m = migrate(doc, 3);
     expect(m.ok && out.params).toEqual(m.ok && m.value);
     expect(out.params).not.toEqual(doc);
-    expect(out).toEqual({ ...old, params: out.params, schemaVersion: 8 });
-    // A record SP7e saved: 7 → 8 changes nothing but the number (SP8a).
-    const at7 = world('d', { schemaVersion: 7, params: doc });
-    const raised = currentSchema(at7);
-    expect(raised).toEqual({ ...at7, schemaVersion: 8 });
-    expect(raised.params).toBe(at7.params);
-    // A record `migrate` refuses is itself: an 8 never stands over parameters that were not migrated.
-    const newer = world('c', { schemaVersion: 9 });
+    expect(out).toEqual({ ...old, params: out.params, schemaVersion: 9 });
+    // A record SP7e saved, and one SP8a saved: 7 → 8 and 8 → 9 change nothing but the number (SP8a, SP8b1).
+    for (const schemaVersion of [7, 8]) {
+      const saved = world('d', { schemaVersion, params: doc });
+      const raised = currentSchema(saved);
+      expect(raised).toEqual({ ...saved, schemaVersion: 9 });
+      expect(raised.params).toBe(saved.params);
+    }
+    // A record `migrate` refuses is itself: a 9 never stands over parameters that were not migrated.
+    const newer = world('c', { schemaVersion: 10 });
     expect(currentSchema(newer)).toBe(newer);
   });
 
-  test('`schemaVersion` 9 → a `MIGRATION_FAILED` issue', () => {
-    const r = loadParams({ ...fixture(), schemaVersion: 9 });
+  test('`schemaVersion` 10 → a `MIGRATION_FAILED` issue', () => {
+    const r = loadParams({ ...fixture(), schemaVersion: 10 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.issues.map((i) => i.code)).toContain('MIGRATION_FAILED');
   });

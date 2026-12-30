@@ -13,8 +13,10 @@ import { ASSETS, outputName, parseMeasureArgs } from '../tools/measureChrome';
 import { builtVoxels, OLDER_RECORD, savedColumns } from '../tools/olderBundle';
 import { MILESTONE_COMMANDS } from '../tools/select';
 import { encodeColumnDiff } from '../../src/persist/diffCodec';
-import { AIR, OAK_LEAVES, OBSIDIAN } from '../../src/world/blocks/index';
+import { AIR, OBSIDIAN, REGISTRY } from '../../src/world/blocks/index';
 import { BUCKET_LAVA, BUCKET_WATER } from '../../src/player/interaction';
+
+const COAL_ORE = REGISTRY.parseStateKey('coal_ore');
 
 /** A laptop plugged in, quiet and without the CPU cap. */
 const healthy: Probe = {
@@ -315,12 +317,12 @@ describe('the older bundle\'s check (`olderBundle.ts`, L8)', () => {
     expect(PARTS.find((p) => p.id === 'L8')!.artifacts).toEqual([OLDER_RECORD.file]);
   });
 
-  test('one block that the older build does not know, `oak_leaves`, stands by itself: nothing built touches it', () => {
+  test('one block that the older build does not know, `coal_ore`, stands by itself: nothing built touches it', () => {
     const built = builtVoxels(10, 100, -20);
-    const leaves = built.filter(([, , , state]) => state === OAK_LEAVES);
-    expect(leaves).toEqual([[expect.any(Number), expect.any(Number), expect.any(Number), OAK_LEAVES, 0]]);
-    const [lx, ly, lz] = leaves[0]!;
-    for (const [x, y, z, state] of built) if (state !== OAK_LEAVES) expect(Math.abs(x - lx) + Math.abs(y - ly) + Math.abs(z - lz), `${x},${y},${z}`).toBeGreaterThan(1);
+    const ore = built.filter(([, , , state]) => state === COAL_ORE);
+    expect(ore).toEqual([[expect.any(Number), expect.any(Number), expect.any(Number), COAL_ORE, 0]]);
+    const [ox, oy, oz] = ore[0]!;
+    for (const [x, y, z, state] of built) if (state !== COAL_ORE) expect(Math.abs(x - ox) + Math.abs(y - oy) + Math.abs(z - oz), `${x},${y},${z}`).toBeGreaterThan(1);
   });
 
   test('the small lava stands closed in: obsidian below and at its four sides, set before it, and no water on any face, nor on the water\'s way down', () => {

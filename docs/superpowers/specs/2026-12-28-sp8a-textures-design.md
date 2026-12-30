@@ -170,7 +170,7 @@ Today's 16 values began as Minecraft's averages. All of them change in **one tas
 - **The limits on the new colours:** at least 24 (summed difference) from every other block, the log end, the sky, water, lava and "unknown"; black wool more than 30 from obsidian, whose nearest colour is pinned as abyss stone at 30.
 - **No golden moves.** Nothing under `src/gen`, `src/world` or `src/metrics` reads the table, and no golden hashes a colour.
 - **No panorama moves for this reason:** the generator places no wool. All six are shot again at the exit because of the textures.
-- **Saved worlds:** they hold block names, not colours. A wall of wool opens with the new tones. The parameters' schema number goes from 7 to 8 with a migration that changes nothing, because a build that does not know the five new blocks (§4.6) would turn them into air, so a world opened once with SP8a is refused, and left as it is, by the published build until SP8a is published (SP7e spec §12.1).
+- **Saved worlds:** they hold block names, not colours. A wall of wool opens with the new tones. The parameters' schema number goes from 7 to 8 with a migration that changes nothing, because a build that does not know the five new blocks (§4.6) would turn them into air, so a world opened once with SP8a is refused, and left as it is, by the published build until SP8a is published (SP7e spec §12.1). SP8b1 takes the number to 9 in the same way, for its 14 ores (amended by SP8b1, its design §4.11).
 - **Only the wools move.** Planks, log, bricks, cobblestone, glass, torch, wall torch, ladder and ice keep their values: the user has just approved the look of several of them, painted around those means.
 
 ## 5. The gallery

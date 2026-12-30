@@ -6491,15 +6491,16 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(line('| 7 | finite')).toContain('since SP7e set on small lava too, and read by the walk for the push of a current');
   });
 
-  test('§2.7: the schema number (8 since SP8a), `lavaSim`, the export file\'s version 2, the timers in the trailer', () => {
+  test('§2.7: the schema number (8 since SP8a, 9 since SP8b1), `lavaSim`, the export file\'s version 2, the timers in the trailer', () => {
     const s27 = section('### 2.7 ', '\n## 3. ');
-    expect(SCHEMA_VERSION).toBe(8);
+    expect(SCHEMA_VERSION).toBe(9);
     expect(WIWORLD_VERSION).toBe(2);
     expect(s27).toContain(`\`u32 version\` = ${WIWORLD_VERSION} (1 before SP7e; both are read)`);
     expect(s27).toContain('and an optional `lavaSim: 1`, the same mark for lava');
     expect(s27).toContain(`An open and an import both write today's \`schemaVersion\`, ${SCHEMA_VERSION}, over migrated parameters`);
     expect(s27).toContain('Since SP7e the number is 7: migration 6 → 7 changes nothing, the number itself is the guard');
-    expect(s27).toContain(`Since SP8a it is ${SCHEMA_VERSION}, by a migration 7 → 8 that changes nothing either`);
+    expect(s27).toContain('Since SP8a it is 8, by a migration 7 → 8 that changes nothing either');
+    expect(s27).toContain(`Since SP8b1 it is ${SCHEMA_VERSION}, by a migration 8 → 9 that changes nothing either: it guards the 14 ores SP8b1 adds (amended by SP8b1, its design §4.11).`);
     expect(s27).toContain('bit 17 a drying timer, bits 18-30 the age of a tick that a full step put off, bit 31 lava\'s turn');
     expect(s27).toContain('past 65,535 records the timers are the ones left out');
     expect([TICK_TIMER, TICK_AGE_SHIFT, TICK_AGE_MAX, TICK_LAVA_TURN]).toEqual([2 ** 17, 18, 8191, 2 ** 31]);
@@ -6589,7 +6590,8 @@ describe('SP7e: the documents as built (its spec §22)', () => {
       ['2026-10-29-sp5b-saved-worlds-design.md', [
         `\`u32 version\` = ${WIWORLD_VERSION} (1 until SP7e`, `the import writes \`schemaVersion\` ${SCHEMA_VERSION}`,
       ]],
-      ['2026-11-17-sp7a-water-design.md', ['`SCHEMA_VERSION` is 7 since SP7e', `and ${SCHEMA_VERSION} since SP8a, by the same kind of step`]],
+      ['2026-11-17-sp7a-water-design.md', ['`SCHEMA_VERSION` is 7 since SP7e', 'and 8 since SP8a, by the same kind of step', `and ${SCHEMA_VERSION} since SP8b1, by the same kind of step`]],
+      ['2026-12-28-sp8a-textures-design.md', [`SP8b1 takes the number to ${SCHEMA_VERSION} in the same way`]],
       ['2026-11-01-sp5c-selection-tool-design.md', [
         '**Cut since SP7e** (amended by SP7e, its spec §6.3, §6.4)', '**Move since SP7e** (amended by SP7e, its spec §6.3, §6.4)',
         '(Delivered by SP7e: the cap is 256 updates a tick, not 8k',

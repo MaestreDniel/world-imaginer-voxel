@@ -1,0 +1,2 @@
+{ "format": "wi10-preset", "schemaVersion": 8, "name": "Version 8 world", "profile": "default",
+  "params": { "aquifer": { "lavaLevel": -56 } } }

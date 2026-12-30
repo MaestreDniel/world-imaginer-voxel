@@ -62,8 +62,8 @@ const GOLDENS = 'test/goldens.json';
 const SIM_TICK = `${SP7E}sim-tick.json`;
 const STYLES = 'src/ui/styles.css';
 const WORLD_PAGE = 'src/ui/world/worldPage.ts';
-/** The preset migration fixtures, v1 … `SCHEMA_VERSION` − 1 (`src/core/params/migrate.ts`, 8). */
-const PRESET_FIXTURES = [1, 2, 3, 4, 5, 6, 7].flatMap((v) => [`test/fixtures/preset-v${v}.json`, `test/fixtures/expected-v${v}.json`]);
+/** The preset migration fixtures, v1 … `SCHEMA_VERSION` − 1 (`src/core/params/migrate.ts`, 9). */
+const PRESET_FIXTURES = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((v) => [`test/fixtures/preset-v${v}.json`, `test/fixtures/expected-v${v}.json`]);
 /** `names` as `.json` files under `dir`. */
 const under = (dir: string, names: readonly string[]): string[] => names.map((n) => `${dir}${n}.json`);
 
