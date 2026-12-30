@@ -114,8 +114,17 @@ export interface ColumnWriter {
    */
   setGeneratedFluid(sy: number): void;
   /**
-   * Releases every entry of the generated-fluid layer (deferred reclamation, SP4b spec §2.5) and clears the mask: D's
-   * first step, so a retry after a stopped D starts from an empty layer (`reopenColumn` clears nothing). No block write.
+   * The generated-block layer's entry of `sy` (SP8b1 spec §4.5) becomes a reference to the final blocks entry as it
+   * stands (a dense slot retained, or its uniform code), and its mask bit sy is set: D's blocks, kept before the diff
+   * overlay rewrites the final set. Call it after `replaceBlocks`, with `setGeneratedFluid` for the same section
+   * (`replaceBlocks` writes both channels); the reference survives later edits, and `clearGeneratedFluid` releases it.
+   * No block write.
+   */
+  setGeneratedBlocks(sy: number): void;
+  /**
+   * Releases every entry of the generated-fluid and generated-block layers (deferred reclamation, SP4b spec §2.5) and
+   * clears both masks: D's first step, so a retry after a stopped D starts from empty layers (`reopenColumn` clears
+   * nothing). No block write.
    */
   clearGeneratedFluid(): void;
   /**

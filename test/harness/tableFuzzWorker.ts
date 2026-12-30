@@ -602,7 +602,7 @@ function createFuzzer(m: AttachMsg) {
   /** The three distinct sections a handed-over column tags. */
   const tagged = (tag: number) => [tag % SECTIONS, (tag + 7) % SECTIONS, (tag + 13) % SECTIONS];
 
-  /** A column claimed, written (tagged proto sections, then shared into the final set) and committed, then posted. */
+  /** A column claimed, written (tagged proto sections, then shared into the final set and the block layer), committed, posted. */
   function columnSend(): void {
     const x = RACE_SIDE * ti + rng.nextInt(RACE_SIDE);
     const slot = x + 64 * HANDOFF_Z;
@@ -630,7 +630,10 @@ function createFuzzer(m: AttachMsg) {
     const sys = tagged(tag);
     for (const sy of sys) w.setProto(sy, blocks, rng.nextInt(2) === 0 ? bytes : uniformBytes);
     w.commit(1);
-    for (const sy of sys) w.shareFinal(sy, rng.nextInt(2) === 0 ? bytes : uniformBytes);
+    for (const sy of sys) {
+      w.shareFinal(sy, rng.nextInt(2) === 0 ? bytes : uniformBytes);
+      w.setGeneratedBlocks(sy);
+    }
     w.commit(2);
     const to = other();
     Atomics.store(own, slot, to);

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   attachColumnTable, COLUMN_TABLE_BYTES, createColumnTable, finalAt, NO_COLUMN, protoAt, RECORD_COUNT, RECORD_INTS, recordBase,
   REC_AUX_A, REC_AUX_B, REC_BLOCK_VERSION, REC_CLAIMED, REC_CX, REC_CZ, REC_DIFF_FLAG, REC_EPOCH, REC_FINAL, REC_GEN,
-  REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_LIGHT_VERSION, REC_PROTO, REC_PROTO_FLAGS, REC_REVEAL, REC_STATUS, REC_UNSETTLED, SECTIONS,
+  REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_LIGHT_VERSION, REC_PROTO, REC_PROTO_FLAGS, REC_REVEAL, REC_STATUS, REC_UNSETTLED, SECTIONS,
   SlotBusy, STATUS_ABSENT,
   STATUS_DECORATED, STATUS_PROTO, STATUS_PUBLISHED, TORUS, type ColumnTable,
 } from '../../src/world/store/columnTable';
@@ -23,16 +23,18 @@ function expectFree(t: ColumnTable, base: number): void {
     const p = protoAt(base, sy);
     expect([r[p], r[p + 1], r[p + 2]]).toEqual([-1, -1, -1]);
     expect(r[base + REC_GEN_FLUID + sy]).toBe(-1);
+    expect(r[base + REC_GEN_BLOCKS + sy]).toBe(-1);
   }
   expect(r[base + REC_GEN_FLUID_MASK]).toBe(0);
+  expect(r[base + REC_GEN_BLOCK_MASK]).toBe(0);
 }
 
-test('record layout (SP3a spec §3.2, master §2.3; the cave entries, SP6a spec §3.3; the generated-fluid layer, SP7a D23)', () => {
+test('record layout (SP3a spec §3.2, master §2.3; the cave entries, SP6a spec §3.3; the generated-fluid layer, SP7a D23; the generated-block layer, SP8b1 spec §4.5)', () => {
   expect(TORUS).toBe(64);
-  expect(RECORD_INTS).toBe(232);
+  expect(RECORD_INTS).toBe(256);
   expect(RECORD_COUNT).toBe(4096);
-  expect(COLUMN_TABLE_BYTES).toBe(64 * 64 * 232 * 4);
-  expect(COLUMN_TABLE_BYTES).toBe(3_801_088);
+  expect(COLUMN_TABLE_BYTES).toBe(64 * 64 * 256 * 4);
+  expect(COLUMN_TABLE_BYTES).toBe(4_194_304);
   expect(SECTIONS).toBe(24);
   expect([REC_CX, REC_CZ, REC_STATUS, REC_EPOCH]).toEqual([0, 1, 2, 3]);
   expect([REC_BLOCK_VERSION, REC_LIGHT_VERSION, REC_PROTO_FLAGS]).toEqual([4, 5, 6]);
@@ -40,8 +42,10 @@ test('record layout (SP3a spec §3.2, master §2.3; the cave entries, SP6a spec 
   expect(REC_GEN).toBe(12);
   // The generated-fluid mask in int 13 and the layer's 24 fluid entries after the proto descriptors (SP7a D23).
   expect([REC_GEN_FLUID_MASK, REC_GEN_FLUID]).toEqual([13, 208]);
-  // The reveal table's byte-pool slot in int 14 (SP7b D19, spec §3.5); int 15 unassigned.
+  // The reveal table's byte-pool slot in int 14 (SP7b D19, spec §3.5).
   expect(REC_REVEAL).toBe(14);
+  // The generated-block mask in int 15 and the layer's 24 block entries after the fluid layer (SP8b1 spec §4.5).
+  expect([REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS]).toEqual([15, 232]);
   expect([REC_FINAL, REC_PROTO]).toEqual([16, 136]);
   expect([STATUS_ABSENT, STATUS_PROTO, STATUS_DECORATED, STATUS_PUBLISHED]).toEqual([0, 1, 2, 3]);
   // 24 final descriptors of 5 ints (blocks, light, fluid, meta, cave) fill 16-135, 24 proto descriptors of 3 ints
@@ -50,7 +54,8 @@ test('record layout (SP3a spec §3.2, master §2.3; the cave entries, SP6a spec 
   expect(finalAt(0, 23) + 5).toBe(136);
   expect(protoAt(0, 0)).toBe(136);
   expect(protoAt(0, 23) + 3).toBe(208);
-  expect(REC_GEN_FLUID + SECTIONS).toBe(RECORD_INTS);
+  expect(REC_GEN_FLUID + SECTIONS).toBe(REC_GEN_BLOCKS);
+  expect(REC_GEN_BLOCKS + SECTIONS).toBe(RECORD_INTS);
   expect(finalAt(RECORD_INTS, 1)).toBe(RECORD_INTS + 21);
   expect(protoAt(RECORD_INTS, 1)).toBe(RECORD_INTS + 139);
 });
@@ -139,7 +144,7 @@ describe.each([true, false])('shared %s', (shared) => {
     expect(t.ints[base + REC_DIFF_FLAG]).toBe(0);
   });
 
-  test('claim resets a record left dirty by a holder (descriptors, aux ids, the generated-fluid layer), versions kept (SP4b spec §2.3)', () => {
+  test('claim resets a record left dirty by a holder (descriptors, aux ids, the generated-fluid and generated-block layers), versions kept (SP4b spec §2.3)', () => {
     const t = createColumnTable(shared);
     const base = t.claim(1, 2, 0);
     t.ints[finalAt(base, 3) + 3] = 99;
@@ -151,6 +156,9 @@ describe.each([true, false])('shared %s', (shared) => {
     // The generated-fluid mask and a layer entry (SP7a D23).
     t.ints[base + REC_GEN_FLUID_MASK] = 1 << 5;
     t.ints[base + REC_GEN_FLUID + 5] = 3;
+    // The generated-block mask and a layer entry (SP8b1 spec §4.5).
+    t.ints[base + REC_GEN_BLOCK_MASK] = 1 << 5;
+    t.ints[base + REC_GEN_BLOCKS + 5] = 9;
     // The reveal table's slot (SP7b D19).
     t.ints[base + REC_REVEAL] = 6;
     t.bumpBlockVersion(base);

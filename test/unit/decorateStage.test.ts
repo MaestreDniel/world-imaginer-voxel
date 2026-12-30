@@ -106,6 +106,7 @@ function recordingWriter(): { w: ColumnWriter; calls: string[] } {
     replaceBlocks: () => { calls.push('replaceBlocks'); },
     replaceFluid: () => { calls.push('replaceFluid'); },
     setGeneratedFluid: () => { calls.push('setGeneratedFluid'); },
+    setGeneratedBlocks: () => { calls.push('setGeneratedBlocks'); },
     clearGeneratedFluid: () => { calls.push('clearGeneratedFluid'); },
     setRevealTable: () => { calls.push('setRevealTable'); },
     setDiffFlag: () => { calls.push('setDiffFlag'); },

@@ -1,5 +1,5 @@
 /**
- * The column table (SP3a spec §3.2, master §2.3): a fixed buffer of 64 × 64 records of 232 int32, one per torus
+ * The column table (SP3a spec §3.2, master §2.3): a fixed buffer of 64 × 64 records of 256 int32, one per torus
  * slot `(cx & 63) + 64·(cz & 63)`. A record holds at most one column; `claimed` (int 11) says whether it is held,
  * and cx, cz say by which column. `status`, `epoch`, `claimed`, the versions, protoFlags and the generation are read
  * and written with Atomics.
@@ -8,12 +8,15 @@
  * the record's life, SP4b spec §2.3); 6 protoFlags (bit 0 `PROTO_ALIVE`, bit 1 pinnedByTuning reserved for SP8b);
  * 7-8 aux A and aux B slots (−1 when not allocated); 9-10 unsettledCount, diffFlag; 11 claimed; 12 the claim
  * generation (`REC_GEN`, SP4b spec §2.2); 13 the generated-fluid mask (`REC_GEN_FLUID_MASK`, bit sy set when the
- * layer holds section sy); 14 the reveal table (`REC_REVEAL`, a byte-pool slot or −1; SP7b D19); 15 unassigned; 16-135
- * the final section descriptors (24 × 5: blocks, light, fluid, meta, cave); 136-207 the proto descriptors (24 × 3:
- * blocks, fluid, cave); 208-231 the generated-fluid layer (24 fluid entries, `REC_GEN_FLUID`). The cave entries are
- * SP6a's (its spec §3.3): the record grew from 160 ints, the table from 2.6 to 3.4 MB. The layer is SP7a's (its spec
- * D23, Spec correction 10): D's settled fluid of each section it changed, before the diff overlay, a reference to a
- * fluid slot (retained) or a uniform code; the record grew from 208 ints, the table from 3.4 to 3.8 MB.
+ * layer holds section sy); 14 the reveal table (`REC_REVEAL`, a byte-pool slot or −1; SP7b D19); 15 the
+ * generated-block mask (`REC_GEN_BLOCK_MASK`, as int 13's); 16-135 the final section descriptors (24 × 5: blocks,
+ * light, fluid, meta, cave); 136-207 the proto descriptors (24 × 3: blocks, fluid, cave); 208-231 the generated-fluid
+ * layer (24 fluid entries, `REC_GEN_FLUID`); 232-255 the generated-block layer (24 block entries, `REC_GEN_BLOCKS`).
+ * The cave entries are SP6a's (its spec §3.3): the record grew from 160 ints, the table from 2.6 to 3.4 MB. The fluid
+ * layer is SP7a's (its spec D23, Spec correction 10): D's settled fluid of each section it changed, before the diff
+ * overlay, a reference to a fluid slot (retained) or a uniform code; the record grew from 208 ints, the table from 3.4
+ * to 3.8 MB. The block layer is SP8b1's (its spec §4.5): D's blocks of each section where it changed one, kept the same
+ * way; the record grew from 232 ints, the table from 3.8 to 4.2 MB.
  *
  * A free record has cx = cz = `NO_COLUMN`, and a claim writes cx and cz only after it holds the record, so `find`
  * never matches a record that is free or being taken by another column. The generation is even while the record is
@@ -26,7 +29,7 @@
  */
 
 export const TORUS = 64;
-export const RECORD_INTS = 232;
+export const RECORD_INTS = 256;
 export const RECORD_COUNT = TORUS * TORUS;
 export const COLUMN_TABLE_BYTES = RECORD_COUNT * RECORD_INTS * 4;
 /** Sections per column (y −64 … 319). */
@@ -53,10 +56,14 @@ export const REC_GEN_FLUID_MASK = 13;
  * when the column has none; published by `status` with D's commit, as descriptors are, and freed with the column.
  */
 export const REC_REVEAL = 14;
+/** The generated-block mask (SP8b1 spec §4.5): bit sy set when the block layer holds section sy; published as the fluid one is. */
+export const REC_GEN_BLOCK_MASK = 15;
 export const REC_FINAL = 16;
 export const REC_PROTO = 136;
 /** The generated-fluid layer (SP7a D23): 24 fluid entries, one per section (`section.ts`' encoding), −1 when not held. */
 export const REC_GEN_FLUID = 208;
+/** The generated-block layer (SP8b1 spec §4.5): 24 block entries, one per section, −1 when not held. */
+export const REC_GEN_BLOCKS = 232;
 
 export const STATUS_ABSENT = 0;
 export const STATUS_PROTO = 1;
@@ -112,7 +119,7 @@ export interface ColumnTable {
   readonly ints: Int32Array;
   /**
    * Takes the record of (cx, cz) (compare-exchange of `claimed` 0 → 1; `SlotBusy` if held), resets it to its initial
-   * values (status Absent, protoFlags 0, descriptors and layer entries −1, meta 0, mask 0, aux ids and the reveal slot
+   * values (status Absent, protoFlags 0, descriptors and layer entries −1, meta 0, masks 0, aux ids and the reveal slot
    * −1; the versions are kept, SP4b spec §2.3), writes cx, cz and `epoch`, then bumps the generation (odd). Returns the
    * record's base.
    */
@@ -151,6 +158,7 @@ function clearRecord(ints: Int32Array, base: number): void {
   ints[base + REC_UNSETTLED] = 0;
   ints[base + REC_DIFF_FLAG] = 0;
   ints[base + REC_GEN_FLUID_MASK] = 0;
+  ints[base + REC_GEN_BLOCK_MASK] = 0;
   for (let sy = 0; sy < SECTIONS; sy++) {
     const f = finalAt(base, sy);
     ints[f] = -1;
@@ -163,6 +171,7 @@ function clearRecord(ints: Int32Array, base: number): void {
     ints[p + 1] = -1;
     ints[p + 2] = -1;
     ints[base + REC_GEN_FLUID + sy] = -1;
+    ints[base + REC_GEN_BLOCKS + sy] = -1;
   }
 }
 

@@ -152,6 +152,7 @@ const DIR = 'test/unit';
  * SP8a Task 5a: `paintCore` and `painters` join it; Task 5b: `tilePaint`; Task 7a: `textureClient`;
  * Task 8a: `gallery`, and `climateColors` in `heavy-a`; Task 16: `tintTexture` there; Task 23: `tileIcons` too;
  * Task 20: `meshCross`.
+ * SP8b1 Task 8: `generatedBlocks` joins `heavy-b`, where SP8b1's new unit files go.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -161,7 +162,7 @@ export const SHARDS = {
     'tintTexture', 'tileIcons', 'meshCross'),
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'localFlow',
-    'fluidStep', 'drainMap', 'simWriter', 'simRing'),
+    'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',

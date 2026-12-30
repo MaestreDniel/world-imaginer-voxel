@@ -366,7 +366,7 @@ Each channel is stored on its own: uniform when every value of that channel is e
 
 **Proto section descriptor**, 3 × int32: blocks, fluid and `cave` (amended by SP6a). This is the pre-decoration state (terrain, aquifer, surface rules, carvers). It is immutable once T finishes. D's share (`shareFinal`) makes the final blocks, fluid and `cave` entries reference the proto's slots; `replaceBlocks` (D's diff overlay, the sim's edits) replaces blocks and fluid only, so an edited section keeps its `cave` entry (amended by SP6a).
 
-**Column record** (232 × int32 = 928 B; the 64² torus is about 3.8 MB; amended by SP7a):
+**Column record** (256 × int32 = 1,024 B; the 64² torus is about 4.2 MB; amended by SP7a and SP8b1):
 
 | ints | fields |
 |---|---|
@@ -379,9 +379,11 @@ Each channel is stored on its own: uniform when every value of that channel is e
 | 12 | claim generation (Atomics; even free, odd held; bumped by claim and unclaim; lookups and writers validate it; SP4b) |
 | 13 | the generated-fluid mask (bit sy set when the layer holds section sy; SP7a) |
 | 14 | `REC_REVEAL`: a byte-pool slot of the reveal table, or −1 (D's step 2b writes it from the proto, published with D's commit and released with the column; SP7b) |
+| 15 | the generated-block mask (bit sy set when the layer holds section sy; SP8b1) |
 | 16-135 | final descriptors (24 × 5) |
 | 136-207 | proto descriptors (24 × 3) |
 | 208-231 | the generated-fluid layer (24 fluid entries; SP7a): D's settled fluid of each section its settle changed, before the diff overlay, each a retained reference to the final fluid entry as it stood (a slot, or its uniform code), so it costs a slot of its own only where the overlay rewrote a settled section; released with the final set and by D's `clearGeneratedFluid`; `store.generated(cx, cz)` reads the proto set with this fluid over it (the SP7a spec D23) |
+| 232-255 | the generated-block layer (24 block entries; SP8b1): D's blocks of each section where D changed one, before the diff overlay, each a retained reference to the final blocks entry as it stood (a slot, or its uniform code); released with the fluid layer; `store.generated(cx, cz)` reads it over the proto's blocks where int 15 holds the section (the SP8b1 spec §4.5) |
 
 **Aux slot A (exactly 4 KiB):**
 - proto heightmaps `WORLD_SURFACE_WG` and `OCEAN_FLOOR_WG` (Int16[256] ×2);
@@ -465,7 +467,8 @@ interface ColumnWriter { setProto(sy:number, blocks:Uint16Array, fluid:Uint8Arra
   replaceBlocks(sy:number, blocks:Uint16Array, fluid:Uint8Array): void /* copy-on-write, blocks and fluid only (SP5a) */;
   replaceFluid(sy:number, fluid:Uint8Array): void /* copy-on-write, fluid only: blocks and cave stay shared with the proto; D's settle (SP7a) */;
   setGeneratedFluid(sy:number): void /* the generated-fluid layer's entry of sy references the final fluid entry (retained), its mask bit set (SP7a) */;
-  clearGeneratedFluid(): void /* releases the layer's 24 entries through reclamation and clears the mask; D's first step (SP7a) */;
+  setGeneratedBlocks(sy:number): void /* the generated-block layer's entry of sy references the final blocks entry (retained), its mask bit set; after replaceBlocks, with setGeneratedFluid for the same sy (SP8b1) */;
+  clearGeneratedFluid(): void /* releases the 24 entries of both layers through reclamation and clears both masks; D's first step (SP7a, SP8b1) */;
   setRevealTable(words:Uint32Array|null): void /* the reveal table's header and entries into the record's byte-pool slot (int 14), allocated when there is none; null releases it through reclamation; D's step 2b (SP7b) */;
   setDiffFlag(): void /* REC_DIFF_FLAG (SP5a) */;
   commit(status: 1|2|3): void /* blockVersion += 1 when blocks or fluid were written, lightVersion += 1 when light was, then status last;
