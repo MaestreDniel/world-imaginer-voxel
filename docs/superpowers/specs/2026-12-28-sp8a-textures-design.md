@@ -1,7 +1,7 @@
 # SP8a, part 1: textures (Design)
 
 Date: 2026-12-28
-Status: **built, not merged yet (2026-12-29)**; the exit's measurements are partly open, and §15 says what was built, what was read and what is missing. **Approved by the user, 2026-12-29**, with the choices of §2.2. The look, the approach and the scope are the user's decisions of 2026-12-28. The technical calls are listed in §10 for the user to check.
+Status: **built, not merged yet (2026-12-30)**; the exit's measurements are done, and §15 says what was built, what was read and what waits for the user. **Approved by the user, 2026-12-29**, with the choices of §2.2. The look, the approach and the scope are the user's decisions of 2026-12-28. The technical calls are listed in §10 for the user to check.
 Size: L, 25 plan tasks (§11). One sub-project, one merge. Branch `sp8a/textures`. The generated world does not change: `GENERATOR_VERSION` stays 11.
 
 Parent: the master spec `2026-09-26-architecture-design.md` ("M:n" is its line n at 2461a186), §4.6, §4.7 and the SP8a entry.
@@ -333,7 +333,7 @@ With them move `src/core/ids.ts`, `test/harness/sp.ts` (SP8d, and SP8a in `START
 - Whether the depth offset of §4.6 is enough to keep leaves and water from flickering.
 
 ## 15. As built (first part)
-Written on 2026-12-29 at 50c19dca. The code is finished: `src/` is that of bdd2fd4c, on which the figures of §15.4 were read. This part is **not merged**; §15.5 lists what the exit still has to read. "The branch review" is the review of the whole branch, at abe64817.
+Written on 2026-12-29 at 50c19dca, §15.5 on 2026-12-30. The code is finished: `src/` is still that of bdd2fd4c, on which the figures of §15.4 were read. This part is **not merged**; §15.5 has the exit's figures and what waits for the user. "The branch review" is the review of the whole branch, at abe64817.
 
 ### 15.1 What differs from the approved text, and why
 
@@ -396,18 +396,26 @@ On 2026-12-29 at bdd2fd4c: Chrome 158 on the Iris Xe, 1920 × 1080, RD 12, mains
 - **The other three needed no help:** the 4-worker bench, the flight and the enter bench are the evening's only run of each.
 - **§14's open points:** the paint time in a browser is in the table, and the depth offset is in §15.3. What the cutout pass and the tint's upload cost by themselves was not read.
 
-### 15.5 To be filled at the exit
-Nothing here has a figure yet. Node's benches and most of the full pass were green at midway, on 07b4e8c9; `src/` has changed since, so they do not count.
+### 15.5 The exit, 2026-12-30
+Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c, so §15.4 still counts. Ticked is done; open is what waits for the user.
 
-- [ ] **L2, three times:** Node's benches; `decorate.column` within 1.30 × its baseline.
-- [ ] **L7:** the review links, those of task 24a included, each with its reading.
-- [ ] **L8:** the build published before this part refuses a world saved here and changes nothing in it.
-- [ ] **FP1 to FP7:** the full pass (types and `npm test`, the 69 goldens on Node and Bun, the full metrics with R1 at 0 and R2 at or under 0.85, the smoke).
-- [ ] **Two cold CI passes** at or under 6:00 with 20 jobs, and the CI wall-time impact against §9's expectation.
-- [ ] **An old world:** one saved by `main` opens here without the "older generator" badge, with the same hash, and its wool in the new tones.
-- [ ] **The self-test in Firefox and in Chrome:** 69 of 69 goldens and the IndexedDB contract; `/?textures` says in both that all tiles match the record.
-- [ ] **The gallery against the game:** its wall of 25 blocks beside the same blocks in the world, near the origin and past x 1,024.
-- [ ] **The pictures:** the review links' are in `assets/sp8a/review-textures-*.png` and three biomes from afar in `afar-*.png`, all shot with the final tiles. Still to look at: leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
-- [ ] **To judge, with pictures:** packed ice near the sky's colour, the badlands' thin bands, the light floor and the abyss with textures.
-- [ ] **To ask the user:** a warm dark forest leans to the swamp's olive green (§2.2 told only the reverse case).
+- [x] **L2, three times:** all green. `decorate.column` p50 1.236, 1.165 and 1.226 ms against the baseline's 1.1285 (1.03 to 1.10 ×, bound 1.30); `decorate.tint` 0.023 ms.
+- [x] **L7, the review links,** headless, drawn in software (SwiftShader): SP7e's 125 of 125 checks, SP8a's 108 of 108. At `abyss` and `abyssTorch` the reveals end after about 134 s of the 180 allowed.
+- [x] **L8, the build before this part** (2461a186): it lists a world opened or imported here, refuses it and leaves its six stores as they were (`assets/sp8a/older-bundle.json`).
+- [x] **FP1 to FP7, the full pass:** FP1 9,718 tests passed, 1 expected fail, 31 skipped; FP2 69 of 69 goldens on Node and on Bun; FP3 to FP6, the full metrics, green, with R1 at 0 and R2 at 0.822 (bound 0.85); FP7, the smoke, 648 of 648.
+- [x] **Two cold CI passes** on eef17a20: 315 and 331 s (limit 360), 23 jobs, 20 of them test jobs. Before this part `main`'s last full run took 329 s (§9) and SP7e's cold pair 320 and 319, so there is no measurable impact, as §9 expected. The last push, 64f465c7, is green.
+- [x] **An old world** (`assets/sp8a/old-world.png`): made by `main` with the 16 wools, a torch and nine blocks of water, it opens here without the "older generator" badge, with the same block states and fluids.
+  - **The hash:** the raw `worldHash()` cannot be equal. It covers `schemaVersion` (7 to 8) and `stateTable` (66 to 71 names), which the open rewrites as designed (§4.8). With those two and the count of saves set back, the hash of all the rest is equal.
+  - **The wools have their new tones, but the script's own check of them was red.** It compared the drawn colours with the bare tones and forgot the haze: a fault of the check, not of the game. It was not run again; the drawn colours were compared afresh. With one light fitted on `main`'s 16 wools alone, the 16 drawn here lie 0.6 to 3.2 of 255 from their new tones and 5.1 to 62.1 from the old.
+- [x] **The self-test in Chrome:** 69 of 69 goldens, the IndexedDB contract 10 of 10, and `/?textures` says that all tiles match the record.
+- [x] **The gallery against the game** (`assets/sp8a/gallery-wall.png`): 25 of 25 blocks in each of three cases, stone at x 0 and at x 1,024 and deepslate at x 0, show the gallery's variant and turn, and each is nearest to its own cell of the gallery. The game's are a little bluer, by the haze.
+- [x] **The pictures:** the links' are `assets/sp8a/review-textures-*.png`, and three biomes from afar are `afar-*.png`, all with the final tiles.
+- [x] **Judged, with pictures;** the recommendation is to keep all as they are, and **the user has not answered yet**:
+  - packed ice is told apart from the sky (`review-textures-packed-ice.png`), within about 20 blocks;
+  - the badlands' thin bands stay lines on steep faces far away, and show in pieces on stepped slopes, which is the terrain's shape (`review-textures-badlands.png`);
+  - the abyss is dark without a torch, with faint outlines; one torch shows the cracks near it, and the light floor reads as another material (`review-textures-abyss-torch-0s.png` and `-3s.png`);
+  - a plant's outline is clean from 1 to 2 blocks, glass stays sharp in stills taken while the camera moves (they cannot show flicker), and a grass wall seen steeply from above has no grey line.
+- [ ] **To ask the user:** a warm dark forest is olive, nearly the swamp's green (§2.2 told only the reverse case). (a) Leave it, since colour follows climate and trees will tell the two apart later: recommended. (b) Keep it deep green when warm, which changes the colour points, the textures' lock and the pictures. The picture, `bosque-oscuro.png`, is outside the repository and goes with the question.
+- [ ] **Firefox,** for the user: the self-test (69 of 69 and the IndexedDB contract) and `/?textures`.
+- [ ] **Still to look at:** leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
 - [ ] **The user's check in Chrome and in Firefox,** and their word for the merge.
