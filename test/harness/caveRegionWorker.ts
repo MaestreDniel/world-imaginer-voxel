@@ -41,6 +41,7 @@
  * still without its final set, its fluid against the whole region's settle (`wholeSettle`); the filled hollows
  * (`water.ts`' `pondCounts`) with the A parts.
  */
+import './genOptionsSetup';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { findSpawn } from '../../src/gen/column/spawn';
