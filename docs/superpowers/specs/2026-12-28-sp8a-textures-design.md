@@ -397,16 +397,16 @@ On 2026-12-29 at bdd2fd4c: Chrome 158 on the Iris Xe, 1920 × 1080, RD 12, mains
 - **§14's open points:** the paint time in a browser is in the table, and the depth offset is in §15.3. What the cutout pass and the tint's upload cost by themselves was not read.
 
 ### 15.5 The exit, 2026-12-30
-Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c, so §15.4 still counts. Ticked is done; open is what waits for the user.
+Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c, so §15.4 still counts. Ticked is done; open is what waits for the user, the looks still to take among it.
 
 - [x] **L2, three times:** all green. `decorate.column` p50 1.236, 1.165 and 1.226 ms against the baseline's 1.1285 (1.03 to 1.10 ×, bound 1.30); `decorate.tint` 0.023 ms.
-- [x] **L7, the review links,** headless, drawn in software (SwiftShader): SP7e's 125 of 125 checks, SP8a's 108 of 108. At `abyss` and `abyssTorch` the reveals end after about 134 s of the 180 allowed.
+- [x] **L7, the review links,** headless, drawn in software (SwiftShader): SP7e's 125 of 125 checks, SP8a's 108 of 108. At `abyss` and `abyssTorch`, and at SP7e's `bucketShore`, `lavaSmall` and `lavaBucket`, the reveals end after about 134 s of the 180 allowed.
 - [x] **L8, the build before this part** (2461a186): it lists a world opened or imported here, refuses it and leaves its six stores as they were (`assets/sp8a/older-bundle.json`).
 - [x] **FP1 to FP7, the full pass:** FP1 9,718 tests passed, 1 expected fail, 31 skipped; FP2 69 of 69 goldens on Node and on Bun; FP3 to FP6, the full metrics, green, with R1 at 0 and R2 at 0.822 (bound 0.85); FP7, the smoke, 648 of 648.
 - [x] **Two cold CI passes** on eef17a20: 315 and 331 s (limit 360), 23 jobs, 20 of them test jobs. Before this part `main`'s last full run took 329 s (§9) and SP7e's cold pair 320 and 319, so there is no measurable impact, as §9 expected. The last push, 64f465c7, is green.
 - [x] **An old world** (`assets/sp8a/old-world.png`): made by `main` with the 16 wools, a torch and nine blocks of water, it opens here without the "older generator" badge, with the same block states and fluids.
   - **The hash:** the raw `worldHash()` cannot be equal. It covers `schemaVersion` (7 to 8) and `stateTable` (66 to 71 names), which the open rewrites as designed (§4.8). With those two and the count of saves set back, the hash of all the rest is equal.
-  - **The wools have their new tones, but the script's own check of them was red.** It compared the drawn colours with the bare tones and forgot the haze: a fault of the check, not of the game. It was not run again; the drawn colours were compared afresh. With one light fitted on `main`'s 16 wools alone, the 16 drawn here lie 0.6 to 3.2 of 255 from their new tones and 5.1 to 62.1 from the old.
+  - **The wools have their new tones, but the script's own check of them was red,** for 7 of the 16. It compared the drawn colours with the bare tones and forgot the haze: a fault of the check, not of the game. It was not run again; the drawn colours were compared afresh. With one light (a gain and an offset for each channel) fitted on `main`'s 16 wools alone, the 16 drawn here lie 0.6 to 3.2 from their new tones and 5.1 to 62.1 from the old, as a distance over the three channels of 0 to 255.
 - [x] **The self-test in Chrome:** 69 of 69 goldens, the IndexedDB contract 10 of 10, and `/?textures` says that all tiles match the record.
 - [x] **The gallery against the game** (`assets/sp8a/gallery-wall.png`): 25 of 25 blocks in each of three cases, stone at x 0 and at x 1,024 and deepslate at x 0, show the gallery's variant and turn, and each is nearest to its own cell of the gallery. The game's are a little bluer, by the haze.
 - [x] **The pictures:** the links' are `assets/sp8a/review-textures-*.png`, and three biomes from afar are `afar-*.png`, all with the final tiles.
@@ -414,8 +414,8 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
   - packed ice is told apart from the sky (`review-textures-packed-ice.png`), within about 20 blocks;
   - the badlands' thin bands stay lines on steep faces far away, and show in pieces on stepped slopes, which is the terrain's shape (`review-textures-badlands.png`);
   - the abyss is dark without a torch, with faint outlines; one torch shows the cracks near it, and the light floor reads as another material (`review-textures-abyss-torch-0s.png` and `-3s.png`);
-  - a plant's outline is clean from 1 to 2 blocks, glass stays sharp in stills taken while the camera moves (they cannot show flicker), and a grass wall seen steeply from above has no grey line.
+  - a plant's outline is clean from 1 to 2 blocks, glass stays sharp in stills taken while the camera moves (they cannot show flicker), and a grass wall seen steeply from above has no grey line (three pictures outside the repository).
 - [ ] **To ask the user:** a warm dark forest is olive, nearly the swamp's green (§2.2 told only the reverse case). (a) Leave it, since colour follows climate and trees will tell the two apart later: recommended. (b) Keep it deep green when warm, which changes the colour points, the textures' lock and the pictures. The picture, `bosque-oscuro.png`, is outside the repository and goes with the question.
 - [ ] **Firefox,** for the user: the self-test (69 of 69 and the IndexedDB contract) and `/?textures`.
-- [ ] **Still to look at:** leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
+- [ ] **Still to look at, by the user:** leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
 - [ ] **The user's check in Chrome and in Firefox,** and their word for the merge.

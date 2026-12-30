@@ -46,7 +46,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 - **The RTX enter cell leaves fullscreen near the end of the run (SP5b final review GOV-3).** Both RTX 3060 runs of `measure:chrome --route enter` (13 page loads under ANGLE's Vulkan backend on PRIME offload) started fullscreen and ended with the window `normal` at 0,16 1919 × 1079 and a 1875 × 948 viewport; the one-load RTX bench and every Iris Xe enter run did not. `measureChrome.ts` reads the window only at the start and the end, so when it left is unknown. Fix: record the window state and viewport with each load's telemetry in `runEnter`, and stop the run or mark the pair invalid at the first load outside fullscreen 1920 × 1080 (a `measureChrome.test.ts` case with a fake window going `normal` at load 5).
 - **SP8a's committed review pictures cannot be made again by a committed command (SP8a, Task 24a).** They were drawn on the Iris Xe by a scratch copy of the smoke, which itself always starts Chrome on SwiftShader. An option `--gpu iris` of `test/tools/uiSmoke.ts` would do it.
-- **The abyss's review links take about 134 s in headless Chrome until their reveals end (SP8a, L7, 2026-12-30),** on the Iris Xe as on SwiftShader: about 45 s under the bound of 180. A slow machine could turn that line red.
+- **Five review links take about 134 s in headless Chrome until their reveals end (SP8a, L7, 2026-12-30):** the abyss's two, on the Iris Xe as on SwiftShader, and SP7e's `bucketShore`, `lavaSmall` and `lavaBucket`: about 45 s under the bound of 180. A slow machine could turn that line red.
 
 ## Code
 
