@@ -18,14 +18,14 @@ const SHEET = sheet;
  * `painters/look.ts` has its own, since the 16 wools share one.
  */
 const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = {
-  grass_top: 202, dirt: 158, stone: 167, gravel: 6519, snow_block: 681, sand: 35, sandstone: 888, sandstone_top: 810,
+  grass_top: 202, dirt: 158, stone: 96, gravel: 6519, snow_block: 681, sand: 35, sandstone: 888, sandstone_top: 810,
   grass_side: 392,
   moss_block: 557, abyss_stone: 1471, abyss_stone_veined: 687, cracked_abyss_stone: 385, abyss_shale_top: 850,
   abyss_ash: 220, deepslate: 351, abyss_shale: 387,
   cobblestone: 86239, oak_log: 44, oak_log_end: 50, bricks: 57,
   coarse_dirt: 1402, podzol_top: 463, mud: 216, clay: 1555,
   podzol_side: 606, red_sand: 874, red_sandstone: 1236, red_sandstone_top: 1935,
-  calcite: 1029, bedrock: 920, packed_ice: 9233, ice: 717, lava: 2962,
+  calcite: 1029, bedrock: 920, packed_ice: 1695, ice: 717, lava: 2962,
   terracotta: 1082, white_terracotta: 539, orange_terracotta: 1213, yellow_terracotta: 1464, brown_terracotta: 60,
   red_terracotta: 1446, light_gray_terracotta: 471,
   oak_leaves: 1561, short_grass: 144, fern: 31, dandelion: 14, poppy: 537,

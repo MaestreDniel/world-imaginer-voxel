@@ -140,50 +140,33 @@ export function dirtRamp(): Ramp {
   return SETTLE(DIRT, DRAW_ALL('dirt', dirtGround), INFO.dirt.target);
 }
 
-const STONE: Ramp = [[88, 86, 82], [106, 104, 100], [117, 115, 110], [125, 123, 118], [133, 131, 125], [142, 139, 132], [158, 153, 142]];
+// Greys a small step apart: a faint grain, the shade, the rock, its paler patches, and the vein.
+const STONE: Ramp = [[112, 110, 106], [118, 116, 112], [125, 123, 119], [132, 130, 125], [137, 135, 129]];
 
-/** Bare rock: broad mineral patches of nearly the same grey, a few grains, and a short crack, a pale thread or a pit. */
+/**
+ * Bare rock, worn smooth: broad mineral patches of nearly the same grey, a few faint grains, and one soft thing in each
+ * variant: a shade, a pale vein or a pale bloom. No crack and no pit: the user found it too cracked with them.
+ */
 function stone(s: Sheet): void {
-  s.each((x, y) => {
-    const v = s.field(x, y, 4, 4, 1) + 0.55 * s.field(x, y, 9, 9, 2);
-    return v < -0.5 ? 2 : v < 0.3 ? 3 : 4;
-  });
-  STAMP(s, SITES(s, { gap: 5.2, band: 3.5 }), (r, put, at) => {
-    const kind = r(), beside = r();
-    // The shared grains are the faintest: they stand at every joint.
-    const v = at.shared ? (kind < 0.25 ? 2 : -1) : kind < 0.3 ? 1 : kind < 0.62 ? 5 : kind < 0.75 ? 6 : -1;
-    if (v < 0) return;
-    put(at.x, at.y, v);
-    if (beside < 0.3) put(at.x + 1, at.y, v);
-    else if (beside < 0.6) put(at.x, at.y + 1, v);
-  });
-  // One thing happens in each variant, and only one of them is a crack: on every block it would draw a grid.
   const r = STREAM(s.own + 3);
-  if (s.variant === 0) crack(s, r);
-  else if (s.variant === 1) {
-    WALK(23, 7, 2.2, 12, 0.5, r, (x, y, t) => { if (t < 0.42 || t > 0.6) inside(s, x, y, 5); });
-  } else {
-    // A pit, with a chip or two beside it.
-    for (const [x, y] of [[9, 21], [10, 21], [9, 22]] as const) s.set(x, y, 0);
-    for (const [x, y] of [[10, 22], [11, 21], [9, 20], [7, 24], [13, 19]] as const) s.set(x, y, 1);
-    for (const [x, y] of [[10, 23], [11, 22]] as const) s.set(x, y, 5);
-  }
-}
-
-/** A crack of 15 px in four runs with a kink between them, dark in the middle and thin at the ends, and one twig. */
-function crack(s: Sheet, r: () => number): void {
-  const line: [number, number][] = [];
-  let x = 4, y = 13;
-  for (let run = 0; run < 4; run++) {
-    const angle = 0.75 + (run % 2 === 0 ? 0.5 : -0.5) + 0.4 * (r() - 0.5);
-    WALK(x, y, angle, 3.75, 0.1, r, (a, b) => { line.push([a, b]); x = a; y = b; });
-  }
-  const [tx, ty] = line[Math.floor(0.45 * line.length)]!;
-  WALK(tx, ty, r() < 0.5 ? -0.3 : 1.8, 4, 0.6, r, (a, b) => inside(s, a, b, 1));
-  line.forEach(([a, b], i) => {
-    const t = i / (line.length - 1);
-    inside(s, a, b, t < 0.15 || t > 0.8 ? 1 : 0);
-    if (r() < 0.25) inside(s, a + 1, b - 1, 5); // the broken lip catches the light
+  const cx = 12 + 8 * r(), cy = 12 + 8 * r(), lie = TAU * r(), cos = COS(lie), sin = SIN(lie);
+  s.each((x, y) => {
+    const dx = x - cx, dy = y - cy, near = Math.max(0, 1 - (dx * dx + dy * dy) / 64);
+    const v = s.field(x, y, 4, 4, 1) + 0.4 * s.field(x, y, 8, 8, 2) + (s.variant === 0 ? -1 : 0.7) * near;
+    if (s.variant === 0 && near > 0 && v < -0.5) return 1;
+    const tone = v < 0.3 ? 2 : 3;
+    if (s.variant !== 1 || near === 0) return tone;
+    // The vein: a bent band, a tone paler than the rock it crosses, thin at the ends.
+    const along = dx * cos + dy * sin, across = dy * cos - dx * sin + 1.5 * SIN(along / 3.5);
+    return Math.abs(across) < 0.95 - 0.06 * Math.abs(along) ? tone + 1 : tone;
+  });
+  STAMP(s, SITES(s, { gap: 5.6, band: 3.5 }), (mark, put, at) => {
+    const kind = mark(), beside = mark();
+    if (at.shared || kind > 0.6) return; // a shared grain would show at every joint
+    const v = kind < 0.4 ? 0 : kind < 0.52 ? 1 : 4;
+    put(at.x, at.y, v);
+    if (beside < 0.4) put(at.x + 1, at.y, v);
+    else if (beside < 0.8) put(at.x, at.y + 1, v);
   });
 }
 

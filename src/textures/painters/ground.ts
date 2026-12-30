@@ -350,22 +350,23 @@ function bedrock(s: Sheet): void {
   });
 }
 
-const PACKED_ICE: Ramp = [[74, 116, 199], [82, 126, 209], [90, 135, 217], [101, 147, 227], [114, 160, 236], [172, 207, 250]];
+// The faces' three tones, close together, and the glint.
+const PACKED_ICE: Ramp = [[91, 136, 217], [101, 147, 226], [111, 157, 234], [136, 179, 242]];
 
-/** Glacier ice pressed into large splinters, deep blue in the joints, white where an edge catches light. */
+/**
+ * Glacier ice pressed into broad splinters that have grown together: where two meet there is a tone's step and no more,
+ * and a short glint on a few. No dark joint and no white rim: the user found it too cracked with them.
+ */
 function packedIce(s: Sheet): void {
   const slant = -0.75, stretch = 1.7, cos = COS(slant), sin = SIN(slant);
   const shape = { sx: stretch, sy: 1 / stretch, slant };
-  fitted(s, SITES(s, { gap: 11, band: 4.4, turned: false }), () => shape, ({ at, dx, dy, joint, rim }, x, y) => {
+  fitted(s, SITES(s, { gap: 11, band: 4.4, turned: false }), () => shape, ({ at, dx, dy, rim }, x, y) => {
     const along = (dx * cos + dy * sin) / stretch, across = (dy * cos - dx * sin) * stretch; // below 0 towards the upper left
-    const n = s.field(x, y, 6, 6, 2, 'all');
-    // The long sides carry the deepest joints and all of the light: lit ends would draw hooks.
-    const flank = Math.abs(across) > Math.abs(along);
-    if (joint && n > -0.1) return flank && n > 0.15 ? 0 : 1;
-    if (rim && flank && across < 0 && n > 0.05) return 5;
+    // A glint lies on the middle of an upper long side, on some of the variant's own splinters: a shared one would show at every joint.
+    if (rim && !at.shared && across < 0 && Math.abs(along) < 2.2 && EDGE(x, y) >= 2 && UNIT(at.seed, 3) < 0.5) return 3;
     // A ridge runs over the splinter, and its upper face is a tone lighter.
     const tilt = 0.5 * (UNIT(at.seed, 2) - 0.5);
-    return (UNIT(at.seed, 1) < 0.4 ? 2 : 3) + (across < tilt * along ? 1 : 0);
+    return (UNIT(at.seed, 1) < 0.4 ? 0 : 1) + (across < tilt * along ? 1 : 0);
   });
 }
 

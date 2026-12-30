@@ -150,6 +150,25 @@ describe('the hill: sands, gravel, snow (SP8a task 9b)', () => {
     expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'hill' && isStandIn(t))).toEqual([]));
 });
 
+describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12-30)', () => {
+  // Steps and distances are in levels of 255, over the mean of the three channels. Before, the largest step was 37 to 52
+  // in the stone and 80 in the ice, the mean step 1.8 to 2.0 and 8.9 to 10.1, and 10 to 24 and 148 to 171 pixels lay far.
+  test.each([['stone', 28, 1.2, 0.4, 10], ['packed_ice', 40, 3, 1.5, 24]] as const)(
+    '%s: no step over %d between neighbours, a mean step of at most %d but at least %d, at most %d pixels over 16 from the mean',
+    (t, largest, most, least, far) => {
+      for (const [v, p] of paintTile(t).entries()) {
+        const tone = Array.from({ length: 1024 }, (_, i) => (p[4 * i]! + p[4 * i + 1]! + p[4 * i + 2]!) / 3);
+        const mean = tone.reduce((a, b) => a + b, 0) / 1024;
+        const steps = tone.flatMap((a, i) => [...(i % 32 < 31 ? [Math.abs(a - tone[i + 1]!)] : []), ...(i < 992 ? [Math.abs(a - tone[i + 32]!)] : [])]);
+        const meanStep = steps.reduce((a, b) => a + b, 0) / steps.length;
+        expect.soft(Math.max(...steps), `variant ${v}: the largest step`).toBeLessThanOrEqual(largest);
+        expect.soft(meanStep, `variant ${v}: the mean step`).toBeLessThanOrEqual(most);
+        expect.soft(meanStep, `variant ${v}: not a flat colour`).toBeGreaterThanOrEqual(least);
+        expect.soft(tone.filter((a) => Math.abs(a - mean) > 16).length, `variant ${v}: pixels far from the mean`).toBeLessThanOrEqual(far);
+      }
+    });
+});
+
 describe('the other earths (SP8a task 12a)', () => {
   test('every tile is painted', () => expect((['coarse_dirt', 'podzol_top', 'podzol_side', 'mud', 'clay', 'red_sand', 'red_sandstone', 'red_sandstone_top'] as const).filter(isStandIn)).toEqual([]));
   test('the podzol\'s side is litter over the dirt block\'s own earth', () => {

@@ -89,7 +89,7 @@ Known and told to the user: swamp and dark forest share their humidity, so a coo
 ### 2.4 Rules every tile must meet (tested)
 1. **Mean colour.** Each tile has a target: its block's flat colour, or its own entry in the tile table for a face that differs (log end, grass side, podzol top and side, torch sides and top). The mean of every variant is within 10 of 255 per channel. Tinted tiles are measured after the meadow's tint (§4.5).
 2. **Mean from afar.** The same in linear light, which is what the smaller mip levels show: within 12.
-3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they are. One exception, for the dandelion alone: the user chose the sketch's white seed clock for its third variant (2026-12-29), so its means may lie 13 apart, nearly all of it in blue.
+3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they were sketched (the stone is calmer still since 2026-12-30, §15.2). One exception, for the dandelion alone: the user chose the sketch's white seed clock for its third variant (2026-12-29), so its means may lie 13 apart, nearly all of it in blue.
 4. **Edges.** Any variant meets any other: the step across the edge is at most 1.2 × the mean step inside, plus half a level. For turned tiles, also after each quarter turn. The table says on which axes a tile's copies meet: the two fringed sides only left and right, the ladder only up and down, plants and torches on none. Glass is outside this rule too: its frame's dark side lies against the next pane's lit side, and that step is the drawing the user asked for (§15.1).
 5. **Turning.** Only tiles without a direction. Never: sand, sandstone, planks, logs, bricks, deepslate, grass side.
 6. **Colours.** At most 12 a tile; at most 16 where two materials meet (grass side, podzol side, flowers, torch). Of the 65 sketches, only podzol side (15), grass side and dandelion (14) pass 12 [m].
@@ -361,6 +361,7 @@ The plants differ from their sketches in small things: the grass is brighter and
 ### 15.2 The user's choices while it was built
 - **On the midway pictures (2026-12-29):** grass hillsides stay as they are, with their earth showing on steep slopes; podzol goes back to the sketch's reddish brown; the torch is to look like the sketch's, a thin stick with a dark rag and a flame with an outline of its own; the glass's frame is to be thin, as in the sketch.
 - **Later the same day** ("Me parece bien 1a y 2a"): the third dandelion gets back the sketch's white seed clock, as an exception for that tile alone, and the hotbar keeps its dark backing. The clock is a little creamier and airier than the sketch's, since a whiter one broke the distance to the tile's target.
+- **After the review links (2026-12-30):** the stone and the packed ice looked a little more cracked than the user would like, so both are smoother: the stone has no crack and no pit, the packed ice no dark joints and no white rims. The other tiles stay.
 
 ### 15.3 Limits left as they are
 - **A standing torch from afar** loses its foot from 60 to 70 blocks on, and hangs about one screen pixel over the floor. Keeping the lower pixels first would cut the stick in two, so it was not done.
@@ -410,16 +411,17 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
   - **The wools have their new tones, but the script's own check of them was red,** for 7 of the 16. It compared the drawn colours with the bare tones and forgot the haze: a fault of the check, not of the game. It was not run again; the drawn colours were compared afresh. With one light (a gain and an offset for each channel) fitted on `main`'s 16 wools alone, the 16 drawn here lie 0.6 to 3.2 from their new tones and 5.1 to 62.1 from the old, as a distance over the three channels of 0 to 255.
 - [x] **The self-test in Chrome:** 69 of 69 goldens, the IndexedDB contract 10 of 10, and `/?textures` says that all tiles match the record.
 - [x] **The gallery against the game** (`assets/sp8a/gallery-wall.png`): 25 of 25 blocks in each of three cases, stone at x 0 and at x 1,024 and deepslate at x 0, show the gallery's variant and turn, and each is nearest to its own cell of the gallery. The game's are a little bluer, by the haze.
-- [x] **The pictures:** the links' are `assets/sp8a/review-textures-*.png`, and three biomes from afar are `afar-*.png`, all with the final tiles.
-- [x] **Judged, with pictures;** the recommendation is to keep all as they are, and **the user has not answered yet**:
-  - packed ice is told apart from the sky (`review-textures-packed-ice.png`), within about 20 blocks;
+- [x] **The pictures:** the links' are `assets/sp8a/review-textures-*.png`, and three biomes from afar are `afar-*.png`. **All of them, `gallery-wall.png` and the start screen's panoramas are from before the stone and the packed ice were made smoother** (§15.2); where they show either, the game now looks calmer. The other tiles are the final ones.
+- [x] **Judged, with pictures;** the recommendation was to keep all as they are, and **the user agreed (2a, 2026-12-30)** for the packed ice against the sky, the badlands' bands and the abyss:
+  - packed ice is told apart from the sky (`review-textures-packed-ice.png`), within about 20 blocks; seen again from the same place with the smoother tile, it still is, by its facets and its paler blue;
   - the badlands' thin bands stay lines on steep faces far away, and show in pieces on stepped slopes, which is the terrain's shape (`review-textures-badlands.png`);
   - the abyss is dark without a torch, with faint outlines; one torch shows the cracks near it, and the light floor reads as another material (`review-textures-abyss-torch-0s.png` and `-3s.png`);
   - a plant's outline is clean from 1 to 2 blocks, glass stays sharp in stills taken while the camera moves (they cannot show flicker), and a grass wall seen steeply from above has no grey line (three pictures outside the repository).
-- [ ] **To ask the user:** a warm dark forest is olive, nearly the swamp's green (§2.2 told only the reverse case). (a) Leave it, since colour follows climate and trees will tell the two apart later: recommended. (b) Keep it deep green when warm, which changes the colour points, the textures' lock and the pictures. The picture, `bosque-oscuro.png`, is outside the repository and goes with the question.
+- [x] **Asked, and answered (1a, 2026-12-30):** a warm dark forest is olive, nearly the swamp's green (§2.2 told only the reverse case), and it stays so: colour follows climate, and trees will tell the two apart later.
 - [ ] **Firefox,** for the user: the self-test (69 of 69 and the IndexedDB contract) and `/?textures`.
 - [ ] **Still to look at, by the user:** leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
-- [ ] **The user's check in Chrome and in Firefox,** and their word for the merge.
+- [x] **The user's look (2026-12-30):** they opened every review link and found the textures right, but for the stone and the packed ice (§15.2), and they no longer see the flight stutter (§15.6), in Firefox or in Chrome.
+- [ ] **The user's word for the merge.**
 
 ### 15.6 After the user's check in Firefox (2026-12-30)
 **The fault.** In Firefox the flight stuttered with this part and not on `main`. Read in Firefox 161 on the Iris Xe, on RegionMesh, the same flight each time:
