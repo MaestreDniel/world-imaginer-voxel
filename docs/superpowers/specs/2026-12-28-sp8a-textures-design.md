@@ -89,7 +89,7 @@ Known and told to the user: swamp and dark forest share their humidity, so a coo
 ### 2.4 Rules every tile must meet (tested)
 1. **Mean colour.** Each tile has a target: its block's flat colour, or its own entry in the tile table for a face that differs (log end, grass side, podzol top and side, torch sides and top). The mean of every variant is within 10 of 255 per channel. Tinted tiles are measured after the meadow's tint (§4.5).
 2. **Mean from afar.** The same in linear light, which is what the smaller mip levels show: within 12.
-3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they were sketched (the stone was painted anew on 2026-12-30, softer still, §15.2). One exception, for the dandelion alone: the user chose the sketch's white seed clock for its third variant (2026-12-29), so its means may lie 13 apart, nearly all of it in blue.
+3. **Variants match and differ.** Means at most 2 apart, or far hills turn blotchy. Pixels at least 1 of 255 apart on average. The master asks 4 (M:1541), but 16 of the sketched tiles are calmer, snow at 1.2 [m], and the user approved snow, stone, sand and planks as they were sketched (the stone was painted anew on 2026-12-30, softer still: the user's choice "e", §15.2). One exception, for the dandelion alone: the user chose the sketch's white seed clock for its third variant (2026-12-29), so its means may lie 13 apart, nearly all of it in blue.
 4. **Edges.** Any variant meets any other: the step across the edge is at most 1.2 × the mean step inside, plus half a level. For turned tiles, also after each quarter turn. The table says on which axes a tile's copies meet: the two fringed sides only left and right, the ladder only up and down, plants and torches on none. Glass is outside this rule too: its frame's dark side lies against the next pane's lit side, and that step is the drawing the user asked for (§15.1).
 5. **Turning.** Only tiles without a direction. Never: sand, sandstone, planks, logs, bricks, deepslate, grass side.
 6. **Colours.** At most 12 a tile; at most 16 where two materials meet (grass side, podzol side, flowers, torch). Of the 65 sketches, only podzol side (15), grass side and dandelion (14) pass 12 [m].
@@ -362,9 +362,13 @@ The plants differ from their sketches in small things: the grass is brighter and
 - **On the midway pictures (2026-12-29):** grass hillsides stay as they are, with their earth showing on steep slopes; podzol goes back to the sketch's reddish brown; the torch is to look like the sketch's, a thin stick with a dark rag and a flame with an outline of its own; the glass's frame is to be thin, as in the sketch.
 - **Later the same day** ("Me parece bien 1a y 2a"): the third dandelion gets back the sketch's white seed clock, as an exception for that tile alone, and the hotbar keeps its dark backing. The clock is a little creamier and airier than the sketch's, since a whiter one broke the distance to the tile's target.
 - **After the review links (2026-12-30):** the stone and the packed ice looked a little more cracked than the user would like, so both are smoother: the stone has no crack and no pit, the packed ice no dark joints and no white rims. The other tiles stay.
-- **Later the same day:** the user kept the packed ice, and asked for the stone without its grey dots, which gave the grid away. The stone now has soft patches and a very fine, even grain, with no dot and no mark of its own (`stone`, `painters/hill.ts`).
+- **Later the same day:** the user kept the packed ice, and asked for the stone without its grey dots, which gave the grid away. Their choice from the pictures is below.
 - **On a picture from the game (2026-12-30):** the gravel is to blend in a little better. Its pebbles are closer to each other in colour, its gaps less dark and its lips less bright, and its mean leans up to 4 levels towards the stone's grey; the layout stays. The pictures named in §15.5 show it as it was.
-- **On cobblestone (2026-12-30):** it takes the same colours as the stone and keeps more or less its rough texture. The drawing is the same; its ochre, blue and green stones are now three close neutral greys about as light as the stone, and the joints a dark neutral grey.
+- **On cobblestone (2026-12-30):** it takes the same colours as the stone and keeps more or less its rough texture. The drawing is the same; its ochre, blue and green stones are now three close neutral greys about as light as the stone, and the joints a soft, darker grey.
+- **The choice from pictures (2026-12-30): stone "e", gravel "a", cobblestone "b".**
+  - Stone "e": pale patches with a crisp edge on an even ground, two greys 5 levels apart; no grain, no dot (`stone`, `painters/hill.ts`).
+  - Gravel "a": the calmer gravel above, unchanged.
+  - Cobblestone "b": nearer to the stone than the first grey one, with softer joints (`COBBLE`, `painters/built.ts`).
 
 ### 15.3 Limits left as they are
 - **A standing torch from afar** loses its foot from 60 to 70 blocks on, and hangs about one screen pixel over the floor. Keeping the lower pixels first would cut the stick in two, so it was not done.
@@ -402,7 +406,7 @@ The 6-worker bench on 2026-12-30 at 96a027dd, after the fix of §15.6 and the sm
 - **§14's open points:** the paint time in a browser is in the table, and the depth offset is in §15.3. What the cutout pass and the tint's upload cost by themselves was not read.
 
 ### 15.5 The exit, 2026-12-30
-Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c. It changed after that three times: by the fix of §15.6, by the smoother stone and packed ice, and by the stone without dots, the calmer gravel and the grey cobblestone (both §15.2). CI is green on 96a027dd, which has the first two (247 s). Ticked is done; open is what waits for the user, the looks still to take among it.
+Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c. It changed after that three times: by the fix of §15.6, by the smoother stone and packed ice, and by the stone, the gravel and the cobblestone the user chose ("e", "a" and "b"; both §15.2). CI is green on 96a027dd, which has the first two (247 s). Ticked is done; open is what waits for the user, the looks still to take among it.
 
 - [x] **L2, three times:** all green. `decorate.column` p50 1.236, 1.165 and 1.226 ms against the baseline's 1.1285 (1.03 to 1.10 ×, bound 1.30); `decorate.tint` 0.023 ms.
 - [x] **L7, the review links,** headless, drawn in software (SwiftShader): SP7e's 125 of 125 checks, SP8a's 108 of 108. At `abyss` and `abyssTorch`, and at SP7e's `bucketShore`, `lavaSmall` and `lavaBucket`, the reveals end after about 134 s of the 180 allowed.
@@ -423,7 +427,7 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
 - [x] **Asked, and answered (1a, 2026-12-30):** a warm dark forest is olive, nearly the swamp's green (§2.2 told only the reverse case), and it stays so: colour follows climate, and trees will tell the two apart later.
 - [ ] **Firefox,** for the user: the self-test (69 of 69 and the IndexedDB contract) and `/?textures`.
 - [ ] **Still to look at, by the user:** leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
-- [x] **The user's look (2026-12-30):** they opened every review link and found the textures right, but for the stone and the packed ice (§15.2). They then kept the new packed ice; the stone without dots waits for their look. They no longer see the flight stutter (§15.6), in Firefox or in Chrome.
+- [x] **The user's look (2026-12-30):** they opened every review link and found the textures right, but for the stone and the packed ice (§15.2). They then kept the new packed ice, and chose stone "e", gravel "a" and cobblestone "b" from pictures. They no longer see the flight stutter (§15.6), in Firefox or in Chrome.
 - [ ] **The user's word for the merge.**
 
 ### 15.6 After the user's check in Firefox (2026-12-30)

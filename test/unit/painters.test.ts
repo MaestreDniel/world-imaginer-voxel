@@ -154,7 +154,8 @@ describe('the hill: sands, gravel, snow (SP8a task 9b)', () => {
 describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12-30)', () => {
   // Steps and distances are in levels of 255, over the mean of the three channels. Before, the largest step was 37 to 52
   // in the stone and 80 in the ice, the mean step 1.8 to 2.0 and 8.9 to 10.1, and 10 to 24 and 148 to 171 pixels lay far.
-  test.each([['stone', 10, 1.2, 0.4, 0], ['packed_ice', 40, 3, 1.5, 24]] as const)(
+  // The stone the user chose, two greys without grain, has a mean step of 0.34 to 0.40.
+  test.each([['stone', 10, 1.2, 0.3, 0], ['packed_ice', 40, 3, 1.5, 24]] as const)(
     '%s: no step over %d between neighbours, a mean step of at most %d but at least %d, at most %d pixels over 16 from the mean',
     (t, largest, most, least, far) => {
       for (const [v, p] of paintTile(t).entries()) {
@@ -225,7 +226,7 @@ describe('gravel blends in a little better (SP8a spec §15.2, the user on 2026-1
   const warmth = (p: Uint8Array) => Array.from({ length: 1024 }, (_, i) => p[4 * i]! - p[4 * i + 2]!);
 
   test('its pebbles are close in colour and its gaps and lips soft, but they are still pebbles', () => {
-    // Before, the tones spread by 19.5 to 20.8 and the warmth by 17.0 to 17.9. The stone's tones spread by about 3.
+    // Before, the tones spread by 19.5 to 20.8 and the warmth by 17.0 to 17.9. The stone's tones spread by about 2.
     for (const [v, p] of paintTile('gravel').entries()) {
       expect.soft(spread(tones(p)), `variant ${v}: tones`).toBeLessThan(15);
       expect.soft(spread(tones(p)), `variant ${v}: still pebbles`).toBeGreaterThan(9);

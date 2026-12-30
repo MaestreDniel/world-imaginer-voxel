@@ -35,13 +35,13 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
  * own neutral grey, and the faces lie about its lightness (`STONE` in `hill.ts`): the user wants pieces of that rock.
  */
 const COBBLE: Ramp = [
-  [60, 60, 60], [78, 78, 78],
-  [106, 106, 106], [122, 122, 122], [133, 133, 133],
-  [114, 114, 114], [134, 134, 134], [143, 143, 143],
-  [110, 110, 110], [128, 128, 128], [137, 137, 137],
+  [76, 76, 76], [87, 87, 87],
+  [110, 110, 110], [120, 120, 120], [128, 128, 128],
+  [116, 116, 116], [129, 129, 129], [136, 136, 136],
+  [113, 113, 113], [124, 124, 124], [132, 132, 132],
 ];
 /** The joints pull the mean down, so the tile stands this far over its target: the faces come as near the stone as they may. */
-const COBBLE_LEAN = [6, 6, 6] as const;
+const COBBLE_LEAN = [8, 8, 8] as const;
 
 /** One brush stroke on a stone's face, in the stone's frame: `v` across the strokes, `from` … `to` along them. */
 interface Stroke { readonly from: number; readonly to: number; readonly v: number; readonly half: number; readonly light: boolean }

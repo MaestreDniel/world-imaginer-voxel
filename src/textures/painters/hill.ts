@@ -142,17 +142,21 @@ export function dirtRamp(): Ramp {
   return SETTLE(DIRT, DRAW_ALL('dirt', dirtGround), INFO.dirt.target);
 }
 
-// Twelve greys, one level apart: four soft tones of rock, 3 apart, each with its grain one level under and over it.
-const STONE: Ramp = Array.from({ length: 12 }, (_, i) => [121 + i, 119 + i, 115 + i]);
+// Two greys, 5 levels apart: the ground, and the patches on it.
+const STONE: Ramp = [[127, 125, 121], [132, 130, 126]];
+/** Over this height of the noise, a patch lies: it covers a quarter of the stone or less. */
+const PATCH_FROM = 0.25;
+/** The noise that places the patches, and the finer one, with its share, that makes their edges uneven. */
+const PATCH_CELLS = 4, EDGE_CELLS = 7, EDGE_SHARE = 0.35;
 
 /**
- * Bare rock, worn smooth: soft mineral patches of nearly the same grey under a very fine, even grain. No crack, no pit and
- * no mark of its own: the user saw the grid in a few dark grains, and a vein or a shade shows it too, once in each block.
+ * Bare rock, worn smooth: a few pale patches with a crisp edge on an even ground, both nearly the same grey. No grain, no
+ * crack, no pit and no dot: the user saw the grid in a few dark grains, and chose this drawing from pictures of the game.
  */
 function stone(s: Sheet): void {
   s.each((x, y) => {
-    const tone = Math.round(1.5 + 2.2 * (stonePatch(s, x, y, 4, 1) + 0.5 * stonePatch(s, x, y, 7, 2)));
-    return 1 + 3 * Math.max(0, Math.min(3, tone)) + grain(s, x, y, 0.15);
+    const height = stonePatch(s, x, y, PATCH_CELLS, 1) + EDGE_SHARE * stonePatch(s, x, y, EDGE_CELLS, 2);
+    return height < PATCH_FROM ? 0 : 1;
   });
 }
 
