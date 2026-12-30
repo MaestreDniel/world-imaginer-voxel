@@ -47,7 +47,7 @@
  * the frame-step tests (rulings R7: the file stays under 25 s under the full suite's load).
  */
 import v8 from 'node:v8';
-import { BatchedMesh, Color, PerspectiveCamera, type Camera, type Material, type Mesh } from 'three';
+import { BatchedMesh, Color, PerspectiveCamera, type Camera, type Material, type Mesh, type WebGLRenderer } from 'three';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { REVEAL_NEVER } from '../../src/core/constants';
 import { packRevealEntry } from '../../src/core/revealEntry';
@@ -79,6 +79,7 @@ import { REFUSED_RED, SELECTION_YELLOW, createSelection, createVolumeBox, type S
 import { createRevealManager, type RevealManager } from '../../src/render/reveal';
 import { createSky } from '../../src/render/sky';
 import { createFlatColorArray } from '../../src/render/textureArray';
+import { createTintTexture } from '../../src/render/tintTexture';
 import { createFrameStats } from '../../src/ui/frameStats';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import type { MapTool, MapToolDeps } from '../../src/ui/map/mapTool';
@@ -1658,6 +1659,30 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     sections.dispose();
     materials.dispose();
     albedo.dispose();
+  }, TIMEOUT_MS);
+
+  test(`${N} tint uploads of two columns each (written, then sent by the frame) grow the heap by less than 256 KB (SP8a spec §4.5)`, () => {
+    const tint = createTintTexture();
+    let sent = 0;
+    const gl = { TEXTURE_2D: 1, RGBA: 2, UNSIGNED_BYTE: 3 };
+    const properties = { __webglTexture: {} };
+    const renderer = {
+      initTexture() {},
+      properties: { get: () => properties },
+      state: { bindTexture() {}, pixelStorei() {}, texSubImage2D() { sent++; } },
+      getContext: () => gl,
+    } as unknown as WebGLRenderer;
+    const tintTH = new Uint8Array(768).fill(90);
+    let k = 0;
+    const g = allocationOver(() => {
+      const i = k++;
+      tint.writeColumn(i & 63, 3, tintTH);
+      tint.writeColumn(i & 63, 4, tintTH);
+      tint.upload(renderer);
+    }, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    expect(sent).toBe(2 * k);
+    tint.dispose();
   }, TIMEOUT_MS);
 
   test(`${N} X-ray toggles on a RegionMesh with X-ray arenas in two regions (each one's visibility set) grow the heap by less than 256 KB (SP6a spec §5.3; Task 52, firefox-1; Task 52c)`, () => {

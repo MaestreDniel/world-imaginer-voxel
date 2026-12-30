@@ -137,6 +137,7 @@ The user's choice (approach A). The other two gave the same picture: a file made
 - **D gets its own small sampler:** T and H need 4 of the climate's 12 noises (`climate.ts:53`) at 25 points, about 0.03 to 0.05 ms a column [e]. The full column sample costs 0.33 ms on D's 1.13 ms (`test/baselines.json`): 1.296 × the baseline against a gate of 1.30.
 - **`decorate` stays at stage version 3,** against the habit of raising a stage's version when its output changes. The badge compares `genKey`, which hashes the stage versions (`stage/hash.ts:33`, `saves.ts:284`), so raising it would mark every saved world as older though no block moved. This is safe: tint is not saved, is written again on every load, and the test regions' cache is also keyed by the source files (`test/harness/cache.ts:70`).
 - **The tint texture** is one 1,024 × 1,024 RGBA8 square that repeats over the world (4 MB), read on every opaque pixel because its fourth byte holds the slow variation (§4.3). A column's 16 × 16 square is uploaded in the frame in which the column appears or changes, or a reveal or an Apply would flash the wrong colour.
+- **How it is sent (amended 2026-12-30, §15.6):** three sends the whole square once, at its first use. After that the renderer sends, before each draw, every column written since the last one: its own 16 × 16 texels from a buffer of 1,024 bytes, one `texSubImage2D` a column. Past 200 columns at once it sends the whole square. Never through three's `updateRanges`.
 - **Two colour maps,** grass and foliage, 256 × 256, one axis temperature and the other humidity, read only where the vertex says "tinted". Each is blended from a short list of our own colours, each set at one climate point (§2.2).
 - **The meadow's point** is the middle of the box that plains and meadow share (temperature 0, humidity −0.4; `biomeDefaults.ts`). There the map holds exactly 95, 159, 53. Away from it the colour drifts towards the neighbours', also inside the meadow: that is the smooth change of G3.
 - **No biome override in this part (my call).** The master names one (M:387, M:821) and never defines it. A colour set by `surfaceBiome` would cut a hard, jagged edge, because that is one biome per block column. Temperature and humidity alone change smoothly, also across column borders. The price: swamp, dark forest and jungle share their humid climate, so their grass differs only by temperature; mud and podzol patches still tell them apart.
@@ -333,7 +334,7 @@ With them move `src/core/ids.ts`, `test/harness/sp.ts` (SP8d, and SP8a in `START
 - Whether the depth offset of §4.6 is enough to keep leaves and water from flickering.
 
 ## 15. As built (first part)
-Written on 2026-12-29 at 50c19dca, §15.5 on 2026-12-30. The code is finished: `src/` is still that of bdd2fd4c, on which the figures of §15.4 were read. This part is **not merged**; §15.5 has the exit's figures and what waits for the user. "The branch review" is the review of the whole branch, at abe64817.
+Written on 2026-12-29 at 50c19dca, §15.5 on 2026-12-30. The figures of §15.4 were read on bdd2fd4c, and `src/` stayed the same up to the fix of §15.6. This part is **not merged**; §15.5 has the exit's figures and what waits for the user. "The branch review" is the review of the whole branch, at abe64817.
 
 ### 15.1 What differs from the approved text, and why
 
@@ -419,3 +420,18 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
 - [ ] **Firefox,** for the user: the self-test (69 of 69 and the IndexedDB contract) and `/?textures`.
 - [ ] **Still to look at, by the user:** leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
 - [ ] **The user's check in Chrome and in Firefox,** and their word for the merge.
+
+### 15.6 After the user's check in Firefox (2026-12-30)
+**The fault.** In Firefox the flight stuttered with this part and not on `main`. Read in Firefox 161 on the Iris Xe, on RegionMesh, the same flight each time:
+
+| Figure | Before the fix | After the fix |
+|---|---|---|
+| Sending one column's tint | 0.4 to 23 ms | TO-MEASURE |
+| Sending the tint in the whole flight (97 s) | 22.8 s | TO-MEASURE |
+| The longest frames | 70 ms (`main` has none like them) | TO-MEASURE |
+
+**The cause.** Each column shown queued 16 update ranges of one row. For each range three calls `texSubImage2D` with the whole 4 MB array and `UNPACK_SKIP_ROWS`, and Firefox copies the array from its first byte to that row on every call. So a column cost more the further down the square it lay. The same 16 × 16 texels from a buffer of their own, 1 KB, cost 0.02 ms.
+
+**The fix** (`render/tintTexture.ts`, `upload`; §4.5). The renderer sends the columns itself before each draw, each from a packed buffer of 1,024 bytes. The square's bytes, on the page and on the GPU, are the same as before. More than 200 columns at once go as one whole square, since that costs about 4 ms in Firefox, as much as 200 columns. A test over three's own state code checks the size of what each column sends ("THE FIREFOX GUARD", `tintTexture.test.ts`).
+
+**Nothing else has this pattern.** No other texture uses update ranges: the lightmap is sent whole when it changes, 1 KB, and the tiles and the colour maps are sent once. The meshes' and the ghost's buffers do use them, but there three gives `bufferSubData` the range's own offset and length, with nothing to skip.

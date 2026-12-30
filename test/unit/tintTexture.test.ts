@@ -1,4 +1,8 @@
-import { NearestFilter, NoColorSpace, RepeatWrapping, RGBAFormat } from 'three';
+import { NearestFilter, NoColorSpace, RepeatWrapping, RGBAFormat, type Texture, type WebGLRenderer } from 'three';
+import { WebGLProperties } from 'three/src/renderers/webgl/WebGLProperties.js';
+import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
+import { WebGLTextures } from 'three/src/renderers/webgl/WebGLTextures.js';
+import { WebGLUtils } from 'three/src/renderers/webgl/WebGLUtils.js';
 import { describe, expect, test } from 'vitest';
 import { slowVariation } from '../../src/core/placement';
 import type { ColumnMeshPayload } from '../../src/mesh/column';
@@ -18,11 +22,82 @@ const dataOf = (t: TintTexture): Uint8Array => t.texture.image.data as Uint8Arra
 const texel = (t: TintTexture, x: number, z: number): number[] => [...dataOf(t).subarray(4 * (z * 1024 + x), 4 * (z * 1024 + x) + 4)];
 const alphaOf = (x: number, z: number): number => (SLOW_VARIATION ? slowVariation(x, z) : 128);
 
-/** The tint texture after its first upload. */
-function uploaded(): TintTexture {
+/** One `texSubImage2D` as the GL saw it: where, the view it was given, and the unpack state at that moment. */
+interface Sent {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly view: number;
+  readonly unpack: Readonly<Record<string, unknown>>;
+}
+
+/** The unpack state of every upload: tightly packed and as the bytes are. */
+const PLAIN = {
+  UNPACK_ALIGNMENT: 4, UNPACK_FLIP_Y_WEBGL: false, UNPACK_PREMULTIPLY_ALPHA_WEBGL: false, UNPACK_COLORSPACE_CONVERSION_WEBGL: 'NONE',
+  UNPACK_ROW_LENGTH: 0, UNPACK_SKIP_PIXELS: 0, UNPACK_SKIP_ROWS: 0,
+};
+
+/**
+ * three's own state, properties and textures over a GL that records every `texSubImage2D` and keeps the square as the
+ * GPU would (`gpu`), row length and skips included. A GL constant is its own name, so a wrong one shows.
+ */
+function gpuOf() {
+  const sent: Sent[] = [];
+  const gpu = new Uint8Array(4 * 1024 * 1024);
+  const unpack: Record<string, unknown> = { ...PLAIN, UNPACK_COLORSPACE_CONVERSION_WEBGL: 'BROWSER_DEFAULT_WEBGL' };
+  // The texture bound to each unit's TEXTURE_2D, and the storage made for one of 1,024 a side: the tint's.
+  const bound = new Map<unknown, unknown>();
+  let unit: unknown = 'TEXTURE0';
+  let square: unknown = null;
+  const calls: Record<string, (...a: never[]) => unknown> = {
+    getParameter: (name: string) => (name === 'VERSION' ? 'WebGL 2.0' : name === 'MAX_COMBINED_TEXTURE_IMAGE_UNITS' ? 16 : [0, 0, 1, 1]),
+    createTexture: () => ({}),
+    activeTexture: (u: unknown) => { unit = u; },
+    bindTexture: (target: string, t: unknown) => { if (target === 'TEXTURE_2D') bound.set(unit, t); },
+    pixelStorei: (name: string, v: unknown) => { unpack[name] = v; },
+    texStorage2D: (_target: string, _levels: number, _format: string, w: number) => { if (w === 1024) square = bound.get(unit); },
+    texSubImage2D: (...a: unknown[]) => {
+      const [target, level, x, y, w, h, format, type, data] = a as [string, number, number, number, number, number, string, string, Uint8Array];
+      expect([target, level, format, type, a.length]).toEqual(['TEXTURE_2D', 0, 'RGBA', 'UNSIGNED_BYTE', 9]);
+      expect(bound.get(unit), 'the tint square is the texture bound').toBe(square);
+      sent.push({ x, y, w, h, view: data.byteLength, unpack: Object.fromEntries(Object.keys(PLAIN).map((k) => [k, unpack[k]])) });
+      const row = (unpack['UNPACK_ROW_LENGTH'] as number) || w;
+      const first = (unpack['UNPACK_SKIP_ROWS'] as number) * row + (unpack['UNPACK_SKIP_PIXELS'] as number);
+      for (let r = 0; r < h; r++) gpu.set(data.subarray(4 * (first + r * row), 4 * (first + r * row + w)), 4 * ((y + r) * 1024 + x));
+    },
+  };
+  const gl = new Proxy({}, {
+    get: (_o, name: string) => calls[name] ?? (/^[A-Z0-9_]+$/.test(name) ? name : () => null),
+  }) as unknown as WebGL2RenderingContext;
+  const none = { has: () => false, get: () => null } as never;
+  const state = new WebGLState(gl, none);
+  const properties = new WebGLProperties();
+  const textures = new WebGLTextures(gl, none, state, properties, { maxTextureSize: 4096 } as never, new WebGLUtils(gl, none), { memory: { textures: 0 } } as never);
+  /** What a draw does with the tint: three binds it, and sends the square if its version moved. */
+  const draw = (t: Texture): void => { textures.setTexture2D(t, 0); };
+  const renderer = {
+    initTexture: (t: Texture) => {
+      draw(t);
+      state.unbindTexture();
+    },
+    properties, state, getContext: () => gl,
+  } as unknown as WebGLRenderer;
+  return { renderer, state, gl, sent, gpu, unpack, draw };
+}
+
+type Gpu = ReturnType<typeof gpuOf>;
+/** Whether the GPU's square holds the CPU's, byte for byte. */
+const same = (g: Gpu, t: TintTexture): boolean => Buffer.compare(g.gpu, dataOf(t)) === 0;
+
+/** The tint texture after its first upload, and the GPU that holds it, its record emptied. */
+function uploaded(): { t: TintTexture; g: Gpu } {
   const t = createTintTexture();
-  t.texture.onUpdate!(t.texture);
-  return t;
+  const g = gpuOf();
+  g.draw(t.texture);
+  expect(g.sent.map((s) => [s.w, s.h])).toEqual([[1024, 1024]]);
+  g.sent.length = 0;
+  return { t, g };
 }
 
 describe('the tint texture (SP8a spec §4.5)', () => {
@@ -41,21 +116,107 @@ describe('the tint texture (SP8a spec §4.5)', () => {
     expect(texel(t, 1023, 1023)).toEqual([128, 80, 0, 128]);
   });
 
-  test('before the first upload no range exists, however many columns arrive', () => {
-    const t = createTintTexture();
-    for (let cx = 0; cx < 5; cx++) t.writeColumn(cx, 0, bytesOf(200, 90));
-    expect(t.texture.updateRanges).toEqual([]); // three would send only the ranges and leave the rest 0
-    const v = t.texture.version;
-    expect(v).toBeGreaterThan(0);
-    t.texture.onUpdate!(t.texture); // three calls it after each upload
-    t.writeColumn(-1, 65, bytesOf(10, 20));
-    expect(t.texture.updateRanges).toHaveLength(16);
-    expect(t.texture.updateRanges[0]).toEqual({ start: 4 * (16 * 1024 + 63 * 16), count: 64 });
-    expect(t.texture.version).toBe(v + 1);
+  test('columns written before the first upload go with the whole square, once', () => {
+    for (const first of ['upload', 'draw'] as const) {
+      const t = createTintTexture();
+      const g = gpuOf();
+      for (let cx = 0; cx < 5; cx++) t.writeColumn(cx, 0, bytesOf(200, 90));
+      if (first === 'upload') t.upload(g.renderer);
+      g.draw(t.texture);
+      t.upload(g.renderer);
+      // three's own upload: a `DataTexture`'s alignment is 1.
+      expect(g.sent, first).toEqual([{ x: 0, y: 0, w: 1024, h: 1024, view: 4_194_304, unpack: { ...PLAIN, UNPACK_ALIGNMENT: 1 } }]);
+      expect(same(g, t), first).toBe(true);
+    }
+  });
+
+  test('THE FIREFOX GUARD: a column shown sends one 16 x 16 square from a view of exactly 1,024 bytes, never the whole array with skips', () => {
+    // Firefox copies the view given from its first byte to the last row read on every call: 0.4 to 23 ms a column when
+    // it was the whole square with UNPACK_SKIP_ROWS (the spec's §15.6).
+    const { t, g } = uploaded();
+    const version = t.texture.version;
+    for (const [cx, cz, x, y] of [[3, 7, 48, 112], [-1, 65, 1008, 16], [-64, -1, 0, 1008], [1000, -1000, 640, 384]] as const) {
+      g.sent.length = 0;
+      t.writeColumn(cx, cz, bytesOf(cx & 255, cz & 255));
+      expect(g.sent, 'nothing before the upload').toEqual([]);
+      t.upload(g.renderer);
+      g.draw(t.texture);
+      t.upload(g.renderer);
+      expect(g.sent, `${cx}, ${cz}`).toEqual([{ x, y, w: 16, h: 16, view: 1024, unpack: PLAIN }]);
+      expect(same(g, t), `${cx}, ${cz}`).toBe(true);
+    }
+    // Neither of three's own ways is used again: both would send the whole array.
+    expect(t.texture.version).toBe(version);
+    expect(t.texture.updateRanges).toEqual([]);
+  });
+
+  test('each column of an upload has its own bytes, and a square written twice goes once with the last', () => {
+    const { t, g } = uploaded();
+    const tint = new Uint8Array(768);
+    for (let i = 0; i < 256; i++) tint.set([i, 255 - i, 9], 3 * i);
+    t.writeColumn(5, 5, tint);
+    t.writeColumn(-2, 9, bytesOf(1, 2));
+    t.writeColumn(5 + 64, 5 - 64, bytesOf(30, 40)); // the first one's square
+    t.upload(g.renderer);
+    expect(g.sent.map((s) => [s.x, s.y, s.view])).toEqual([[80, 80, 1024], [992, 144, 1024]]);
+    expect(same(g, t)).toBe(true);
+    // Its next change goes again.
+    t.writeColumn(5, 5, tint);
+    t.upload(g.renderer);
+    expect(g.sent).toHaveLength(3);
+    expect(same(g, t)).toBe(true);
+  });
+
+  test('the unpack state is set through three\'s state, whatever the last upload left there', () => {
+    const { t, g } = uploaded();
+    const { gl, state } = g;
+    state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    state.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    state.pixelStorei(gl.UNPACK_ROW_LENGTH, 77);
+    state.pixelStorei(gl.UNPACK_SKIP_PIXELS, 3);
+    state.pixelStorei(gl.UNPACK_SKIP_ROWS, 5);
+    t.writeColumn(2, 2, bytesOf(7, 8));
+    t.upload(g.renderer);
+    expect(g.sent.map((s) => s.unpack)).toEqual([PLAIN]);
+    expect(same(g, t)).toBe(true);
+    // three's record is what the GL holds, so its next upload changes what it must.
+    for (const k of Object.keys(PLAIN)) expect(state.getParameter(k as never), k).toBe(g.unpack[k]);
+  });
+
+  test('up to 200 columns go one by one; more go as one whole upload', () => {
+    const { t, g } = uploaded();
+    for (let i = 0; i < 200; i++) t.writeColumn(i & 63, i >> 6, bytesOf(i, 2));
+    t.upload(g.renderer);
+    expect(g.sent).toHaveLength(200);
+    expect(g.sent.every((s) => s.view === 1024)).toBe(true);
+    expect(same(g, t)).toBe(true);
+    g.sent.length = 0;
+    for (let i = 0; i < 201; i++) t.writeColumn(i & 63, i >> 6, bytesOf(3, i));
+    t.upload(g.renderer);
+    t.upload(g.renderer);
+    expect(g.sent).toEqual([{ x: 0, y: 0, w: 1024, h: 1024, view: 4_194_304, unpack: PLAIN }]);
+    expect(same(g, t)).toBe(true);
+    // And the next column goes alone again.
+    t.writeColumn(9, 9, bytesOf(4, 4));
+    t.upload(g.renderer);
+    expect(g.sent).toHaveLength(2);
+    expect(g.sent[1]!.view).toBe(1024);
+    expect(same(g, t)).toBe(true);
+  });
+
+  test('with nothing written, `upload` touches nothing', () => {
+    const { t } = uploaded();
+    const untouched = new Proxy({}, { get: (_o, name) => { throw new Error(String(name)); } }) as unknown as WebGLRenderer;
+    t.upload(untouched);
+    t.writeColumn(0, 0, bytesOf(1, 2));
+    t.dispose();
+    t.upload(untouched);
   });
 
   test('a column\'s bytes go to its own texels, x along the row, and to no other', () => {
-    const t = uploaded();
+    const t = createTintTexture();
     const tint = new Uint8Array(768);
     for (let i = 0; i < 256; i++) tint.set([i, 255 - i, 9], 3 * i);
     t.writeColumn(-1, 65, tint);
@@ -64,7 +225,6 @@ describe('the tint texture (SP8a spec §4.5)', () => {
       expect(texel(t, 1008 + lx, 16 + lz), `${lx}, ${lz}`).toEqual([i, 255 - i, 0, alphaOf(-16 + lx, 1040 + lz)]);
     }
     for (const [x, z] of [[1007, 16], [0, 16], [1008, 15], [1008, 32]] as const) expect(texel(t, x, z), `${x}, ${z}`).toEqual([128, 80, 0, 128]);
-    expect(t.texture.updateRanges.map((r) => r.start)).toEqual(Array.from({ length: 16 }, (_, r) => 4 * ((16 + r) * 1024 + 1008)));
   });
 
   test('columns 64 apart share a square: the last one shown wins', () => {
@@ -73,20 +233,6 @@ describe('the tint texture (SP8a spec §4.5)', () => {
     expect(texel(t, 48, 112).slice(0, 3)).toEqual([200, 90, 0]);
     t.writeColumn(67, -57, bytesOf(10, 20));
     for (const [x, z] of [[48, 112], [63, 127]] as const) expect(texel(t, x, z)).toEqual([10, 20, 0, alphaOf(x, z)]);
-  });
-
-  test('more than 64 columns between two uploads go as one whole upload', () => {
-    const t = uploaded();
-    const tint = bytesOf(1, 2);
-    for (let i = 0; i < 64; i++) t.writeColumn(i, 0, tint);
-    expect(t.texture.updateRanges).toHaveLength(64 * 16);
-    t.writeColumn(0, 1, tint);
-    expect(t.texture.updateRanges).toEqual([]);
-    t.writeColumn(1, 1, tint);
-    expect(t.texture.updateRanges).toEqual([]);
-    t.texture.onUpdate!(t.texture);
-    t.writeColumn(2, 1, tint);
-    expect(t.texture.updateRanges).toHaveLength(16);
   });
 
   test('alpha', () => {

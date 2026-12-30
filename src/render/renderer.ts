@@ -868,6 +868,8 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
     toolCalls = toolDrawCallsOf(world);
     xrayDraws.reset();
     timer?.begin();
+    // Inside the timer, as when three sent it: the columns shown since the last draw, so none is drawn in another's colour.
+    tint.upload(renderer);
     renderer.render(scene, camera);
     timer?.end();
   };

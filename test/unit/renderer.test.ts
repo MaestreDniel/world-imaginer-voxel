@@ -817,6 +817,20 @@ describe('the floating origin in the terrain shader (SP8a spec §4.3)', () => {
   });
 });
 
+describe('the tint texture\'s upload (SP8a spec §4.5)', () => {
+  test('every draw sends the columns written since the last one before the scene is drawn, and nothing else draws (no GL context in Node: the source)', () => {
+    const src = readFileSync(new URL('../../src/render/renderer.ts', import.meta.url), 'utf8');
+    const at = src.indexOf('  const draw = (state: FrameState): void => {');
+    const draw = src.slice(at, src.indexOf('\n  };', at));
+    const sent = draw.indexOf('tint.upload(renderer);');
+    expect(sent).toBeGreaterThan(0);
+    expect(draw.indexOf('renderer.render(scene, camera)')).toBeGreaterThan(sent);
+    // `frame` and `warmUp` both go through `draw`: later, a reveal would flash the wrong colour.
+    expect(src.split('renderer.render(')).toHaveLength(2);
+    expect(src.split('draw(state)')).toHaveLength(3);
+  });
+});
+
 describe('cave culling in the renderer\'s frame step (SP6b spec §8.2)', () => {
   const RENDERER_SRC = new URL('../../src/render/renderer.ts', import.meta.url);
 
