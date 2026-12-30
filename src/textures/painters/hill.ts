@@ -1,5 +1,5 @@
 /** The painters of the hill: grass, earth, stone, sand and snow (SP8a spec §2.4, §4.4). */
-import { detCos, detSin } from '../../core/detMath';
+import { detCos, detSin, detSmoothstep } from '../../core/detMath';
 import { TILE_INFO } from '../layers';
 import { drawAll, drawn, sheetOf } from './core/drawn';
 import { sites, stamp, walk } from './core/marks';
@@ -10,6 +10,7 @@ import type { Painter } from './core/standIn';
 
 const COS = detCos;
 const SIN = detSin;
+const SMOOTHSTEP = detSmoothstep;
 const INFO = TILE_INFO;
 const SITES = sites;
 const STAMP = stamp;
@@ -140,35 +141,32 @@ export function dirtRamp(): Ramp {
   return SETTLE(DIRT, DRAW_ALL('dirt', dirtGround), INFO.dirt.target);
 }
 
-// Greys a small step apart: a faint grain, the shade, the rock, its paler patches, and the vein. The rock and its patches
-// are only 5 levels apart: at the joints they are the same in every block, and 7 apart they drew a faint grid on far walls.
-const STONE: Ramp = [[112, 110, 106], [118, 116, 112], [126, 124, 120], [131, 129, 125], [136, 134, 129]];
+// Twelve greys, one level apart: four soft tones of rock, 3 apart, each with its grain one level under and over it.
+const STONE: Ramp = Array.from({ length: 12 }, (_, i) => [121 + i, 119 + i, 115 + i]);
 
 /**
- * Bare rock, worn smooth: broad mineral patches of nearly the same grey, a few faint grains, and one soft thing in each
- * variant: a shade, a pale vein or a pale bloom. No crack and no pit: the user found it too cracked with them.
+ * Bare rock, worn smooth: soft mineral patches of nearly the same grey under a very fine, even grain. No crack, no pit and
+ * no mark of its own: the user saw the grid in a few dark grains, and a vein or a shade shows it too, once in each block.
  */
 function stone(s: Sheet): void {
-  const r = STREAM(s.own + 3);
-  const cx = 12 + 8 * r(), cy = 12 + 8 * r(), lie = TAU * r(), cos = COS(lie), sin = SIN(lie);
   s.each((x, y) => {
-    const dx = x - cx, dy = y - cy, near = Math.max(0, 1 - (dx * dx + dy * dy) / 64);
-    const v = s.field(x, y, 4, 4, 1) + 0.4 * s.field(x, y, 8, 8, 2) + (s.variant === 0 ? -1 : 0.7) * near;
-    if (s.variant === 0 && near > 0 && v < -0.5) return 1;
-    const tone = v < 0.3 ? 2 : 3;
-    if (s.variant !== 1 || near === 0) return tone;
-    // The vein: a bent band, a tone paler than the rock it crosses, thin at the ends.
-    const along = dx * cos + dy * sin, across = dy * cos - dx * sin + 1.5 * SIN(along / 3.5);
-    return Math.abs(across) < 0.95 - 0.06 * Math.abs(along) ? tone + 1 : tone;
+    const tone = Math.round(1.5 + 2.2 * (stonePatch(s, x, y, 4, 1) + 0.5 * stonePatch(s, x, y, 7, 2)));
+    return 1 + 3 * Math.max(0, Math.min(3, tone)) + grain(s, x, y, 0.15);
   });
-  STAMP(s, SITES(s, { gap: 5.6, band: 3.5 }), (mark, put, at) => {
-    const kind = mark(), beside = mark();
-    if (at.shared || kind > 0.6) return; // a shared grain would show at every joint
-    const v = kind < 0.4 ? 0 : kind < 0.52 ? 1 : 4;
-    put(at.x, at.y, v);
-    if (beside < 0.4) put(at.x + 1, at.y, v);
-    else if (beside < 0.8) put(at.x, at.y + 1, v);
-  });
+}
+
+/**
+ * The sheet's `field`, made to hide the joints: the part all blocks share is narrower and fainter, and each noise is
+ * shifted by a chance of its own, or its lattice would lie along the edges of every block.
+ */
+function stonePatch(s: Sheet, x: number, y: number, cells: number, salt: number): number {
+  const noise = (seed: number, a: number, b: number): number =>
+    NOISE(a + SIDE * UNIT(seed, salt, 991), b + SIDE * UNIT(seed, salt + 9, 991), cells, cells, seed + salt);
+  const w = SMOOTHSTEP(0, 8, EDGE(x, y)), mine = noise(s.own, x, y);
+  if (w === 1) return 0.9 * mine;
+  let common = 0;
+  for (let q = 0; q < 4; q++) common += noise(s.shared, ...TURN(x, y, q)); // the same after every turn
+  return 0.9 * (0.41 * common * (1 - w) + mine * w) / Math.sqrt(w * w + (1 - w) * (1 - w));
 }
 
 const BLADES: Ramp = [[69, 115, 38], [77, 128, 43], [84, 141, 47], [90, 150, 50], [95, 158, 53]];

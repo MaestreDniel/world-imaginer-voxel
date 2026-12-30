@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { cellHash, turnsOf, variantOf } from '../../src/core/placement';
 import { TILE_NAMES, type TileName } from '../../src/core/tiles';
 import { CLIMATE_POINTS, tintRatio } from '../../src/textures/climateColors';
 import { TILE_INFO } from '../../src/textures/layers';
@@ -153,7 +154,7 @@ describe('the hill: sands, gravel, snow (SP8a task 9b)', () => {
 describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12-30)', () => {
   // Steps and distances are in levels of 255, over the mean of the three channels. Before, the largest step was 37 to 52
   // in the stone and 80 in the ice, the mean step 1.8 to 2.0 and 8.9 to 10.1, and 10 to 24 and 148 to 171 pixels lay far.
-  test.each([['stone', 28, 1.2, 0.4, 10], ['packed_ice', 40, 3, 1.5, 24]] as const)(
+  test.each([['stone', 10, 1.2, 0.4, 0], ['packed_ice', 40, 3, 1.5, 24]] as const)(
     '%s: no step over %d between neighbours, a mean step of at most %d but at least %d, at most %d pixels over 16 from the mean',
     (t, largest, most, least, far) => {
       for (const [v, p] of paintTile(t).entries()) {
@@ -168,12 +169,32 @@ describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12
       }
     });
 
-  test('what the stone repeats in every block stays under 1.9 levels, so a far wall shows no grid', () => {
-    // The mean of all variants and turns. It was 2.25 with the patches' two greys 7 apart.
+  test('what the stone repeats in every block stays under 1.3 levels, so a far wall shows no grid', () => {
+    // The mean of all variants and turns. It was 1.68 with the patches' two greys 5 apart, and 2.25 with 7.
     const all = paintTile('stone').flatMap((p) => [0, 1, 2, 3].map((q) => turnTile(p, q)));
     const common = Array.from({ length: 1024 }, (_, i) => all.reduce((sum, p) => sum + p[4 * i + 1]!, 0) / all.length);
     const mean = common.reduce((a, b) => a + b, 0) / 1024;
-    expect(Math.sqrt(common.reduce((sum, a) => sum + (a - mean) ** 2, 0) / 1024)).toBeLessThan(1.9);
+    expect(Math.sqrt(common.reduce((sum, a) => sum + (a - mean) ** 2, 0) / 1024)).toBeLessThan(1.3);
+  });
+
+  test('no dark dot on a wall of stone: none stands more than 4 levels under all that lies two pixels round it', () => {
+    // A wall of 12 × 8 blocks by the game's own variants and turns; the ring of 5 × 5 pixels holds a dot of up to 3 × 3.
+    // The user saw the grid in the dashes of two pixels, 14 levels dark, that lay in the same places of every block.
+    const tiles = paintTile('stone').map((p) => [0, 1, 2, 3].map((q) => turnTile(p, q)));
+    const [wide, high] = [12 * 32, 8 * 32];
+    const wall = Array.from({ length: wide * high }, (_, i) => {
+      const x = i % wide, y = Math.floor(i / wide), h = cellHash(x >> 5, 7 - (y >> 5), 0);
+      return tiles[variantOf(h, tiles.length)]![turnsOf(h)]![4 * ((y & 31) * 32 + (x & 31)) + 1]!;
+    });
+    let deepest = -Infinity, dots = 0;
+    for (let y = 2; y < high - 2; y++) for (let x = 2; x < wide - 2; x++) {
+      let ring = Infinity;
+      for (let k = -2; k <= 2; k++) for (const [i, j] of [[k, -2], [k, 2], [-2, k], [2, k]] as const) ring = Math.min(ring, wall[(y + j) * wide + x + i]!);
+      const under = ring - wall[y * wide + x]!;
+      deepest = Math.max(deepest, under);
+      if (under > 4) dots++;
+    }
+    expect({ dots, deepest: Math.max(4, deepest) }).toEqual({ dots: 0, deepest: 4 });
   });
 
   test('no pixel of the packed ice glints in two variants, and one variant has no glint, so the glints draw no rows', () => {

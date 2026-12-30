@@ -18,7 +18,7 @@ const SHEET = sheet;
  * `painters/look.ts` has its own, since the 16 wools share one.
  */
 const DRAWINGS: Readonly<Partial<Record<TileName, number>>> = {
-  grass_top: 202, dirt: 158, stone: 96, gravel: 6519, snow_block: 681, sand: 35, sandstone: 888, sandstone_top: 810,
+  grass_top: 202, dirt: 158, stone: 8501, gravel: 6519, snow_block: 681, sand: 35, sandstone: 888, sandstone_top: 810,
   grass_side: 392,
   moss_block: 557, abyss_stone: 1471, abyss_stone_veined: 687, cracked_abyss_stone: 385, abyss_shale_top: 850,
   abyss_ash: 220, deepslate: 351, abyss_shale: 387,
