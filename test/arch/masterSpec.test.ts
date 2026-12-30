@@ -6433,13 +6433,12 @@ describe('master spec amendments (SP7f §16)', () => {
 describe('master spec amendments (SP7e §11)', () => {
   test('§1\'s metrics entry and "Banned APIs" name sp7eGoldens.ts (the sp7e.* golden), which exists', () => {
     const entry = layoutEntry(/^\s+metrics\/\*\.ts\s/);
-    expect(entry).toContain('SP7e: sp7eGoldens.ts, the sp7e.* golden)');
+    expect(entry).toContain('SP7e: sp7eGoldens.ts, the sp7e.* golden;');
     expect(existsSync(`${ROOT_DIR}src/metrics/sp7eGoldens.ts`), 'src/metrics/sp7eGoldens.ts does not exist').toBe(true);
     expect(DET_FILES.has('metrics/sp7eGoldens.ts')).toBe(true);
     const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
-    // Moved from the SP7a describe: the list's end and its "amended by".
-    expect(line).toContain('and the SP7a goldens, `metrics/sp7aGoldens.ts`, and the SP7e golden, `metrics/sp7eGoldens.ts`):');
-    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a and SP7e)');
+    expect(line).toContain('and the SP7a goldens, `metrics/sp7aGoldens.ts`, and the SP7e golden, `metrics/sp7eGoldens.ts`,');
+    // The list's end and its "amended by" moved to 'master spec amendments (SP8b1 §4.11, §6)'.
   });
 
   test('§2.2\'s terrain palette gains obsidian, id 65, then SP8a\'s five, ids 66 to 70, then SP8b1\'s 14 ores, ids 71 to 84: 77 types and 85 states', () => {
@@ -6454,6 +6453,19 @@ describe('master spec amendments (SP7e §11)', () => {
     expect([REGISTRY.typeCount, REGISTRY.stateCount]).toEqual([77, 85]);
     expect(para!.endsWith(' (amended by SP7e). SP8a appends `oak_leaves`, `short_grass`, `fern`, `dandelion` and `poppy`, ids 66 to 70, placed by hand only, so the registry holds 63 types and 71 states (amended by SP8a). SP8b1 appends the seven ores in stone, then in deepslate, ids 71 to 84, so the registry holds 77 types and 85 states (amended by SP8b1).')).toBe(true);
     expect(para).not.toContain('58 types');
+  });
+});
+
+describe('master spec amendments (SP8b1 §4.11, §6)', () => {
+  test('§1\'s metrics entry and "Banned APIs" name sp8b1Goldens.ts (the sp8b1.* golden), which exists', () => {
+    const entry = layoutEntry(/^\s+metrics\/\*\.ts\s/);
+    expect(entry).toContain('SP7e: sp7eGoldens.ts, the sp7e.* golden; SP8b1: sp8b1Goldens.ts, the sp8b1.* golden)');
+    expect(existsSync(`${ROOT_DIR}src/metrics/sp8b1Goldens.ts`), 'src/metrics/sp8b1Goldens.ts does not exist').toBe(true);
+    expect(DET_FILES.has('metrics/sp8b1Goldens.ts')).toBe(true);
+    const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
+    // Moved from the SP7e describe: the list's end and its "amended by".
+    expect(line).toContain('and the SP7e golden, `metrics/sp7eGoldens.ts`, and the SP8b1 golden, `metrics/sp8b1Goldens.ts`):');
+    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a, SP7e and SP8b1)');
   });
 });
 

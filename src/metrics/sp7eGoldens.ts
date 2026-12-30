@@ -1,6 +1,6 @@
 /**
- * SP7e golden digest (SP7e spec §11), chained last into `allGoldenKeys`/`computeAnyGolden` (`sp2aGoldens.ts`), so the
- * unit tests, `?selftest=1` and `test/tools/goldensJsc.ts` all check it.
+ * SP7e golden digest (SP7e spec §11), chained into `allGoldenKeys`/`computeAnyGolden` (`sp2aGoldens.ts`) before SP8b1's,
+ * so the unit tests, `?selftest=1` and `test/tools/goldensJsc.ts` all check it.
  * - `sp7e.registry`: SP3a §6.4's registry byte stream over obsidian, state 65, a fixed range as `sp6b.registry`'s
  *   (`sp6bGoldens.ts`), so states appended later never change it.
  * Follows the core determinism rules (in `DET_FILES`, arch-tested). The value is hex64.
