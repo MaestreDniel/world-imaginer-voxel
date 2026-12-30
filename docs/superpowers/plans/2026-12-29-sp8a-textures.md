@@ -1922,8 +1922,8 @@ Alone on the laptop, after every other task is merged.
 - Consumes: `SP8A_POSES`, `SP8A_NIGHT_VISION`, `sp8aShotFile(id)`, `SP8A_LINK_SET` (task 14); `linkShots(t, set)`, `linkActions`, `__wiTest.edit` and `.tool`, readings of kind `voxel` and `count` (`uiSmoke.ts`).
 - Produces: eleven more poses in `SP8A_POSES` (17 in all), `SP8A_POSE_IDS`, `SP8A_ACTIONS`, `SP8A_READINGS`, `sp8aLink(id: Sp8aPoseId): string`, `SP8A_SHOTS`: the links the user gets in task 25.
 
-- [ ] **Step 1: the failing test.** `uiSmoke.test.ts`: the ids are task 14's six and the eleven below, in that order; the constants mirror `links.examples.json`; each PNG of `SP8A_SHOTS` exists in `assets/sp8a/` at 1400 × 900; every link with an action has a reading. FAIL: eleven ids missing.
-- [ ] **Step 2: the links.** All on seed 42. Find the exact poses, write them to `links.examples.json` with what each must show, and give every link with an action a reading that can fail.
+- [x] **Step 1: the failing test.** `uiSmoke.test.ts`: the ids are task 14's six and the eleven below, in that order; the constants mirror `links.examples.json`; each PNG of `SP8A_SHOTS` exists in `assets/sp8a/` at 1400 × 900; every link with an action has a reading. FAIL: eleven ids missing.
+- [x] **Step 2: the links.** All on seed 42. Find the exact poses, write them to `links.examples.json` with what each must show, and give every link with an action a reading that can fail.
 
 | Id | Where | Action | Reading or look |
 |---|---|---|---|
@@ -1936,9 +1936,9 @@ Alone on the laptop, after every other task is merged.
 | `packedIce` | frozen peaks, 5120, −896 | none | the ice against the sky |
 | `badlands` | the panorama's place, −1248, 2056 | none | the bands |
 | `savannaAfar` | Task 17's savanna from afar | none | the biome is named at a glance |
-- [ ] **Step 3: the pictures.** `H npm run build`, then `H node test/tools/uiSmoke.ts --skip-build --links sp8a --shots <scratch dir>`; look at every picture before copying it. A red reading is a bug or a wrong place, and is never edited to match. `uiSmoke.test.ts` and `laptopParts.test.ts` PASS.
-- [ ] **Step 4: judge, in writing**, for the report and the user: packed ice near the sky's colour; the badlands' thin bands; the light floor and the abyss with textures. A new colour, a brighter abyss or another light floor is the user's to decide: give the picture and one recommendation, change nothing.
-- [ ] **Step 5: commit** `test(smoke): SP8a's review links (SP8a §11)`.
+- [x] **Step 3: the pictures.** `H npm run build`, then `H node test/tools/uiSmoke.ts --skip-build --links sp8a --shots <scratch dir>`; look at every picture before copying it. A red reading is a bug or a wrong place, and is never edited to match. `uiSmoke.test.ts` and `laptopParts.test.ts` PASS.
+- [x] **Step 4: judge, in writing**, for the report and the user: packed ice near the sky's colour; the badlands' thin bands; the light floor and the abyss with textures. A new colour, a brighter abyss or another light floor is the user's to decide: give the picture and one recommendation, change nothing.
+- [x] **Step 5: commit** `test(smoke): SP8a's review links (SP8a §11)`.
 
 ### Task 24b: The reviews' minor points in one batch, costs, panoramas
 
@@ -1966,8 +1966,8 @@ Alone on the laptop, after every other task is merged.
 
 **Interfaces:** consumes everything; produces the figures and the message for the user.
 
-- [ ] **Step 1: the whole-branch review** (superpowers:requesting-code-review), from the branch's start to HEAD, against the design, this plan and its Review Focus. Also: `git diff <start> HEAD -- test/goldens.json` is empty; `test/thresholds.lock.json` differs only by SP8a's start; `GENERATOR_VERSION` is 11 and `decorate` 3; nothing under `src/textures/` uses a refused function; every painter has its sentence; no name or e-mail in any file. Fixes come first, test-first, before anything is measured.
-- [ ] **Step 2: the laptop**, everything on one commit, EC check first, each part by itself with `node test/tools/laptopParts.ts <id>`, never under H:
+- [x] **Step 1: the whole-branch review** (superpowers:requesting-code-review), from the branch's start to HEAD, against the design, this plan and its Review Focus. Also: `git diff <start> HEAD -- test/goldens.json` is empty; `test/thresholds.lock.json` differs only by SP8a's start; `GENERATOR_VERSION` is 11 and `decorate` 3; nothing under `src/textures/` uses a refused function; every painter has its sentence; no name or e-mail in any file. Fixes come first, test-first, before anything is measured.
+- [x] **Step 2: the laptop**, everything on one commit, EC check first, each part by itself with `node test/tools/laptopParts.ts <id>`, never under H:
 
 | Parts | What | Must hold |
 |---|---|---|
@@ -1978,7 +1978,7 @@ Alone on the laptop, after every other task is merged.
 | FP1-FP7 | the full pass: `npm test`, the goldens and Bun, the full metrics, the smoke | all green, R1 0, R2 ≤ 0.85, 69/69 |
 
   FP1 to FP7 hold the goldens and the one full run of the metrics; neither is repeated. A failure that no task's Select ran is also a bug of the impact map. Over 147 MB, not over 150: D §7's lever (a 512 square) goes to the user as a proposal. Any gate red: **STOP**.
-- [ ] **Step 3: two cold CI passes**, one after the other has ended, once the branch is pushed:
+- [x] **Step 3: two cold CI passes**, one after the other has ended, once the branch is pushed:
 
 ```bash
 gh cache list --ref refs/heads/sp8a/textures --key regions- --limit 100    # then gh cache delete <id> for each listed
@@ -1986,10 +1986,10 @@ gh workflow run ci.yml --ref sp8a/textures -f full=true
 ```
 
   Both walls ≤ **6:00**, all jobs green, 20 test jobs. Over it: move the slowest new unit file to the shortest shard and run a new pair; still over: **STOP** with the tables.
-- [ ] **Step 4: the gallery against the game, by hand.** The gallery's wall shows blocks (x, y, 0) from the south. In a new world on seed 42, with `__wiTest.tool`: cut the box (−1, −1, −1) to (6, 6, 6) at x and z near 0, and paste stone from (0, 0, 0) to (4, 4, 0). Fly to the south of it with night vision on. The 25 blocks show the variants and turns of `/?textures=stone`, one by one. Again at x + 1,024, and once with `deepslate` (variants, no turns). Both pictures side by side go to `assets/sp8a/gallery-wall.png`.
-- [ ] **Step 5: an old world.** Build `main` in a worktree of its own (task 17's `../wiv-sp8a-main`, or a new one), serve it on a free port with a fresh Chrome profile, make a saved world with coloured wool, a torch and some water, and note `__wiTest.worldHash()`. Stop that server, serve this branch on **the same port** with the same profile. The start screen shows no "older generator" badge; the world opens; the hash is equal; the wool has its new tones.
-- [ ] **Step 6: the other engine.** `?selftest=1` in Chrome and in Firefox on a preview: 69/69 and the IndexedDB contract. `/?textures` in both says "All tiles match the record". What no driver runs here in Firefox is left to the user, in writing.
-- [ ] **Step 7: the documents as built.** The design: status, "As built" (the trial's set, each figure of Step 2 against its bound, CI's jobs, what differs from the text: the header's table "Where the plan leaves the design", the own targets of the grass side and the torches among it; what is open). The master: SP8a's entry and the parts table. `CLAUDE.md`: status, `?textures`, `test:accept-textures`, `--links sp8a`. `README.md`. `docs/backlog.md`: what the design's §12 sends to SP8b, SP8d and SP11, and what the user must still decide. `npx vitest run --project arch` PASS. Commit `docs(sp8a): textures as built`; the push's CI is green.
+- [x] **Step 4: the gallery against the game, by hand.** The gallery's wall shows blocks (x, y, 0) from the south. In a new world on seed 42, with `__wiTest.tool`: cut the box (−1, −1, −1) to (6, 6, 6) at x and z near 0, and paste stone from (0, 0, 0) to (4, 4, 0). Fly to the south of it with night vision on. The 25 blocks show the variants and turns of `/?textures=stone`, one by one. Again at x + 1,024, and once with `deepslate` (variants, no turns). Both pictures side by side go to `assets/sp8a/gallery-wall.png`.
+- [x] **Step 5: an old world.** Build `main` in a worktree of its own (task 17's `../wiv-sp8a-main`, or a new one), serve it on a free port with a fresh Chrome profile, make a saved world with coloured wool, a torch and some water, and note `__wiTest.worldHash()`. Stop that server, serve this branch on **the same port** with the same profile. The start screen shows no "older generator" badge; the world opens; the hash is equal; the wool has its new tones. (As read, the raw hash cannot be equal, and all the rest of it is: the design, §15.5.)
+- [ ] **Step 6: the other engine.** `?selftest=1` in Chrome and in Firefox on a preview: 69/69 and the IndexedDB contract. `/?textures` in both says "All tiles match the record". What no driver runs here in Firefox is left to the user, in writing. (Chrome done, 2026-12-30; Firefox waits for the user.)
+- [x] **Step 7: the documents as built.** The design: status, "As built" (the trial's set, each figure of Step 2 against its bound, CI's jobs, what differs from the text: the header's table "Where the plan leaves the design", the own targets of the grass side and the torches among it; what is open). The master: SP8a's entry and the parts table. `CLAUDE.md`: status, `?textures`, `test:accept-textures`, `--links sp8a`. `README.md`. `docs/backlog.md`: what the design's §12 sends to SP8b, SP8d and SP11, and what the user must still decide. `npx vitest run --project arch` PASS. Commit `docs(sp8a): textures as built`; the push's CI is green.
 - [ ] **Step 8: STOP for the user**, one message in Spanish. In it:
   - what they will see, with the pictures of the three borders, the biomes from afar, the leaves in water and the hotbar;
   - the exit's figures against their bounds, and anything that differs from what they approved (the torches, the glass and the ladder, with task 14's `side-*.png`, asked about by name);
