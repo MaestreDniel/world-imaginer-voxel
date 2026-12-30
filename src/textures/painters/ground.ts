@@ -362,8 +362,9 @@ function packedIce(s: Sheet): void {
   const shape = { sx: stretch, sy: 1 / stretch, slant };
   fitted(s, SITES(s, { gap: 11, band: 4.4, turned: false }), () => shape, ({ at, dx, dy, rim }, x, y) => {
     const along = (dx * cos + dy * sin) / stretch, across = (dy * cos - dx * sin) * stretch; // below 0 towards the upper left
-    // A glint lies on the middle of an upper long side, on some of the variant's own splinters: a shared one would show at every joint.
-    if (rim && !at.shared && across < 0 && Math.abs(along) < 2.2 && EDGE(x, y) >= 2 && UNIT(at.seed, 3) < 0.5) return 3;
+    // A glint lies on the middle of an upper long side, on some of the variant's own splinters: a shared one would show at
+    // every joint. The first variant has none: its own lay where the third's does, and they drew rows on a wall.
+    if (s.variant > 0 && rim && !at.shared && across < 0 && Math.abs(along) < 2.2 && EDGE(x, y) >= 2 && UNIT(at.seed, 3) < 0.5) return 3;
     // A ridge runs over the splinter, and its upper face is a tone lighter.
     const tilt = 0.5 * (UNIT(at.seed, 2) - 0.5);
     return (UNIT(at.seed, 1) < 0.4 ? 0 : 1) + (across < tilt * along ? 1 : 0);

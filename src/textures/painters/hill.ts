@@ -140,8 +140,9 @@ export function dirtRamp(): Ramp {
   return SETTLE(DIRT, DRAW_ALL('dirt', dirtGround), INFO.dirt.target);
 }
 
-// Greys a small step apart: a faint grain, the shade, the rock, its paler patches, and the vein.
-const STONE: Ramp = [[112, 110, 106], [118, 116, 112], [125, 123, 119], [132, 130, 125], [137, 135, 129]];
+// Greys a small step apart: a faint grain, the shade, the rock, its paler patches, and the vein. The rock and its patches
+// are only 5 levels apart: at the joints they are the same in every block, and 7 apart they drew a faint grid on far walls.
+const STONE: Ramp = [[112, 110, 106], [118, 116, 112], [126, 124, 120], [131, 129, 125], [136, 134, 129]];
 
 /**
  * Bare rock, worn smooth: broad mineral patches of nearly the same grey, a few faint grains, and one soft thing in each

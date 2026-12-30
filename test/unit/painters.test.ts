@@ -167,6 +167,20 @@ describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12
         expect.soft(tone.filter((a) => Math.abs(a - mean) > 16).length, `variant ${v}: pixels far from the mean`).toBeLessThanOrEqual(far);
       }
     });
+
+  test('what the stone repeats in every block stays under 1.9 levels, so a far wall shows no grid', () => {
+    // The mean of all variants and turns. It was 2.25 with the patches' two greys 7 apart.
+    const all = paintTile('stone').flatMap((p) => [0, 1, 2, 3].map((q) => turnTile(p, q)));
+    const common = Array.from({ length: 1024 }, (_, i) => all.reduce((sum, p) => sum + p[4 * i + 1]!, 0) / all.length);
+    const mean = common.reduce((a, b) => a + b, 0) / 1024;
+    expect(Math.sqrt(common.reduce((sum, a) => sum + (a - mean) ** 2, 0) / 1024)).toBeLessThan(1.9);
+  });
+
+  test('no pixel of the packed ice glints in two variants, and one variant has no glint, so the glints draw no rows', () => {
+    const glints = paintTile('packed_ice').map((p) => Array.from({ length: 1024 }, (_, i) => i).filter((i) => p[4 * i]! > 125));
+    expect(glints.map((g) => g.length > 0)).toEqual([false, true, true]);
+    expect(glints[1]!.filter((i) => glints[2]!.includes(i))).toEqual([]);
+  });
 });
 
 describe('the other earths (SP8a task 12a)', () => {
