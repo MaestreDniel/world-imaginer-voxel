@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GENERATOR_VERSION } from '../../src/core/constants';
+import { SP8B1_GOLDENS, SP8B1_ON } from './genOptions';
 
 export const GOLDENS_PATH = fileURLToPath(new URL('../goldens.json', import.meta.url));
 export const OBSERVATIONS_DIR = fileURLToPath(new URL('../.cache/goldens-obs/', import.meta.url));
@@ -51,6 +52,7 @@ export function createGoldenStore(opts: {
 let defaultStore: GoldenStore | null = null;
 
 export function expectGolden(key: string, hash: string): void {
+  if (SP8B1_ON && SP8B1_GOLDENS.includes(key)) return;
   defaultStore ??= createGoldenStore({
     path: GOLDENS_PATH,
     generatorVersion: GENERATOR_VERSION,

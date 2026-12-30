@@ -222,6 +222,7 @@ export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/metrics/waterfalls.metric.ts': ['test/harness/waterfallSampleWorker.ts'],
   'test/tools/loadCost.ts': ['test/harness/loadRun.ts'],
   'test/unit/harnessHelpers.test.ts': ['src/workers/simHandler.ts'],
+  'test/unit/regionHarness.test.ts': [TASK_HANDLER],
 };
 
 const THRESHOLDS_PATH = 'test/thresholds.ts';

@@ -30,7 +30,7 @@ import { surfaceProbe, surfaceProbeColumn } from '../../src/gen/surface/probe';
 import { newSurfaceScan, runAt, type SurfaceScan } from '../../src/gen/surface/scan';
 import { seedFromInput } from '../../src/core/seed';
 import { resolveProfile } from '../../src/core/params/profiles';
-import { createGenContext } from '../../src/gen/context';
+import { createGenContext, GEN_OPTIONS_OFF, GEN_OPTIONS_ON } from '../../src/gen/context';
 import { caveBiomeAt } from '../../src/gen/biomes/cavePicker';
 import { FLUID_LAVA, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, BEDROCK, COLLIDE, DEEPSLATE, GRASS_BLOCK, REGISTRY, STONE } from '../../src/world/blocks/index';
@@ -41,6 +41,7 @@ import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { genRegionInProcess, regionHash } from '../../src/metrics/region';
 import { CARVERS_OFF } from '../harness/carverParams';
 import { ctxFor, paramsWith } from '../harness/gen';
+import { pick } from '../harness/genOptions';
 import { isolatedColumn } from '../harness/region';
 import { cavesMuted } from '../harness/sp5cTrees';
 import { topDownHeightmaps } from '../harness/heightmaps';
@@ -1199,8 +1200,8 @@ describe('T\'s aquifer step (SP7a §1.7, D17-D20)', () => {
 });
 
 describe('the feature steps behind the option (SP8b1 §3, §4.11)', () => {
-  test('the option: absent is off, a partial one leaves the rest off (SP8b1 §4.11)', () => {
-    expect(ctxFor('42').options).toEqual({ ores: false, lavaLakes: false, contacts: false, ice: false });
+  test('the option: absent is off (all on under SP8B1=1), a partial one leaves the rest off (SP8b1 §4.11)', () => {
+    expect(ctxFor('42').options).toEqual(pick(GEN_OPTIONS_OFF, GEN_OPTIONS_ON));
     expect(ctxFor('42', {}, { ores: true }).options).toEqual({ ores: true, lavaLakes: false, contacts: false, ice: false });
   });
   test.each([[-1963, -2000], [-2000, -2000]])('ores in T at (%i, %i): only stone and deepslate change, to their own ores', (cx, cz) => {

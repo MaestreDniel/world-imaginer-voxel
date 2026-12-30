@@ -5,6 +5,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 import { fnv1a64, fnv1a64Bytes, hex64, type Hash64 } from '../../src/core/hash';
 import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
+import { ambientGenOptions } from '../../src/gen/context';
 import { fillColumnD, regionHash } from '../../src/metrics/region';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, ICE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
@@ -18,6 +19,7 @@ import {
   regionCachePath, SRC_KEY_SCOPE, srcKey, srcKeyOf, type RegionCacheHeader,
 } from '../harness/cache';
 import { ctxFor, paramsWith } from '../harness/gen';
+import { featuresOf, pick } from '../harness/genOptions';
 import { genRegion, litRegionHash, type GenRegionOptions } from '../harness/region';
 
 const MiB = 1 << 20;
@@ -115,7 +117,8 @@ describe('genRegion with the cache (§6.1)', () => {
     seed: '42', params, cx0: 3, cz0: -1, w: 2, h: 2, upTo: 'T', order: 'spiral', threads: 1, cache: true, cacheDir: DIR,
   };
   const keyOf = (o: GenRegionOptions, src: Hash64 = srcKey()): RegionCacheHeader => ({
-    genKey: genKey(seedFromInput(o.seed), stageHashes(o.params)), srcKey: src, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'T', features: 0,
+    genKey: genKey(seedFromInput(o.seed), stageHashes(o.params)), srcKey: src, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'T',
+    features: featuresOf(ambientGenOptions()),
   });
   const files = () => (existsSync(DIR) ? readdirSync(DIR).sort() : []);
 
@@ -232,7 +235,7 @@ describe('genRegion with the cache (§6.1)', () => {
     expect([b.readUInt32LE(4), b.readUInt32LE(8), b.readUInt32LE(12), b.readUInt32LE(16), b.readUInt32LE(20)])
       .toEqual([REGION_CACHE_FORMAT, k.genKey[0], k.genKey[1], k.srcKey[0], k.srcKey[1]]);
     expect([b.readInt32LE(24), b.readInt32LE(28), b.readUInt32LE(32), b.readUInt32LE(36), b.toString('latin1', 40, 44)]).toEqual([3, -1, 2, 2, 'T\0\0\0']);
-    expect(b.readUInt32LE(44)).toBe(0);
+    expect(b.readUInt32LE(44)).toBe(pick(0, 15));
     // Column (3, −1) first: record ints 0-3 are cx, cz, status Proto, epoch 0.
     expect([b.readInt32LE(HEAD), b.readInt32LE(HEAD + 4), b.readInt32LE(HEAD + 8), b.readInt32LE(HEAD + 12)]).toEqual([3, -1, 1, 0]);
     // The last 8 bytes are the FNV-1a 64 (lo, hi) of everything before them.
