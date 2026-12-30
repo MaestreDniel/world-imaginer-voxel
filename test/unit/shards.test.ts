@@ -69,10 +69,11 @@ const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'ca
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
 // SP7f Task 13's localFlow takes permanentFlow's place.
 // Task 35e: surfaceFuzz joins from heavy-a; sliceJob and terrainHeap leave for liveness. SP7d Task 27e: workerPool and
-// livenessSp7aWater leave for heavy-c. SP8b1's new unit files join: Task 8's generatedBlocks, Task 2b's goldens.sp8b1.
+// livenessSp7aWater leave for heavy-c. SP8b1's new unit files join: Task 8's generatedBlocks, Task 2b's goldens.sp8b1,
+// Task 4's ores.
 const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'localFlow',
-  'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1');
+  'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'ores');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -129,14 +130,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // SP8a Task 3's textureTiles joins heavy-c: 18. Task 5a's paintCore and painters: 20. Task 5b's tilePaint: 21.
     // Task 7a's textureClient: 22. Task 8a's gallery: 23, and its climateColors joins heavy-a: 40 in heavy-a and heavy-b.
     // Task 16's tintTexture: 41. Task 23's tileIcons: 42. Task 20's meshCross: 43.
-    // SP8b1 Task 8's generatedBlocks joins heavy-b: 44. Task 2b's goldens.sp8b1: 45.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(45);
+    // SP8b1 Task 8's generatedBlocks joins heavy-b: 44. Task 2b's goldens.sp8b1: 45. Task 4's ores: 46.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(46);
     expect(HEAVY_C).toHaveLength(23);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(90);
+    expect(new Set(named).size).toBe(91);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 90);
+    expect(rest).toHaveLength(2 * 91);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
