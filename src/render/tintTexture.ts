@@ -35,7 +35,10 @@ export type TintUploader = Pick<WebGLRenderer, 'initTexture' | 'properties' | 's
 const SIDE = 1024;
 const COLUMNS = 64;
 const CHUNK = 16;
-/** Past this many columns an upload sends the whole square: about 4 ms in Firefox, against 0.02 ms a column. */
+/**
+ * Past this many columns an upload sends the whole square, so that no frame pays for thousands of calls. In Firefox the
+ * square costs 2 ms in the call and 4 ms with the wait for the GPU, and a column 0.02 ms in the call (spec §15.6).
+ */
 const MAX_COLUMNS = 200;
 /** The meadow, where the tint changes nothing: T 0, H −0.4, no variation. */
 const MEADOW = [climateByte(0), climateByte(-0.4), 0, 128] as const;
