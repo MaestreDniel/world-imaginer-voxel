@@ -402,7 +402,7 @@ The 6-worker bench on 2026-12-30 at 96a027dd, after the fix of §15.6 and the sm
 - **§14's open points:** the paint time in a browser is in the table, and the depth offset is in §15.3. What the cutout pass and the tint's upload cost by themselves was not read.
 
 ### 15.5 The exit, 2026-12-30
-Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c. It changed after that three times: by the fix of §15.6, by the smoother stone and packed ice, and by the stone without dots (both §15.2). CI is green on 96a027dd, which has the first two (247 s). Ticked is done; open is what waits for the user, the looks still to take among it.
+Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c. It changed after that three times: by the fix of §15.6, by the smoother stone and packed ice, and by the stone without dots, the calmer gravel and the grey cobblestone (both §15.2). CI is green on 96a027dd, which has the first two (247 s). Ticked is done; open is what waits for the user, the looks still to take among it.
 
 - [x] **L2, three times:** all green. `decorate.column` p50 1.236, 1.165 and 1.226 ms against the baseline's 1.1285 (1.03 to 1.10 ×, bound 1.30); `decorate.tint` 0.023 ms.
 - [x] **L7, the review links,** headless, drawn in software (SwiftShader): SP7e's 125 of 125 checks, SP8a's 108 of 108. At `abyss` and `abyssTorch`, and at SP7e's `bucketShore`, `lavaSmall` and `lavaBucket`, the reveals end after about 134 s of the 180 allowed.
