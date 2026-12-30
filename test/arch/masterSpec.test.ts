@@ -4770,6 +4770,11 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(line).toContain('Format 5 adds the final fluid and the generated-fluid layer of the sections D\'s settle changed (amended by SP7a). Format 6 adds the reveal table\'s words after aux B when record int 14 (`REC_REVEAL`) holds a slot, and the slot\'s presence joins the rebuild check (amended by SP7b).');
   });
 
+  test('the Region cache paragraph names format 7: the generated-block layer and the features word (SP8b1 spec §4.5; regionCache.test.ts pins the constant)', () => {
+    const line = text.split('\n').find((l) => l.startsWith('**Region cache** (`cache.ts`)'));
+    expect(line).toContain('Format 7 adds the generated-block layer\'s sections and the features word (amended by SP8b1).');
+  });
+
   test('§3.14\'s reactions are SP7c\'s, SP7e\'s since the SP7c split (SP7b spec §16 item 12)', () => {
     const at = text.indexOf('### 3.14 ');
     const s314 = text.slice(at, text.indexOf('### 3.15 ', at));

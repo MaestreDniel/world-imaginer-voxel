@@ -503,7 +503,7 @@ describe('genRegion up to D, L and MESH (SP4a spec §9.2, ruling P31)', () => {
     expect(a.cacheHit).toBe(false);
     // The dump is the 'L' region grown by one ring, (cx0 − 1, cz0 − 1, w + 2, h + 2); the meshes are never dumped.
     const grown: RegionCacheHeader = {
-      genKey: genKey(seedFromInput('42'), stageHashes(o.params)), srcKey: srcKey(), cx0: -1, cz0: -1, w: 4, h: 4, upTo: 'L',
+      genKey: genKey(seedFromInput('42'), stageHashes(o.params)), srcKey: srcKey(), cx0: -1, cz0: -1, w: 4, h: 4, upTo: 'L', features: 0,
     };
     expect(readdirSync(DIR)).toEqual([regionCachePath(grown, DIR).slice(DIR.length)]);
     const b = await genRegion(o);
