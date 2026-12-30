@@ -2198,6 +2198,7 @@ The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f)
 - **Size:** one subject a part, about 20 to 25 tasks, and its own spec, plan and merge. About 17 parts in all.
 - **Order:** SP8a (textures) is built and waits for its exit and its merge. SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b. SP8b needs SP8a, and from SP9 on each follows the one before. SP8c does not depend on the textures: it can go before or after them.
 - When a part is designed, its entry is written above under its own name, and the points in "Received from" are shared out among the parts, none dropped.
+- **Waiting in `docs/backlog.md`, with no sub-project yet** (the user's notes, 2026-12-30; added by SP8a): flatter plains and plateaus, and gentle badlands with the extreme relief as a variant ("Terrain"; best fit SP12, part 2, or before SP9 if the villages should stand on the flatter ground), and the lakes on the map ("Map"; best fit SP10, part 1). A proposal: the user decides.
 
 ## 11. Relationship with world-imaginer
 
