@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 import {
   createSettleContacts, createSettleScratch, settleWindow, type SettleContacts, type SettleFar, type SettleSource,
 } from '../../src/gen/fluids/settle';
+import { Xoshiro128 } from '../../src/core/rng';
 import { FLUID_LAVA, FLUID_WATER, fluidType, fluidUnsettled, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, FLUID_MODE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { ProtoWorld, randomProtoWorld } from '../harness/protoWorld';
@@ -233,5 +234,182 @@ describe('settleWindow with contacts: the guards', () => {
     expect([set.has(w.key(6, 2, -4)), set.has(w.key(4, 2, -4))]).toEqual([true, false]);
     expect(sorted(c.rocks)).toEqual([[w.key(3, 2, 0), OBSIDIAN], [w.key(0, 2, 4), OBSIDIAN]]);
     expect(c.rounds).toBe(2);
+  });
+});
+
+describe('settleWindow with contacts: the rock that what lies outside the window makes, beyond the box (§4.8, step 4)', () => {
+  /** A call with `far` over `w`: the rocks and the box's sink by world voxel, and how it ended. */
+  function edge(w: ProtoWorld, box: readonly number[], far: SettleFar, o: { seeds?: Int32Array; popOrder?: number; stop?: () => boolean } = {}) {
+    const c = createSettleContacts();
+    const s = createSettleScratch(1 << 12); s.popOrder = o.popOrder ?? 0;
+    const seeds = o.seeds ?? w.seeds();
+    const set = new Map<string, number>();
+    const visits = settleWindow(rocked(w, c), seeds, seeds.length, Int32Array.from(box),
+      { set: (x, y, z, b) => { set.set(`${x},${y},${z}`, b); } }, s, o.stop ?? (() => false), FLUID_MODE, null, 0, null, far, c);
+    const rocks = new Map<string, number>();
+    for (const [key, state] of c.rocks) {
+      const x = w.x0 + (key % w.W);
+      const z = w.z0 + (Math.floor(key / w.W) % w.W);
+      rocks.set(`${x},${Math.floor(key / (w.W * w.W)) - 64},${z}`, state);
+    }
+    return { rocks, set, visits, rounds: c.rounds, endedOn: s.endedOn };
+  }
+
+  /** Stage D's box, a column, in a window `margin` blocks wider on each side, of rock. */
+  const D_BOX = [0, 0, 16, 16];
+  const dWindow = (margin: number): ProtoWorld => new ProtoWorld(-margin, -margin, 16 + 2 * margin, 0, 40, () => STONE);
+  /** Opens (x, y, z) where `w` holds it. */
+  const open = (w: ProtoWorld, x: number, y: number, z = 4): void => { if (x >= w.x0 && x < w.x1) w.setBlock(x, y, z, AIR); };
+  /** Rock but for the corridor's last voxel, x 48: the first one that a margin of 32 does not hold. */
+  const corridorFar: SettleFar = { solid: (x, y, z) => !(x === 48 && y === 30 && z === 4), fluid: () => NO_FLUID };
+  /** The water source 3 blocks from the edge of a margin of 32: only what lies at x 48 says whether it also runs west, to x 38. */
+  const corridor = (w: ProtoWorld): ProtoWorld => {
+    for (let x = 38; x <= 48; x++) open(w, x, 30);
+    return w.setFluid(45, 30, 4, WATER_SOURCE);
+  };
+
+  /** The corridor's water ends beside a lava source whose lava runs down a staircase, a block every 2, through the box. */
+  const staircase = (margin: number): ProtoWorld => {
+    const w = corridor(dWindow(margin)).setFluid(37, 30, 4, LAVA_SOURCE);
+    for (let x = 36; x >= 1; x--) for (let up = 0; up <= 1; up++) open(w, x, 30 - ((37 - x) >> 1) + up);
+    return w;
+  };
+
+  test('stage D\'s own size: the water that turns a lava source 21 blocks from the box dries the box, as in a wider window', () => {
+    const wide = edge(staircase(48), D_BOX, corridorFar);
+    expect([...wide.rocks]).toEqual([['37,30,4', OBSIDIAN]]);
+    expect([wide.set.size, wide.rounds]).toEqual([0, 2]);
+    // Without the water its lava runs through the box.
+    expect(edge(staircase(32).setBlock(45, 30, 4, STONE).setFluid(45, 30, 4, NO_FLUID), D_BOX, corridorFar).set.size).toBeGreaterThan(10);
+
+    const own = edge(staircase(32), D_BOX, corridorFar);
+    expect(typeof own.endedOn, 'the call ended on the far reads').toBe('object');
+    expect([[...own.rocks], [...own.set], own.rounds]).toEqual([[...wide.rocks], [], 2]);
+  });
+
+  test('a contact with lava that the same round cuts: the look is made each round, not after the last', () => {
+    // The lava (34) reaches x 37, beside the corridor's end, in the first round alone: water falls on its source.
+    const cut = (margin: number): ProtoWorld => {
+      const w = corridor(dWindow(margin)).setFluid(34, 30, 4, LAVA_SOURCE).setFluid(34, 32, 4, WATER_SOURCE);
+      for (const x of [35, 36, 37]) open(w, x, 30);
+      open(w, 34, 31);
+      return w;
+    };
+    const wide = edge(cut(48), D_BOX, corridorFar);
+    expect(new Map(wide.rocks)).toEqual(new Map([['34,30,4', OBSIDIAN], ['37,30,4', COBBLESTONE]]));
+    const own = edge(cut(32), D_BOX, corridorFar);
+    expect(own.rocks).toEqual(wide.rocks);
+    expect(own.rounds).toBe(wide.rounds);
+  });
+
+  test('the look runs through the voxels its own round turns: their rock is laid after it', () => {
+    // Lava (39) runs to x 42 and into a side way at z 3; a sure water run ends at (42, 4), which turns. The uncertain water
+    // passes there in the first round and meets the lava of the side way at (41, 2).
+    const through = (margin: number): ProtoWorld => {
+      const w = dWindow(margin).setFluid(39, 30, 4, LAVA_SOURCE).setFluid(44, 30, 4, WATER_SOURCE).setFluid(42, 30, 11, WATER_SOURCE);
+      for (const x of [40, 41, 42, 43, 45, 46, 47, 48]) open(w, x, 30);
+      for (let z = 5; z <= 10; z++) open(w, 42, 30, z);
+      open(w, 41, 30, 3);
+      open(w, 41, 30, 2);
+      return w;
+    };
+    const wide = edge(through(48), D_BOX, corridorFar);
+    expect(wide.rocks.get('41,30,3')).toBe(COBBLESTONE);
+    expect(edge(through(32), D_BOX, corridorFar).rocks).toEqual(wide.rocks);
+  });
+
+  test('an uncertain offer that touches no lava, outside the box: the first look stands', () => {
+    const own = edge(corridor(dWindow(32)), D_BOX, corridorFar);
+    expect([own.endedOn, own.rocks.size, own.rounds]).toEqual(['unknown', 0, 1]);
+  });
+
+  /**
+   * `randomProtoWorld(seed)` in a window 1 block wider on each side, of rock but for one voxel in 12 of every third row beside the inner
+   * window, every second of these with a pit 1 deep below it, what `ringFar` answers for the inner window alone. The inner
+   * voxel beside a pit is rock, so no flow comes back in: the wide window alone gives the truth.
+   */
+  const ringed = (seed: number): { inner: ProtoWorld; wide: ProtoWorld; ringFar: SettleFar } => {
+    const inner = randomProtoWorld(seed);
+    const wide = new ProtoWorld(inner.x0 - 1, inner.z0 - 1, inner.W + 2, inner.yLo, inner.H, () => STONE);
+    const rng = new Xoshiro128(seed + 1000);
+    for (let y = inner.yLo + 2; y < inner.yLo + inner.H; y += 3) {
+      for (let i = 0; i < inner.W; i++) {
+        for (let side = 0; side < 4; side++) {
+          if (rng.nextInt(12) !== 0) continue;
+          const pit = rng.nextInt(2) === 0;
+          const along = side < 2 ? inner.x0 + i : inner.z0 + i;
+          const out = side === 0 ? inner.z0 - 1 : side === 1 ? inner.z1 : side === 2 ? inner.x0 - 1 : inner.x1;
+          const beside = side === 0 || side === 2 ? out + 1 : out - 1;
+          const at = (c: number): [number, number] => (side < 2 ? [along, c] : [c, along]);
+          wide.setBlock(at(out)[0], y, at(out)[1], AIR);
+          if (!pit) continue;
+          wide.setBlock(at(out)[0], y - 1, at(out)[1], AIR);
+          const [bx, bz] = at(beside);
+          inner.setFluid(bx, y - 1, bz, NO_FLUID).setBlock(bx, y - 1, bz, STONE);
+        }
+      }
+    }
+    for (let y = inner.yLo; y < inner.yLo + inner.H; y++) {
+      for (let z = inner.z0; z < inner.z1; z++) {
+        for (let x = inner.x0; x < inner.x1; x++) wide.setFluid(x, y, z, inner.fluid(x, y, z)).setBlock(x, y, z, inner.block(x, y, z));
+      }
+    }
+    return { inner, wide, ringFar: { solid: (x, y, z) => x < wide.x0 || x >= wide.x1 || z < wide.z0 || z >= wide.z1 || wide.block(x, y, z) !== AIR, fluid: () => NO_FLUID } };
+  };
+
+  test('60 random windows, 2 pop orders each: the box is a wider window\'s, and where the first look stands, so is every rock', () => {
+    const allRock: SettleFar = { solid: () => true, fluid: () => NO_FLUID };
+    let stood = 0;
+    let again = 0;
+    let rocks = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const { inner, wide, ringFar } = ringed(seed);
+      const box = [inner.x0 + 10, inner.z0 + 10, inner.x1 - 10, inner.z1 - 10];
+      const ref = edge(wide, box, allRock);
+      const rocksIn = (m: ReadonlyMap<string, number>, [x0, z0, x1, z1]: ArrayLike<number> & Iterable<number>): string => [...m].filter(([at]) => {
+        const [x, , z] = at.split(',').map(Number);
+        return x! >= x0! && x! < x1! && z! >= z0! && z! < z1!;
+      }).sort().join(' ');
+      for (const popOrder of [0, seed]) {
+        const own = edge(inner, box, ringFar, { popOrder });
+        const at = `seed ${seed}, pop order ${popOrder}`;
+        expect([...own.set].join(' '), at).toBe([...ref.set].join(' '));
+        expect(rocksIn(own.rocks, box), at).toBe(rocksIn(ref.rocks, box));
+        if (own.endedOn !== 'unknown') { again++; continue; }
+        stood++;
+        rocks += own.rocks.size;
+        // On the far reads, a voxel at the window's own edge may touch fluid that stands outside, which no run follows.
+        expect(rocksIn(own.rocks, whole(inner)), at).toBe(rocksIn(ref.rocks, whole(inner)));
+      }
+    }
+    expect(Math.min(stood, again)).toBeGreaterThan(10);
+    expect(rocks).toBeGreaterThan(100);
+  });
+
+  test('a stop at any pop, in the look at the edge of a round among them, returns −1 and the sink receives nothing', () => {
+    // `stop` is polled once per 1,024 pops: sealed water sources, a pop each, move the second poll one pop at a time. In the
+    // first window the look at the edge starts the call again; in the second it stands, and the box's own contact makes a
+    // second round.
+    const second = corridor(dWindow(32)).setFluid(4, 20, 4, LAVA_SOURCE).setFluid(4, 22, 4, WATER_SOURCE);
+    open(second, 4, 21);
+    for (const [w, ended] of [[staircase(32), 'object'], [second, 'string']] as const) {
+      const own = w.seeds();
+      const sheet: number[] = [];
+      for (let z = 20; z < 47; z++) for (let x = -31; x < 9; x++) { w.setFluid(x, 5, z, WATER_SOURCE); sheet.push(w.key(x, 5, z)); }
+      const alone = edge(w, D_BOX, corridorFar, { seeds: own });
+      expect([typeof alone.endedOn, alone.rounds]).toEqual([ended, 2]);
+      expect(alone.visits).toBeLessThan(1000);
+      for (let pop = 0; pop < alone.visits; pop++) {
+        const seeds = Int32Array.from([...sheet.slice(0, 1024 - pop), ...own]);
+        let k = 1;
+        for (; ; k++) {
+          let polls = 0;
+          const { visits, set } = edge(w, D_BOX, corridorFar, { seeds, stop: () => ++polls === k });
+          if (visits >= 0) break;
+          if (visits !== -1 || set.size !== 0) throw new Error(`pop ${pop}, poll ${k}: ${visits}, ${set.size} calls`);
+        }
+        expect(k - 1, `pop ${pop}`).toBeGreaterThanOrEqual(2);
+      }
+    }
   });
 });

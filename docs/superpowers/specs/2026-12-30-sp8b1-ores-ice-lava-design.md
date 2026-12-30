@@ -163,7 +163,7 @@ They aim at one lake per 225 × 225 blocks: calculated for the trial's lakes, no
 1. Take the pairs that already touch in the protos as rock. The settle never visits them, so each column's list is kept with the seed memo.
 2. Settle the 5 × 5 window with the rock solid.
 3. Turn whatever touches now, anywhere in the window, and go to 2. Stop when nothing touches. Rock is only ever added, so it ends.
-4. The edge steps of SP7f follow. If they read outside the window, start again from 1 with those reads.
+4. SP7f's look at the window's edge is made in every round, before that round's rock is laid. If an offer that depends on what lies outside reaches the column, or wets a voxel that touches the other fluid **anywhere in the window**, start again from 1, reading outside. Rock made far from the column can cut a flow that reaches it. (Amended in task 10a: the trial looked once, after the last round, and only at the column, so two windows could differ.) Fluid that stands outside the window is still not followed: a voxel at the window's own edge that touches it does not turn.
 
 **Read in the trial [t]**
 - 0 lava voxels left touching water, and 0 voxels different from the same rule run over a whole region, in four windows (inner 12 × 12 columns; 0, 24, 53 and 802 rocks; up to 10 rounds). So neighbours agree there.

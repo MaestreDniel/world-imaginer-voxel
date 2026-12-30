@@ -38,9 +38,12 @@
  * - **The rounds** (SP8b1 spec §4.8; only with `contacts`): the fixed points run with the caller's preset rock laid; then
  *   every voxel of the window where water and lava touch turns to rock (`findRocks`: lava with water beside or above it,
  *   else the water right below it) and they run again from the seeds with it solid, until nothing touches. Each round is
- *   decided whole on its own state and rock is only added, so the pop order does not matter and it ends. The window's
- *   edge follows the last round; its third step starts again from the preset. No byte has bit 6 then. The second step
- *   asks only whether an offer reaches the box: a rock that the outside would make beyond the box is not looked for.
+ *   decided whole on its own state and rock is only added, so the pop order does not matter and it ends. No byte has bit
+ *   6 then. The window's edge is looked at in every round, before its rock is laid: rock made far from the box can cut a
+ *   flow that reaches it, so the second step also asks whether a voxel that only the uncertain offers wet touches the
+ *   other fluid (`allowedTouch`), anywhere in the window. The third step starts again from the preset. When no round asks
+ *   for it, the rock is the same whatever blocks lie outside. Fluid that stands outside is followed by no step: a voxel at
+ *   the window's own edge that touches it does not turn.
  * - **Seeds** (§1.7, rulings P17): one per-voxel predicate, `isInColumnSeed` (a fluid voxel whose voxel below, or a
  *   horizontal neighbour inside the column, is passable with no fluid, `isSeedTarget`), read by T's `seedSectionsOf`
  *   (aux B's `seedSections`) and by D's rescan of those sections; D's cross-column scan asks `isSeedTarget` across a
@@ -160,6 +163,8 @@ const FLAG_QUEUED = 4;
 const FLAG_SPRING = 8;
 const FLAG_WATER_STANDING = 16;
 const FLAG_LAVA_STANDING = 32;
+/** `flags` bit: a type the entry did not hold reached it in the edge's second step (`runAllowed`). */
+const FLAG_ALLOWED = 64;
 /** The packed keys' bound: 384·W² keys must fit an Int32 (W ≤ 2,364). */
 const MAX_KEYS = 0x7fffffff;
 /** `stop()` is polled when the pop count is a multiple of 1,024 (§4.2). */
@@ -504,6 +509,7 @@ function pushSeeds(type: number, s: Scratch, keys: Int32Array, nKeys: number, wi
 function fixedPoint(type: number, s: Scratch, stop: () => boolean, visits: number, watch: Int32Array | null = null): number {
   const water = type === WATER;
   const unsure = water ? FLAG_WATER_UNSURE : FLAG_LAVA_UNSURE;
+  const reached = s.reader.allow ? FLAG_ALLOWED : 0;
   const w = s.width;
   const rng = s.popOrder === 0 ? null : new RNG(s.popOrder);
   const out = s.offers;
@@ -538,6 +544,7 @@ function fixedPoint(type: number, s: Scratch, stop: () => boolean, visits: numbe
       const v = out[o + 3]!;
       if (v >= vs[t]!) continue;
       if (watch !== null && tx >= watch[0]! && tx < watch[2]! && tz >= watch[1]! && tz < watch[3]!) return -2 - visits;
+      if (vs[t] === VALUE_DRY) s.flags[t] = s.flags[t]! | reached;
       vs[t] = v;
       if ((s.flags[t]! & FLAG_QUEUED) === 0) s.push(t);
     }
@@ -590,19 +597,34 @@ function settleSeeds(
 /**
  * `settleSeeds` in rounds with the call's contacts (SP8b1 spec §4.8): the preset rock first, then settle, turn what touches
  * to rock and settle again from empty tables, until nothing touches; without contacts, `settleSeeds` once. The tables must
- * be empty and `rocks` too. Returns as `settleSeeds`, the pops of every round counted.
+ * be empty and `rocks` too. While the reader does not know what lies outside, each round is followed by the edge's second
+ * step (`runAllowed`). Returns as `settleSeeds`, the pops of every run counted, or `−2 − visits` when what lies outside may
+ * change the box or the rock: the call must then start again on the far reads.
  */
 function converge(
   sc: Scratch, src: SettleSource, seeds: Int32Array, nSeeds: number, springs: Int32Array | null, nSprings: number,
-  stop: () => boolean, visits: number,
+  box: Int32Array, stop: () => boolean, visits: number,
 ): number {
   const c = sc.contacts;
-  if (c === null) return settleSeeds(sc, seeds, nSeeds, springs, nSprings, stop, visits);
+  const unsure = sc.reader.unsure;
+  if (c === null) {
+    visits = settleSeeds(sc, seeds, nSeeds, springs, nSprings, stop, visits);
+    return unsure && visits >= 0 ? runAllowed(sc, box, stop, visits) : visits;
+  }
   c.rounds = 1;
   for (let i = 0; i < c.preset.length; i += 2) c.rocks.set(c.preset[i]!, c.preset[i + 1]!);
   for (;;) {
     visits = settleSeeds(sc, seeds, nSeeds, springs, nSprings, stop, visits);
-    if (visits < 0 || !findRocks(sc, src, c.rocks)) return visits;
+    if (visits < 0) return visits;
+    const last = !findRocks(sc, src, c.rocks);
+    if (unsure) {
+      // On this round's rock, before the new one is laid.
+      visits = runAllowed(sc, box, stop, visits);
+      if (visits < 0) return visits;
+      if (allowedTouch(sc, src, c.rocks)) return -2 - visits;
+    }
+    if (last) return visits;
+    layRocks(c.rocks);
     c.rounds++;
     sc.clear();
   }
@@ -611,7 +633,7 @@ function converge(
 /** `mergedAt`'s bit beside the type: the lava is a source. */
 const MERGED_SOURCE = 16;
 const MERGED_TYPE = 15;
-/** The voxels one `findRocks` turns, as key, state, key, state, …: laid once the whole window has been read. */
+/** The voxels one `findRocks` turns, as key, state, key, state, …: laid (`layRocks`) once the whole window has been read. */
 const FOUND: number[] = [];
 
 /**
@@ -653,11 +675,11 @@ function findLava(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, num
 }
 
 /**
- * Lays in `rocks` every voxel of the window that turns in the converged state (SP8b1 spec §4.8's table): lava with water
+ * Lists in `FOUND` every voxel of the window that turns in the converged state (SP8b1 spec §4.8's table): lava with water
  * beside or above it, to obsidian where it is a source and to cobblestone elsewhere; water right below lava that does not
- * itself turn, to stone. Two voxels the settle never went to are not looked at (the preset's). Returns whether any turned.
+ * itself turn, to stone. Two voxels the settle never went to are not looked at (the preset's). Returns whether any turns.
  */
-function findRocks(sc: Scratch, src: SettleSource, rocks: Map<number, number>): boolean {
+function findRocks(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>): boolean {
   FOUND.length = 0;
   const w = sc.width;
   for (let e = 0; e < sc.n; e++) {
@@ -680,8 +702,35 @@ function findRocks(sc: Scratch, src: SettleSource, rocks: Map<number, number>): 
     findLava(sc, src, rocks, x, y, z + 1);
     if ((mergedAt(sc, src, rocks, x, y + 1, z) & MERGED_TYPE) === LAVA && !besideWater(sc, src, rocks, x, y + 1, z)) FOUND.push(key, SUNK);
   }
-  for (let i = 0; i < FOUND.length; i += 2) rocks.set(FOUND[i]!, FOUND[i + 1]!);
   return FOUND.length > 0;
+}
+
+/** Lays in `rocks` what the last `findRocks` listed. */
+function layRocks(rocks: Map<number, number>): void {
+  for (let i = 0; i < FOUND.length; i += 2) rocks.set(FOUND[i]!, FOUND[i + 1]!);
+}
+
+/**
+ * Whether a voxel that only the uncertain offers wet (`FLAG_ALLOWED`, after `runAllowed`) holds the other fluid too, or has
+ * it on one of its 6 sides: what lies outside the window may then make rock that the sure offers do not. Where none does,
+ * the voxels that touch, and so turn, are those of the sure state, whatever blocks lie outside.
+ */
+function allowedTouch(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>): boolean {
+  const w = sc.width;
+  for (let e = 0; e < sc.n; e++) {
+    if ((sc.flags[e]! & FLAG_ALLOWED) === 0) continue;
+    const lava = sc.vL[e]! < VALUE_DRY;
+    if (lava && sc.vW[e]! < VALUE_DRY) return true;
+    const other = lava ? WATER : LAVA;
+    const key = sc.ekey[e]!;
+    const x = sc.x0 + (key % w);
+    const z = sc.z0 + (((key / w) | 0) % w);
+    const y = Y_MIN + ((key / (w * w)) | 0);
+    if ((mergedAt(sc, src, rocks, x, y - 1, z) & MERGED_TYPE) === other || (mergedAt(sc, src, rocks, x, y + 1, z) & MERGED_TYPE) === other
+      || (mergedAt(sc, src, rocks, x - 1, y, z) & MERGED_TYPE) === other || (mergedAt(sc, src, rocks, x + 1, y, z) & MERGED_TYPE) === other
+      || (mergedAt(sc, src, rocks, x, y, z - 1) & MERGED_TYPE) === other || (mergedAt(sc, src, rocks, x, y, z + 1) & MERGED_TYPE) === other) return true;
+  }
+  return false;
 }
 
 /**
@@ -696,6 +745,7 @@ function runAllowed(sc: Scratch, box: Int32Array, stop: () => boolean, visits: n
     for (let e = 0; e < sc.n; e++) if ((sc.flags[e]! & unsure) !== 0) sc.push(e);
     visits = fixedPoint(pass === 0 ? WATER : LAVA, sc, stop, visits, box);
   }
+  sc.reader.allow = false;
   return visits;
 }
 
@@ -711,8 +761,8 @@ function runAllowed(sc: Scratch, box: Int32Array, stop: () => boolean, visits: n
  * either phase returns −1 and neither sink receives anything. With `springs` null, one phase (`flow` unused).
  *
  * With `far`, what lies outside the window, the edge is never guessed (the file's doc: the sure offers, then a look at
- * whether the others could reach the box, then a run that reads `far`); null reads rock there. The scratch tells how the
- * call ended (`endedOn`, `farReads`).
+ * whether the others could reach the box or, with `contacts`, make rock, then a run that reads `far`); null reads rock
+ * there. The scratch tells how the call ended (`endedOn`, `farReads`).
  *
  * With `contacts` (SP8b1 spec §4.8), the water and lava that touch turn to rock, in rounds, over the whole window: the rock
  * comes in `contacts.rocks`, both sinks get the last round's fluids and never a voxel of rock, and `src.block` must answer
@@ -738,16 +788,13 @@ export function settleWindow(
   sc.contacts = contacts;
   if (contacts !== null) contacts.rocks.clear();
   const twoPhase = springs !== null;
-  let visits = converge(sc, src, seeds, nSeeds, springs, nSprings, stop, 0);
-  if (far !== null && visits >= 0) {
-    visits = runAllowed(sc, box, stop, visits);
-    if (visits <= -2) {
-      sc.clear();
-      if (contacts !== null) contacts.rocks.clear();
-      sc.endedOn = sc.farMemo;
-      sc.reader.bind(src, modes, sc.endedOn);
-      visits = converge(sc, src, seeds, nSeeds, springs, nSprings, stop, -2 - visits);
-    }
+  let visits = converge(sc, src, seeds, nSeeds, springs, nSprings, box, stop, 0);
+  if (visits <= -2) {
+    sc.clear();
+    if (contacts !== null) contacts.rocks.clear();
+    sc.endedOn = sc.farMemo;
+    sc.reader.bind(src, modes, sc.endedOn);
+    visits = converge(sc, src, seeds, nSeeds, springs, nSprings, box, stop, -2 - visits);
   }
   sc.contacts = null;
   if (visits < 0) return -1;
