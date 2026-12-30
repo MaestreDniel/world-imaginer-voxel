@@ -1,7 +1,7 @@
 # SP8a, part 1: textures (Design)
 
 Date: 2026-12-28
-Status: **built, not merged yet (2026-12-30)**; the exit's measurements are done, and §15 says what was built, what was read and what waits for the user. **Approved by the user, 2026-12-29**, with the choices of §2.2. The look, the approach and the scope are the user's decisions of 2026-12-28. The technical calls are listed in §10 for the user to check.
+Status: **Complete (2026-12-30)**, merged into `main` and published (§15.7); §15 says what was built, what was read and the looks still left to the user, which block nothing. **Approved by the user, 2026-12-29**, with the choices of §2.2. The look, the approach and the scope are the user's decisions of 2026-12-28. The technical calls are listed in §10 for the user to check.
 Size: L, 25 plan tasks (§11). One sub-project, one merge. Branch `sp8a/textures`. The generated world does not change: `GENERATOR_VERSION` stays 11.
 
 Parent: the master spec `2026-09-26-architecture-design.md` ("M:n" is its line n at 2461a186), §4.6, §4.7 and the SP8a entry.
@@ -333,8 +333,8 @@ With them move `src/core/ids.ts`, `test/harness/sp.ts` (SP8d, and SP8a in `START
 - Whether the sketches keep their look when the functions refused by §4.4 are replaced: only the time was measured, and only for three of them.
 - Whether the depth offset of §4.6 is enough to keep leaves and water from flickering.
 
-## 15. As built (first part)
-Written on 2026-12-29 at 50c19dca, §15.5 on 2026-12-30. The figures of §15.4 were read on bdd2fd4c, and `src/` stayed the same up to the fix of §15.6; the bench with 6 workers was read again after it, on 96a027dd. This part is **not merged**; §15.5 has the exit's figures and what waits for the user. "The branch review" is the review of the whole branch, at abe64817.
+## 15. As built
+Written on 2026-12-29 at 50c19dca, §15.5 to §15.7 on 2026-12-30. The figures of §15.4 were read on bdd2fd4c, and `src/` stayed the same up to the fix of §15.6; the bench with 6 workers was read again after it, on 96a027dd. This part is **merged and published** (§15.7); §15.5 has the exit's figures and what is left to the user. "The branch review" is the review of the whole branch, at abe64817.
 
 ### 15.1 What differs from the approved text, and why
 
@@ -376,6 +376,7 @@ The plants differ from their sketches in small things: the grass is brighter and
 - **A roof of leaves two thick, from below:** through the holes the upper leaves look brighter than the lower ones, since a face is shaded by its side and not by where it is seen from. To look at in SP8b, with the trees.
 - **Firefox with `privacy.resistFingerprinting` on** would show stripes in place of the hotbar's and the inventory's pictures. The setting is off by default (`docs/backlog.md`, "Browsers").
 - **A plant on the floor** leaves a hole in the X-ray's surface film, as a torch does (`docs/backlog.md`, "Rendering").
+- **The stone keeps a very faint plain line at the joints of blocks,** about two pixels wide and 1.1 levels of 255 under its mean. It is seen only with the contrast raised.
 - **Seen on the Iris Xe alone:** anisotropy 4 read back, leaves in water without flicker (the depth offset of §4.6 was enough; the fallback was not used), and the grass side without its line. On the RTX 3060 and in Firefox only the close pictures were judged, and they are as sharp.
 
 ### 15.4 The figures read
@@ -406,7 +407,7 @@ The 6-worker bench on 2026-12-30 at 96a027dd, after the fix of §15.6 and the sm
 - **§14's open points:** the paint time in a browser is in the table, and the depth offset is in §15.3. What the cutout pass and the tint's upload cost by themselves was not read.
 
 ### 15.5 The exit, 2026-12-30
-Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c. It changed after that three times: by the fix of §15.6, by the smoother stone and packed ice, and by the stone, the gravel and the cobblestone the user chose ("e", "a" and "b"; both §15.2). CI is green on 96a027dd, which has the first two (247 s). Ticked is done; open is what waits for the user, the looks still to take among it.
+Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c. It changed after that three times: by the fix of §15.6, by the smoother stone and packed ice, and by the stone, the gravel and the cobblestone the user chose ("e", "a" and "b"; both §15.2). CI is green on 96a027dd, which has the first two (247 s), and on 0c9d6ebc, which has all three (250 s). Ticked is done. Two lines stay open: nobody has done them yet, they are for the user, and they block nothing.
 
 - [x] **L2, three times:** all green. `decorate.column` p50 1.236, 1.165 and 1.226 ms against the baseline's 1.1285 (1.03 to 1.10 ×, bound 1.30); `decorate.tint` 0.023 ms.
 - [x] **L7, the review links,** headless, drawn in software (SwiftShader): SP7e's 125 of 125 checks, SP8a's 108 of 108. At `abyss` and `abyssTorch`, and at SP7e's `bucketShore`, `lavaSmall` and `lavaBucket`, the reveals end after about 134 s of the 180 allowed.
@@ -425,10 +426,10 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
   - the abyss is dark without a torch, with faint outlines; one torch shows the cracks near it, and the light floor reads as another material (`review-textures-abyss-torch-0s.png` and `-3s.png`);
   - a plant's outline is clean from 1 to 2 blocks, glass stays sharp in stills taken while the camera moves (they cannot show flicker), and a grass wall seen steeply from above has no grey line (three pictures outside the repository).
 - [x] **Asked, and answered (1a, 2026-12-30):** a warm dark forest is olive, nearly the swamp's green (§2.2 told only the reverse case), and it stays so: colour follows climate, and trees will tell the two apart later.
-- [ ] **Firefox,** for the user: the self-test (69 of 69 and the IndexedDB contract) and `/?textures`.
-- [ ] **Still to look at, by the user:** leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
+- [ ] **Firefox,** for the user, not done yet, not blocking: the self-test (69 of 69 and the IndexedDB contract) and `/?textures`.
+- [ ] **Still to look at, by the user,** not done yet, not blocking: leaves in water and a grass wall from afar on the RTX 3060 and in Firefox, the inventory's icons, dirt from 30 blocks.
 - [x] **The user's look (2026-12-30):** they opened every review link and found the textures right, but for the stone and the packed ice (§15.2). They then kept the new packed ice, and chose stone "e", gravel "a" and cobblestone "b" from pictures. They no longer see the flight stutter (§15.6), in Firefox or in Chrome.
-- [ ] **The user's word for the merge.**
+- [x] **The user's word for the merge (2026-12-30):** "Voy con 1e, 2a y 3b. Tienes permiso para fusionar en main y publicarla". 1e, 2a and 3b are stone "e", gravel "a" and cobblestone "b" (§15.2).
 
 ### 15.6 After the user's check in Firefox (2026-12-30)
 **The fault.** In Firefox the flight stuttered with this part and not on `main`. Read in Firefox 161 on the Iris Xe, on RegionMesh, the same flight each time:
@@ -449,3 +450,13 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
 **How it was read.** A copy of Firefox 161 of its own, on an invisible display (Weston, headless), flew the bench's legs L0 to L6 from a build of `main` and from this branch, one after the other. The first display ran at about 190 Hz: `main` twice, the fault once, the fix twice. After each flight with the fix the GPU's square was read back and equalled the page's in all its 4,194,304 bytes. No gate reads Firefox. Chrome's bench with 6 workers was read again after the fix (§15.4); its flight, its 4-worker bench and the enter bench were not.
 
 **What stays: less room on the GPU in Firefox.** On a display of about 318 Hz, where the graphics card sets the pace, two flights of each build gave these frames a second: in the hover at the spawn (L0) 232 and 235 on `main`, 206 and 207 here; on the way east from it (L1) 245 and 241 against 218 and 216, so about a ninth fewer; on the fast way north (L3) 292 and 288 against 285 and 283. So in the heaviest views Firefox does not hold 240 on this card, before this part or with it, and it does so a little less now. RegionMesh sends about 2.4 million triangles there, against about 0.4 million by Chrome's way (`docs/backlog.md`, "Performance").
+
+### 15.7 The merge and production (2026-12-30)
+The record is `assets/sp8a/production-check.json`.
+
+- **The merge:** a fast-forward of `main` from 2461a186 to 0c9d6ebc, pushed at 20:05, on the user's word (§15.5). No merge commit, no force push.
+- **CI:** run 52818719292 on the branch at 0c9d6ebc, green in 250 s; run 52819576726 on `main`, green in 325 s (limit 360), 23 jobs, 20 of them test jobs.
+- **Production serves this build:** `index.html` and the 70 files beside it equal a local build of 0c9d6ebc by sha256.
+- **In Chrome on production,** headless on the Iris Xe: 69 of 69 goldens, the IndexedDB contract 10 of 10, `/?textures` says that all tiles match the record, and the 17 review links pass 119 of 119 checks, with no page error.
+- **Two old worlds,** saved on production before the merge and opened there before and after it, on a copy of the profile: each has a stone floor, the 16 wools, glass, bricks, cobblestone, gravel, a torch, a cup of water and one of lava. Both are listed with no badge and no warning. In the one at rest all 462 voxels read are equal; in the one with water running every placed block is in place. Its water had already run about 25 s on the old build, and where it went was not compared.
+- **Left to the user, not blocking,** and not done by anybody yet: the self-test and the gallery in Firefox; on the RTX 3060 and in Firefox, leaves in water and a grass wall from afar; the inventory's icons; dirt from 30 blocks.

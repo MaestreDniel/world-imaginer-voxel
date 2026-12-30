@@ -2081,7 +2081,7 @@ SP8a was split on 2026-12-28 into SP8a (textures) and SP8d (block shapes): textu
 - Received from SP7a (its spec §17; amended by SP7a): water and lava animation frames (Fancy's animated texture) → SP11 (amended by SP8a); lava's emissive flag implied by its layer; the water tint per biome (`tint` bits, §4.6) → SP11 (amended by SP8a).
 - Received from SP7b (its spec §17; amended by SP7b): once cutout content can sit beside spring flows, a face a column keeps toward a flow a neighbour column lists must survive that set's static remesh (the SP7b spec §4.2's known gap), so the column's record references the neighbour sets its kept faces face; R1's brute force (`bruteFaces`, `test/harness/refs.ts`) gains SP5a's cutout-versus-fluid cull, with a fixture of glass beside a listed flow; the shared occluder tables: `occludesDown` (`src/world/blocks/fluidRules.ts`, the eye's and the walk's ceiling-full test) reads the registry's tables while the mesher reads the injected `MeshTables`, so if SP8a injects different tables the eye and the walk must follow the mesh's.
 - **Deliverable:** a textured, biome-tinted world with cutout leaves, glass and plants.
-- **Built, not merged yet (2026-12-29):** 72 tiles painted when the game opens, with variants and quarter turns; grass and leaves in the colour of their climate; oak leaves, short grass, fern, dandelion and poppy (ids 66 to 70, placed by hand), glass, ladder and torches with real holes; the wools' own colours; the gallery at `/?textures`; painted pictures in the hotbar and inventory; save schema 8. The generated world does not change (`GENERATOR_VERSION` 11, 69 goldens). What differs from its design, the figures read and what waits for the user: its spec §15. The light floor and the abyss with textures were judged at the exit (2026-12-30): to be kept as they are is recommended, and the user has not answered yet.
+- **Complete (2026-12-30), merged and published:** 72 tiles painted when the game opens, with variants and quarter turns; grass and leaves in the colour of their climate; oak leaves, short grass, fern, dandelion and poppy (ids 66 to 70, placed by hand), glass, ladder and torches with real holes; the wools' own colours; the gallery at `/?textures`; painted pictures in the hotbar and inventory; save schema 8. The generated world does not change (`GENERATOR_VERSION` 11, 69 goldens). What differs from its design, the figures read and the looks left to the user: its spec §15. The light floor and the abyss with textures were judged at the exit, and they stay as they are (the user, "2a", 2026-12-30).
 - **Exit:** painter determinism and quality unit tests; texture array ≤ 2 MB; glass meshed in the cutout pass; visual checklist.
 - **Cut line:** animation frames (→ SP11).
 
@@ -2186,7 +2186,7 @@ The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f)
 
 | Sub-project | Parts proposed |
 |---|---|
-| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants (built, not merged yet) |
+| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants (complete, 2026-12-30) |
 | SP8b | 1. the decoration stage with ores, ice and lava lakes; 2. trees and plants; 3. decorated caves |
 | SP8c | 1. effects and ambience; 2. music and sound packs |
 | SP8d | 1. block shapes: stairs, slabs, doors, fences and the like; 2. their collision and turning |
@@ -2196,7 +2196,7 @@ The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f)
 | SP12 | 1. the extreme presets; 2. the volcano, the continental profile and the final tuning |
 
 - **Size:** one subject a part, about 20 to 25 tasks, and its own spec, plan and merge. About 17 parts in all.
-- **Order:** SP8a (textures) is built and waits for its exit and its merge. SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b. SP8b needs SP8a, and from SP9 on each follows the one before. SP8c does not depend on the textures: it can go before or after them.
+- **Order:** SP8a (textures) is complete (2026-12-30). SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b. SP8b needs SP8a, and from SP9 on each follows the one before. SP8c does not depend on the textures: it can go before or after them.
 - When a part is designed, its entry is written above under its own name, and the points in "Received from" are shared out among the parts, none dropped.
 - **Waiting in `docs/backlog.md`, with no sub-project yet** (the user's notes, 2026-12-30; added by SP8a): flatter plains and plateaus, and gentle badlands with the extreme relief as a variant ("Terrain"; best fit SP12, part 2, or before SP9 if the villages should stand on the flatter ground), and the lakes on the map ("Map"; best fit SP10, part 1). A proposal: the user decides.
 

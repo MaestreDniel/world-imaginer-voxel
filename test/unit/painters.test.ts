@@ -171,7 +171,7 @@ describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12
     });
 
   test('what the stone repeats in every block stays under 1.3 levels, so a far wall shows no grid', () => {
-    // The mean of all variants and turns. It was 1.68 with the patches' two greys 5 apart, and 2.25 with 7.
+    // The mean of all variants and turns. It was 1.68 in the stone with dots, 2.25 with its greys 7 apart, and the chosen stone gives 1.16.
     const all = paintTile('stone').flatMap((p) => [0, 1, 2, 3].map((q) => turnTile(p, q)));
     const common = Array.from({ length: 1024 }, (_, i) => all.reduce((sum, p) => sum + p[4 * i + 1]!, 0) / all.length);
     const mean = common.reduce((a, b) => a + b, 0) / 1024;

@@ -381,6 +381,7 @@
  * the earlier describes' pins of the shapes' lines read SP8d's entry (`spEntry('SP8d', 'SP9')`). Task 1b lands the other
  * rows of §13's table, pinned there too: the SP5a describe's pins of the provisional boxes and of the doors say SP8d, and
  * the SP7a describe's Fancy row sends the animated texture to SP11. The solid word's bits 30-31 are Task 4's.
+ * Its close (complete, the user's word for the merge, production) is pinned in 'SP8a: complete and published (its spec §15)'.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -6826,9 +6827,9 @@ describe('master spec amendments (SP8a §13)', () => {
 
   test('SP9 waits for SP8d; the parts table and the order name it', () => {
     expect(spEntry('SP9', 'SP10').split('\n')[0]).toBe('**SP9 — Structures** (L; SP8b, SP8a, SP8d)');
-    expect(line('| SP8a |')).toBe('| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants (built, not merged yet) |');
+    expect(line('| SP8a |')).toBe('| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants (complete, 2026-12-30) |');
     expect(line('| SP8d |')).toBe('| SP8d | 1. block shapes: stairs, slabs, doors, fences and the like; 2. their collision and turning |');
-    expect(line('- **Order:** ')).toContain('SP8a (textures) is built and waits for its exit and its merge. SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b.');
+    expect(line('- **Order:** ')).toContain('SP8a (textures) is complete (2026-12-30). SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b.');
   });
 
   /** The master's text from one heading to the next. */
@@ -6936,5 +6937,46 @@ describe('master spec amendments (SP8a §13)', () => {
     const at = sp11.findIndex((l) => l.startsWith('- Received from SP7e '));
     expect(at, 'SP11\'s "Received from SP7e" line').toBeGreaterThan(-1);
     expect(sp11[at + 1]).toBe('- Received from SP8a (its spec §12, §13; amended by SP8a): the animation frames of water and lava (Fancy\'s animated texture), and the water tint per biome (`tint` bits, §4.6).');
+  });
+});
+
+describe('SP8a: complete and published (its spec §15)', () => {
+  const read = (file: string): string => readFileSync(`${ROOT_DIR}${file}`, 'utf8');
+  const spec = read('docs/superpowers/specs/2026-12-28-sp8a-textures-design.md');
+
+  test('no document says that it is unmerged, and the user\'s answer on the light floor and the abyss is in the master', () => {
+    expect(spec.split('\n').find((l) => l.startsWith('Status: '))).toMatch(/^Status: \*\*Complete \(2026-12-30\)\*\*/);
+    const master = spEntry('SP8a', 'SP8b');
+    expect(master).toContain('- **Complete (2026-12-30), merged and published:** ');
+    expect(master).toContain('they stay as they are (the user, "2a", 2026-12-30)');
+    const claude = read('CLAUDE.md');
+    const readme = read('README.md');
+    expect(claude).toContain('the gallery `?textures`, save schema 8) is complete (2026-12-30, ');
+    expect(readme).toContain('SP8a (textures; below) is complete (2026-12-30, ');
+    for (const [name, s] of [['the spec', spec], ['the master', master], ['CLAUDE.md', claude], ['README.md', readme]] as const) {
+      expect(s, name).not.toMatch(/not merged yet|\*\*not merged\*\*|before the merge, are|has not answered/);
+    }
+  });
+
+  test('§15.5 and §15.7 say what production-check.json holds, and the two lines left to the user stay open', () => {
+    const check = JSON.parse(read('docs/superpowers/specs/assets/sp8a/production-check.json')) as {
+      result: { stepsFailed: string[]; stepsNotRun: string[] };
+      merge: { approval: { words: string } };
+      bundleCompare: { assetsCompared: number; assetsEqual: number };
+      ci: { mainRun: number; mainConclusion: string; jobs: number; testJobs: number };
+      links: Record<string, string>;
+    };
+    expect([check.result.stepsFailed, check.result.stepsNotRun]).toEqual([[], []]);
+    const exit = spec.slice(spec.indexOf('### 15.5 '), spec.indexOf('### 15.6 ')).split('\n');
+    expect(exit.find((l) => l.startsWith('- [x] **The user\'s word for the merge'))).toContain(`"${check.merge.approval.words}"`);
+    const open = exit.filter((l) => l.startsWith('- [ ] '));
+    expect(open).toHaveLength(2);
+    for (const l of open) expect(l).toContain('not done yet, not blocking');
+    const published = spec.slice(spec.indexOf('### 15.7 '));
+    expect(check.bundleCompare.assetsEqual).toBe(check.bundleCompare.assetsCompared);
+    expect(published).toContain(`the ${check.bundleCompare.assetsCompared} files beside it`);
+    expect(check.ci.mainConclusion).toBe('success');
+    expect(published).toContain(`run ${check.ci.mainRun} on \`main\`, green in 325 s (limit 360), ${check.ci.jobs} jobs, ${check.ci.testJobs} of them test jobs`);
+    expect(published).toContain(`the ${Object.keys(check.links).length} review links`);
   });
 });

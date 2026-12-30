@@ -1,0 +1,248 @@
+{
+ "task": "SP8a's production check on main 0c9d6ebc: the bundle compare, main's CI, the gallery, the self-test and the 17 review links in Chrome by the agent, and two worlds saved on production before the merge",
+ "date": "2026-12-30T19:05:55.468Z to 2026-12-30T19:18:30.638Z (the start of the last step); the old worlds saved 2026-12-30T19:53+01:00",
+ "url": "https://world-imaginer-voxel.vercel.app/",
+ "gitHead": "0c9d6ebc6edbbf7abfe035d180a0bd973b23ae48",
+ "result": {
+  "stepsPassed": 20,
+  "stepsFailed": [],
+  "stepsNotRun": [],
+  "oldWorlds": "passed"
+ },
+ "merge": {
+  "how": "fast-forward of main to sp8a/textures; no merge commit, no force push",
+  "approval": {
+   "by": "the user",
+   "date": "2026-12-30",
+   "words": "Voy con 1e, 2a y 3b. Tienes permiso para fusionar en main y publicarla",
+   "means": "1e, 2a and 3b: stone \"e\", gravel \"a\", cobblestone \"b\""
+  },
+  "pushedAt": "2026-12-30T20:05:06+01:00",
+  "previousMain": "2461a186b76cd0f654440160ba549f7525e9f1d6"
+ },
+ "bundleCompare": {
+  "servedBundle": "index-lhcJ2rDS.js",
+  "localBundle": "index-lhcJ2rDS.js",
+  "indexSha256": "25d6545270f65d11c46b1f61737c299d9c3098bb4db41cb90ec80925a04d135c",
+  "localIndexHtmlEqual": true,
+  "unlisted": [],
+  "assetsCompared": 70,
+  "assetsEqual": 70,
+  "assetsDiffering": []
+ },
+ "ci": {
+  "branchRun": 52818719292,
+  "branchConclusion": "success",
+  "branchWall": "4:10",
+  "branchJobs": "17; metrics-merge skipped by its own rule",
+  "mainRun": 52819576726,
+  "mainHead": "0c9d6ebc",
+  "mainConclusion": "success",
+  "event": "push",
+  "attempt": 1,
+  "jobs": 23,
+  "testJobs": 20,
+  "mainCreated": "2026-12-30T19:05:13Z",
+  "mainUpdated": "2026-12-30T19:10:38Z",
+  "mainWall": "5:25",
+  "against": "6:00, created → updated",
+  "slowest": {
+   "job": "metrics-quick (persist-render)",
+   "duration": "4:46"
+  }
+ },
+ "oldWorlds": {
+  "saved": "two worlds, seed 42, default, on production at 2461a186: a stone floor, the 16 wools, glass, bricks, cobblestone, gravel, a torch, a cup of water and one of lava; the second also has a source of water in the air beside it, saved as it began to run",
+  "before": "opened on production at 2461a186, 2026-12-30T19:55+01:00: all checks passed",
+  "after": "opened on production at 0c9d6ebc, 2026-12-30T20:06+01:00, on a copy of the profile: all checks passed",
+  "rest": "462 of 462 voxels equal 5 s after the open (the fluids' bits 6 and 7 aside)",
+  "running": "every placed block in place 25 s after the open, and none of the 462 voxels of the box changed",
+  "list": "both worlds listed, no \"older generator\" badge and no warning",
+  "pageErrors": 0,
+  "notRead": "the second world's water had already run about 25 s on the old build, in the check before the merge; where it went, outside the box, was not compared"
+ },
+ "chrome": {
+  "by": "the agent's own Chrome over CDP, on the deployed build",
+  "version": "Chrome/158.0.8127.107",
+  "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
+  "headless": true,
+  "viewport": "1400 × 900, RD 12",
+  "pageErrors": 0,
+  "ignoredLogs": [
+   "Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808",
+   "Failed to load resource: the server responded with a status of 404 ()"
+  ]
+ },
+ "gallery": "All tiles match the record",
+ "galleryPainted": "Painted in 182 ms. Slowest: oak_leaves 9.6 ms, podzol_side 8.5 ms, abyss_stone 8.4 ms",
+ "selftest": {
+  "summary": "✓ all 69 goldens match (14.8 s)",
+  "kv": "IndexedDB contract: 10/10 passed"
+ },
+ "steps": [
+  {
+   "step": "bundle",
+   "startedAt": "2026-12-30T19:05:55.468Z",
+   "wallS": 4.8,
+   "pass": true,
+   "checks": "3/3"
+  },
+  {
+   "step": "textures",
+   "startedAt": "2026-12-30T19:06:53.113Z",
+   "wallS": 7.7,
+   "pass": true,
+   "checks": "8/8"
+  },
+  {
+   "step": "selftest",
+   "startedAt": "2026-12-30T19:07:00.794Z",
+   "wallS": 15.7,
+   "pass": true,
+   "checks": "3/3"
+  },
+  {
+   "step": "link:meadow",
+   "startedAt": "2026-12-30T19:07:16.501Z",
+   "wallS": 29.1,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:river",
+   "startedAt": "2026-12-30T19:07:45.626Z",
+   "wallS": 11.7,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:entrance",
+   "startedAt": "2026-12-30T19:07:57.341Z",
+   "wallS": 16.3,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:lush",
+   "startedAt": "2026-12-30T19:08:13.602Z",
+   "wallS": 23.7,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:dripstone",
+   "startedAt": "2026-12-30T19:08:37.319Z",
+   "wallS": 13.7,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:abyss",
+   "startedAt": "2026-12-30T19:08:50.984Z",
+   "wallS": 142.6,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:borderSavanna",
+   "startedAt": "2026-12-30T19:11:13.542Z",
+   "wallS": 18.2,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:borderTaiga",
+   "startedAt": "2026-12-30T19:11:31.735Z",
+   "wallS": 12.4,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:borderForest",
+   "startedAt": "2026-12-30T19:11:44.152Z",
+   "wallS": 10.6,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:hillside",
+   "startedAt": "2026-12-30T19:11:54.780Z",
+   "wallS": 9.8,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:leavesWater",
+   "startedAt": "2026-12-30T19:12:04.606Z",
+   "wallS": 32.4,
+   "pass": true,
+   "checks": "11/11"
+  },
+  {
+   "step": "link:plants",
+   "startedAt": "2026-12-30T19:12:37.011Z",
+   "wallS": 73.5,
+   "pass": true,
+   "checks": "13/13"
+  },
+  {
+   "step": "link:glassFlow",
+   "startedAt": "2026-12-30T19:13:50.547Z",
+   "wallS": 55.7,
+   "pass": true,
+   "checks": "9/9"
+  },
+  {
+   "step": "link:abyssTorch",
+   "startedAt": "2026-12-30T19:14:46.296Z",
+   "wallS": 182.9,
+   "pass": true,
+   "checks": "8/8"
+  },
+  {
+   "step": "link:packedIce",
+   "startedAt": "2026-12-30T19:17:49.198Z",
+   "wallS": 20.6,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:badlands",
+   "startedAt": "2026-12-30T19:18:09.793Z",
+   "wallS": 20.8,
+   "pass": true,
+   "checks": "6/6"
+  },
+  {
+   "step": "link:savannaAfar",
+   "startedAt": "2026-12-30T19:18:30.638Z",
+   "wallS": 11.3,
+   "pass": true,
+   "checks": "6/6"
+  }
+ ],
+ "links": {
+  "meadow": "https://world-imaginer-voxel.vercel.app/?at=0,0&y=125&yaw=270.0&pitch=-12.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "river": "https://world-imaginer-voxel.vercel.app/?at=64,467&y=67&yaw=320.0&pitch=-12.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "entrance": "https://world-imaginer-voxel.vercel.app/?at=43,-11&y=96.5&yaw=315.0&pitch=-60.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "lush": "https://world-imaginer-voxel.vercel.app/?at=-1679,1744&y=49.5&yaw=270.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "dripstone": "https://world-imaginer-voxel.vercel.app/?at=-1525,1583&y=0.5&yaw=135.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "abyss": "https://world-imaginer-voxel.vercel.app/?at=-1316,1519&y=-33.5&yaw=270.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "borderSavanna": "https://world-imaginer-voxel.vercel.app/?at=5952,2240&y=155&yaw=350.0&pitch=-20.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "borderTaiga": "https://world-imaginer-voxel.vercel.app/?at=-3616,-3296&y=154&yaw=150.0&pitch=-22.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "borderForest": "https://world-imaginer-voxel.vercel.app/?at=-3136,-4288&y=133&yaw=0.0&pitch=-22.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "hillside": "https://world-imaginer-voxel.vercel.app/?at=-32,392&y=75.6&yaw=330.0&pitch=-5.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "leavesWater": "https://world-imaginer-voxel.vercel.app/?at=-70,494&y=74&yaw=340.0&pitch=-35.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "plants": "https://world-imaginer-voxel.vercel.app/?at=-73,490&y=73.4&yaw=0.0&pitch=-42.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "glassFlow": "https://world-imaginer-voxel.vercel.app/?at=5341,5228&y=72&yaw=190.0&pitch=-8.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "abyssTorch": "https://world-imaginer-voxel.vercel.app/?at=-1258,1526&y=-36.88&yaw=210.0&pitch=-5.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "packedIce": "https://world-imaginer-voxel.vercel.app/?at=5156,-883&y=122&yaw=10.0&pitch=28.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "badlands": "https://world-imaginer-voxel.vercel.app/?at=-1248,2056&y=146&yaw=315.0&pitch=-10.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "savannaAfar": "https://world-imaginer-voxel.vercel.app/?at=-352,-480&y=167&yaw=0.0&pitch=-15.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19"
+ },
+ "firefox": {
+  "status": "not run; left to the user, not blocking: the self-test and the gallery",
+  "where": "the SP8a spec, §15.5"
+ },
+ "script": "prod/check/check.mjs of the SP8a workspace (git-ignored) for the steps; a scratch script for the old worlds"
+}
