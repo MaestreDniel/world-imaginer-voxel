@@ -720,7 +720,7 @@ In the heavy window one plain settle already takes 6.8 ms at p99. **No cap on th
   4. *Derive again.* Queue the collected emitters that still stand and every standing neighbour of a deleted voxel, then run `fixedPoint`.
 
   An emitter that stands must run again: rock can turn its flow.
-- [ ] **Step 4: The two phases.** With springs, a voxel's flow is new if it is wet in phase 2 and was dry in phase 1. Keep phase 1's values in arrays beside `vW` and `vL` and repair both sets each round, never a full two-phase settle at the end. `runAllowed` runs once, after the last round; its restart from the preset stays.
+- [ ] **Step 4: The two phases.** With springs, a voxel's flow is new if it is wet in phase 2 and was dry in phase 1. Keep phase 1's values in arrays beside `vW` and `vL` and repair both sets each round, never a full two-phase settle at the end. `runAllowed` and `allowedTouch` stay in every round, before its rock is laid (D §4.8, step 4): they overwrite the tables, so a repair needs the round's sure values back first. The restart from the preset stays.
 - [ ] **Step 5: Measure,** with `contactRounds`, `settle` and `decorateStage` passing, after the clock check, twice, as in 10b's Step 8.
   - Both p99 ≤ 8 ms and `decorate.column` p50 ≤ 1.47 ms: gate the row (8.0 passes, 8.01 fails) and go on.
   - Else **stop.** Commit what is correct and faster, write no gate, and report p50, p90, p99 off and on, and what the mean adds to generating an amplified area. **The user chooses:** accept that time (the gate takes the bound they accept), or leave contacts out.

@@ -139,7 +139,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     waterfallSample: 8.2, simWriter: 8.1, densityResolve: 7.5,
     revealTable: 7.2, columnTable: 6.6, hash: 6.6, livenessSp6b: 6.6, densityBounds: 5.8,
     cornerSample: 5.3, lightInitial: 5.1, wetCover: 5.1, canonical: 5, 'goldens.sp3c': 5, detMath: 4.9,
-    clipboard: 4.6, fieldSliceJob: 4.6, simHarness: 5.3, meshFluid: 4.5, densityMinSkip: 4.4, surfaceDefaults: 4.3,
+    clipboard: 4.6, contactRounds: 4.6, fieldSliceJob: 4.6, simHarness: 5.3, meshFluid: 4.5, densityMinSkip: 4.4, surfaceDefaults: 4.3,
     surfaceReference: 4.3, columnPoint: 4.2, splineHermite: 4.2, archipelago: 4, cavePicker: 4, caveCulling: 3.9,
     densityCompile: 3.8, meshReveal: 3.8, spawn: 3.8, uiSmoke: 3.8, densitySoundBounds: 3.7, worldsMenu: 3.7,
     benchGates: 3.6, fluidLight: 3.5, clipboardCodec: 3.2, permanence: 3.2, worldLock: 3.2, store: 3,
