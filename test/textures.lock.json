@@ -166,13 +166,13 @@
     "lapis_ore": "c75bde302d8e2e14",
     "diamond_ore": "ad42ede4b82016c8",
     "ruby_ore": "2a65abc5671613f8",
-    "deepslate_coal_ore": "18bb231b95a75565",
-    "deepslate_iron_ore": "349ed6f319a4d265",
-    "deepslate_copper_ore": "225218dec1544b25",
-    "deepslate_gold_ore": "5970dbb037fb5645",
-    "deepslate_lapis_ore": "41e70f580d415dc5",
-    "deepslate_diamond_ore": "bf09f92ac052bf25",
-    "deepslate_ruby_ore": "6602536917142d25"
+    "deepslate_coal_ore": "ef53ba5c93593bb3",
+    "deepslate_iron_ore": "78e31784c2606b22",
+    "deepslate_copper_ore": "f1bb98bb152f1774",
+    "deepslate_gold_ore": "8b5d5f518f696c39",
+    "deepslate_lapis_ore": "33c5d1bc2b75656a",
+    "deepslate_diamond_ore": "80fb53eb9a6dea75",
+    "deepslate_ruby_ore": "7413198d35963fcd"
   },
   "climate": "7c96e384bdb343f1"
 }

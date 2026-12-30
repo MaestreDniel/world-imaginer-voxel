@@ -456,7 +456,7 @@ const ORES = ['coal', 'iron', 'copper', 'gold', 'lapis', 'diamond', 'ruby'] as c
 const same = (p: Uint8Array, q: Uint8Array, i: number) => [0, 1, 2, 3].every((c) => p[4 * i + c] === q[4 * i + c]);
 const all = Array.from({ length: 1024 }, (_, i) => i);
 const ring = all.filter((i) => i % 32 === 0 || i % 32 === 31 || i < 32 || i >= 992);
-describe.each([['stone', '']] as const)('the ores in %s (SP8b1 §4.3)', (host, prefix) => {
+describe.each([['stone', ''], ['deepslate', 'deepslate_']] as const)('the ores in %s (SP8b1 §4.3)', (host, prefix) => {
   test.each(ORES)('%s: painted; the outer ring is the rock\'s own; 15 to 36 % of the tile is not', (ore) => {
     const t = `${prefix}${ore}_ore` as TileName, rock = paintTile(host);
     expect(isStandIn(t)).toBe(false);
@@ -469,3 +469,4 @@ describe.each([['stone', '']] as const)('the ores in %s (SP8b1 §4.3)', (host, p
     });
   });
 });
+test('every ore is painted', () => expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'ore' && isStandIn(t))).toEqual([]));

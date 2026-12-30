@@ -6,7 +6,8 @@ import { detCos, detSin } from '../../core/detMath';
 import type { FlatColor } from '../flatColors';
 import { seedOf, stream, tileNoise, unit } from './core/noise';
 import { N } from './core/sheet';
-import { standIn, type Painter } from './core/standIn';
+import type { Painter } from './core/standIn';
+import { CAVE } from './cave';
 import { HILL } from './hill';
 
 const COS = detCos;
@@ -16,8 +17,8 @@ const STREAM = stream;
 const NOISE = tileNoise;
 const UNIT = unit;
 const SIDE = N;
-const STAND_IN = standIn;
 const HILL_PAINTERS = HILL;
+const CAVE_PAINTERS = CAVE;
 
 type Ore = 'coal' | 'iron' | 'copper' | 'gold' | 'lapis' | 'diamond' | 'ruby';
 type Host = 'stone' | 'deepslate';
@@ -50,6 +51,12 @@ const COLOURS: Readonly<Record<Ore, readonly FlatColor[]>> = {
 };
 
 const SHADE_OF: Readonly<Record<Host, FlatColor>> = { stone: [102, 100, 98], deepslate: [40, 39, 56] };
+
+/** What the dark slate asks for: the coal blacker with a stronger gloss, the lapis lighter. */
+const IN_SLATE: Readonly<Partial<Record<Ore, readonly FlatColor[]>>> = {
+  coal: [[10, 9, 13], [20, 19, 25], [48, 48, 60], [156, 160, 178], [14, 13, 18], [34, 34, 43]],
+  lapis: [[30, 50, 130], [46, 78, 186], [78, 118, 224], [142, 174, 244], [204, 170, 84], [236, 212, 134]],
+};
 
 // ---------------------------------------------------------------- shapes
 
@@ -120,7 +127,7 @@ function places(r: Chance, count: number, gap: number, margin: number): Point[] 
 // ---------------------------------------------------------------- the minerals
 
 /** Each mineral has its own shape: the user's choice of three styles. */
-const SHAPES: Readonly<Record<Ore, (r: Chance, put: Put) => void>> = {
+const SHAPES: Readonly<Record<Ore, (r: Chance, put: Put, host: Host) => void>> = {
   // Rounded lumps heaped by twos and threes, each with a small hard gloss.
   coal: (r, put) => {
     for (const [x, y] of places(r, 3, 16.5, 6)) {
@@ -171,10 +178,11 @@ const SHAPES: Readonly<Record<Ore, (r: Chance, put: Put) => void>> = {
       put(Math.round(x - 1), Math.round(y - 1), GLEAM);
     }
   },
-  // Thin leaves of gold, two or three nearly side by side, one flank bright.
-  gold: (r, put) => {
+  // Thin leaves of gold, two or three nearly side by side, one flank bright. On the dark slate no group has three: seen from
+  // afar, so much bright gold would lift the whole tile.
+  gold: (r, put, host) => {
     places(r, 4, 15, 5.5).forEach(([x, y], group) => {
-      const way = TAU * r(), count = group === 0 ? 3 : 2;
+      const way = TAU * r(), count = group === 0 && host === 'stone' ? 3 : 2;
       for (let k = 0; k < count; k++) {
         const a = way + 0.5 * (k - 0.5) + between(r, -0.25, 0.25), long = k === 1 ? between(r, 9, 11) : between(r, 5.5, 7.5), cos = COS(a), sin = SIN(a);
         const off = 3.6 * (k - (count - 1) / 2), slide = between(r, -2, 2);
@@ -243,20 +251,32 @@ const SHAPES: Readonly<Record<Ore, (r: Chance, put: Put) => void>> = {
  * None marks the outer ring. An ore's variants lie within 1.8 of each other in mean colour, cover different places, and
  * together leave no bare band along the tile's edge, which would show as a grid.
  */
-const LAYOUTS: Readonly<Record<Ore, readonly number[]>> = {
-  coal: [1067, 3, 8],
-  iron: [1577, 756, 1747],
-  copper: [916, 1223, 1314],
-  gold: [460, 768, 1831],
-  lapis: [168, 1333, 1420],
-  diamond: [248, 296, 597],
-  ruby: [1597, 307, 1621],
+const LAYOUTS: Readonly<Record<Host, Readonly<Record<Ore, readonly number[]>>>> = {
+  stone: {
+    coal: [1067, 3, 8],
+    iron: [1577, 756, 1747],
+    copper: [916, 1223, 1314],
+    gold: [460, 768, 1831],
+    lapis: [168, 1333, 1420],
+    diamond: [248, 296, 597],
+    ruby: [1597, 307, 1621],
+  },
+  // Four, as deepslate never turns; the fourth lies on the rock's first drawing again.
+  deepslate: {
+    coal: [914, 1668, 790, 583],
+    iron: [930, 113, 2, 1951],
+    copper: [1434, 1536, 501, 1928],
+    gold: [184, 713, 955, 1696],
+    lapis: [1030, 342, 1000, 1997],
+    diamond: [1281, 888, 1561, 1201],
+    ruby: [1066, 168, 1943, 817],
+  },
 };
 
 /** The mineral of one layout and the rock's shade beside it, as palette indices, NONE on bare rock. */
 function oreMarks(ore: Ore, host: Host, variant: number, layout: number): Uint8Array {
   const px = new Uint8Array(SIDE * SIDE).fill(NONE);
-  SHAPES[ore](STREAM(SEED(`ore/2/${ore}/${host}/${variant}/${layout}`)), (x, y, v) => { px[SIDE * y + x] = v; });
+  SHAPES[ore](STREAM(SEED(`ore/2/${ore}/${host}/${variant}/${layout}`)), (x, y, v) => { px[SIDE * y + x] = v; }, host);
   // The shade falls on the side away from the light: the mineral lies in the rock, not on it.
   const mineral = px.slice();
   for (let y = 1; y < SIDE - 1; y++) for (let x = 1; x < SIDE - 1; x++) {
@@ -268,8 +288,8 @@ function oreMarks(ore: Ore, host: Host, variant: number, layout: number): Uint8A
 
 /** The ore's tiles: `rock` is the host's painted variants. */
 function paintOre(ore: Ore, host: Host, rock: readonly Uint8Array[]): readonly Uint8Array[] {
-  const colours = [SHADE_OF[host], ...COLOURS[ore]];
-  return LAYOUTS[ore].map((layout, v) => {
+  const colours = [SHADE_OF[host], ...((host === 'deepslate' ? IN_SLATE[ore] : undefined) ?? COLOURS[ore])];
+  return LAYOUTS[host][ore].map((layout, v) => {
     const out = rock[v % rock.length]!.slice();
     oreMarks(ore, host, v, layout).forEach((c, i) => { if (c !== NONE) out.set(colours[c]!, 4 * i); });
     return out;
@@ -277,6 +297,7 @@ function paintOre(ore: Ore, host: Host, rock: readonly Uint8Array[]): readonly U
 }
 
 const inStone = (ore: Ore): Painter => () => paintOre(ore, 'stone', HILL_PAINTERS.stone('stone'));
+const inDeepslate = (ore: Ore): Painter => () => paintOre(ore, 'deepslate', CAVE_PAINTERS.deepslate('deepslate'));
 
 export type OreTile = `${'' | 'deepslate_'}${Ore}_ore`;
 
@@ -288,12 +309,11 @@ export const ORE_PAINTERS: Readonly<Record<OreTile, Painter>> = {
   lapis_ore: inStone('lapis'),
   diamond_ore: inStone('diamond'),
   ruby_ore: inStone('ruby'),
-  // These wait for their painters.
-  deepslate_coal_ore: STAND_IN,
-  deepslate_iron_ore: STAND_IN,
-  deepslate_copper_ore: STAND_IN,
-  deepslate_gold_ore: STAND_IN,
-  deepslate_lapis_ore: STAND_IN,
-  deepslate_diamond_ore: STAND_IN,
-  deepslate_ruby_ore: STAND_IN,
+  deepslate_coal_ore: inDeepslate('coal'),
+  deepslate_iron_ore: inDeepslate('iron'),
+  deepslate_copper_ore: inDeepslate('copper'),
+  deepslate_gold_ore: inDeepslate('gold'),
+  deepslate_lapis_ore: inDeepslate('lapis'),
+  deepslate_diamond_ore: inDeepslate('diamond'),
+  deepslate_ruby_ore: inDeepslate('ruby'),
 };

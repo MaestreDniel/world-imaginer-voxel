@@ -138,13 +138,13 @@ const ROWS: Readonly<Record<TileName, Row>> = {
   diamond_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [127, 135, 138] },
   ruby_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [136, 110, 115] },
   // Deepslate has a direction, so a fourth variant stands in for the turns.
-  deepslate_coal_ore: { family: 'ore', variants: 4, maxColours: 16 },
-  deepslate_iron_ore: { family: 'ore', variants: 4, maxColours: 16 },
-  deepslate_copper_ore: { family: 'ore', variants: 4, maxColours: 16 },
-  deepslate_gold_ore: { family: 'ore', variants: 4, maxColours: 16 },
-  deepslate_lapis_ore: { family: 'ore', variants: 4, maxColours: 16 },
-  deepslate_diamond_ore: { family: 'ore', variants: 4, maxColours: 16 },
-  deepslate_ruby_ore: { family: 'ore', variants: 4, maxColours: 16 },
+  deepslate_coal_ore: { family: 'ore', variants: 4, maxColours: 16, target: [62, 62, 68] },
+  deepslate_iron_ore: { family: 'ore', variants: 4, maxColours: 16, target: [97, 91, 92] },
+  deepslate_copper_ore: { family: 'ore', variants: 4, maxColours: 16, target: [99, 82, 78] },
+  deepslate_gold_ore: { family: 'ore', variants: 4, maxColours: 16, target: [109, 98, 77] },
+  deepslate_lapis_ore: { family: 'ore', variants: 4, maxColours: 16, target: [73, 77, 101] },
+  deepslate_diamond_ore: { family: 'ore', variants: 4, maxColours: 16, target: [89, 97, 106] },
+  deepslate_ruby_ore: { family: 'ore', variants: 4, maxColours: 16, target: [101, 69, 81] },
 };
 
 function infoOf(tile: TileName): TileInfo {
