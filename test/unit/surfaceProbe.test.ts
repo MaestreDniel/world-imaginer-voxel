@@ -3,7 +3,9 @@ import { canonicalJSON } from '../../src/core/params/canonical';
 import { DEFAULT_DENSITY_TREE } from '../../src/core/params/defaultTrees';
 import type { JsonValue } from '../../src/core/params/json';
 import { noiseFor, type GenContext } from '../../src/gen/context';
+import { ORE_NAMES, ORE_ROWS } from '../../src/core/params/featureTables';
 import { cavePickerOf } from '../../src/gen/biomes/cavePicker';
+import { DEEPSLATE_ORES, STONE_ORES } from '../../src/gen/features/ores';
 import { aquiferColumn, aquiferOf, createAquiferScratch } from '../../src/gen/fluids/aquifer';
 import { terrainStage, terrainSurfaceDebug } from '../../src/gen/pipeline/terrainStage';
 import { createSurfaceContext, surfaceContextOf, surfaceNoiseSource, type SurfaceContext } from '../../src/gen/surface/context';
@@ -392,6 +394,46 @@ describe('surfaceProbe (spec §3.6)', () => {
       }
     }
     expect(found).toBeGreaterThan(0);
+  });
+
+  test('with ores on: T\'s block at every solid voxel, `ores.<row>` at an ore, and the ores-off answer elsewhere; the rebuilt column is the ores-off one (SP8b1 §4.10)', () => {
+    const [cx, cz] = LAND;
+    const onCtx = ctxFor('42', {}, { ores: true });
+    const on = createSurfaceContext(onCtx), off = createSurfaceContext(ctxFor('42', {}, {}));
+    const view = generate(onCtx, cx, cz);
+    // Another column first: the features must follow the cache's column.
+    for (const sc of [on, off]) surfaceProbe(sc, 16 * SEA[0], 0, 16 * SEA[1]);
+    const rows = new Set<string>();
+    let ores = 0;
+    const bad: string[] = [];
+    for (let y = -63; y <= 319; y++) {
+      for (let p = 0; p < 256; p++) {
+        const block = view.block(p & 15, y, p >> 4);
+        if (block === AIR) continue;
+        const x = 16 * cx + (p & 15), z = 16 * cz + (p >> 4);
+        const got = surfaceProbe(on, x, y, z);
+        if (got.state !== block) bad.push(`(${x}, ${y}, ${z}): probe ${REGISTRY.stateKey(got.state)} ≠ block ${REGISTRY.stateKey(block)}`);
+        const ore = Math.max(STONE_ORES.indexOf(block), DEEPSLATE_ORES.indexOf(block));
+        if (ore >= 0) {
+          ores++;
+          const row = ORE_ROWS.find((r) => got.path.length === 1 && got.path[0] === `ores.${r.name}`);
+          if (row?.ore !== ORE_NAMES[ore]) bad.push(`(${x}, ${y}, ${z}): path ${got.path.join(' ')} at ${REGISTRY.stateKey(block)}`);
+          else rows.add(row!.name);
+        } else {
+          const plain = surfaceProbe(off, x, y, z);
+          if (got.state !== plain.state || got.path.join('|') !== plain.path.join('|')) bad.push(`(${x}, ${y}, ${z}): ${got.path.join(' ')}, with ores off ${plain.path.join(' ')}`);
+        }
+      }
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+    expect(ores).toBeGreaterThan(50);
+    expect(rows.size).toBeGreaterThan(2);
+    const a = surfaceProbeColumn(on, cx, cz), b = surfaceProbeColumn(off, cx, cz);
+    expect([a.cx, a.cz]).toEqual([cx, cz]);
+    expect(a.solid).toEqual(b.solid);
+    expect(a.tags).toEqual(b.tags);
+    expect(a.water).toEqual(b.water);
+    expect({ ...a.scan, cavePicker: null }).toEqual({ ...b.scan, cavePicker: null });
   });
 
   test('a SurfaceContext built apart answers alike', () => {

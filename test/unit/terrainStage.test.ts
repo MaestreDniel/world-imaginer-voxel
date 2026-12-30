@@ -20,6 +20,7 @@ import {
 } from '../../src/gen/fluids/aquifer';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { completeNoiseDef } from '../../src/core/noise/types';
+import { DEEPSLATE_ORES, STONE_ORES } from '../../src/gen/features/ores';
 import { seedSectionsOf } from '../../src/gen/fluids/settle';
 import { terrainSolidAt } from '../../src/gen/fluids/solidAt';
 import { newSpringList } from '../../src/gen/fluids/springs';
@@ -1194,6 +1195,27 @@ describe('T\'s aquifer step (SP7a §1.7, D17-D20)', () => {
       if (s !== 0) flooded++;
     }
     expect(flooded).toBeGreaterThan(0);
+  });
+});
+
+describe('the feature steps behind the option (SP8b1 §3, §4.11)', () => {
+  test('the option: absent is off, a partial one leaves the rest off (SP8b1 §4.11)', () => {
+    expect(ctxFor('42').options).toEqual({ ores: false, lavaLakes: false, contacts: false, ice: false });
+    expect(ctxFor('42', {}, { ores: true }).options).toEqual({ ores: true, lavaLakes: false, contacts: false, ice: false });
+  });
+  test.each([[-1963, -2000], [-2000, -2000]])('ores in T at (%i, %i): only stone and deepslate change, to their own ores', (cx, cz) => {
+    const [off, on] = [{}, { ores: true }].map((o) => generate(ctxFor('42', {}, o), cx, cz).view);
+    let n = 0, other = 0;
+    for (let y = -64; y < 320; y++) for (let p = 0; p < 256; p++) {
+      const at = [p & 15, y, p >> 4] as const, a = off!.block(...at), b = on!.block(...at);
+      if (on!.fluid(...at) !== off!.fluid(...at) || on!.cave(...at) !== off!.cave(...at)) other++;
+      if (a === b) continue;
+      n++;
+      expect(a === STONE ? STONE_ORES : a === DEEPSLATE ? DEEPSLATE_ORES : []).toContain(b);
+    }
+    expect(other).toBe(0);
+    expect(n).toBeGreaterThan(50);
+    expect([on!.aux(), on!.auxB()]).toEqual([off!.aux(), off!.auxB()]);
   });
 });
 

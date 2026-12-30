@@ -20,6 +20,7 @@ import { SCHEMA, type SurfaceParams } from '../../core/params/schema';
 import { newCaveColumnPass, type CaveColumnPass } from '../biomes/cavePicker';
 import { noiseFor, type GenContext } from '../context';
 import { createDensityContext, type DensityContext } from '../density/context';
+import type { FeatureColumn } from '../features/column';
 import { bandlandsTable } from './bands';
 import { compileSurfaceRules, type CompiledSurfaceRules } from './compile';
 import { createSurfaceReference, type SurfaceReference } from './reference';
@@ -43,10 +44,22 @@ const NEW_PASS = newCaveColumnPass;
 const PREFIX = 'surface.noises.';
 
 /**
+ * The probe's copy of its column with T's feature steps run on it (SP8b1 spec §4.10); `marks` says which step wrote a
+ * voxel (0 none, a row of `ORE_ROW_NAMES` + 1, or `MARK_LAVA_LAKE`). `valid` while it is the probe column's.
+ */
+export interface SurfaceProbeFeatures {
+  column: FeatureColumn;
+  readonly marks: Uint8Array;
+  valid: boolean;
+}
+
+/**
  * One rebuilt column of the probe (§3.6): its solidity and water (98,304 entries each, index `256·(y + 64) + p`, the
- * T stage's density fill and aquifer step, barriers included, SP7a §1.7), the fill's per-cell record (768 entries, `fillDensityColumn`'s `cells`), its
+ * T stage's density fill and aquifer step, barriers included, SP7a §1.7), that step's fluid bytes (same index) and highest
+ * fluid y per position, the fill's per-cell record (768 entries, `fillDensityColumn`'s `cells`), its
  * cave bytes (98,304 entries, the carve's and the tag's kinds with the cave biome in bits 4-7, SP6b spec §2.3) and its
- * cave picker's pass, its 256-entry surface biome buffer and its scan; `cx`, `cz` name it while `valid` is true.
+ * cave picker's pass, its 256-entry surface biome buffer and its scan; `cx`, `cz` name it while `valid` is true. All of
+ * it is the column before T's feature steps; `features` is the column after them, null until a probe first needs it.
  */
 export interface SurfaceProbeColumn {
   cx: number;
@@ -54,11 +67,14 @@ export interface SurfaceProbeColumn {
   valid: boolean;
   readonly solid: Uint8Array;
   readonly water: Uint8Array;
+  readonly fluid: Uint8Array;
+  readonly topFluid: Int32Array;
   readonly cells: Uint8Array;
   readonly tags: Uint8Array;
   readonly pass: CaveColumnPass;
   readonly biomes: Uint8Array;
   readonly scan: SurfaceScan;
+  features: SurfaceProbeFeatures | null;
 }
 
 export interface SurfaceContext {
@@ -113,8 +129,9 @@ export function createSurfaceContext(ctx: GenContext, rules?: unknown): SurfaceC
     ctx, params, density: CREATE_DC(ctx), noises, settings, bands, rules: compiled.rules, compiled, reference,
     probeColumn: {
       cx: 0, cz: 0, valid: false,
-      solid: new Uint8Array(98304), water: new Uint8Array(98304), cells: new Uint8Array(768), tags: new Uint8Array(98304),
-      pass: NEW_PASS(), biomes: new Uint8Array(256), scan: NEW_SCAN(),
+      solid: new Uint8Array(98304), water: new Uint8Array(98304), fluid: new Uint8Array(98304), topFluid: new Int32Array(256),
+      cells: new Uint8Array(768), tags: new Uint8Array(98304), pass: NEW_PASS(), biomes: new Uint8Array(256), scan: NEW_SCAN(),
+      features: null,
     },
   };
 }
