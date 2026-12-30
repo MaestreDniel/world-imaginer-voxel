@@ -111,6 +111,8 @@ export const ISLANDS_COLUMNS = 512;
  */
 export const LIGHT_RUN = Object.freeze({ iterations: 256, time: 0, warmupIterations: 1, warmupTime: 0 });
 export const MESH_RUN = Object.freeze({ iterations: 1024, time: 0, warmupIterations: 1, warmupTime: 0 });
+/** `light.column.lake`'s run (SP8b1 §7), on the same pattern: 240 timed calls, each of its 48 columns five times. */
+export const LIGHT_LAKE_RUN = Object.freeze({ iterations: 240, time: 0, warmupIterations: 1, warmupTime: 0 });
 /**
  * `relight.edit`'s run (SP5a §6.2), on the same pattern: one probe, one warm-up, 256 timed calls, each the next edit of
  * its 6-edit cycle, so the 258 calls are 43 whole turns and the region ends as it began.
@@ -231,7 +233,8 @@ export function spiralCells(n: number): Array<readonly [number, number]> {
  * (the worst flood's busy tick, gated at SIM_TICK_P95_MAX_MS) and `persist.flush.flood` (`persist.flush`'s part at the
  * flood's peak of pending ticks, trailers included, gated at PERSIST_FLUSH_P99_MAX_MS). SP8a §4.5 inserts `decorate.tint`
  * (D's tint sampler alone: `writeTint` over `decorate.column`'s columns, gated only by the ratio) right after
- * `decorate.column`, where it is measured.
+ * `decorate.column`, where it is measured. SP8b1 §7 inserts `light.column.lake` (light.column's job on 48 columns with a
+ * lava lake, recorded) right after `light.column.lava`, where it is measured.
  */
 export const BENCH_ROWS = [
   'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
@@ -239,12 +242,18 @@ export const BENCH_ROWS = [
   'map.tile.b64.biome', 'map.tile.b16.relief', 'worker.configure', 'map.tile.b256.biome', 'map.tile.b256.relief',
   'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
   'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
-  'light.column', 'light.column.lava', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+  'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
   'sim.classify', 'sim.tick', 'persist.flush.flood',
   'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
 ] as const;
 
 export type BenchRow = (typeof BENCH_ROWS)[number];
+
+/**
+ * The rows that `test/baselines.json` does not hold yet (SP8b1): no ratio gates them. Empty, and deleted, once
+ * `npm run bench:record` has run with the new world.
+ */
+export const UNRECORDED_ROWS: readonly BenchRow[] = ['light.column.lake'];
 
 /**
  * SP7f §6.5, §15: D's target on the caves regions' heavy columns, p99 in ms. Printed by `decorate.heavy`, not a gate and

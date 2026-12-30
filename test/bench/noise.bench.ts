@@ -17,7 +17,7 @@ import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DENSITY3D_DEF, JAG, OFFSET, SIGMA } from '../../src/metrics/sp1Fixtures';
 import { seedFromInput } from '../../src/core/seed';
-import { createGenContext } from '../../src/gen/context';
+import { createGenContext, GEN_OPTIONS_ON } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { cavePickerOf, newCaveColumnPass } from '../../src/gen/biomes/cavePicker';
 import { surfaceContextOf } from '../../src/gen/surface/context';
@@ -87,7 +87,7 @@ import { PART_WORST_LEAVES, partWorstParams } from '../harness/sliceTrees';
 import { fakePayload } from '../unit/fixtures/payloads';
 import {
   absoluteGateFailures, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CARVER_PATH_SOURCES, D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, decorateHeavyLine, gateFailures,
-  ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, parseBenchOnly, parseSimBenchEnv, PASTE_LIT_RUN, PASTE_RUN,
+  ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_LAKE_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, parseBenchOnly, parseSimBenchEnv, PASTE_LIT_RUN, PASTE_RUN,
   PERSIST_RUN, RELIGHT_RUN, sentinelLine, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL,
   type Baselines, type BenchRow,
 } from './gates';
@@ -158,6 +158,32 @@ const valueAt = (s: VoxelStore, x: number, y: number, z: number): number => val(
 const setEdit = (x: number, y: number, z: number, value: number, expectV: number): Edit => ({ x, y, z, op: 'set', value, expect: expectV });
 /** Opaque (opacity 15) and dry. */
 const solidAt = (s: VoxelStore, x: number, y: number, z: number): boolean => OPACITY[s.blockAt(x, y, z)]! === 15 && s.fluidAt(x, y, z) === NO_FLUID;
+
+/**
+ * `light.column.lake`'s columns by seed: the first four lakes of the desert, the savanna, the badlands and the windswept
+ * hills, in that order, as `test/tools/lavaLakeRoom.ts` prints them. A lake whose draw is no longer under its biome's
+ * chance is gone, and the row's set-up says so.
+ */
+const LAKE_COLUMNS: readonly (readonly [seed: string, columns: readonly (readonly [cx: number, cz: number])[]])[] = [
+  ['42', [
+    [-20405, -7174], [-1820, -17320], [-21943, 28983], [-6762, 14069],
+    [-12808, -16306], [-22066, -20119], [19138, -11025], [-8014, -23120],
+    [-11670, 28528], [10217, -6884], [6366, 28025], [19653, -18911],
+    [-840, -29576], [-19445, -2854], [-17389, -25513], [19851, -10443],
+  ]],
+  ['1', [
+    [16577, -24386], [19059, 25618], [28923, -2845], [-2938, 20867],
+    [14018, -15358], [-27866, 893], [9111, -5540], [-20045, -4765],
+    [5226, -3010], [8265, 27742], [26208, -7073], [24368, 29363],
+    [-11754, 1512], [8348, -25483], [-11989, 20770], [-9755, -1340],
+  ]],
+  ['7', [
+    [26640, 15272], [29297, 29824], [-28802, 6535], [-27056, 7340],
+    [23101, -443], [23780, 9107], [3034, -1804], [4560, -15086],
+    [20932, -29645], [14249, 12012], [3863, 6029], [-27397, -5395],
+    [-26323, -17942], [5148, 24940], [-3748, 14937], [3741, -24569],
+  ]],
+];
 
 /** The linear-interpolated `p` quantile of `a`; NaN for none. */
 const lin = (a: readonly number[], p: number): number => {
@@ -883,6 +909,41 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     sink += lightOut[24 * 4096 - 1]!;
   }, LIGHT_RUN, () => { llc = 0; });
   if (runs('light.column.lava')) expect(llc, 'light.column.lava: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
+  // SP8b1 §7: light.column.lake — the same job on 48 columns with a lava lake of T (`LAKE_COLUMNS`), each timed five
+  // times (LIGHT_LAKE_RUN, cyclic). Each column's 7 × 7 at T and 3 × 3 at D are generated outside the timing with every
+  // SP8b1 option on, on a store of its own (the table wraps, so columns this far apart can share a record); its lake is
+  // checked here as lava at the top of a position.
+  const lakeCols: (readonly [store: VoxelStore, cx: number, cz: number])[] = [];
+  const lakeCounts: number[] = [];
+  if (runs('light.column.lake')) {
+    for (const [seed, columns] of LAKE_COLUMNS) {
+      const gen = createGenContext(seedFromInput(seed), DEFAULTS, GEN_OPTIONS_ON);
+      for (const [cx, cz] of columns) {
+        const lakeStore = createStore({ shared: true, maxBlockBytes: 32 << 20, maxByteBytes: 32 << 20 });
+        for (let z = cz - 3; z <= cz + 3; z++) for (let x = cx - 3; x <= cx + 3; x++) fillColumnT(lakeStore, gen, x, z, never);
+        for (let z = cz - 1; z <= cz + 1; z++) {
+          for (let x = cx - 1; x <= cx + 1; x++) if (!fillColumnD(lakeStore, gen, x, z, never)) throw new Error(`light.column.lake: D of (${x}, ${z}) stopped`);
+        }
+        const v = lakeStore.proto(cx, cz)!, ws = v.aux()!.worldSurfaceWG;
+        let cells = 0;
+        for (let p = 0; p < 256; p++) if (v.fluid(p & 15, ws[p]! - 1, p >> 4) === LAVA_SOURCE) cells++;
+        expect(cells, `light.column.lake: the lake of (${cx}, ${cz}), seed ${seed}`).toBeGreaterThanOrEqual(16);
+        copyLightRegion(lakeStore.neighborhood(cx, cz), lightScratch.region);
+        lakeCols.push([lakeStore, cx, cz]);
+        lakeCounts.push(lavaVoxels(lightScratch.region.fluid));
+      }
+    }
+    expect(lakeCols, 'light.column.lake: its columns').toHaveLength(48);
+  }
+  let lkc = 0;
+  const lightLakeRun = await measure('light.column.lake', 1, () => {
+    const [lakeStore, lx, lz] = lakeCols[lkc++ % lakeCols.length]!;
+    copyLightRegion(lakeStore.neighborhood(lx, lz), lightScratch.region);
+    lightRegion(lightScratch, DEFAULT_LIGHT_TABLES, false);
+    for (let sy = 0; sy < 24; sy++) lightOut.set(centreSection(lightScratch, sy), sy * 4096);
+    sink += lightOut[24 * 4096 - 1]!;
+  }, LIGHT_LAKE_RUN, () => { lkc = 0; });
+  if (runs('light.column.lake')) expect(lkc, 'light.column.lake: one probe, one warm-up and 240 timed calls').toBe(1 + LIGHT_LAKE_RUN.warmupIterations + LIGHT_LAKE_RUN.iterations);
   // SP7a §13.5 (D32): decorate.column — D with its settle, as `fillColumnD` runs it (`reopenColumn` at Proto, then
   // `decorateStage` over the 5 × 5's proto views) but never committed, so a column can be decorated again: D's
   // `clearGeneratedFluid` releases the layer a run left and its shares replace the final entries. On the 256 interior
@@ -2032,6 +2093,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     console.log(
       `light.column.lava ${ms(lightLavaRun)} (mayEmit false, the block BFS opened by lava; the first ${lavaCols.length} of the ${lavaHeld} columns of the ${lSize} × ${lSize} area at `
       + `(${lx0}, ${lz0}) whose light region holds lava; lava voxels per region p50 ${q(lv, 0.5)}, min ${q(lv, 0)}, max ${q(lv, 1)}; ${llc} calls; light.column p50 ${lightRun.latency.p50.toFixed(3)} ms)`,
+    );
+    const kv = sortedOf(lakeCounts);
+    console.log(
+      `light.column.lake ${ms(lightLakeRun)} (recorded, no absolute gate; ${lakeCols.length} columns with a lava lake, ${lkc} calls; lava voxels per region p50 ${q(kv, 0.5)}, `
+      + `min ${q(kv, 0)}, max ${q(kv, 1)})`,
     );
   }
   {
