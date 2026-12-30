@@ -334,7 +334,7 @@ With them move `src/core/ids.ts`, `test/harness/sp.ts` (SP8d, and SP8a in `START
 - Whether the depth offset of §4.6 is enough to keep leaves and water from flickering.
 
 ## 15. As built (first part)
-Written on 2026-12-29 at 50c19dca, §15.5 on 2026-12-30. The figures of §15.4 were read on bdd2fd4c, and `src/` stayed the same up to the fix of §15.6. This part is **not merged**; §15.5 has the exit's figures and what waits for the user. "The branch review" is the review of the whole branch, at abe64817.
+Written on 2026-12-29 at 50c19dca, §15.5 on 2026-12-30. The figures of §15.4 were read on bdd2fd4c, and `src/` stayed the same up to the fix of §15.6; the bench with 6 workers was read again after it, on 96a027dd. This part is **not merged**; §15.5 has the exit's figures and what waits for the user. "The branch review" is the review of the whole branch, at abe64817.
 
 ### 15.1 What differs from the approved text, and why
 
@@ -372,34 +372,34 @@ The plants differ from their sketches in small things: the grass is brighter and
 - **Seen on the Iris Xe alone:** anisotropy 4 read back, leaves in water without flicker (the depth offset of §4.6 was enough; the fallback was not used), and the grass side without its line. On the RTX 3060 and in Firefox only the close pictures were judged, and they are as sharp.
 
 ### 15.4 The figures read
-On 2026-12-29 at bdd2fd4c: Chrome 158 on the Iris Xe, 1920 × 1080, RD 12, mains, cold shader cache. The files are `assets/sp8a/bench-iris-chrome.json` (6 workers), `bench-iris-chrome-w4.json` (4), `flight-iris-chrome.json` and `enter-iris-chrome.json`; SP7e's are those of the same names in `assets/sp7e/`.
+The 6-worker bench on 2026-12-30 at 96a027dd, after the fix of §15.6 and the smoother stone and packed ice; the other three on 2026-12-29 at bdd2fd4c. Chrome 158 on the Iris Xe, 1920 × 1080, RD 12, mains, cold shader cache. The files are `assets/sp8a/bench-iris-chrome.json` (6 workers), `bench-iris-chrome-w4.json` (4), `flight-iris-chrome.json` and `enter-iris-chrome.json`; SP7e's are those of the same names in `assets/sp7e/`.
 
 | Figure | SP7e | SP8a | Bound |
 |---|---|---|---|
-| World revealed, 6 workers | 4,500 ms | 4,568 ms | none |
+| World revealed, 6 workers | 4,500 ms | 4,618 ms | none |
 | World revealed, 4 workers | 6,094 ms | 6,274 ms | 7,000 |
-| Painting all the tiles, 6 / 4 workers | – | 317 / 314 ms | none; beside the load, in a worker of its own |
+| Painting all the tiles, 6 / 4 workers | – | 332 / 314 ms | none; beside the load, in a worker of its own |
 | Anisotropy read back, 6 / 4 workers | – | 4 / 4 | 4 |
-| Frames over 33 ms while streaming, 6 / 4 workers | 0 / 0 | 0 / 0 (second run, below) | 0 |
+| Frames over 33 ms while streaming, 6 / 4 workers | 0 / 0 | 0 / 0 | 0 |
 | Frame p95 while streaming, 6 / 4 workers | 4.17 / 4.17 ms | 4.17 / 4.17 ms | the screen's pace |
-| **GPU p95 while streaming,** 6 / 4 workers | 2.36 / 2.16 ms | **2.89 / 2.85 ms** | none; §6's rule was 3.6 |
-| GPU memory while streaming, 6 / 4 workers | 138.8 / 138.8 MB | 144.1 / 144.4 MB | 150 |
-| GPU memory in the live legs, 6 / 4 workers | 117.0 / 117.6 MB | 123.2 / 123.2 MB | 150 |
-| GPU memory in the edit leg, 6 / 4 workers | 148.9 / 149.1 MB | 154.8 / 154.7 MB | recorded, not gated |
+| **GPU p95 while streaming,** 6 / 4 workers | 2.36 / 2.16 ms | **2.88 / 2.85 ms** | none; §6's rule was 3.6 |
+| GPU memory while streaming, 6 / 4 workers | 138.8 / 138.8 MB | 144.4 / 144.4 MB | 150 |
+| GPU memory in the live legs, 6 / 4 workers | 117.0 / 117.6 MB | 122.6 / 123.2 MB | 150 |
+| GPU memory in the edit leg, 6 / 4 workers | 148.9 / 149.1 MB | 154.6 / 154.7 MB | recorded, not gated |
 | The flight (L5): frames over 33 ms | 0 | 0 of 14,395 | 0 |
 | The flight: GPU p95 | 1.99 ms | 2.89 ms | none |
 | Entering a saved world against a new one (L6) | 1.033 × | 1.008 × | 1.10 |
 
-- **The GPU's time rose.** While streaming, its p95 is 0.53 ms higher with 6 workers and 0.69 with 4, more than the 0.21 the trial read with noise tiles; in the flight it is 0.90 higher. How much of it is the tiles, the colour maps or the blocks with holes was not read apart. It stays under the trial's 3.6 ms and under one frame of the 240 Hz screen (4.17). The highest p95 of any part is 3.93 ms, in the X-ray leg with the X-ray off (2.95 in SP7e; with 4 workers 2.62 against 2.46).
+- **The GPU's time rose.** While streaming, its p95 is 0.52 ms higher with 6 workers and 0.69 with 4, more than the 0.21 the trial read with noise tiles; in the flight it is 0.90 higher. How much of it is the tiles, the colour maps or the blocks with holes was not read apart. It stays under the trial's 3.6 ms and under one frame of the 240 Hz screen (4.17). The highest p95 of any part is 3.16 ms, in the X-ray leg at RD 16 with the X-ray off (3.06 in SP7e).
 - **Memory** came out as §7 expected: 144.4 MB while streaming, about 154.5 in the edit leg.
-- **The default cell is a second run, with the drive kept awake.** The evening's first run (20:25) had 2 frames over 33 ms in the gated stretch, of 146 ms each, on L3 and L6, so it was red. It had five more later, of 142 to 162 ms, on L11 (two), L12, L14 and LR; the paste and reveal parts, which also allow none, had one each. The main thread took 0.8 to 3.8 ms in all seven. Its other figures are like the cell's: 4,624 ms to the reveal, GPU p95 2.90.
-  - The second run (21:03) used the method of the SP7e spec, §24.6: a small program beside it made 1,700 direct reads of 4 KB from the drive, the middle one of 7.6 ms and the longest of 152.9, the time of a read from the deepest sleep, so the drive slept at least once. It was clean but for L0's first hover frame (54 ms), which every run has. The user had allowed repeating a run with long frames ("Sí, tienes permiso"), the method is the one accepted for SP7e, and no bound moved. Two of its readings moved and pass their gates: L9's frame p95 is 8.33 ms (4.17 in SP7e, in the first run and with 4 workers), and `waterFancyGpuMs` is -0.024 ms (0.316 in SP7e).
-  - **The cause was not traced this time.** Length and pattern are those of the drive waking (`docs/backlog.md`, "Performance"); that is a likeness, not a proof. The first run's file stays outside the repository. A run at midday, on 07b4e8c9, had five such frames, one of them while streaming.
-- **The other three needed no help:** the 4-worker bench, the flight and the enter bench are the evening's only run of each.
+- **The default cell was read again on 2026-12-30** (17:56, 96a027dd), because the cell of the day before was from before the fix of §15.6. The user allowed the window. It is clean but for L0's first hover frame (54 ms), which every run has. Against the cell it replaces, every gated figure is about the same: 4,618 ms to the reveal (4,568), GPU p95 2.88 (2.89), 144.4 MB while streaming (144.1). L7's frame p95 is 8.33 ms this time and L9's is back at 4.17; `waterFancyGpuMs` is -0.121 ms (0.316 in SP7e).
+  - It used the method of the SP7e spec, §24.6, from the start: a small program beside it made 1,543 direct reads of 4 KB to keep the drive awake, the longest of 123 ms.
+  - **Why the method:** on 2026-12-29 a first run (20:25, bdd2fd4c) had seven frames of 142 to 162 ms, two of them while streaming, so it was red; a second one (21:03) with the drive kept awake was clean. Length and pattern are those of the drive waking (`docs/backlog.md`, "Performance"); that is a likeness, not a proof. The first run's file stays outside the repository; the second's was the cell until now and is in its history.
+- **The other three needed no help:** the 4-worker bench, the flight and the enter bench are the only run of each on 2026-12-29. They were not read again after the fix.
 - **§14's open points:** the paint time in a browser is in the table, and the depth offset is in §15.3. What the cutout pass and the tint's upload cost by themselves was not read.
 
 ### 15.5 The exit, 2026-12-30
-Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c, so §15.4 still counts. Ticked is done; open is what waits for the user, the looks still to take among it.
+Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in all three as in bdd2fd4c. It changed after that twice, by the fix of §15.6 and the smoother stone and packed ice (§15.2); CI is green on 96a027dd, which has both (247 s). Ticked is done; open is what waits for the user, the looks still to take among it.
 
 - [x] **L2, three times:** all green. `decorate.column` p50 1.236, 1.165 and 1.226 ms against the baseline's 1.1285 (1.03 to 1.10 ×, bound 1.30); `decorate.tint` 0.023 ms.
 - [x] **L7, the review links,** headless, drawn in software (SwiftShader): SP7e's 125 of 125 checks, SP8a's 108 of 108. At `abyss` and `abyssTorch`, and at SP7e's `bucketShore`, `lavaSmall` and `lavaBucket`, the reveals end after about 134 s of the 180 allowed.
@@ -439,6 +439,6 @@ Read on f05fc410, L2 and L8 on 64f465c7, CI on eef17a20; `src/` is the same in a
 
 **Nothing else has this pattern.** No other texture uses update ranges: the lightmap is sent whole when it changes, 1 KB, and the tiles and the colour maps are sent once. The meshes' and the ghost's buffers do use them, but there three gives `bufferSubData` the range's own offset and length, with nothing to skip.
 
-**How it was read.** A copy of Firefox 161 of its own, on an invisible display (Weston, headless), flew the bench's legs L0 to L6 from a build of `main` and from this branch, one after the other. The first display ran at about 190 Hz: `main` twice, the fault once, the fix twice. After each flight with the fix the GPU's square was read back and equalled the page's in all its 4,194,304 bytes. No gate reads Firefox. The Chrome figures of §15.4 are from before the fix and were not read again.
+**How it was read.** A copy of Firefox 161 of its own, on an invisible display (Weston, headless), flew the bench's legs L0 to L6 from a build of `main` and from this branch, one after the other. The first display ran at about 190 Hz: `main` twice, the fault once, the fix twice. After each flight with the fix the GPU's square was read back and equalled the page's in all its 4,194,304 bytes. No gate reads Firefox. Chrome's bench with 6 workers was read again after the fix (§15.4); its flight, its 4-worker bench and the enter bench were not.
 
 **What stays: less room on the GPU in Firefox.** On a display of about 318 Hz, where the graphics card sets the pace, two flights of each build gave these frames a second: in the hover at the spawn (L0) 232 and 235 on `main`, 206 and 207 here; on the way east from it (L1) 245 and 241 against 218 and 216, so about a ninth fewer; on the fast way north (L3) 292 and 288 against 285 and 283. So in the heaviest views Firefox does not hold 240 on this card, before this part or with it, and it does so a little less now. RegionMesh sends about 2.4 million triangles there, against about 0.4 million by Chrome's way (`docs/backlog.md`, "Performance").
