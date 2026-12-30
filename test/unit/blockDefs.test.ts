@@ -53,7 +53,10 @@ const SP5A_NAMES = ['oak_planks', 'oak_log', 'cobblestone', 'bricks', 'glass', '
 const SP6B_NAMES = ['moss_block', 'dripstone_block', 'abyss_stone', 'abyss_stone_veined', 'cracked_abyss_stone', 'abyss_shale', 'abyss_ash'];
 /** SP8a's appended types (SP8a spec §4.6), in order after `obsidian`: one state each, ids 66 … 70. */
 const SP8A_NAMES = ['oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy'];
-const TYPES = [...ALL_NAMES, ...SP5A_NAMES, ...SP6B_NAMES, 'obsidian', ...SP8A_NAMES];
+/** SP8b1's appended types (SP8b1 spec §4.3), in order after `poppy`: one state each, ids 71 … 84, in stone and then in deepslate. */
+const ORES = ['coal', 'iron', 'copper', 'gold', 'lapis', 'diamond', 'ruby'];
+const SP8B1_NAMES = [...ORES.map((o) => `${o}_ore`), ...ORES.map((o) => `deepslate_${o}_ore`)];
+const TYPES = [...ALL_NAMES, ...SP5A_NAMES, ...SP6B_NAMES, 'obsidian', ...SP8A_NAMES, ...SP8B1_NAMES];
 const WOOLS = [
   WHITE_WOOL, ORANGE_WOOL, MAGENTA_WOOL, LIGHT_BLUE_WOOL, YELLOW_WOOL, LIME_WOOL, PINK_WOOL, GRAY_WOOL, LIGHT_GRAY_WOOL,
   CYAN_WOOL, PURPLE_WOOL, BLUE_WOOL, BROWN_WOOL, GREEN_WOOL, RED_WOOL, BLACK_WOOL,
@@ -79,19 +82,19 @@ const row = (s: number): number[] => [
   FLUID_MODE[s]!, TINT[s]!, SOUND[s]!,
 ];
 
-describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain palette (SP3c spec §2.1), SP5a\'s appended types (SP5a spec §1.1), SP6b\'s (SP6b spec §4), SP7e\'s obsidian (SP7e spec §11), SP8a\'s five (SP8a spec §4.6)', () => {
-  test('63 types, 71 states; the 25 SP3a/SP3c types keep ids 0 … 24; SP5a\'s appended types at 25 … 57 in spec §1.1\'s order, SP6b\'s at 58 … 64, obsidian at 65, SP8a\'s at 66 … 70', () => {
+describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain palette (SP3c spec §2.1), SP5a\'s appended types (SP5a spec §1.1), SP6b\'s (SP6b spec §4), SP7e\'s obsidian (SP7e spec §11), SP8a\'s five (SP8a spec §4.6), SP8b1\'s 14 ores (SP8b1 spec §4.3)', () => {
+  test('77 types, 85 states; the 25 SP3a/SP3c types keep ids 0 … 24; SP5a\'s appended types at 25 … 57 in spec §1.1\'s order, SP6b\'s at 58 … 64, obsidian at 65, SP8a\'s at 66 … 70, SP8b1\'s at 71 … 84', () => {
     expect(COUNT).toBe(25);
     expect(SP5A_NAMES).toHaveLength(25);
     expect(BLOCK_DEFS.map((d) => d.name)).toEqual(TYPES);
     expect(Object.isFrozen(BLOCK_DEFS)).toBe(true);
-    expect(R.typeCount).toBe(63);
-    expect(R.stateCount).toBe(71);
+    expect(R.typeCount).toBe(77);
+    expect(R.stateCount).toBe(85);
     expect(TYPE_NAMES).toEqual(TYPES);
     // The SP3a and SP3c types: air 0, stone 1, bedrock 2, the 22 palette types at 3 … 24, one state each.
     expect([AIR, STONE, BEDROCK]).toEqual([0, 1, 2]);
     expect(PALETTE_STATES).toEqual(ids(22).map((i) => i + 3));
-    expect(TYPES.map((n) => R.typeId(n))).toEqual(ids(63));
+    expect(TYPES.map((n) => R.typeId(n))).toEqual(ids(77));
     expect(Array.from(DEFAULT_STATE.subarray(0, COUNT))).toEqual(ids(COUNT));
     expect(Array.from(STATE_TYPE.subarray(0, COUNT))).toEqual(ids(COUNT));
     for (let t = 0; t < COUNT; t++) expect(R.typeProperties(t)).toEqual([]);
@@ -100,11 +103,11 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     expect([OAK_PLANKS, OAK_LOG, COBBLESTONE, BRICKS, GLASS, TORCH, WALL_TORCH, LADDER, ICE]).toEqual([25, 26, 29, 30, 31, 32, 33, 37, 41]);
     expect(WOOLS).toEqual(ids(16).map((i) => i + 42));
     expect(Array.from(DEFAULT_STATE.subarray(COUNT, 50))).toEqual([25, 26, 29, 30, 31, 32, 33, 37, 41, ...WOOLS]);
-    // SP6b's seven, one state each at 58 … 64, then SP7e's obsidian at 65, then SP8a's five at 66 … 70.
+    // SP6b's seven, one state each at 58 … 64, then SP7e's obsidian at 65, then SP8a's five at 66 … 70, then SP8b1's 14 at 71 … 84.
     expect(Array.from(DEFAULT_STATE.subarray(50, 57))).toEqual(ids(7).map((i) => i + 58));
     expect(OBSIDIAN).toBe(65);
     expect([OAK_LEAVES, SHORT_GRASS, FERN, DANDELION, POPPY]).toEqual([66, 67, 68, 69, 70]);
-    expect(Array.from(DEFAULT_STATE.subarray(57))).toEqual([OBSIDIAN, OAK_LEAVES, SHORT_GRASS, FERN, DANDELION, POPPY]);
+    expect(Array.from(DEFAULT_STATE.subarray(57))).toEqual([OBSIDIAN, OAK_LEAVES, SHORT_GRASS, FERN, DANDELION, POPPY, ...ids(14).map((i) => i + 71)]);
     expect(ids(58).slice(COUNT).map((s) => R.stateKey(s))).toEqual(SP5A_KEYS);
     expect(SP5A_KEYS.map((k) => R.parseStateKey(k))).toEqual(ids(58).slice(COUNT));
     expect(Array.from(STATE_TYPE.subarray(COUNT, 58)).map((t) => TYPE_NAMES[t])).toEqual(SP5A_KEYS.map((k) => k.replace(/\[.*$/, '')));
@@ -133,10 +136,10 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     expect(() => R.parseStateKey('deepslate[axis=y]')).toThrow();
   });
 
-  test('test/stateIds.lock.json holds the 25 bare keys with their ids, the 22 palette keys appended after bedrock, then SP5a\'s 33 states at 25 … 57, then SP6b\'s 7 at 58 … 64, then obsidian at 65, then SP8a\'s 5 at 66 … 70', () => {
+  test('test/stateIds.lock.json holds the 25 bare keys with their ids, the 22 palette keys appended after bedrock, then SP5a\'s 33 states at 25 … 57, then SP6b\'s 7 at 58 … 64, then obsidian at 65, then SP8a\'s 5 at 66 … 70, then SP8b1\'s 14 at 71 … 84', () => {
     const lock = readStateLock() ?? {};
-    expect(Object.keys(lock)).toEqual([...ALL_NAMES, ...SP5A_KEYS, ...SP6B_NAMES, 'obsidian', ...SP8A_NAMES]);
-    expect(Object.values(lock)).toEqual(ids(71));
+    expect(Object.keys(lock)).toEqual([...ALL_NAMES, ...SP5A_KEYS, ...SP6B_NAMES, 'obsidian', ...SP8A_NAMES, ...SP8B1_NAMES]);
+    expect(Object.values(lock)).toEqual(ids(85));
   });
 
   test('the SP3a §2.2 table values, as §2.1 codes', () => {
@@ -289,8 +292,8 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     expect(faces(OBSIDIAN)).toEqual(facesOf('obsidian'));
   });
 
-  test('SP8a\'s five blocks (SP8a spec §4.6): the last is poppy, type 62 and state 70; leaves a cutout cube that holds water, the plants crosses that flow washes away; no full face, not carvable, one tile on every face', () => {
-    expect(BLOCK_DEFS.at(-1)!.name).toBe('poppy');
+  test('SP8a\'s five blocks (SP8a spec §4.6): types 58 to 62, poppy the last at state 70; leaves a cutout cube that holds water, the plants crosses that flow washes away; no full face, not carvable, one tile on every face', () => {
+    expect(BLOCK_DEFS.slice(58, 63).map((d) => d.name)).toEqual(SP8A_NAMES);
     expect([R.typeId('poppy'), POPPY]).toEqual([62, 70]);
     const plant = (tint: number): number[] => [0, PASS_CUTOUT, SHAPE_CROSS, 0, 0, 0, 0, COLLIDE_NONE, FLUID_MODE_DISPLACE, tint, SOUND_GRASS];
     const want: Record<string, number[]> = {
@@ -327,6 +330,23 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     for (const name of SP8A_NAMES) {
       expect(FLAT_COLORS.get(name), name).toEqual(want[name]!.target);
       expect(TILE_INFO[name as TileName], name).toEqual(want[name]);
+    }
+  });
+
+  test('SP8b1\'s 14 ores: states 71 to 84, opaque full cubes with stone\'s row, each with its own tile', () => {
+    expect(SP8B1_NAMES.map((n) => R.parseStateKey(n))).toEqual(Array.from({ length: 14 }, (_, i) => 71 + i));
+    for (const n of SP8B1_NAMES) {
+      const s = R.parseStateKey(n);
+      expect(faces(s), n).toEqual(facesOf(n as TileName));
+      expect([OPACITY[s], PASS[s], SHAPE[s], FULL_FACES[s], EMIT[s], CARVABLE[s], COLLIDE[s], SOUND[s]], n)
+        .toEqual([OPACITY[STONE], PASS[STONE], SHAPE[STONE], FULL_FACES[STONE], 0, 0, COLLIDE[STONE], SOUND_STONE]);
+    }
+  });
+
+  test('SP8b1\'s 14 ores: each tile\'s row (SP8b1 spec §4.3): 3 variants that turn in stone, 4 that do not in deepslate, aimed at the flat colour', () => {
+    for (const n of SP8B1_NAMES) {
+      const host = n.startsWith('deepslate_') ? { variants: 4, turns: false } : { variants: 3, turns: true };
+      expect(TILE_INFO[n as TileName], n).toEqual({ family: 'ore', ...host, cutout: false, tint: 'none', edges: 'all', maxColours: 16, target: FLAT_COLORS.get(n) });
     }
   });
 

@@ -121,7 +121,7 @@ describe('the gallery\'s page', () => {
     expect(cards().map((k) => card(k).textContent)).toEqual(galleryBlocks().map((b) => b.title));
     expect(details()).toEqual([]);
     expect(dom.el('gallery-detail').hidden).toBe(true);
-    expect(dom.body.querySelectorAll('h2').map((h) => h.textContent)).toEqual(['Building', 'Wool', 'Terrain', 'Fluids']);
+    expect(dom.body.querySelectorAll('h2').map((h) => h.textContent)).toEqual(['Building', 'Wool', 'Terrain', 'Ores', 'Fluids']);
     expect(dom.el('gallery-climate').options.map((o) => o.value)).toEqual(CLIMATE_POINTS.map((p) => p.name));
     expect(puts()).toBe(0);
     vi.advanceTimersToNextTimer();

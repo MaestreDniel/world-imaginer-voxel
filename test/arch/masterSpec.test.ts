@@ -6442,15 +6442,17 @@ describe('master spec amendments (SP7e §11)', () => {
     expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a and SP7e)');
   });
 
-  test('§2.2\'s terrain palette gains obsidian, id 65, then SP8a\'s five, ids 66 to 70: 63 types and 71 states', () => {
+  test('§2.2\'s terrain palette gains obsidian, id 65, then SP8a\'s five, ids 66 to 70, then SP8b1\'s 14 ores, ids 71 to 84: 77 types and 85 states', () => {
     const para = text.split('\n').find((l) => l.startsWith('**Terrain palette**'));
     expect(para, 'no Terrain palette paragraph in §2.2').toBeDefined();
     expect(REGISTRY.stateKey(65)).toBe('obsidian');
     expect(para).toContain('SP7e appends `obsidian`, id 65, a property-less full cube, not carvable (the generator never places it)');
     expect(para).toContain('`SOUND` stone; the `sp7e.registry` golden hashes state 65 (amended by SP7e).');
     expect([66, 67, 68, 69, 70].map((s) => REGISTRY.stateKey(s))).toEqual(['oak_leaves', 'short_grass', 'fern', 'dandelion', 'poppy']);
-    expect([REGISTRY.typeCount, REGISTRY.stateCount]).toEqual([63, 71]);
-    expect(para!.endsWith(' (amended by SP7e). SP8a appends `oak_leaves`, `short_grass`, `fern`, `dandelion` and `poppy`, ids 66 to 70, placed by hand only, so the registry holds 63 types and 71 states (amended by SP8a).')).toBe(true);
+    expect(REGISTRY.stateKey(71)).toBe('coal_ore');
+    expect(REGISTRY.stateKey(84)).toBe('deepslate_ruby_ore');
+    expect([REGISTRY.typeCount, REGISTRY.stateCount]).toEqual([77, 85]);
+    expect(para!.endsWith(' (amended by SP7e). SP8a appends `oak_leaves`, `short_grass`, `fern`, `dandelion` and `poppy`, ids 66 to 70, placed by hand only, so the registry holds 63 types and 71 states (amended by SP8a). SP8b1 appends the seven ores in stone, then in deepslate, ids 71 to 84, so the registry holds 77 types and 85 states (amended by SP8b1).')).toBe(true);
     expect(para).not.toContain('58 types');
   });
 });

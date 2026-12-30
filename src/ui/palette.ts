@@ -1,7 +1,7 @@
 /**
  * The creative palette (SP5a spec §4.4, D10): an overlay like the help, over the paused world and above the hotbar.
- * A search box (not focused at opening), then every placeable block in four groups, Building, Wool and Terrain (§1.1's categories, each type in registry order)
- * and Fluids (the water, lava and empty buckets), a block as its painted picture (SP8a spec §2.1); a click on a swatch writes the hotbar's active slot, and hovering one
+ * A search box (not focused at opening), then every placeable block in five groups, Building, Wool, Terrain and Ores
+ * (`CATEGORY_ORDER`, each type in registry order) and Fluids (the water, lava and empty buckets), a block as its painted picture (SP8a spec §2.1); a click on a swatch writes the hotbar's active slot, and hovering one
  * names it in the line under the grid; under that line a link opens the texture gallery (`?textures`, SP8a spec §5) in a
  * new tab, so the world stays open. The search keeps the swatches whose display name holds the typed text, ignoring
  * case, and hides the groups left empty. Text only through `textContent`; no `confirm` or `alert`.
@@ -22,7 +22,7 @@ import { el } from './common/dom';
 import type { TileIcons } from './common/tileIcons';
 import { paintSwatch } from './world/buildHud';
 
-export type PaletteGroup = 'building' | 'wool' | 'terrain' | 'fluids';
+export type PaletteGroup = 'building' | 'wool' | 'terrain' | 'ore' | 'fluids';
 
 export interface Palette {
   readonly isOpen: boolean;
@@ -35,7 +35,7 @@ export interface Palette {
 
 /** The groups' headings, here and in the texture gallery. */
 export const GROUP_TITLES: Readonly<Record<PaletteGroup, string>> = {
-  building: 'Building', wool: 'Wool', terrain: 'Terrain', fluids: 'Fluids',
+  building: 'Building', wool: 'Wool', terrain: 'Terrain', ore: 'Ores', fluids: 'Fluids',
 };
 
 /** The Fluids group: the buckets, after the blocks. */

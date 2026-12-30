@@ -69,5 +69,19 @@
   "short_grass": 67,
   "fern": 68,
   "dandelion": 69,
-  "poppy": 70
+  "poppy": 70,
+  "coal_ore": 71,
+  "iron_ore": 72,
+  "copper_ore": 73,
+  "gold_ore": 74,
+  "lapis_ore": 75,
+  "diamond_ore": 76,
+  "ruby_ore": 77,
+  "deepslate_coal_ore": 78,
+  "deepslate_iron_ore": 79,
+  "deepslate_copper_ore": 80,
+  "deepslate_gold_ore": 81,
+  "deepslate_lapis_ore": 82,
+  "deepslate_diamond_ore": 83,
+  "deepslate_ruby_ore": 84
 }

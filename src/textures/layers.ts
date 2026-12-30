@@ -22,7 +22,7 @@ const MODE = TURN_MODE;
 export const LOG_END_COLOR: FlatColor = [176, 145, 95];
 
 /** The painters' families, a file each. */
-export type Family = 'none' | 'hill' | 'cave' | 'built' | 'ground' | 'look' | 'plants';
+export type Family = 'none' | 'hill' | 'cave' | 'built' | 'ground' | 'look' | 'plants' | 'ore';
 
 export interface TileInfo {
   readonly family: Family;
@@ -128,6 +128,22 @@ const ROWS: Readonly<Record<TileName, Row>> = {
   fern: { family: 'plants', variants: 3, cutout: true, tint: 'grass', edges: 'none' },
   dandelion: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
   poppy: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
+
+  coal_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  iron_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  copper_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  gold_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  lapis_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  diamond_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  ruby_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16 },
+  // Deepslate has a direction, so a fourth variant stands in for the turns.
+  deepslate_coal_ore: { family: 'ore', variants: 4, maxColours: 16 },
+  deepslate_iron_ore: { family: 'ore', variants: 4, maxColours: 16 },
+  deepslate_copper_ore: { family: 'ore', variants: 4, maxColours: 16 },
+  deepslate_gold_ore: { family: 'ore', variants: 4, maxColours: 16 },
+  deepslate_lapis_ore: { family: 'ore', variants: 4, maxColours: 16 },
+  deepslate_diamond_ore: { family: 'ore', variants: 4, maxColours: 16 },
+  deepslate_ruby_ore: { family: 'ore', variants: 4, maxColours: 16 },
 };
 
 function infoOf(tile: TileName): TileInfo {

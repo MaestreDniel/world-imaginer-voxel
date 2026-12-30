@@ -905,8 +905,8 @@ export const SMOKE_WATER_SOURCE = 16;
 export const SMOKE_FULL_BUCKET = 144;
 /** The hit faces (`FACE_*` in `src/world/blocks/kinds.ts`; a unit test keeps them equal). */
 export const SMOKE_FACE = { north: 0, east: 1, south: 2, west: 3, up: 4, down: 5 } as const;
-/** The palette's swatches: every `PLACEABLE` type (61, SP6b's 7, SP7e's obsidian and SP8a's 5 among them) and the 3 buckets (a unit test counts them). */
-export const PALETTE_SWATCHES = 64;
+/** The palette's swatches: every `PLACEABLE` type (75, SP6b's 7, SP7e's obsidian, SP8a's 5 and SP8b1's 14 among them) and the 3 buckets (a unit test counts them). */
+export const PALETTE_SWATCHES = 78;
 /**
  * The least block light beside a torch: it emits 14, and the voxel beside it reads one step less (a unit test keeps it
  * the registry's emission − 1). The spot reads below it before the torch.

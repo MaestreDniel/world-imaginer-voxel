@@ -8,14 +8,17 @@ import { REGISTRY } from './index';
 import { MAX_STATES } from './registry';
 
 /** The palette category (`CATEGORY`); a code is the value's index. */
-export const CATEGORY_VALUES = Object.freeze(['none', 'building', 'wool', 'terrain'] as const);
+export const CATEGORY_VALUES = Object.freeze(['none', 'building', 'wool', 'terrain', 'ore'] as const);
 export type Category = (typeof CATEGORY_VALUES)[number];
 export const CATEGORY_NONE = 0;
 export const CATEGORY_BUILDING = 1;
 export const CATEGORY_WOOL = 2;
 export const CATEGORY_TERRAIN = 3;
+export const CATEGORY_ORE = 4;
 /** The palette's groups, in display order (`none` is never shown). */
-export const CATEGORY_ORDER: readonly ['building', 'wool', 'terrain'] = Object.freeze(['building', 'wool', 'terrain'] as const);
+export const CATEGORY_ORDER: readonly ['building', 'wool', 'terrain', 'ore'] = Object.freeze(['building', 'wool', 'terrain', 'ore'] as const);
+/** What an ore's type name ends in (SP8b1 spec §4.3). */
+export const ORE_SUFFIX = '_ore';
 
 const REG = REGISTRY;
 const NAMES = REG.TYPE_NAMES;
@@ -34,8 +37,9 @@ const REACTION_ROCK_NAMES: ReadonlySet<string> = new Set(['cobblestone', 'stone'
 /** 1 when the type can be placed (every type but air and wall_torch). */
 export const PLACEABLE = new Uint8Array(TYPE_COUNT);
 /**
- * The type's `CATEGORY_VALUES` code: building (the 7 building types), wool (the 16 wools), none (air, wall_torch),
- * terrain (every other type: stone, bedrock, ice and the SP3c palette; a type appended later lands here unless named).
+ * The type's `CATEGORY_VALUES` code: building (the 7 building types), wool (the 16 wools), ore (the 14 types whose name
+ * ends in `ORE_SUFFIX`), none (air, wall_torch), terrain (every other type: stone, bedrock, ice and the SP3c palette; a
+ * type appended later lands here unless named).
  */
 export const CATEGORY = new Uint8Array(TYPE_COUNT);
 /** 1 when walking on it slips 0.98 (ice, packed_ice). */
@@ -53,7 +57,8 @@ for (let t = 0; t < TYPE_COUNT; t++) {
   const name = NAMES[t]!;
   const placeable = !NOT_PLACEABLE.has(name);
   PLACEABLE[t] = placeable ? 1 : 0;
-  CATEGORY[t] = !placeable ? CATEGORY_NONE : BUILDING.has(name) ? CATEGORY_BUILDING : name.endsWith(WOOL_SUFFIX) ? CATEGORY_WOOL : CATEGORY_TERRAIN;
+  CATEGORY[t] = !placeable ? CATEGORY_NONE : BUILDING.has(name) ? CATEGORY_BUILDING : name.endsWith(WOOL_SUFFIX) ? CATEGORY_WOOL
+    : name.endsWith(ORE_SUFFIX) ? CATEGORY_ORE : CATEGORY_TERRAIN;
   SLIPPERY[t] = SLIPPERY_NAMES.has(name) ? 1 : 0;
   CLIMBABLE[t] = CLIMBABLE_NAMES.has(name) ? 1 : 0;
   reactionRock[t] = REACTION_ROCK_NAMES.has(name) ? 1 : 0;

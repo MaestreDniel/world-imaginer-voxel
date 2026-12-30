@@ -69,7 +69,7 @@ describe('the painted pictures of the hotbar and the inventory (SP8a spec §2.1,
     expect(Object.fromEntries(Object.keys(expected).map((type) => [type, iconTile(block(type))]))).toEqual(expected);
     expect(BUCKETS.map(iconTile)).toEqual([null, null, null]);
     const placeable = REGISTRY.TYPE_NAMES.filter((_, t) => PLACEABLE[t] === 1);
-    expect(placeable).toHaveLength(61);
+    expect(placeable).toHaveLength(75);
     expect(placeable.filter((type) => (iconTile(block(type)) ?? 'missing') === 'missing')).toEqual([]);
   });
 

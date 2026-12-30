@@ -19,7 +19,7 @@ const typeOf = (s: Slot): string | null => ('type' in s ? s.type : null);
 describe('paletteGroups: the creative palette\'s content (SP5a spec §4.4, D10; master §6.3)', () => {
   test('every `PLACEABLE` type appears once, in its `CATEGORY` group, plus the three bucket items', () => {
     const groups = paletteGroups('');
-    expect(groups.map((g) => g.group)).toEqual(['building', 'wool', 'terrain', 'fluids']);
+    expect(groups.map((g) => g.group)).toEqual(['building', 'wool', 'terrain', 'ore', 'fluids']);
     const all = groups.flatMap((g) => g.items.map((s) => ({ group: g.group, s })));
     expect(all).toHaveLength(PLACEABLE_NAMES.length + 3);
     for (const name of PLACEABLE_NAMES) {
@@ -31,7 +31,7 @@ describe('paletteGroups: the creative palette\'s content (SP5a spec §4.4, D10; 
     // Air and the wall torch are never offered.
     expect(all.some((x) => typeOf(x.s) === 'air' || typeOf(x.s) === 'wall_torch')).toBe(false);
     // Registry order within a group; the buckets alone in Fluids, after the blocks.
-    for (const g of groups.slice(0, 3)) {
+    for (const g of groups.slice(0, 4)) {
       expect(g.items.map(typeOf), g.group).toEqual(PLACEABLE_NAMES.filter((n) => CATEGORY_VALUES[CATEGORY[REGISTRY.typeId(n)]!] === g.group));
     }
     expect(groups[0]!.items.map(typeOf)).toEqual(['oak_planks', 'oak_log', 'cobblestone', 'bricks', 'glass', 'torch', 'ladder']);
@@ -40,7 +40,10 @@ describe('paletteGroups: the creative palette\'s content (SP5a spec §4.4, D10; 
     expect(groups[1]!.items.map(typeOf).at(-1)).toBe('black_wool');
     expect(groups[2]!.items.map(typeOf).slice(0, 3)).toEqual(['stone', 'bedrock', 'grass_block']);
     expect(groups[2]!.items.map(typeOf)).toContain('ice');
-    expect(groups[3]!.items).toEqual(BUCKETS);
+    expect(groups[3]!.items).toHaveLength(14);
+    expect(groups[3]!.items.map(typeOf).at(0)).toBe('coal_ore');
+    expect(groups[3]!.items.map(typeOf).at(-1)).toBe('deepslate_ruby_ore');
+    expect(groups[4]!.items).toEqual(BUCKETS);
   });
 
   test('`\'wool\'` keeps only the Wool group; `\'oak\'` keeps Oak planks, Oak log and Oak leaves; `\'zzz\'` nothing', () => {
@@ -81,7 +84,7 @@ describe('mountPalette: the overlay (SP5a spec §4.4, D10)', () => {
   };
   const swatches = (): FakeElement[] => dom.el('world-palette').querySelectorAll('button').filter((b) => b.classList.contains('palette-swatch'));
 
-  test('hidden until opened; opening releases the lock and lists every placeable type and the three buckets, under the four headings', () => {
+  test('hidden until opened; opening releases the lock and lists every placeable type and the three buckets, under the five headings', () => {
     const { palette } = mount();
     expect(dom.el('world-palette').hidden).toBe(true);
     expect(palette.isOpen).toBe(false);
@@ -92,7 +95,7 @@ describe('mountPalette: the overlay (SP5a spec §4.4, D10)', () => {
     expect(dom.el('world-palette').hidden).toBe(false);
     expect(dom.document.pointerLockElement).toBe(null);
     expect(dom.document.exitPointerLockCalls).toBe(1);
-    expect(dom.el('world-palette').querySelectorAll('h3').map((h) => h.textContent)).toEqual(['Building', 'Wool', 'Terrain', 'Fluids']);
+    expect(dom.el('world-palette').querySelectorAll('h3').map((h) => h.textContent)).toEqual(['Building', 'Wool', 'Terrain', 'Ores', 'Fluids']);
     expect(swatches().map((b) => b.dataset.slot)).toEqual([...paletteGroups('').flatMap((g) => g.items.map((s) => typeOf(s) ?? ('fluid' in s ? `${s.fluid}_bucket` : 'empty_bucket')))]);
     expect(swatches()).toHaveLength(PLACEABLE_NAMES.length + 3);
     // Each swatch is the block's flat colour, as the hotbar draws it.
