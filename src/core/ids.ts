@@ -10,18 +10,19 @@
  * water moves when you touch it) and SP7d (the generated water fronts). SP7c was split on 2026-12-04 into SP7c (the water
  * moves when you touch it) and SP7e (lava and the tools meet the water). SP7d was split on 2026-12-15 into SP7d (simpler
  * water, lighter measurement) and SP7f (the generated water fronts). SP8a was split on 2026-12-28 into SP8a (textures) and
- * SP8d (block shapes).
+ * SP8d (block shapes). SP8b was split on 2026-12-30 into SP8b1 (ores, ice and surface lava lakes), SP8b2 (trees and
+ * plants) and SP8b3 (decorated caves).
  */
 export type SubProjectId =
   | 'SP0' | 'SP1' | 'SP2a' | 'SP2b' | 'SP3a' | 'SP3b' | 'SP3c' | 'SP3d' | 'SP3e' | 'SP4a' | 'SP4b'
   | 'SP4c' | 'SP5a' | 'SP5b' | 'SP5c' | 'SP6a' | 'SP6b' | 'SP7a' | 'SP7b' | 'SP7c' | 'SP7d' | 'SP7e' | 'SP7f' | 'SP8a'
-  | 'SP8b' | 'SP8c' | 'SP8d' | 'SP9' | 'SP10' | 'SP11' | 'SP12';
+  | 'SP8b1' | 'SP8b2' | 'SP8b3' | 'SP8c' | 'SP8d' | 'SP9' | 'SP10' | 'SP11' | 'SP12';
 
 /** Every sub-project in master §10 order. */
 export const SUB_PROJECTS: readonly SubProjectId[] = [
   'SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c',
-  'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a', 'SP8b', 'SP8c', 'SP8d',
-  'SP9', 'SP10', 'SP11', 'SP12',
+  'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a',
+  'SP8b1', 'SP8b2', 'SP8b3', 'SP8c', 'SP8d', 'SP9', 'SP10', 'SP11', 'SP12',
 ];
 
 /**
@@ -39,14 +40,14 @@ export const CURRENT_SP: SubProjectId = 'SP8a';
 
 /**
  * Every metric id of master spec §6.4 (E1-E7 expanded; C7-C9 are SP6a's, its spec §10.1, §13 item 18; A5 SP7a's, its spec
- * §13.1; F4 SP7b's, its spec §13.1, D23).
+ * §13.1; F4 SP7b's, its spec §13.1, D23; A6 SP8b1's, its spec §6).
  */
 export type MetricId =
   | 'N1' | 'N2' | 'N3' | 'N4' | 'N5' | 'N6'
   | 'T1' | 'T1lowland' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8'
   | 'B1' | 'B2' | 'B3' | 'B4' | 'B5'
   | 'C1' | 'C2' | 'C3' | 'C4' | 'C5' | 'C6' | 'C7' | 'C8' | 'C9'
-  | 'A1' | 'A2' | 'A3' | 'A4' | 'A5'
+  | 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'A6'
   | 'S1' | 'S2' | 'S3'
   | 'O1' | 'O2'
   | 'V1' | 'V2' | 'V3' | 'V4' | 'V5' | 'V6'

@@ -1,5 +1,5 @@
 {
-  "sha256": "fae43850f9b9df14056f64129925eea3ad479d92e27475f15d4215dab0d82574",
+  "sha256": "cfcddd697ef926c1a43d4bf9983a4f8d970be49a940fdff5e75415246025542c",
   "canonical": {
     "seamPins": {
       "full": {
@@ -71,6 +71,14 @@
         }
       },
       "A2": {
+        "contacts": {
+          "activeFrom": "SP8b1",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
         "farSeaCaveShare": {
           "activeFrom": "SP7d",
           "max": 0,
@@ -177,6 +185,25 @@
           "activeFrom": "SP7a",
           "max": 100,
           "min": 25,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        }
+      },
+      "A6": {
+        "misplaced": {
+          "activeFrom": "SP8b1",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "perKm2": {
+          "activeFrom": "SP8b1",
+          "max": 28,
+          "min": 14,
           "tiers": [
             "quick",
             "full"
@@ -591,6 +618,10 @@
         }
       },
       "DT1": {
+        "blocks": {
+          "activeFrom": "SP8b1",
+          "max": 0
+        },
         "carverCache": {
           "activeFrom": "SP6a",
           "max": 0
@@ -1324,6 +1355,57 @@
           "max": 0.001
         }
       },
+      "O1": {
+        "diamondBelow16": {
+          "activeFrom": "SP8b1",
+          "min": 1,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "iron": {
+          "activeFrom": "SP8b1",
+          "min": 30,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "outOfBand": {
+          "activeFrom": "SP8b1",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "pattern": {
+          "activeFrom": "SP8b1",
+          "min": 0.001,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "present": {
+          "activeFrom": "SP8b1",
+          "min": 0.95,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "visible": {
+          "activeFrom": "SP8b1",
+          "max": 10,
+          "min": 5,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        }
+      },
       "R1": {
         "hiddenEmitted": {
           "activeFrom": "SP4a",
@@ -1372,11 +1454,11 @@
       },
       "R4": {
         "medianQuads": {
-          "activeFrom": "SP8b",
+          "activeFrom": "SP8b1",
           "max": 2000
         },
         "p95Quads": {
-          "activeFrom": "SP8b",
+          "activeFrom": "SP8b1",
           "max": 4000
         }
       },
@@ -1437,6 +1519,30 @@
         }
       },
       "S3": {
+        "iceBiome": {
+          "activeFrom": "SP8b1",
+          "min": 0.9,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "iceNoSky": {
+          "activeFrom": "SP8b1",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "iceShare": {
+          "activeFrom": "SP8b1",
+          "min": 0.95,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
         "snowAboveLine": {
           "activeFrom": "SP3c",
           "min": 0.9

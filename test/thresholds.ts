@@ -39,6 +39,9 @@ export const SEAM_PINS: SeamPins = {
   },
 };
 
+/** SP8b1's tiers (its spec §6): quick and full. */
+const Q: readonly MetricsTier[] = ['quick', 'full'];
+
 /** Locked by test/thresholds.lock.json — change only with `npm run test:accept-thresholds` and a spec amendment. */
 export const THRESHOLDS: ThresholdTable = {
   N1: { ksD: { max: 0.015, activeFrom: 'SP1' }, sdErr: { max: 0.02, activeFrom: 'SP1' } },
@@ -112,6 +115,8 @@ export const THRESHOLDS: ThresholdTable = {
     settleReference: { max: 0, activeFrom: 'SP7a' }, settleIsolated: { max: 0, activeFrom: 'SP7a' },
     simDiffs: { max: 0, activeFrom: 'SP7c' },
     simLavaDiffs: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
+    // SP8b1 spec §6: D's final blocks and fluid over orders, threads and columns alone, parked until SP8b1 starts.
+    blocks: { max: 0, activeFrom: 'SP8b1' },
   },
   T1: {
     band: { max: 0.25, activeFrom: 'SP3b' }, span: { min: 60, activeFrom: 'SP3b' },
@@ -227,6 +232,8 @@ export const THRESHOLDS: ThresholdTable = {
     farSeaCaveShare: { max: 0, activeFrom: 'SP7d', tiers: ['quick', 'full'] },
     flowClass: { max: 0, activeFrom: 'SP7f' },
     permanenceLava: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
+    // SP8b1 spec §6: the lava voxels that touch water in D's output, parked until SP8b1 starts.
+    contacts: { max: 0, activeFrom: 'SP8b1', tiers: Q },
   },
   // A3: the tagged proto lava above y −10 (`.out/A3.json`), 0 by construction (springs are untagged; rulings P19), gated
   // from Task 22; the other three from the tuning (`.out/A3.tuning.json`; `lavaBelow54` at y < `aquifer.lavaLevel`,
@@ -258,13 +265,27 @@ export const THRESHOLDS: ThresholdTable = {
     lavaFalls: { min: 0.6, activeFrom: 'SP7a' },
     borderRatio: { min: 0.8, max: 1.25, activeFrom: 'SP7a', tiers: ['full'] },
   },
+  // SP8b1 spec §6: the surface lava lakes, parked until SP8b1 starts: `misplaced`, the lake lava unsealed, touching water or
+  // off the five biomes; `perKm2`, the lakes per km² of those biomes.
+  A6: { misplaced: { max: 0, activeFrom: 'SP8b1', tiers: Q }, perKm2: { min: 14, max: 28, activeFrom: 'SP8b1', tiers: Q } },
   // SP4a spec §9.1 (D26): `grassSky0`, the master's grass at sky 0, recorded from SP4a (`light.metric.ts`), gated by SP6a.
   S1: {
     buried: { max: 0, activeFrom: 'SP3c' }, grassNoSky: { max: 0, activeFrom: 'SP3c' }, ymod16: { min: 0.001, activeFrom: 'SP3c' },
     grassSky0: { max: 0.001, activeFrom: 'SP6a' },
   },
   S2: { deepslateBelow0: { min: 0.95, activeFrom: 'SP3c' }, deepslateAbove8: { max: 0.01, activeFrom: 'SP3c' }, bedrockFloor: { min: 1, activeFrom: 'SP3c' } },
-  S3: { snowAboveLine: { min: 0.9, activeFrom: 'SP3c' }, snowNoSky: { max: 0, activeFrom: 'SP3c' } },
+  S3: {
+    snowAboveLine: { min: 0.9, activeFrom: 'SP3c' }, snowNoSky: { max: 0, activeFrom: 'SP3c' },
+    // SP8b1 spec §6: the ice parts, parked until SP8b1 starts.
+    iceNoSky: { max: 0, activeFrom: 'SP8b1', tiers: Q }, iceShare: { min: 0.95, activeFrom: 'SP8b1', tiers: Q },
+    iceBiome: { min: 0.9, activeFrom: 'SP8b1', tiers: Q },
+  },
+  // SP8b1 spec §6: the ores, parked until SP8b1 starts.
+  O1: {
+    present: { min: 0.95, activeFrom: 'SP8b1', tiers: Q }, iron: { min: 30, activeFrom: 'SP8b1', tiers: Q },
+    outOfBand: { max: 0, activeFrom: 'SP8b1', tiers: Q }, diamondBelow16: { min: 1, activeFrom: 'SP8b1', tiers: Q },
+    pattern: { min: 0.001, activeFrom: 'SP8b1', tiers: Q }, visible: { min: 5, max: 10, activeFrom: 'SP8b1', tiers: Q },
+  },
   // SP4a spec §9.1 (D26): the mesher's rows (`render.metric.ts`). R2 is retuned to SP3b's density terrain (0.85 / 0.55,
   // the user's decision of 2026-10-22; the master's 0.6 / 0.35 came from 09's flat terrain); R4 and R5 are recorded
   // (R5 gated from SP7b's checkpoint, below).
@@ -286,7 +307,7 @@ export const THRESHOLDS: ThresholdTable = {
   // culling checkpoint, Task 40; master :1538): the culled share of the non-empty sections in range, pooled over the
   // underground poses, every tier.
   R3: { wronglyCulled: { max: 0, activeFrom: 'SP6b' }, popIn: { max: 0, activeFrom: 'SP6b' }, culledUnderground: { min: 0.5, activeFrom: 'SP6b' } },
-  R4: { medianQuads: { max: 2000, activeFrom: 'SP8b' }, p95Quads: { max: 4000, activeFrom: 'SP8b' } },
+  R4: { medianQuads: { max: 2000, activeFrom: 'SP8b1' }, p95Quads: { max: 4000, activeFrom: 'SP8b1' } },
   // SP7a spec §13.3 (the plan's Spec correction 1): ungated in SP7a, parked at 'SP7c' by SP7b's first commit. SP7b spec
   // §9.1 (D25): the R5 checkpoint (Task 25) gates it from SP7b on quick and full by the user's Point 2 (a), "Ok a todo":
   // the larger of quick's and full's readings after L1 and L2 rounded up to the next 0.05 (quick 0.2643, full 0.2880 →
