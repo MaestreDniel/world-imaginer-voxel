@@ -1,7 +1,7 @@
 # SP8b, part 1: ores, ice and surface lava lakes (Design)
 
 Date: 2026-12-30
-Status: **Waits for the user's approval.** The style of the ore tiles is chosen (§4.3).
+Status: **Approved by the user (2026-12-30)**, with the ruby's place as written: "Apruebo el diseño, con el rubí bajo tierras cálidas y secas".
 Size: L, 26 tasks (§9), one merge. Branch `sp8b1/ores-ice-lava`, from `main` 1a5fde88. The generated world changes: `GENERATOR_VERSION` 11 → 12.
 
 Parent: the master, `2026-09-26-architecture-design.md` ("M:n" is its line n at 1a5fde88).
@@ -83,7 +83,7 @@ By touch. The mark (bit 6) misses 266 of the 420 lava voxels that touch water, a
 - **Total [t]:** 6.94 on the tuned seeds, 5.68 on six fresh ones; 8.20 and 7.61 on land columns. It is a mean: the median column shows 3 to 5, and 17 to 22 % of land columns show none, because no cave or cliff opens there.
 - **Presets [t], tuned / fresh, all columns:** amplified 8.29 / 7.31, archipelago 4.72 / 3.49, floating islands 6.69 / not run. One table serves all.
 - **No discard on air:** it hides ore, and without it a vein needs no neighbour column.
-- **Ruby** (*my call, and the user has not seen it*): the last grey stone above the deepslate, with four times as many veins under desert, savanna, badlands and volcano. The land above gives the clue. One was in sight in 32 % (tuned) and 14 % (fresh) of hot columns, against 4.8 and 6.2 % elsewhere [t].
+- **Ruby** (approved by the user, 2026-12-30): the last grey stone above the deepslate, with four times as many veins under desert, savanna, badlands and volcano. The land above gives the clue. One was in sight in 32 % (tuned) and 14 % (fresh) of hot columns, against 4.8 and 6.2 % elsewhere [t].
 - **The abyss** holds no gold, lapis, diamond or ruby where it fills the deep rock (7 of 84 blocks of 4 × 4 columns [t]), until part 3.
 
 ### 4.2 The vein pass (`src/gen/features/ores.ts`)
