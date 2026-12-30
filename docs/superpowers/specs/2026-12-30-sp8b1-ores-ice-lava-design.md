@@ -2,11 +2,12 @@
 
 Date: 2026-12-30
 Status: **Approved by the user (2026-12-30)**, with the ruby's place as written: "Apruebo el diseño, con el rubí bajo tierras cálidas y secas".
+Mended with the plan (2026-12-30), in details only: §4.4, §4.5, §8, §9 and §10.
 Size: L, 26 tasks (§9), one merge. Branch `sp8b1/ores-ice-lava`, from `main` 1a5fde88. The generated world changes: `GENERATOR_VERSION` 11 → 12.
 
 Parent: the master, `2026-09-26-architecture-design.md` ("M:n" is its line n at 1a5fde88).
 Inputs, untracked, in `.superpowers/sp8b1/`: `understand.md`; the trials' records `m1/` (ores), `m2/` (ice, lava, first contacts), `m3/` (contacts settled again, made in this design's review), `art/` (pictures).
-**The trials' code** is on branches `sp8b1/m1` (8edba9ae), `sp8b1/m2` (3342d9ee) and `sp8b1/art` (b2899312); `m3/rounds.patch` applies on 3342d9ee. Where this text gives no value, theirs is the design's. The branches and `m3/` are kept until the merge.
+**The trials' code** is on branches `sp8b1/m1` (8edba9ae), `sp8b1/m2` (3342d9ee) and `sp8b1/art` (d574028c); `m3/rounds.patch` applies on 3342d9ee. Where this text gives no value, theirs is the design's. The branches and `m3/` are kept until the merge.
 Labels: **[t]** read in a trial, **[d]** from the code or a document, **[e]** estimated. *My call* = decided here, listed in §12.
 
 ## 1. Intent
@@ -108,14 +109,14 @@ By touch. The mark (bit 6) misses 266 of the 420 lava voxels that touch water, a
 ### 4.4 Ice
 - **Where:** the voxel is the highest of its column that is not dry air; it is still source water, in T's output too; and T_eff is under `surface.snowline` (−0.6). The snow uses the same parameter, so both lines move together.
 - **Edge:** a clean line would be a smooth hard cut. For T_eff from snowline − 0.024 up to the snowline, add 0.012 × max(0, 0.6 × patch + 0.8 + 0.3 × (hash − 0.5)), with `patch` the noise `surface.noises.patch` and `hash` in 0..1 by position; freeze if the sum is still under the snowline. That leaves ragged open water about 20 blocks into the cold side and never puts ice past the snow line [t].
-- **Open tops:** a source stays open if a dry voxel that fluid can enter lies below it or beside it. This keeps streams fed. It costs 0 to 139 tops in a window of 4 × 4 columns, usually none [t].
+- **Open tops:** a source stays open if a dry voxel that fluid can enter lies below it or beside it. This keeps streams fed. The neighbours are read in the protos with the contact rock laid over them, so one that became rock is closed. It costs 0 to 139 tops in a window of 4 × 4 columns, usually none [t].
 - **How much [t]:** 18.5 % of sea, 18 % of river and 22 % of lake positions.
 - Ice stays opaque until SP8d. **A frozen sea is this tile's first large surface,** so it is judged in pictures before the push (task 17).
 
 ### 4.5 The generated-block layer
 - Beside the generated-fluid layer: 24 more ints a record (232 → 256) and a mask in the free int 15. The table grows by 384 KiB.
 - D writes a changed section with `replaceBlocks`, then `setGeneratedBlocks(sy)` keeps a counted reference to it. It is cleared and released with the fluid layer.
-- `store.generated` reads it where the mask is set, so saves, undo, tools and the sim get the right generated value with no change of their own.
+- `store.generated` reads it where the mask is set, so saves, undo, tools and the sim get the right generated value with no change of their own, but for two readers of the sim: broken ice (§4.6), and `standingProto`, for which a source under contact rock must not stand (today a dug rock there reads as an endless source).
 - **The tests' region cache learns the layer.** `test/harness/cache.ts` refuses any column whose final blocks are not the proto's, so today it stops at the first ice or contact rock [t]. Format 7 dumps the mask and its sections, and puts them back with `replaceBlocks` and `setGeneratedBlocks`. This comes before anything in D is tested.
 - `place(lx, y, lz, state)` in D takes any block. The priority rule for overlapping features is part 2's.
 - **Memory [e]:** about 12 KiB a frozen column; at most 8.3 MiB at RD 12 and 13.4 at RD 16, if every column freezes.
@@ -270,7 +271,7 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 | New unit files | `heavy-b` (208 s), each named in `unitShards.mjs`; not `liveness` (274) nor `rest` (270) |
 | `painters` grows by 14 tiles | stays in `heavy-c` (250 s); if that passes 4:40, `gallery` moves to `heavy-b` |
 | `O1` (the trial's windows on six seeds: 2,688 columns of T, about 27 s of one core here [e]), `S3` ice, `A2.contacts`, `A6` | a new `features.metric.ts`, quick and full, in `caves-biomes-edit` (200 s; no merge reads it) |
-| `DT1.blocks` | `region.metric.ts`, on the settle windows, already generated (`region-params`, 260 s) |
+| `DT1.blocks` | `region.metric.ts`, on the settle windows, already generated, with one more run a window in shuffled order (`region-params`, 260 s; 280 at most) |
 | U2's eleven leaves | the three `params` parts; each search tests the draw and the biome before it runs T |
 | Nothing new | `persist-render` (288 s), `terrain-surface-large-slice-0` (257 s of 280) |
 
@@ -285,11 +286,11 @@ Target 25 to 30 minutes each. Every push runs GitHub's tests; the laptop runs on
 | 2 | The 14 blocks with flat stand-in tiles: ids, category, colours, schema 9, locks, `sp8b1.registry` |
 | 3 | Painters: the seven ores in both rocks, from the chosen sketches, under SP8a's tile rules |
 | 4 | The vein pass and its reference, order and pattern tests |
-| 5 | Ores in T behind the option; the probe and the hover line; tests that expected plain rock. **Battery** |
+| 5 | Ores in T behind the option; the probe and the hover line. **Battery** |
 | 6 | The lava-lake step and its unit tests |
 | 7 | Lakes in T; the room per biome read again; heightmaps; the spawn test; `light.column.lake` |
 | 8 | The generated-block layer in the store, with its fuzz tests |
-| 9 | The region cache's format 7; `SP8B1=1` in every test context and worker. **Battery, also with it on** |
+| 9 | The region cache's format 7; `SP8B1=1` in every test context and worker; tests that expected plain rock. **Battery, also with it on** |
 | 10 | Contacts in D: the rounds, the pairs in the protos, `decorate.column.contacts` |
 | 11 | The rounds' time in the heavy window (§4.8). **Stop here and ask if it misses** |
 | 12 | `referenceDecorate`'s contacts; `DT1`, `F4` and `restState` on it |
@@ -304,17 +305,17 @@ Target 25 to 30 minutes each. Every push runs GitHub's tests; the laptop runs on
 | 21 | The review links and the bench rows that moved |
 | 22 | The eleven leaves and U2, with searches of their own for `lavaLakes.amount` (the first chunk whose draw lies between the two chances and whose T changes), ruby (badlands) and mountain iron (cliffs); the parameter doc |
 | 23 | **The switch-on,** committed and not yet pushed: versions, the option deleted, SP8b1 started, goldens once |
-| 24 | Midway, on that commit: Node's bench, `loadCost`, the quick metrics, Chrome's bench once, a frozen sea at RD 12; then the links and shots. **Battery** |
-| 25 | **The user's look at the world in a local build;** what they change; **the one push** and CI; old worlds (the version 10 fixture; a version 11 world with a build beside new ice, rock and a lake) and the older bundle |
+| 24 | Midway, on that commit: Node's bench, `loadCost`, the quick metrics, a frozen sea at RD 12; then the links and shots. **Battery** |
+| 25 | **The user's look at the world in a local build;** what they change; **the one push** and CI; old worlds (the version 10 fixture; a version 11 world with a build beside new ice, rock and a lake) and the older bundle. Chrome's bench opens windows, so it runs once the user has said yes to them |
 | 26 | Review minors in one batch; exit: full metrics, laptop parts, two cold CI passes, documents, the user's check. **Battery** |
 
-- One over the user's 25: settling the contacts again adds tasks 11 to 13.
+- One over the user's 25: settling the contacts again adds tasks 11 to 13. The plan cuts eleven of the 26 in two or three, to keep each near its time.
 - Tasks 24 to 26 may pass the target by their readings alone (one Chrome bench takes about 11 minutes [d]). The laptop's clock is checked first.
 - After the push of task 25 any changed byte takes version 13 and new goldens, so the user looks first.
 - **If it runs over, drop in this order:** the fourth deepslate variant; the hover names; the film over ice (each to part 2). Ores, ice and lakes are not dropped; contacts only if the user says so after task 11.
 
 ## 10. What the user checks at the end
-Links, made in task 24 (`uiSmoke --links sp8b1`):
+Links, placed in task 21 and shot in task 24 (`uiSmoke --links sp8b1`):
 1. A cave wall with coal, iron and copper; a deep one with gold, lapis and diamond; rubies under a desert; a cliff with iron and coal.
 2. The edge of a frozen sea: break ice, look at the water, look up from below. A frozen river and a frozen mountain lake.
 3. Four lava lakes: desert, savanna, badlands, windswept hills. Break a rim.
