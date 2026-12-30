@@ -343,10 +343,13 @@ describe('the real registry: SP3a initial list (SP3a spec §2.2), SP3c terrain p
     }
   });
 
-  test('SP8b1\'s 14 ores: each tile\'s row (SP8b1 spec §4.3): 3 variants that turn in stone, 4 that do not in deepslate, aimed at the flat colour', () => {
-    for (const n of SP8B1_NAMES) {
+  test('SP8b1\'s 14 ores: each tile\'s row (SP8b1 spec §4.3): 3 variants that turn in stone, 4 that do not in deepslate, aimed at the sketch\'s mean', () => {
+    // coal, iron, copper, gold, lapis, diamond, ruby: in stone, then in deepslate (its plan, tasks 3a and 3b).
+    const means = [[102, 102, 104], [130, 125, 122], [134, 119, 111], [145, 134, 112], [114, 116, 129], [127, 135, 138], [136, 110, 115],
+      [62, 62, 68], [97, 91, 92], [99, 82, 78], [109, 98, 77], [73, 77, 101], [89, 97, 106], [101, 69, 81]];
+    for (const [i, n] of SP8B1_NAMES.entries()) {
       const host = n.startsWith('deepslate_') ? { variants: 4, turns: false } : { variants: 3, turns: true };
-      expect(TILE_INFO[n as TileName], n).toEqual({ family: 'ore', ...host, cutout: false, tint: 'none', edges: 'all', maxColours: 16, target: FLAT_COLORS.get(n) });
+      expect(TILE_INFO[n as TileName], n).toEqual({ family: 'ore', ...host, cutout: false, tint: 'none', edges: 'all', maxColours: 16, target: means[i] });
     }
   });
 
