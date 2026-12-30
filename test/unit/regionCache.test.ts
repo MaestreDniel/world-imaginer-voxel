@@ -7,8 +7,11 @@ import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { fillColumnD, regionHash } from '../../src/metrics/region';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, STONE } from '../../src/world/blocks/index';
-import { finalAt, protoAt, REC_AUX_B, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL } from '../../src/world/store/columnTable';
+import { AIR, ICE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
+import {
+  finalAt, protoAt, REC_AUX_B, REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL,
+} from '../../src/world/store/columnTable';
+import { FINAL_BLOCKS, FINAL_FLUID, uniformCode } from '../../src/world/store/section';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import {
   encodeRegionDump, parseRegionDump, rebuildRegion, REGION_CACHE_DIR, REGION_CACHE_FORMAT, REGION_CACHE_PRUNE_MS, regionCacheKey,
@@ -20,35 +23,38 @@ import { genRegion, litRegionHash, type GenRegionOptions } from '../harness/regi
 const MiB = 1 << 20;
 const DIR = fileURLToPath(new URL('../.cache/regionCacheUnit/', import.meta.url));
 const SCRATCH = fileURLToPath(new URL('../.cache/regionCacheUnitSrc/', import.meta.url));
+/** The dump's header bytes (format 7: `features` at offset 44); the first column's record follows. */
+const HEAD = 48;
 
 /**
  * Byte offset and size of the first dense slot (a block slot at descriptor 3·sy, else a fluid or cave slot) of the dump's
  * first column.
  */
 function firstDenseSlot(b: Buffer): [number, number] {
-  const d0 = 44 + 4 * 16;
+  const d0 = HEAD + 4 * 16;
   for (let i = 0; i < 72; i++) if (b.readInt32LE(d0 + 4 * i) >= 0) return [d0 + 4 * 72, i % 3 === 0 ? 8192 : 4096];
   throw new Error('the first column has no dense slot');
 }
 
 const header = (over: Partial<RegionCacheHeader> = {}): RegionCacheHeader => ({
-  genKey: [1, 2], srcKey: [3, 4], cx0: -2, cz0: 5, w: 3, h: 2, upTo: 'T', ...over,
+  genKey: [1, 2], srcKey: [3, 4], cx0: -2, cz0: 5, w: 3, h: 2, upTo: 'T', features: 0, ...over,
 });
 
 describe('the cache key (§6.1)', () => {
-  test('REGION_CACHE_FORMAT is 6 (SP7b D19, spec §3.5: the reveal slot\'s words joined the dump after aux B); the dumps live in test/.cache/regions/<hex64 of the key>.bin', () => {
-    expect(REGION_CACHE_FORMAT).toBe(6);
+  test('REGION_CACHE_FORMAT is 7 (SP8b1 spec §4.5: the generated-block layer\'s sections and the features word joined the dump); the dumps live in test/.cache/regions/<hex64 of the key>.bin', () => {
+    expect(REGION_CACHE_FORMAT).toBe(7);
     expect(REGION_CACHE_DIR).toBe(fileURLToPath(new URL('../.cache/regions/', import.meta.url)));
     const h = header();
     expect(regionCachePath(h)).toBe(join(REGION_CACHE_DIR, `${hex64(regionCacheKey(h))}.bin`));
     expect(regionCachePath(h, '/x/y')).toBe(join('/x/y', `${hex64(regionCacheKey(h))}.bin`));
   });
 
-  test('the key is genKey + srcKey + format + region + upTo', () => {
+  test('the key is genKey + srcKey + format + region + upTo + features', () => {
     const h = header();
-    expect(regionCacheKey(h)).toEqual(fnv1a64(`${hex64([1, 2])}|${hex64([3, 4])}|${REGION_CACHE_FORMAT}|-2|5|3|2|T`));
+    expect(regionCacheKey(h)).toEqual(fnv1a64(`${hex64([1, 2])}|${hex64([3, 4])}|${REGION_CACHE_FORMAT}|-2|5|3|2|T|0`));
+    expect(regionCacheKey(header({ features: 9 }))).toEqual(fnv1a64(`${hex64([1, 2])}|${hex64([3, 4])}|${REGION_CACHE_FORMAT}|-2|5|3|2|T|9`));
     const others: Array<Partial<RegionCacheHeader>> = [
-      { genKey: [1, 3] }, { srcKey: [4, 4] }, { cx0: -1 }, { cz0: 6 }, { w: 2 }, { h: 3 },
+      { genKey: [1, 3] }, { srcKey: [4, 4] }, { cx0: -1 }, { cz0: 6 }, { w: 2 }, { h: 3 }, { upTo: 'D' }, { features: 1 },
     ];
     const all = new Set([hex64(regionCacheKey(h)), ...others.map((o) => hex64(regionCacheKey(header(o))))]);
     expect(all.size).toBe(others.length + 1);
@@ -109,7 +115,7 @@ describe('genRegion with the cache (§6.1)', () => {
     seed: '42', params, cx0: 3, cz0: -1, w: 2, h: 2, upTo: 'T', order: 'spiral', threads: 1, cache: true, cacheDir: DIR,
   };
   const keyOf = (o: GenRegionOptions, src: Hash64 = srcKey()): RegionCacheHeader => ({
-    genKey: genKey(seedFromInput(o.seed), stageHashes(o.params)), srcKey: src, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'T',
+    genKey: genKey(seedFromInput(o.seed), stageHashes(o.params)), srcKey: src, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'T', features: 0,
   });
   const files = () => (existsSync(DIR) ? readdirSync(DIR).sort() : []);
 
@@ -196,9 +202,10 @@ describe('genRegion with the cache (§6.1)', () => {
   test.each([
     ['a changed header field (format)', (b: Buffer) => { b.writeUInt32LE(b.readUInt32LE(4) + 1, 4); return b; }],
     ['a changed header field (w)', (b: Buffer) => { b.writeUInt32LE(3, 32); return b; }],
+    ['a changed header field (features)', (b: Buffer) => { b.writeUInt32LE(1, 44); return b; }],
     ['a truncated file', (b: Buffer) => b.subarray(0, b.length - 1)],
     ['an empty file', () => Buffer.alloc(0)],
-    ['a column record of another column', (b: Buffer) => { b.writeInt32LE(b.readInt32LE(44) + 64, 44); return b; }],
+    ['a column record of another column', (b: Buffer) => { b.writeInt32LE(b.readInt32LE(HEAD) + 64, HEAD); return b; }],
     ['a dense slot overwritten with one value (same length)', (b: Buffer) => { const [o, n] = firstDenseSlot(b); b.fill(0, o, o + n); return b; }],
     ['one flipped bit in a dense slot (same length)', (b: Buffer) => { b[firstDenseSlot(b)[0] + 100]! ^= 1; return b; }],
     ['one flipped bit in the last column\'s aux A bytes (same length)', (b: Buffer) => { b[b.length - 8 - 4096 - 2048]! ^= 4; return b; }],
@@ -217,7 +224,7 @@ describe('genRegion with the cache (§6.1)', () => {
     expect(statSync(path).size).toBe(good.length);
   });
 
-  test('the header: magic, format, genKey, srcKey, cx0, cz0, w, h, upTo; then the first record', async () => {
+  test('the header: magic, format, genKey, srcKey, cx0, cz0, w, h, upTo, features; then the first record', async () => {
     await genRegion(base);
     const b = readFileSync(regionCachePath(keyOf(base), DIR));
     const k = keyOf(base);
@@ -225,8 +232,9 @@ describe('genRegion with the cache (§6.1)', () => {
     expect([b.readUInt32LE(4), b.readUInt32LE(8), b.readUInt32LE(12), b.readUInt32LE(16), b.readUInt32LE(20)])
       .toEqual([REGION_CACHE_FORMAT, k.genKey[0], k.genKey[1], k.srcKey[0], k.srcKey[1]]);
     expect([b.readInt32LE(24), b.readInt32LE(28), b.readUInt32LE(32), b.readUInt32LE(36), b.toString('latin1', 40, 44)]).toEqual([3, -1, 2, 2, 'T\0\0\0']);
+    expect(b.readUInt32LE(44)).toBe(0);
     // Column (3, −1) first: record ints 0-3 are cx, cz, status Proto, epoch 0.
-    expect([b.readInt32LE(44), b.readInt32LE(48), b.readInt32LE(52), b.readInt32LE(56)]).toEqual([3, -1, 1, 0]);
+    expect([b.readInt32LE(HEAD), b.readInt32LE(HEAD + 4), b.readInt32LE(HEAD + 8), b.readInt32LE(HEAD + 12)]).toEqual([3, -1, 1, 0]);
     // The last 8 bytes are the FNV-1a 64 (lo, hi) of everything before them.
     expect([b.readUInt32LE(b.length - 8), b.readUInt32LE(b.length - 4)]).toEqual([...fnv1a64Bytes(b.subarray(0, b.length - 8))]);
   });
@@ -306,7 +314,7 @@ describe('genRegion with the cache (§6.1)', () => {
 
 describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', () => {
   const o: GenRegionOptions = { seed: '42', params: paramsWith(), cx0: -7, cz0: 2, w: 2, h: 1, upTo: 'L', order: 'spiral', threads: 1 };
-  const header = (upTo: 'D' | 'L'): RegionCacheHeader => ({ genKey: [5, 6], srcKey: [7, 8], cx0: -7, cz0: 2, w: 2, h: 1, upTo });
+  const header = (upTo: 'D' | 'L'): RegionCacheHeader => ({ genKey: [5, 6], srcKey: [7, 8], cx0: -7, cz0: 2, w: 2, h: 1, upTo, features: 0 });
 
   test.each(['D', 'L'] as const)('upTo %s: the dump holds R at its status with the final light and aux A, and rebuilds it exactly', async (upTo) => {
     const src = (await genRegion({ ...o, upTo })).view.store;
@@ -314,7 +322,7 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     const bytes = encodeRegionDump(src, h);
     const b = Buffer.from(bytes);
     // Column (−7, 2) first: cx, cz, status (Decorated 2 or Published 3), epoch 0, blockVersion 2, lightVersion 0 or 1.
-    expect([b.readInt32LE(44), b.readInt32LE(48), b.readInt32LE(52), b.readInt32LE(56), b.readInt32LE(60), b.readInt32LE(64)])
+    expect([0, 4, 8, 12, 16, 20].map((at) => b.readInt32LE(HEAD + at)))
       .toEqual([-7, 2, upTo === 'L' ? 3 : 2, 0, 2, upTo === 'L' ? 1 : 0]);
     const cols = parseRegionDump(bytes, h)!;
     expect(cols).not.toBeNull();
@@ -347,7 +355,7 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     // The rebuilt region dumps to the same layout (slot ids aside, which depend on the allocation order).
     const again = Buffer.from(encodeRegionDump(dst, h));
     expect(again.length).toBe(b.length);
-    expect(again.readInt32LE(52)).toBe(b.readInt32LE(52));
+    expect(again.readInt32LE(HEAD + 8)).toBe(b.readInt32LE(HEAD + 8));
     // One flipped bit in the last column's last dense slot (same length) is a miss.
     const damaged = Buffer.from(b);
     damaged[damaged.length - 8 - 2 * 4096 - 100]! ^= 1;
@@ -390,7 +398,7 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     const bs = src.table.find(0, 0);
     const mask = src.table.ints[bs + REC_GEN_FLUID_MASK]!;
     expect(mask, 'D settled at least one section').not.toBe(0);
-    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D' };
+    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D', features: 0 };
     const dst = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
     rebuildRegion(dst, parseRegionDump(encodeRegionDump(src, hd), hd)!);
     const bd = dst.table.find(0, 0);
@@ -424,7 +432,7 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     const words = src.final(0, 0)!.revealTable()!;
     expect(words, 'the spring column holds a reveal slot').not.toBeNull();
     expect(words.length).toBeGreaterThan(3);
-    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D' };
+    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D', features: 0 };
     const b = Buffer.from(encodeRegionDump(src, hd));
     // The slot's 3 + count words are the column's last bytes, after its 4096 aux B bytes.
     const at = b.length - 8 - 4 * words.length;
@@ -446,9 +454,9 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
   test('a dump whose record has int 14 ≥ 0 but no reveal slot block is refused (a miss)', () => {
     const src = springColumn();
     const n = src.final(0, 0)!.revealTable()!.length;
-    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D' };
+    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D', features: 0 };
     const b = Buffer.from(encodeRegionDump(src, hd));
-    expect(b.readInt32LE(44 + 4 * REC_REVEAL)).toBeGreaterThanOrEqual(0);
+    expect(b.readInt32LE(HEAD + 4 * REC_REVEAL)).toBeGreaterThanOrEqual(0);
     // The same dump without the slot's words, summed again: well-formed but for the missing block.
     const cut = Buffer.alloc(b.length - 4 * n);
     b.copy(cut, 0, 0, b.length - 8 - 4 * n);
@@ -458,7 +466,7 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     expect(parseRegionDump(cut, hd)).toBeNull();
     // The column's record relabelled −1 over the same bytes is a miss too (a slot block no record names).
     const relabelled = Buffer.from(b);
-    relabelled.writeInt32LE(-1, 44 + 4 * REC_REVEAL);
+    relabelled.writeInt32LE(-1, HEAD + 4 * REC_REVEAL);
     const sum2 = fnv1a64Bytes(relabelled.subarray(0, relabelled.length - 8));
     relabelled.writeUInt32LE(sum2[0], relabelled.length - 8);
     relabelled.writeUInt32LE(sum2[1], relabelled.length - 4);
@@ -474,7 +482,7 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
 
 describe('the dump with aux B (SP3b spec §7, format 2; the 72 proto descriptors of format 4)', () => {
   const MiB = 1 << 20;
-  const h: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 3, h: 1, upTo: 'T' };
+  const h: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 3, h: 1, upTo: 'T', features: 0 };
   /** Column 0 has aux A and aux B, column 1 aux A only, column 2 neither; every section uniform (no dense slot). */
   const source = (): VoxelStore => {
     const s = createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB });
@@ -500,8 +508,8 @@ describe('the dump with aux B (SP3b spec §7, format 2; the 72 proto descriptors
   test('per column: record, descriptors, dense slots, 4096 aux A bytes, then 4096 aux B bytes (zeros when absent)', () => {
     const b = Buffer.from(encodeRegionDump(source(), h));
     const col = 4 * (16 + 72) + 4096 + 4096;
-    expect(b.length).toBe(44 + 3 * col + 8);
-    const auxA = (k: number) => 44 + k * col + 4 * 88;
+    expect(b.length).toBe(HEAD + 3 * col + 8);
+    const auxA = (k: number) => HEAD + k * col + 4 * 88;
     const auxB = (k: number) => auxA(k) + 4096;
     expect(b.readInt16LE(auxA(0) + 6)).toBe(70);
     expect(b.readInt16LE(auxA(1) + 6)).toBe(71);
@@ -539,7 +547,7 @@ describe('the dump with aux B (SP3b spec §7, format 2; the 72 proto descriptors
 
 describe('the dump with the cave channel (SP6a spec §3.3, format 4)', () => {
   const MiB = 1 << 20;
-  const h: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 2, cz0: -1, w: 2, h: 1, upTo: 'T' };
+  const h: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 2, cz0: -1, w: 2, h: 1, upTo: 'T', features: 0 };
   /** A T region written through setProto with cave bytes (T writes no tag before SP6a's Task 11): dense, uniform and absent. */
   const source = (): VoxelStore => {
     const s = createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB });
@@ -588,8 +596,8 @@ describe('the dump with the cave channel (SP6a spec §3.3, format 4)', () => {
     const src = source();
     const b = Buffer.from(encodeRegionDump(src, h));
     const col = 4 * (16 + 72) + 4096 + 4096 + 4096;
-    expect(b.length).toBe(44 + 2 * col + 8);
-    const d0 = 44 + 4 * 16;
+    expect(b.length).toBe(HEAD + 2 * col + 8);
+    const d0 = HEAD + 4 * 16;
     const base = src.table.find(2, -1);
     for (let i = 0; i < 72; i++) expect(b.readInt32LE(d0 + 4 * i), `descriptor ${i}`).toBe(src.table.ints[protoAt(base, 0) + i]);
     expect(b.readInt32LE(d0 + 4 * (3 * 2 + 2))).toBe(-7); // section 2: uniform cave 6
@@ -602,7 +610,7 @@ describe('the dump with the cave channel (SP6a spec §3.3, format 4)', () => {
   test('a D region\'s final cave is shared with its proto, like the blocks and fluid, and rebuilds shared', async () => {
     const o: GenRegionOptions = { seed: '42', params: paramsWith(), cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D', order: 'spiral', threads: 1 };
     const src = (await genRegion(o)).view.store;
-    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D' };
+    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D', features: 0 };
     const base = src.table.find(0, 0);
     // A final cave entry that is not its proto's is refused, as the blocks and fluid are.
     const keep = src.table.ints[finalAt(base, 3) + 4]!;
@@ -613,6 +621,154 @@ describe('the dump with the cave channel (SP6a spec §3.3, format 4)', () => {
     rebuildRegion(dst, parseRegionDump(encodeRegionDump(src, hd), hd)!);
     const bd = dst.table.find(0, 0);
     for (let sy = 0; sy < 24; sy++) expect(dst.table.ints[finalAt(bd, sy) + 4]).toBe(dst.table.ints[protoAt(bd, sy) + 2]);
+  });
+});
+
+describe('the dump with the generated-block layer (SP8b1 spec §4.5, format 7)', () => {
+  const h: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D', features: 0 };
+  /** Voxel index of (lx, ly, lz) in a section. */
+  const vi = (lx: number, ly: number, lz: number) => (ly << 8) | (lz << 4) | lx;
+  const store = () => createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB });
+  /** The sections D writes: one ice voxel, one obsidian voxel, all ice; and one with settled fluid only. */
+  const [ICED, ROCK, SOLID_ICE, FLOW] = [7, 5, 6, 8];
+  const BLOCK_MASK = (1 << ICED) | (1 << ROCK) | (1 << SOLID_ICE);
+  const FLUID_MASK = BLOCK_MASK | (1 << FLOW);
+
+  /** T: stone in sections 0 to 4, water sources in 5 and 6 and the lower half of 7, air above. D as named above. */
+  function source(): VoxelStore {
+    const s = store();
+    const tFluid = (sy: number): Uint8Array => {
+      const f = new Uint8Array(4096);
+      if (sy === 5 || sy === 6) f.fill(WATER_SOURCE);
+      if (sy === 7) f.fill(WATER_SOURCE, 0, 8 << 8);
+      return f;
+    };
+    const w = s.claimColumn(0, 0, 0);
+    for (let sy = 0; sy < 24; sy++) w.setProto(sy, new Uint16Array(4096).fill(sy < 5 ? STONE : AIR), tFluid(sy));
+    w.commit(1);
+    const d = s.reopenColumn(0, 0, 1);
+    d.clearGeneratedFluid();
+    for (let sy = 0; sy < 24; sy++) d.shareFinal(sy, new Uint8Array(4096));
+    const put = (sy: number, blocks: Uint16Array, fluid: Uint8Array) => {
+      d.replaceBlocks(sy, blocks, fluid);
+      d.setGeneratedBlocks(sy);
+      d.setGeneratedFluid(sy);
+    };
+    const one = (sy: number, at: number, state: number) => {
+      const blocks = new Uint16Array(4096).fill(AIR);
+      const fluid = tFluid(sy);
+      blocks[at] = state;
+      fluid[at] = 0;
+      put(sy, blocks, fluid);
+    };
+    one(ICED, vi(3, 7, 4), ICE);
+    one(ROCK, vi(9, 2, 1), OBSIDIAN);
+    put(SOLID_ICE, new Uint16Array(4096).fill(ICE), new Uint8Array(4096));
+    const flow = new Uint8Array(4096);
+    flow[vi(1, 0, 1)] = WATER_SOURCE | 2;
+    d.replaceFluid(FLOW, flow);
+    d.setGeneratedFluid(FLOW);
+    d.commit(2);
+    return s;
+  }
+
+  /** The dump `b` summed again after a change. */
+  const summed = (b: Buffer): Buffer => {
+    const sum = fnv1a64Bytes(b.subarray(0, b.length - 8));
+    b.writeUInt32LE(sum[0], b.length - 8);
+    b.writeUInt32LE(sum[1], b.length - 4);
+    return b;
+  };
+
+  test('a dump under one features word is a miss for another; the two have two paths', () => {
+    const other = { ...h, features: 12 };
+    expect(regionCachePath(other)).not.toBe(regionCachePath(h));
+    const bytes = encodeRegionDump(source(), other);
+    expect(Buffer.from(bytes).readUInt32LE(44)).toBe(12);
+    expect(parseRegionDump(bytes, other)).not.toBeNull();
+    expect(parseRegionDump(bytes, h)).toBeNull();
+  });
+
+  test('a column with ice, contact rock and settled fluid round-trips: final and generated blocks and fluid, both masks, the versions, the layer\'s slots', () => {
+    const src = source();
+    const bs = src.table.find(0, 0);
+    expect([src.table.ints[bs + REC_GEN_BLOCK_MASK], src.table.ints[bs + REC_GEN_FLUID_MASK]]).toEqual([BLOCK_MASK, FLUID_MASK]);
+    const dst = store();
+    rebuildRegion(dst, parseRegionDump(encodeRegionDump(src, h), h)!);
+    const bd = dst.table.find(0, 0);
+    const { ints } = dst.table;
+    expect([ints[bd + REC_GEN_BLOCK_MASK], ints[bd + REC_GEN_FLUID_MASK]]).toEqual([BLOCK_MASK, FLUID_MASK]);
+    expect([dst.table.status(bd), dst.table.blockVersion(bd), dst.table.lightVersion(bd)])
+      .toEqual([src.table.status(bs), src.table.blockVersion(bs), src.table.lightVersion(bs)]);
+    const plain = (v: number | ArrayLike<number>) => (typeof v === 'number' ? v : Array.from(v));
+    for (const read of ['final', 'generated'] as const) {
+      const [a, b] = [src[read](0, 0)!, dst[read](0, 0)!];
+      for (let sy = 0; sy < 24; sy++) {
+        expect(plain(b.sectionBlocks(sy)), `${read} blocks ${sy}`).toEqual(plain(a.sectionBlocks(sy)));
+        expect(plain(b.sectionFluid(sy)), `${read} fluid ${sy}`).toEqual(plain(a.sectionFluid(sy)));
+      }
+    }
+    // The layers reference the final entries in the sections their masks hold, and nothing elsewhere.
+    for (let sy = 0; sy < 24; sy++) {
+      const f = finalAt(bd, sy);
+      expect(ints[bd + REC_GEN_BLOCKS + sy], `block layer ${sy}`).toBe((BLOCK_MASK >>> sy) & 1 ? ints[f + FINAL_BLOCKS] : -1);
+      expect(ints[bd + REC_GEN_FLUID + sy], `fluid layer ${sy}`).toBe((FLUID_MASK >>> sy) & 1 ? ints[f + FINAL_FLUID] : -1);
+    }
+    expect(dst.blockPool.refcount(ints[bd + REC_GEN_BLOCKS + ICED]!)).toBe(2);
+    expect(ints[bd + REC_GEN_BLOCKS + SOLID_ICE]).toBe(uniformCode(ICE));
+    const g = dst.generated(0, 0)!;
+    expect([g.block(3, 55, 4), g.block(9, 18, 1), g.block(0, 40, 0)]).toEqual([ICE, OBSIDIAN, ICE]);
+  });
+
+  test('two refusals: a final blocks entry that is neither the proto\'s nor the layer\'s, and a section of the block mask that the fluid mask lacks', () => {
+    const src = source();
+    const base = src.table.find(0, 0);
+    const { ints } = src.table;
+    const refusedWith = (at: number, value: number) => {
+      const keep = ints[at]!;
+      ints[at] = value;
+      expect(() => encodeRegionDump(src, h)).toThrow(/generated-block layer/);
+      ints[at] = keep;
+    };
+    // In a section of the mask, and in one outside it.
+    refusedWith(base + REC_GEN_BLOCKS + ICED, -1);
+    refusedWith(finalAt(base, 12) + FINAL_BLOCKS, uniformCode(STONE));
+    refusedWith(base + REC_GEN_FLUID_MASK, FLUID_MASK & ~(1 << SOLID_ICE));
+    expect(() => encodeRegionDump(src, h)).not.toThrow();
+  });
+
+  test('the block sections follow the settled fluid ones; a mask over 24 bits, one the fluid mask lacks or a state outside 0 to 65,535 is a miss', () => {
+    const b = Buffer.from(encodeRegionDump(source(), h));
+    // From the end: the checksum, aux B and aux A, then the block sections 5 (dense), 6 (uniform) and 7 (dense).
+    const at7 = b.length - 8 - 2 * 4096 - (4 + 8192);
+    const at6 = at7 - 4;
+    const at5 = at6 - (4 + 8192);
+    expect(b.readInt32LE(at5)).toBeGreaterThanOrEqual(0);
+    expect(b.readUInt16LE(at5 + 4 + 2 * vi(9, 2, 1))).toBe(OBSIDIAN);
+    expect(b.readInt32LE(at6)).toBe(uniformCode(ICE));
+    expect(b.readInt32LE(at7)).toBeGreaterThanOrEqual(0);
+    expect(b.readUInt16LE(at7 + 4 + 2 * vi(3, 7, 4))).toBe(ICE);
+    // Just before them, section 8's settled fluid (dense).
+    expect(b[at5 - 4096 + vi(1, 0, 1)]).toBe(WATER_SOURCE | 2);
+    const changed = (at: number, value: number) => {
+      const c = Buffer.from(b);
+      c.writeInt32LE(value, at);
+      return parseRegionDump(summed(c), h);
+    };
+    expect(changed(at6, uniformCode(0xffff))).not.toBeNull();
+    expect(changed(at6, uniformCode(0x10000))).toBeNull();
+    const mask = HEAD + 4 * REC_GEN_BLOCK_MASK;
+    expect(b.readInt32LE(mask)).toBe(BLOCK_MASK);
+    expect(changed(mask, BLOCK_MASK)).not.toBeNull();
+    expect(changed(mask, BLOCK_MASK | (1 << 24))).toBeNull();
+    // Section 9 in place of section 6 keeps the length, but the fluid mask does not hold it.
+    expect(changed(mask, (BLOCK_MASK & ~(1 << SOLID_ICE)) | (1 << 9))).toBeNull();
+  });
+
+  test('the rebuild check compares record int 15', () => {
+    const cols = parseRegionDump(encodeRegionDump(source(), h), h)!;
+    cols[0]!.record[REC_GEN_BLOCK_MASK] = BLOCK_MASK & ~(1 << ROCK);
+    expect(() => rebuildRegion(store(), cols)).toThrow(/record int 15/);
   });
 });
 

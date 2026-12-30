@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { finalAt, protoAt, RECORD_COUNT, RECORD_INTS, REC_AUX_A, REC_AUX_B, REC_CLAIMED, SECTIONS } from '../../src/world/store/columnTable';
+import { finalAt, protoAt, RECORD_COUNT, RECORD_INTS, REC_AUX_A, REC_AUX_B, REC_CLAIMED, REC_GEN_BLOCKS, SECTIONS } from '../../src/world/store/columnTable';
 import { FINAL_BLOCKS, FINAL_CAVE, FINAL_FLUID, FINAL_LIGHT, PROTO_BLOCKS, PROTO_CAVE, PROTO_FLUID } from '../../src/world/store/section';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import type { SlabPool } from '../../src/world/store/pool';
@@ -11,7 +11,7 @@ import { ask, buildNodeTaskWorker } from '../harness/nodeWorker';
 /**
  * Slab fuzz (SP3a spec §3.6, §9): 4 worker threads × 100k random ops on one shared store (64 MiB block pool,
  * 32 MiB byte pool): raw alloc/retain/free, uniform ↔ dense section rewrites, proto and final sets (shared or
- * not), freeProto, freeColumn, aux slots, and claims with torus collisions. The pools start empty and grow while
+ * not), the generated-block layer (SP8b1 spec §4.5), freeProto, freeColumn, aux slots, and claims with torus collisions. The pools start empty and grow while
  * the threads race. Between phases every thread is idle and this thread checks the whole store; the limits are
  * hard assertions (no threshold row, §9).
  */
@@ -83,6 +83,7 @@ function check(s: VoxelStore, raw: { blocks: Int32Array; bytes: Int32Array }, ow
       add('bytes', ints[f + FINAL_LIGHT]!);
       add('bytes', ints[f + FINAL_FLUID]!);
       add('bytes', ints[f + FINAL_CAVE]!);
+      add('blocks', ints[base + REC_GEN_BLOCKS + sy]!);
     }
     add('bytes', ints[base + REC_AUX_A]!);
     add('bytes', ints[base + REC_AUX_B]!);

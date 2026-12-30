@@ -26,7 +26,7 @@
  * at most 8 held at once.
  */
 import { Xoshiro128 } from '../../src/core/rng';
-import { finalAt, protoAt, recordBase, REC_AUX_A, REC_AUX_B, SECTIONS } from '../../src/world/store/columnTable';
+import { finalAt, protoAt, recordBase, REC_AUX_A, REC_AUX_B, REC_GEN_BLOCKS, SECTIONS } from '../../src/world/store/columnTable';
 import type { SlabPool } from '../../src/world/store/pool';
 import { FINAL_BLOCKS, FINAL_FLUID, FINAL_LIGHT, PROTO_BLOCKS, PROTO_FLUID, SECTION_VOXELS } from '../../src/world/store/section';
 import { attachStore, SlotBusy, type ColumnWriter, type StoreHandles, type VoxelStore } from '../../src/world/store/store';
@@ -37,7 +37,7 @@ export const FUZZ_LIMITS = { rawRefs: 1000, columns: 8 } as const;
 /** Every kind of op and section transition the fuzz counts; each must happen on every thread. */
 export const FUZZ_COUNTS = [
   'alloc', 'retain', 'free', 'claim', 'busy', 'collide', 'protoSection', 'promote', 'demote', 'protoSet', 'finalSet',
-  'finalSection', 'share', 'freeProto', 'freeColumn', 'aux', 'auxB', 'lookup',
+  'finalSection', 'share', 'genBlocks', 'freeProto', 'freeColumn', 'aux', 'auxB', 'lookup',
 ] as const;
 export type FuzzCount = (typeof FUZZ_COUNTS)[number];
 
@@ -218,7 +218,7 @@ function createFuzzer(m: AttachMsg) {
   };
   const allPos = (base: number): Pos[] => {
     const out = allProtoPos(base);
-    for (let sy = 0; sy < SECTIONS; sy++) out.push(...finalPos(base, sy));
+    for (let sy = 0; sy < SECTIONS; sy++) out.push(...finalPos(base, sy), { at: base + REC_GEN_BLOCKS + sy, pool: 0 });
     out.push({ at: base + REC_AUX_A, pool: 1 }, { at: base + REC_AUX_B, pool: 1 });
     return out;
   };
@@ -358,6 +358,14 @@ function createFuzzer(m: AttachMsg) {
     }
   }
 
+  /** A final section, then the generated-block layer's reference to its blocks (SP8b1 spec §4.5). */
+  function genBlocksOp(c: Col, sy: number): void {
+    writeFinal(c, sy);
+    const at = c.base + REC_GEN_BLOCKS + sy;
+    tracked([{ at, pool: 0 }], () => c.w.setGeneratedBlocks(sy), [at]);
+    st.counts.genBlocks++;
+  }
+
   /** Commits `status`, or the writer's last status when that is higher: a writer never lowers its own status (SP4b). */
   function commit(c: Col, status: 1 | 2): void {
     const s = Math.max(status, c.status) as 1 | 2;
@@ -427,9 +435,11 @@ function createFuzzer(m: AttachMsg) {
     if (k >= 83) return lookupOp();
     const c = someCol();
     if (c === null) return claimOp();
-    if (k < 60) {
+    if (k < 57) {
       writeProto(c, rng.nextInt(SECTIONS));
       st.counts.protoSection++;
+    } else if (k < 60) {
+      genBlocksOp(c, rng.nextInt(SECTIONS));
     } else if (k < 64) {
       for (let sy = 0; sy < SECTIONS; sy++) writeProto(c, sy);
       commit(c, 1);

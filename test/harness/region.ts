@@ -362,7 +362,7 @@ export async function genRegion(o: GenRegionOptions): Promise<RegionResult> {
   const header: RegionCacheHeader | null = o.cache === true
     ? {
         genKey: genKey(seedFromInput(o.seed), stageHashes(o.params)), srcKey: o.srcKey ?? srcKey(),
-        cx0: gen.cx0, cz0: gen.cz0, w: gen.w, h: gen.h, upTo: top,
+        cx0: gen.cx0, cz0: gen.cz0, w: gen.w, h: gen.h, upTo: top, features: 0,
       }
     : null;
   const path = header === null ? '' : regionCachePath(header, o.cacheDir);

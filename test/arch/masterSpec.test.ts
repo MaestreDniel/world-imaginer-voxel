@@ -209,7 +209,7 @@
  * §1 names each SP7a module in its entry, which exists (`SP7A_MODULES`, item 19): the shared fluid rules (Task 2) add
  * its first row, `world/blocks/fluidRules.ts` "(SP7a; also the fluid surface and corner heights)" on the line that
  * names it (rulings P6: the bare file name was already in §1).
- * Task 4 lands item 4's store lines (the plan's Spec correction 10): §2.3's column record at 232 ints with the
+ * Task 4 lands item 4's store lines (the plan's Spec correction 10): §2.3's column record (256 ints since SP8b1) with the
  * generated-fluid mask (int 13) and layer (ints 208-231), aux B's `seedSections`, and §2.5's `interface ColumnWriter`
  * with `replaceFluid`, `setGeneratedFluid` and `clearGeneratedFluid`; the SP6a describe's record-line pin moved here.
  * Item 4's bit-6 sentence (§2.2) lands with the settle in D (Task 16).
@@ -408,7 +408,7 @@ import { MAX_HISTORY_EDITS } from '../../src/ui/world/blockHistory';
 import { REGISTRY } from '../../src/world/blocks';
 import { FLUID_FINITE } from '../../src/world/blocks/fluid';
 import { AUX_B_OFFSETS } from '../../src/world/store/aux';
-import { COLUMN_TABLE_BYTES, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, RECORD_INTS } from '../../src/world/store/columnTable';
+import { COLUMN_TABLE_BYTES, REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, RECORD_INTS } from '../../src/world/store/columnTable';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { RULE_KINDS } from '../../src/gen/surface/rules';
 import {
@@ -3814,18 +3814,21 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(union.slice(union.indexOf('SP6b'), union.indexOf('SP8a') + 1)).toEqual(['SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a']);
   });
 
-  test('§2.3\'s column record at 232 ints with the generated-fluid mask and layer, aux B\'s seedSections; §2.5\'s ColumnWriter names replaceFluid, setGeneratedFluid and clearGeneratedFluid (SP7a spec §16 item 4)', () => {
+  test('§2.3\'s column record at 256 ints with the generated-fluid and generated-block masks and layers, aux B\'s seedSections; §2.5\'s ColumnWriter names replaceFluid, setGeneratedFluid, setGeneratedBlocks and clearGeneratedFluid (SP7a spec §16 item 4; SP8b1 spec §4.5)', () => {
     const lines = text.split('\n');
     const from = lines.findIndex((l) => l.startsWith('### 2.3 '));
     const to = lines.findIndex((l, i) => i > from && l.startsWith('### 2.4 '));
     expect(from, 'no §2.3').toBeGreaterThanOrEqual(0);
     const block = lines.slice(from, to).join('\n');
     // Moved from the SP6a describe (MST:2185's pin), on the new text; the sizes are the code's.
-    expect(block).toContain('**Column record** (232 × int32 = 928 B; the 64² torus is about 3.8 MB; amended by SP7a):');
-    expect([RECORD_INTS, RECORD_INTS * 4, (COLUMN_TABLE_BYTES / 1e6).toFixed(1)]).toEqual([232, 928, '3.8']);
+    expect(block).toContain('**Column record** (256 × int32 = 1,024 B; the 64² torus is about 4.2 MB; amended by SP7a and SP8b1):');
+    expect([RECORD_INTS, RECORD_INTS * 4, (COLUMN_TABLE_BYTES / 1e6).toFixed(1)]).toEqual([256, 1024, '4.2']);
     expect(block).toContain('| 13 | the generated-fluid mask (bit sy set when the layer holds section sy; SP7a) |');
     expect(block).toContain('| 208-231 | the generated-fluid layer (24 fluid entries; SP7a):');
     expect([REC_GEN_FLUID_MASK, REC_GEN_FLUID, REC_GEN_FLUID + 23]).toEqual([13, 208, 231]);
+    expect(block).toContain('| 15 | the generated-block mask (bit sy set when the layer holds section sy; SP8b1) |');
+    expect(block).toContain('| 232-255 | the generated-block layer (24 block entries; SP8b1):');
+    expect([REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS, REC_GEN_BLOCKS + 23]).toEqual([15, 232, 255]);
     const auxB = lines.find((l) => l.startsWith('**Aux slot B:**'));
     expect(auxB, 'no **Aux slot B:** line').toBeDefined();
     expect(auxB).toContain(`\`seedSections\` Uint32[1] at ${AUX_B_OFFSETS.seedSections}: bit sy set for a section holding an in-column seed, written by T after its springs step and rescanned by D's settle (amended by SP7a; the SP7a spec §1.7).`);
@@ -3834,7 +3837,8 @@ describe('master spec amendments (SP7a §16)', () => {
     const writer = text.slice(at, text.indexOf('interface ProtoWriter', at));
     expect(writer).toContain('replaceFluid(sy:number, fluid:Uint8Array): void /* copy-on-write, fluid only: blocks and cave stay shared with the proto; D\'s settle (SP7a) */');
     expect(writer).toContain('setGeneratedFluid(sy:number): void /* the generated-fluid layer\'s entry of sy references the final fluid entry (retained), its mask bit set (SP7a) */');
-    expect(writer).toContain('clearGeneratedFluid(): void /* releases the layer\'s 24 entries through reclamation and clears the mask; D\'s first step (SP7a) */');
+    expect(writer).toContain('setGeneratedBlocks(sy:number): void /* the generated-block layer\'s entry of sy references the final blocks entry (retained), its mask bit set; after replaceBlocks, with setGeneratedFluid for the same sy (SP8b1) */');
+    expect(writer).toContain('clearGeneratedFluid(): void /* releases the 24 entries of both layers through reclamation and clears both masks; D\'s first step (SP7a, SP8b1) */');
   });
 
   test('§4.4\'s fluid mesh: the corner rule as built, rounded to ninths (SP7a spec §16 item 11)', () => {
@@ -4744,7 +4748,7 @@ describe('master spec amendments (SP7b §16)', () => {
     const from = lines.findIndex((l) => l.startsWith('### 2.3 '));
     const to = lines.findIndex((l, i) => i > from && l.startsWith('### 2.4 '));
     const block = lines.slice(from, to).join('\n');
-    expect(block).toContain('| 13 | the generated-fluid mask (bit sy set when the layer holds section sy; SP7a) |\n| 14 | `REC_REVEAL`: a byte-pool slot of the reveal table, or −1 (D\'s step 2b writes it from the proto, published with D\'s commit and released with the column; SP7b) |\n| 16-135 |');
+    expect(block).toContain('| 13 | the generated-fluid mask (bit sy set when the layer holds section sy; SP7a) |\n| 14 | `REC_REVEAL`: a byte-pool slot of the reveal table, or −1 (D\'s step 2b writes it from the proto, published with D\'s commit and released with the column; SP7b) |\n| 15 | the generated-block mask (bit sy set when the layer holds section sy; SP8b1) |\n| 16-135 |');
     expect(REC_REVEAL).toBe(14);
     // §2.5's interfaces (rulings P9, the plan's Spec correction 12; method by method against api.ts by the SP3b describe).
     const at = text.indexOf('interface ColumnWriter {');
@@ -4764,6 +4768,11 @@ describe('master spec amendments (SP7b §16)', () => {
   test('the Region cache paragraph names format 6: the reveal table after aux B (SP7b spec §16 item 10; rulings R17; regionCache.test.ts pins the constant)', () => {
     const line = text.split('\n').find((l) => l.startsWith('**Region cache** (`cache.ts`)'));
     expect(line).toContain('Format 5 adds the final fluid and the generated-fluid layer of the sections D\'s settle changed (amended by SP7a). Format 6 adds the reveal table\'s words after aux B when record int 14 (`REC_REVEAL`) holds a slot, and the slot\'s presence joins the rebuild check (amended by SP7b).');
+  });
+
+  test('the Region cache paragraph names format 7: the generated-block layer and the features word (SP8b1 spec §4.5; regionCache.test.ts pins the constant)', () => {
+    const line = text.split('\n').find((l) => l.startsWith('**Region cache** (`cache.ts`)'));
+    expect(line).toContain('Format 7 adds the generated-block layer\'s sections and the features word (amended by SP8b1).');
   });
 
   test('§3.14\'s reactions are SP7c\'s, SP7e\'s since the SP7c split (SP7b spec §16 item 12)', () => {

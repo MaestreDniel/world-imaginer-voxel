@@ -12,9 +12,10 @@
  * `ProtoWriter` that rewrites a freed proto of a Decorated or Published column (`T(protoOnly)`, SP4b spec §2.4, §3.7);
  * `freeColumn` releases every reference the record holds and frees the record; `reopenPublished` returns the sim's
  * copy-on-write `EditWriter` for a Published column (SP5a spec §2.2, D18). `generated` reads the proto set with D's
- * generated-fluid layer over its fluid (SP7a D23, §9.3: the column's generated value). D's step 2b keeps the column's
- * reveal table in a byte-pool slot of its own (`REC_REVEAL`, SP7b D19), freed with the column. A writer captures the
- * record's claim generation and throws `WriterStale` once the record was freed or claimed again (SP4b spec §2.2).
+ * generated-fluid layer over its fluid (SP7a D23, §9.3: the column's generated value) and D's generated-block layer over
+ * its blocks (SP8b1 spec §4.5). D's step 2b keeps the column's reveal table in a byte-pool slot of its own (`REC_REVEAL`,
+ * SP7b D19), freed with the column. A writer captures the record's claim generation and throws `WriterStale` once the
+ * record was freed or claimed again (SP4b spec §2.2).
  *
  * The main thread's per-frame reads take no view (SP4b spec §2.4, §3.10): `lightAt` and `heightAt` read a Published
  * column directly, as SP5a's walk-step reads `blockAt`, `fluidAt` and `publishedAt` do (D25), `versionsInto` fills the
@@ -37,8 +38,8 @@ import type {
 import { allocAux, AUX_A_OFFSETS, AUX_BYTES, auxBView, auxView, createScratchAux } from './aux';
 import {
   attachColumnTable, createColumnTable, finalAt, PROTO_ALIVE, protoAt, recordBase, REC_AUX_A, REC_AUX_B, REC_CLAIMED,
-  REC_CX, REC_CZ, REC_DIFF_FLAG, REC_GEN, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_PROTO_FLAGS, REC_REVEAL, SECTIONS, STATUS_ABSENT,
-  STATUS_DECORATED, STATUS_PROTO, STATUS_PUBLISHED, WriterStale, type ColumnTable,
+  REC_CX, REC_CZ, REC_DIFF_FLAG, REC_GEN, REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS, REC_GEN_FLUID, REC_GEN_FLUID_MASK,
+  REC_PROTO_FLAGS, REC_REVEAL, SECTIONS, STATUS_ABSENT, STATUS_DECORATED, STATUS_PROTO, STATUS_PUBLISHED, WriterStale, type ColumnTable,
 } from './columnTable';
 import { attachEpochCells, createEpochCells, type EpochCells } from './epochs';
 import {
@@ -119,7 +120,7 @@ export interface VoxelStore {
   /**
    * A writer for the committed column (cx, cz) (SP4a spec §2.5): D reopens at Proto (1), L at Decorated (2).
    * Throws `reopenColumn: (cx, cz) is not at status <from>` unless the record holds (cx, cz) at status `from`. It
-   * clears nothing (a stopped D's generated-fluid layer included: D's `clearGeneratedFluid` releases it, SP7a D23; so
+   * clears nothing (a stopped D's generated layers included: D's `clearGeneratedFluid` releases both, SP7a D23; so
    * is the reveal slot, which D's `setRevealTable` rewrites or releases, SP7b D19), and its `aux()`/`auxB()` return the
    * record's existing slots, allocating only when there are none.
    */
@@ -156,8 +157,9 @@ export interface VoxelStore {
   hasFinal(cx: number, cz: number): boolean;
   /**
    * The column's generated value (SP7a D23, §9.3): the proto view, with `fluid`/`sectionFluid` read from the
-   * generated-fluid layer in the sections its mask holds (D's settled fluid before the diff overlay); null where
-   * `proto` is null.
+   * generated-fluid layer in the sections its mask holds (D's settled fluid before the diff overlay), and
+   * `block`/`sectionBlocks` from the generated-block layer in the sections its own mask holds (SP8b1 spec §4.5); null
+   * where `proto` is null.
    */
   generated(cx: number, cz: number): ColumnView | null;
   neighborhood(cx: number, cz: number): NeighborhoodReader;
@@ -304,10 +306,15 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
 
   /**
    * The proto (`final` false) or final view of the record at `base`, holding (cx, cz); a proto view with `generated`
-   * reads the fluid of the sections the generated-fluid mask holds from the layer (SP7a D23), the mask read live.
+   * reads the fluid of the sections the generated-fluid mask holds from the layer (SP7a D23), and the blocks of those the
+   * generated-block mask holds from the other (SP8b1 spec §4.5), the masks read live.
    */
   function view(base: number, cx: number, cz: number, final: boolean, generated = false): ColumnView {
-    const blocksAt = (sy: number) => (final ? finalAt(base, sy) + FINAL_BLOCKS : protoAt(base, sy) + PROTO_BLOCKS);
+    const blocksAt = (sy: number) => {
+      if (final) return finalAt(base, sy) + FINAL_BLOCKS;
+      if (generated && ((ints[base + REC_GEN_BLOCK_MASK]! >>> sy) & 1) !== 0) return base + REC_GEN_BLOCKS + sy;
+      return protoAt(base, sy) + PROTO_BLOCKS;
+    };
     const fluidAt = (sy: number) => {
       if (final) return finalAt(base, sy) + FINAL_FLUID;
       if (generated && ((ints[base + REC_GEN_FLUID_MASK]! >>> sy) & 1) !== 0) return base + REC_GEN_FLUID + sy;
@@ -438,10 +445,17 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
     return ints[at]!;
   }
 
-  /** Retires the 24 generated-fluid layer entries of the record at `base` (SP7a D23), resets them to −1 and the mask to 0. */
+  /**
+   * Retires the 24 entries of the generated-fluid layer (SP7a D23) and the 24 of the generated-block layer (SP8b1 spec
+   * §4.5) of the record at `base`, resets them to −1 and both masks to 0.
+   */
   function releaseGeneratedFluid(base: number): void {
-    for (let sy = 0; sy < SECTIONS; sy++) releaseEntry(bytePool, ints, base + REC_GEN_FLUID + sy, retire);
+    for (let sy = 0; sy < SECTIONS; sy++) {
+      releaseEntry(bytePool, ints, base + REC_GEN_FLUID + sy, retire);
+      releaseEntry(blockPool, ints, base + REC_GEN_BLOCKS + sy, retire);
+    }
     ints[base + REC_GEN_FLUID_MASK] = 0;
+    ints[base + REC_GEN_BLOCK_MASK] = 0;
   }
 
   /** Retires the proto entries of the record at `base` (SP4b spec §2.5), the cave's included, and resets them to −1. */
@@ -565,6 +579,13 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
         // The layer references the settled entry (retained), so the overlay's copy-on-write leaves it the settled slot.
         shareEntry(bytePool, ints, finalAt(base, sy) + FINAL_FLUID, base + REC_GEN_FLUID + sy, retire);
         ints[base + REC_GEN_FLUID_MASK] = ints[base + REC_GEN_FLUID_MASK]! | (1 << sy);
+      },
+      setGeneratedBlocks(sy) {
+        check();
+        checkSy(sy);
+        // As the fluid layer: a later copy-on-write of the final entry leaves the layer D's slot (SP8b1 spec §4.5).
+        shareEntry(blockPool, ints, finalAt(base, sy) + FINAL_BLOCKS, base + REC_GEN_BLOCKS + sy, retire);
+        ints[base + REC_GEN_BLOCK_MASK] = ints[base + REC_GEN_BLOCK_MASK]! | (1 << sy);
       },
       clearGeneratedFluid() {
         check();
@@ -807,7 +828,7 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
         releaseEntry(bytePool, ints, f + FINAL_FLUID, retire);
         releaseEntry(bytePool, ints, f + FINAL_CAVE, retire);
       }
-      // The generated-fluid layer lives with the final set (SP7a D23).
+      // The generated layers live with the final set (SP7a D23; SP8b1 spec §4.5).
       releaseGeneratedFluid(base);
       releaseEntry(bytePool, ints, base + REC_AUX_A, retire);
       releaseEntry(bytePool, ints, base + REC_AUX_B, retire);
