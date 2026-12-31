@@ -2,8 +2,10 @@
  * The water and lava mesher (SP4a spec §5.2, §5.5, §5.6; master §4.4; rulings P24, P25; SP5a spec §1.3; SP7a spec
  * §6.1-§6.3, D9, D26), over one section's 18³ padded view, water into the translucent pass (2):
  * - **visibility:** a water voxel (fluid type water) draws a face against a neighbour that does not occlude it (PASS
- *   opaque with the facing bit in `fullFaces`) and is not water, so also against glass, ice and the box states, whose
- *   own faces toward the water are the ones culled (`greedy.ts`, `boxes.ts`; SP5a spec §1.3); against lava its up face,
+ *   opaque with the facing bit in `fullFaces`) and is not water, so also against glass and the box states, whose
+ *   own faces toward the water are the ones culled (`greedy.ts`, `boxes.ts`; SP5a spec §1.3); against ice only a lowered
+ *   up face, below the plane they share: ice is drawn opaque, so it is solid towards fluids and draws the face between
+ *   (`iceCovers`, SP8b1 spec §4.4), until SP8d makes it see-through; against lava its up face,
  *   and its down face unless that lava is drawn full (its top on the shared plane at all four corners); its up face
  *   even under an occluder when its top is lowered (not drawn full: below the shared plane, SP7a spec §6.2; rulings
  *   R27 item 3), as lava's; a source under an occluder (PASS opaque with its down face full) is drawn full instead
@@ -58,8 +60,8 @@
  *   (`MeshOptions.fluidKeyMask` absent: 0).
  *
  * Lava (SP5a spec §1.3; SP7a spec §6.3, D9, D26): a lava voxel draws a face against a neighbour that does not occlude
- * it and is not lava (so also against glass, ice and the box states, whose faces toward it are culled; against water
- * from its bottom to its corners), and toward lava a side strip as water's, into the opaque pass (0) with the solid
+ * it and is not lava (so also against glass and the box states, whose faces toward it are culled; against ice as water;
+ * against water from its bottom to its corners), and toward lava a side strip as water's, into the opaque pass (0) with the solid
  * word: `LAVA_LAYER` and its variants, water's smooth light, AO and tint 0, and in `flags` each vertex's corner drop
  * (0 … 8 ninths below the voxel's top, by the same §6.1 rule for lava: a source among sources at 8/9, drop 1), which the
  * terrain vertex shader subtracts for that layer as the water shader does `cornerDrop`. Positions stay at full height;
@@ -85,7 +87,7 @@ import type { ColumnView, NeighborhoodReader } from '../world/store/api';
 import { PAD, type PaddedSection } from '../world/store/padded';
 import type { MeshBuilder, MeshPass } from './builder';
 import { AXIS_N, AXIS_U, AXIS_V, OPPOSITE, ORIGIN, SIGN, STRIDE, cornerLight, mergeSlice, quadCorners, type QuadSink } from './faces';
-import { DEFAULT_MESH_TABLES, LAVA_LAYER, type MeshOptions, type MeshTables } from './greedy';
+import { DEFAULT_MESH_TABLES, iceCovers, LAVA_LAYER, type MeshOptions, type MeshTables } from './greedy';
 import { PACK_LAYOUT } from './packing';
 import { LAYER_BITS } from './tiles';
 
@@ -121,6 +123,7 @@ const CORNER_LIGHT = cornerLight;
 const MERGE_SLICE = mergeSlice;
 const QUAD_CORNERS = quadCorners;
 const TABLES = DEFAULT_MESH_TABLES;
+const ICE_COVERS = iceCovers;
 const LAYOUT = PACK_LAYOUT;
 const BITS_OF_LAYER = LAYER_BITS;
 const LAVA_TILE = LAVA_LAYER;
@@ -403,6 +406,7 @@ export function meshFluid(
   const pass = t.pass;
   const full = t.fullFaces;
   const tint = t.tint;
+  const leaves = t.leaves;
   // The key bits a merged face keeps (all of them without a mask).
   const keepA = ~(((keyMask & FLUID_KEY_DEPTH) !== 0 ? 15 << KA_DEPTH : 0) | ((keyMask & FLUID_KEY_DROP) !== 0 ? 0xFFFF << KA_DROP : 0));
   const keepB = (keyMask & FLUID_KEY_LIGHT) !== 0 ? 0 : -1;
@@ -456,7 +460,8 @@ export function meshFluid(
           // source under this occluder: ceiling-full, SP7b spec §9.2) is culled. A lowered top drawn under an occluder takes
           // its light from its own voxel's plane, not the occluder's, which the light engine never enters (light 0).
           const occluded = pass[ns] === OPAQUE && (full[ns]! & oppBit) !== 0;
-          if (occluded && (f !== FACE_UP || DROPS[li] === 0)) continue;
+          // Ice hides it by the same rule (header), but light enters ice, so a lowered top under it keeps the ice's plane.
+          if ((occluded || ICE_COVERS(ns, blocks[v]!, leaves)) && (f !== FACE_UP || DROPS[li] === 0)) continue;
           const nt = typeOf(fluid[q]!);
           // Toward the same fluid only a strip (one drawn full beside one that is not: falling, the same fluid above or
           // ceiling-full; two voxels of one fluid share their corners) or a front cap (t listed, header) can show; and
