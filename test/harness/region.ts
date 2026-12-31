@@ -261,6 +261,14 @@ export function dt1SimWorkerDir(tier: 'fast' | 'quick' | 'full'): string {
   return `${dt1WorkerDir(tier)}-sim`;
 }
 
+/**
+ * DT1's settle part's worker directory for a metrics tier (`regionSettle.metric.ts`; SP8b1 spec §8): not DT1's, as
+ * `dt1SimWorkerDir`, because the two files run in two vitest workers at once.
+ */
+export function dt1SettleWorkerDir(tier: 'fast' | 'quick' | 'full'): string {
+  return `${dt1WorkerDir(tier)}-settle`;
+}
+
 let spawned = 0;
 
 /** Region worker threads this module has spawned so far (a test seam: a cache hit spawns none). */

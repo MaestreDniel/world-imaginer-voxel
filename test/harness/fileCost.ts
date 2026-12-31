@@ -74,8 +74,12 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // longer 0/3; was 154.2), `caves` 226.1 and 226.8 (the presets group, no longer the biomes one; was 216.2), `dt1Lava`
     // 102.4 and 103.8 (was 44.1) and `lavaSim` 65.1 and 64.1 (was 12.4). In `rest` `fluidSim` 83.3 s on a 9V45 and
     // 122.3 on a 9V74 (was 112.1).
+    // SP8b1 Task ci (its spec §8): `regionSettle` (DT1's settle parts and `blocks`) and `dt2` split off `region`, from
+    // `region-params` of CI runs 52915496955 and 52917362913, on an EPYC 7763 both times: `region`'s own test 171.1 and
+    // 173.0 s (the file was 264.9), DT2's 55.8 and 56.7, the rest of the file 75.8 and 75.4. `features`, whole: 142.3 s on
+    // a Xeon 6975P-C, 176.3 on a 9V74 and 221.6 on a 7763 (runs 52915496955, 52917362913 and 52922066893).
     caves: 226.5, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
-    region: 264.9, apply: 199.4,
+    region: 172.1, regionSettle: 75.6, dt2: 56.3, features: 176.3, apply: 199.4,
     waterfalls: 187.5, surface: 12.5, params: 246.4, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 102.8,
     noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, dt1Lava: 103.1, water: 26.9, relief: 20.5, lavaSim: 64.6, g1: 0.2,
     blocks: 0,
@@ -95,8 +99,10 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // recorded', 168.1 s of it, scaled as on quick (was 65.8); read since on CI's cold run 51096407342: 16.8 s.
     // SP7e Task 82, from the two runs named on quick: `caves` 248.1 s on an EPYC 7763 and 141.9 on a 9V45 (was 273.1),
     // `fluidSim` 13.4 on a Xeon 6975P-C and 16.6 on a 9V74 (was 16.8). `lavaSim` and `dt1Lava` run nothing on fast.
+    // SP8b1 Task ci: `regionSettle` and `dt2` split off `region` as on quick, the medians of runs 52900008057, 52915496955,
+    // 52917362913 and 52922066893: `region`'s own test 46.6 s (the file was 81.1), DT2's 4.2, the rest of the file 79.8.
     terrain: 268.7, caves: 195, persistCopies: 173.6, persist: 117.3, edit: 94.4, clipboard: 92.3,
-    region: 81.1, dt1Sim: 63, render: 64.3, fluidSim: 15, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
+    region: 46.6, regionSettle: 79.8, dt2: 4.2, dt1Sim: 63, render: 64.3, fluidSim: 15, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
     noise: 17.9, biomes: 15,
     water: 8.9, relief: 6.4, surface: 2.8, params: 0.3, g1: 0.2, fluidSimF2: 0, lavaSim: 0, dt1Lava: 0, blocks: 0,
   }),
@@ -120,12 +126,15 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // 43.5 (17.9). `simHandler` is a sentinel, and at 43.3 the sentinels' sum passes its 60 s (`select.test.ts`), which are
     // meant on the laptop (SP7d spec §5.2) while this table holds CI's seconds: no limit is broken. `fluidSim`
     // alone at 58.8 would start `simHandler` last and end `liveness` 6 to 9 s later (four workers modelled).
+    // SP8b1 Task ci: `refsSettle` (was 37.4) read 106.3 to 141 s, median 115.6, in the last five runs that hold SP8b1's
+    // Task 12 and its later cases (52889953851 to 52922066893), times 0.56, the laptop's reading with the reference that keeps
+    // what stands over the one before it (28.1 and 50.2 s).
     surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
     fieldSlice: 65, workerPool: 64.8,
     densityFast: 57.6, localFlow: 57.1, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, refsReveal: 43.3,
-    'goldens.sp7a': 39, refsSettle: 37.4, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30,
+    'goldens.sp7a': 39, refsSettle: 64.7, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30,
     aquifer: 29.8, carve: 29,
     reviewSlices: 28, caveTerms: 26.2, regionHarness: 26.2, tile: 25.1, 'goldens.sp3e': 24.9, decorateStage: 24.8,
     surfaceScatter: 24.7, protocol: 24.4,

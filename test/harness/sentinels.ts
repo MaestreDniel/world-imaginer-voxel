@@ -28,4 +28,6 @@ export const SENTINEL_BENCH_UNIT = 'L0-L6';
 export const CAVES_FILES: readonly string[] = ['test/metrics/caves.metric.ts', 'test/unit/cavesMetric.test.ts'];
 
 /** Re-run alone at `--maxWorkers=2` into the same obs directory when SIGKILLed in a G pass (SP7c rulings R43). */
-export const RETRY_AT_TWO_FILES: readonly string[] = ['test/metrics/region.metric.ts', 'test/metrics/dt1Sim.metric.ts'];
+export const RETRY_AT_TWO_FILES: readonly string[] = [
+  'test/metrics/region.metric.ts', 'test/metrics/regionSettle.metric.ts', 'test/metrics/dt1Sim.metric.ts',
+];

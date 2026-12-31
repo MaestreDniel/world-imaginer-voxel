@@ -11,7 +11,7 @@ import { buildColumnSample, newColumnSample, readField, SAMPLE_FIELDS, type Samp
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { paramsWith } from '../harness/gen';
 
-/** DT2's columns (test/metrics/region.metric.ts): per profile, uniform over ±1024 chunks (default) or ±4096 (large_biomes);
+/** DT2's columns (test/metrics/dt2.metric.ts): per profile, uniform over ±1024 chunks (default) or ±4096 (large_biomes);
  * floating_islands (SP3e spec §2.5) over ±1024, drawn after the other two so their columns stay. */
 const DT2_RANGE = { default: 1024, large_biomes: 4096, floating_islands: 1024 } as const;
 const COLUMNS = 16;

@@ -16,7 +16,7 @@
  * - After `dispose()` and every job settled, every thread's limbo drains to 0 (bounded, 5 s) and every pool slot is
  *   free: no slot leaked through a free, a claim collision or the deferred reclamation.
  * - SP7a: the `T(protoOnly)` check skips the fluid of the sections D's settle changed (their final fluid is the settled
- *   one), and SP8b1 the blocks of the sections D laid contact rock or ice in; Review Focus 5's flight (shuffled steps, a
+ *   one); in the sections D laid contact rock or ice in (SP8b1) the blocks may differ at voxels of those alone; Review Focus 5's flight (shuffled steps, a
  *   teleport, RD 4 → 6 → 4) over DT1's first settle window (settled sections and a water spring, Task 19) equals
  *   `genRegion` on its inner 6 × 6, with no D issued while a column of its 5 × 5 was below Proto.
  */
@@ -30,9 +30,11 @@ import { stageOffsets } from '../../src/engine/rings';
 import { createThrottle } from '../../src/engine/throttle';
 import { createWorkerPool, type WorkerLike, type WorkerPool } from '../../src/engine/workerPool';
 import { payloadProblem } from '../../src/mesh/column';
+import { COBBLESTONE, ICE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { REC_GEN_BLOCK_MASK, REC_GEN_FLUID_MASK } from '../../src/world/store/columnTable';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
+import { SP8B1_ON } from '../harness/genOptions';
 import { buildNodeTaskWorker } from '../harness/nodeWorker';
 import { genRegion, litRegionHash } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
@@ -100,8 +102,10 @@ function sectionArray(v: ColumnView, sy: number, what: 'blocks' | 'fluid'): Uint
 /**
  * The first section where column (cx, cz)'s proto and final set differ, or null when they are equal; the fluid of a
  * section D's settle changed (the generated-fluid mask, SP7a D23) is the settled one, so only its blocks are compared, and
- * the blocks of a section D changed (the generated-block mask, SP8b1 spec §4.5) hold its contact rock and ice, so they are not.
+ * in a section whose blocks D changed (the generated-block mask, SP8b1 spec §4.5) a voxel may differ where the final set
+ * holds what D lays, contact rock or ice (`LAID`); with the option off D lays nothing.
  */
+const LAID: readonly number[] = SP8B1_ON ? [ICE, OBSIDIAN, COBBLESTONE, STONE] : [];
 function protoVersusFinal(store: VoxelStore, cx: number, cz: number): string | null {
   store.enterRead();
   try {
@@ -112,8 +116,11 @@ function protoVersusFinal(store: VoxelStore, cx: number, cz: number): string | n
     const masks = { blocks: store.table.ints[base + REC_GEN_BLOCK_MASK]!, fluid: store.table.ints[base + REC_GEN_FLUID_MASK]! };
     for (let sy = 0; sy < 24; sy++) {
       for (const what of ['blocks', 'fluid'] as const) {
-        if (((masks[what] >>> sy) & 1) !== 0) continue;
-        if (!Buffer.from(sectionArray(p, sy, what).buffer).equals(Buffer.from(sectionArray(f, sy, what).buffer))) return `(${cx}, ${cz}): ${what} of section ${sy}`;
+        const marked = ((masks[what] >>> sy) & 1) !== 0;
+        if (marked && what === 'fluid') continue;
+        const [before, after] = [sectionArray(p, sy, what), sectionArray(f, sy, what)];
+        if (Buffer.from(before.buffer).equals(Buffer.from(after.buffer))) continue;
+        if (!marked || after.some((state, i) => state !== before[i] && !LAID.includes(state))) return `(${cx}, ${cz}): ${what} of section ${sy}`;
       }
     }
     return null;

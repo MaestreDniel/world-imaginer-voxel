@@ -1,0 +1,334 @@
+import { expect } from 'vitest';
+import { fnv1a32 } from '../../src/core/hash';
+import { canonicalJSON } from '../../src/core/params/canonical';
+import { applyPatch } from '../../src/core/params/kit';
+import { resolveProfile } from '../../src/core/params/profiles';
+import { SCHEMA, type Params } from '../../src/core/params/schema';
+import { Xoshiro128 } from '../../src/core/rng';
+import { seedFromInput } from '../../src/core/seed';
+import { createGenContext, type GenContext } from '../../src/gen/context';
+import { cornerValueIndex } from '../../src/gen/density/compile';
+import { createDensityContext } from '../../src/gen/density/context';
+import { probe } from '../../src/gen/density/probe';
+import { createDensityReference, interpolatedNodes } from '../../src/gen/density/reference';
+import { caveTagAt } from '../../src/gen/caves/tags';
+import { aquiferOf, barrierAt } from '../../src/gen/fluids/aquifer';
+import { caveKindOf } from '../../src/core/constants';
+import { fillColumnT } from '../../src/metrics/region';
+import { createStore, type VoxelStore } from '../../src/world/store/store';
+import type { JsonValue } from '../../src/core/params/json';
+import { terrainSurfaceDebug } from '../../src/gen/pipeline/terrainStage';
+import { createSurfaceContext, surfaceContextOf } from '../../src/gen/surface/context';
+import { newSurfaceScan, runAt, type SurfaceScan } from '../../src/gen/surface/scan';
+import { validateParamTrees } from '../../src/gen/trees';
+import { currentTier, metricTest } from '../harness/metric';
+import { DT2_VOXELS_PER_COLUMN, dt2Column, dt2Setup, newDt2Acc } from '../harness/dt2';
+import { mutateTree } from '../harness/treeMutator';
+
+/** Out of `region.metric.ts` since SP8b1 (its spec §8), so that it runs beside DT1; the profiles and seeds are DT1's. */
+const TIER = currentTier();
+const pick = <T>(fast: T, quick: T, full: T): T => (TIER === 'full' ? full : TIER === 'quick' ? quick : fast);
+
+const PROFILES = ['default', 'large_biomes'] as const;
+const SEEDS: readonly string[] = pick(['42'], ['42'], ['42', '1', '2', '3']);
+
+/**
+ * DT2 (SP3b spec §8.2), threshold exact (0 / 0), on every tier: random voxels in generated columns.
+ * - Columns: per profile (default, large_biomes) and DT1's tier seeds, drawn uniformly over ±1024 chunks (default) or
+ *   ±4096 (large_biomes, §8.1's ±16384 / ±65536 blocks) by `Xoshiro128(fnv1a32('DT2'))`; each is generated with
+ *   `fillColumnT` on a fresh column of an `ArrayBuffer` store and run through `terrainDensityDebug`.
+ * - Voxels: 16 per column, y −63 … 319, in three strata: 6 uniform over the column; 5 uniform over the voxels the bulk
+ *   evaluated (mask 1; uniform over the column when there are none); 5 near the top, at a uniform position and
+ *   `OCEAN_FLOOR_WG − 1 + d`, d uniform in −4 … 4 (where a wrong early-out would show). Fast 512, quick 8,192, full
+ *   32,768 voxels.
+ * - `probeBulk`: voxels whose probe solidity (final > 0, a DensityContext compiled apart from the stage's; since SP6a
+ *   not carved, since SP7a `terrainSolidAt`, a tagged voxel the aquifer makes a barrier included, D20) differs from
+ *   the block's (SP3c §5.2: solid ⇔ block ≠ air, palette blocks and dithered bedrock included; air, with or without
+ *   fluid, is not solid; y −64 is never drawn), plus voxels with mask 1 whose probe value is not `Object.is` the
+ *   bulk's.
+ * - `compiledReference`: values where the compiled closures and the reference interpreter differ (`Object.is`): the
+ *   probe at each voxel, and the 8 corner values of its cell for every `interpolated` node.
+ * - `surfaceProbeBulk` (SP3c §5.2): voxels where `surfaceProbe`'s state (a SurfaceContext built apart: its own
+ *   DensityContext and column rebuild, the reference walk, never the fast path) differs from the stored block (the
+ *   stage's compiled tree, fast path included).
+ * - `surfaceReference` (SP3c §5.2): solid voxels where the stage's compiled tree (`surfaceContextOf(ctx).compiled`,
+ *   full evaluation) and the reference evaluator of the SurfaceContext built apart give different states, both on the
+ *   stage's scan context of the column (`terrainSurfaceDebug`): at each DT2 voxel, plus 8 per column drawn from their
+ *   own stream `Xoshiro128(hash2(fnv1a32('DT2.surface'), cx, cz))` (a position, then a depth 0 … maxSurfaceDepth below
+ *   the top of its sky-open run; a draw that lands on a non-solid voxel is skipped), so DT2's columns and its 16
+ *   voxels per column are drawn exactly as in SP3b.
+ * - `editedDensityReference` and `editedSurfaceReference` (SP3d spec §7, D15): per profile and seed, edited trees of
+ *   the profile's `density.defs` / `surface.rules` (1 … 3 structure-preserving `treeMutator` mutations, drawn from their
+ *   own stream `Xoshiro128(fnv1a32('DT2.edited'))`, kept only when both tiers accept the edited params and its canonical
+ *   text differs from the profile's tree; at most 64 draws per tree, else the part counts 1 with "no valid edited
+ *   tree"), each in a GenContext of its own params, at DT2's first columns of that profile and seed (fast 2 trees × 8
+ *   columns, quick 8 × 32, full 16 × 64): density — at the column's 16 DT2 voxels and their cell corners, the compiled
+ *   probe (a DensityContext on the resolved leaf) ≠ the reference, or any non-finite value; rules — at the DT2 voxels
+ *   that are solid plus 8 per column within maxSurfaceDepth of the sky-open top (drawn from the edited stream), the
+ *   stage's compiled tree (full evaluation) ≠ the reference evaluator of a SurfaceContext built apart, on the stage's
+ *   scan of the column (`terrainSurfaceDebug`). The existing parts draw exactly as before.
+ * - `tagProbe` (SP6a spec §10.3, D22; Task 12): voxels whose stored proto tag (the `cave` channel T wrote) differs
+ *   from `caveTagAt` (a DensityContext built apart; 0 where `barrierAt` holds, SP7a D20), on every checked voxel of the default tree's DT2 columns (the 16,
+ *   plus DT2_STRADDLE voxels of the straddle stratum, cells whose cave interval straddles 0, drawn from their own
+ *   stream `Xoshiro128(hash2(fnv1a32('DT2.straddle'), cx, cz))`, so the other parts' draws are unchanged; the stratum's
+ *   voxels run every part's checks), and on edited trees (§3.2's fallback): the first EDITED_TAG_COLUMNS of the edited
+ *   columns, generated by T in a GenContext of the edited params, at their 16 voxels and their straddle voxels, for
+ *   each `treeMutator` density tree above and for one fixed tree, the profile's with the `cheese` and `pillars` taps
+ *   muted to −1e6 as `treeMutator` mutes a tap (a single muted family leaves `keep`'s interval straddling 0, so only
+ *   the pair decides cells air before their corners where the pre-cave density is positive: the tag's corner branch).
+ *   That tree counts 1 more when no checked voxel lies in such a cell (`mutedEarlyAirVoxels` 0: the branch untested).
+ * - `caveBiomeProbe` (SP6b spec §2.3, §12.5, D26; Task 18): on every DT2 column of each profile's tree, the tagged
+ *   voxels (kind ≠ 0) whose stored cave biome (bits 4-7 of the `cave` byte) differs from `caveBiomeAt` (a DensityContext
+ *   built apart), plus the quarts holding a tagged voxel whose stored `caveBiomeQ` differs from 1 + the biome most of
+ *   their tagged voxels get from `caveBiomeAt` (ties to the lower id); every tagged voxel of the column, no draw.
+ * - `aquiferProbe` (SP7a spec §13.4, D19; Task 14): on every DT2 column of each profile's tree, the checked voxels (the
+ *   16 and the straddle stratum's) that T left non-solid, tagged and untagged, whose stored proto fluid byte differs from
+ *   `fluidAt` (a DensityContext built apart, `aquiferOf(ctx)`): both of T's fluid rules are point functions; spring
+ *   voxels excluded (none before Task 19). No draw; `aquiferVoxels`, `aquiferTagged` and `aquiferWet` are its population.
+ * The per-column checks of the first four parts, the default tree's `tagProbe`, `caveBiomeProbe` and `aquiferProbe` are `dt2Column`
+ * (`test/harness/dt2.ts`, SP3e spec §5.1, D18): this file keeps the profiles, the shared `DT2` stream, `DT2_RANGE` and
+ * the edited parts and calls it per column.
+ */
+const DT2_COLUMNS = pick(16, 256, 256);
+const DT2_RANGE: Readonly<Record<(typeof PROFILES)[number], number>> = { default: 1024, large_biomes: 4096 };
+const EDITED_TREES = pick(2, 8, 16);
+const EDITED_COLUMNS = pick(8, 32, 64);
+const EDITED_DRAWS = 64;
+/** SP6a (Task 12): the straddle stratum's voxels per DT2 column, and the edited columns `tagProbe` generates per tree. */
+const DT2_STRADDLE = 4;
+const EDITED_TAG_COLUMNS = pick(4, 8, 16);
+
+/**
+ * A DT2 column the edited parts revisit: its chunk, its 16 DT2 voxel indices (`((y + 64) << 8) | p`) and its straddle
+ * stratum's (`tagProbe` only).
+ */
+interface EditedColumn { readonly cx: number; readonly cz: number; readonly voxels: readonly number[]; readonly straddle: readonly number[] }
+
+interface EditedCounts {
+  densityReference: number; surfaceReference: number; densityTrees: number; surfaceTrees: number; draws: number;
+  densityVoxels: number; densityCorners: number; densityNonFinite: number; surfaceVoxels: number; surfaceExtraVoxels: number;
+  tagProbe: number; tagTrees: number; tagVoxels: number; tagNonZero: number; mutedEarlyAirVoxels: number;
+}
+
+/** The store the edited trees' `tagProbe` generates its columns in (one at a time, freed after its checks). */
+let tagStore: VoxelStore | null = null;
+const TAG_IV = new Float64Array(2);
+
+/**
+ * `tagProbe` on an edited tree (see the DT2 comment): the first EDITED_TAG_COLUMNS of `columns` generated by T in
+ * `ctx`, the stored tag's kind (`caveKindOf`, SP6b spec §2.1) against `caveTagAt` on a DensityContext of `ctx` built
+ * apart at each of their voxels, 0 where the aquifer places a barrier (`barrierAt`, SP7a D20: barriers clear the tag). Returns the checked voxels with a stored tag ≠ 0 in a cell the root's interval decides
+ * air before its corners.
+ */
+function editedTagProbe(at: string, ctx: GenContext, columns: readonly EditedColumn[], counts: EditedCounts, problems: string[]): number {
+  tagStore ??= createStore({ shared: false, maxBlockBytes: 4 << 20, maxByteBytes: 4 << 20 });
+  const dc = createDensityContext(ctx);
+  const aq = aquiferOf(ctx);
+  let earlyAir = 0;
+  counts.tagTrees++;
+  for (const col of columns.slice(0, EDITED_TAG_COLUMNS)) {
+    if (!fillColumnT(tagStore, ctx, col.cx, col.cz, () => false)) throw new Error(`DT2: ${at}: fillColumnT did not complete`);
+    const view = tagStore.proto(col.cx, col.cz)!;
+    for (const i of [...col.voxels, ...col.straddle]) {
+      const lx = i & 15, lz = (i >> 4) & 15, y = (i >> 8) - 64;
+      const x = 16 * col.cx + lx, z = 16 * col.cz + lz;
+      const tag = caveKindOf(view.cave(lx, y, lz));
+      const tagAt = caveTagAt(dc, x, y, z);
+      const want = tagAt !== 0 && barrierAt(aq, dc, x, y, z) ? 0 : tagAt;
+      counts.tagVoxels++;
+      if (tag !== 0) {
+        counts.tagNonZero++;
+        dc.bounds.beginColumn();
+        dc.bounds.cellInterval(lx >> 2, (y + 64) >> 3, lz >> 2, TAG_IV, 0);
+        if (TAG_IV[1]! < 0) earlyAir++;
+      }
+      if (tag !== want) {
+        counts.tagProbe++;
+        problems.push(`${at}: (${x}, ${y}, ${z}) stored tag ${tag} ≠ caveTagAt ${want}`);
+      }
+    }
+    tagStore.freeColumn(col.cx, col.cz);
+  }
+  return earlyAir;
+}
+
+/** `defs` with every tap named in `names` muted to `mute` (a copy). */
+function muteTaps(defs: JsonValue, names: readonly string[], mute: number): JsonValue {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v === null || typeof v !== 'object') return v;
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) o[k] = walk(x);
+    if (o['op'] === 'tap' && names.includes(o['name'] as string)) o['mute'] = mute;
+    return o;
+  };
+  return walk(defs) as JsonValue;
+}
+
+/**
+ * An edited tree of `leaf` (the profile's tree mutated, both tiers accepting the edited params, canonically different
+ * from the profile's), or null after EDITED_DRAWS draws.
+ */
+function editedParams(params: Params, leaf: 'density' | 'surface', next: () => number, counts: EditedCounts): Params | null {
+  const base = leaf === 'density' ? params.density.defs : params.surface.rules;
+  const text = canonicalJSON(base);
+  for (let d = 0; d < EDITED_DRAWS; d++) {
+    counts.draws++;
+    const m = mutateTree(next, base, leaf === 'density' ? 'density' : 'surfaceRules', { cls: 'preserving', count: 1 + (next() % 3) });
+    const r = applyPatch(SCHEMA, params, leaf === 'density' ? { density: { defs: m.value } } : { surface: { rules: m.value } });
+    if (!r.ok || validateParamTrees(r.value).length > 0) continue;
+    if (canonicalJSON(leaf === 'density' ? r.value.density.defs : r.value.surface.rules) !== text) return r.value;
+  }
+  return null;
+}
+
+/** The edited parts for one profile and seed (see the DT2 comment). */
+function editedParts(
+  at: string, seed: string, params: Params, columns: readonly EditedColumn[], maxSurfaceDepth: number, rE: Xoshiro128,
+  scan: SurfaceScan, counts: EditedCounts, problems: string[],
+): void {
+  const next = () => rE.nextU32();
+  for (let t = 0; t < EDITED_TREES; t++) {
+    const pd = editedParams(params, 'density', next, counts);
+    if (pd === null) {
+      counts.densityReference++;
+      problems.push(`${at}: editedDensityReference: no valid edited tree in ${EDITED_DRAWS} draws`);
+    } else {
+      counts.densityTrees++;
+      const ctx: GenContext = createGenContext(seedFromInput(seed), pd);
+      const dc = createDensityContext(ctx);
+      const ref = createDensityReference(dc.expr, dc.noises);
+      const c = dc.compiled;
+      const interp = interpolatedNodes(dc.expr).map((n) => ({ inner: n.x, slot: c.interpolatedSlot(n) }));
+      for (const col of columns) {
+        const s = dc.column(col.cx, col.cz);
+        for (const i of col.voxels) {
+          const lx = i & 15, lz = (i >> 4) & 15, y = (i >> 8) - 64;
+          const x = 16 * col.cx + lx, z = 16 * col.cz + lz;
+          const value = probe(dc, x, y, z);
+          const rv = ref.voxel(s, x, y, z);
+          counts.densityVoxels++;
+          if (!Number.isFinite(value) || !Number.isFinite(rv)) counts.densityNonFinite++;
+          if (!Object.is(value, rv) || !Number.isFinite(value)) {
+            counts.densityReference++;
+            problems.push(`${at}, edited density tree ${t}: (${x}, ${y}, ${z}) compiled ${value} ≠ reference ${rv}`);
+          }
+          const ci = lx >> 2, ck = (y + 64) >> 3, cj = lz >> 2;
+          c.cellCorners(ci, ck, cj);
+          for (const { inner, slot } of interp) {
+            for (let d = 0; d < 8; d++) {
+              const ii = ci + (d & 1), kk = ck + ((d >> 2) & 1), jj = cj + ((d >> 1) & 1);
+              const cv = c.cornerValues[cornerValueIndex(slot, ii, kk, jj)]!;
+              const rc = ref.corner(s, inner, ii, kk, jj);
+              counts.densityCorners++;
+              if (!Number.isFinite(cv) || !Number.isFinite(rc)) counts.densityNonFinite++;
+              if (!Object.is(cv, rc) || !Number.isFinite(cv)) {
+                counts.densityReference++;
+                problems.push(`${at}, edited density tree ${t}: corner (${ii}, ${kk}, ${jj}) of (${col.cx}, ${col.cz}) compiled ${cv} ≠ reference ${rc}`);
+              }
+            }
+          }
+        }
+      }
+      editedTagProbe(`${at}, edited density tree ${t}`, ctx, columns, counts, problems);
+    }
+    const ps = editedParams(params, 'surface', next, counts);
+    if (ps === null) {
+      counts.surfaceReference++;
+      problems.push(`${at}: editedSurfaceReference: no valid edited tree in ${EDITED_DRAWS} draws`);
+      continue;
+    }
+    counts.surfaceTrees++;
+    const ctx: GenContext = createGenContext(seedFromInput(seed), ps);
+    const compiled = surfaceContextOf(ctx).compiled;
+    const sc = createSurfaceContext(ctx);
+    for (const col of columns) {
+      terrainSurfaceDebug(ctx, col.cx, col.cz, scan);
+      const check = (p: number, y: number, what: string): boolean => {
+        if (y < -63 || runAt(scan, p, y) < 0) return false;
+        counts.surfaceVoxels++;
+        const cs = compiled.state(scan, p, y);
+        const rs = sc.reference.state(scan, sc.settings, p, y);
+        if (cs !== rs) {
+          counts.surfaceReference++;
+          problems.push(`${at}, edited rule tree ${t}: ${what} (${16 * col.cx + (p & 15)}, ${y}, ${16 * col.cz + (p >> 4)}) compiled state ${cs} ≠ reference ${rs}`);
+        }
+        return true;
+      };
+      for (const i of col.voxels) check(i & 255, (i >> 8) - 64, 'DT2 voxel');
+      for (let k = 0; k < 8; k++) {
+        const p = rE.nextInt(256);
+        const d = rE.nextInt(maxSurfaceDepth + 1);
+        const first = scan.runFirst[p]!;
+        if (first < scan.runFirst[p + 1]! && check(p, scan.runTop[first]! - d, `skin voxel depth ${d}`)) counts.surfaceExtraVoxels++;
+      }
+    }
+  }
+}
+
+/** `tagProbe` on the profile's tree with `cheese` and `pillars` muted to −1e6 (see the DT2 comment). */
+function mutedTagProbe(at: string, seed: string, params: Params, columns: readonly EditedColumn[], counts: EditedCounts, problems: string[]): void {
+  const r = applyPatch(SCHEMA, params, { density: { defs: muteTaps(params.density.defs as JsonValue, ['cheese', 'pillars'], -1e6) } });
+  const label = `${at}, cheese and pillars muted`;
+  if (!r.ok || validateParamTrees(r.value).length > 0) {
+    counts.tagProbe++;
+    problems.push(`${label}: the muted tree is refused`);
+    return;
+  }
+  const early = editedTagProbe(label, createGenContext(seedFromInput(seed), r.value), columns, counts, problems);
+  counts.mutedEarlyAirVoxels += early;
+  if (early === 0) {
+    counts.tagProbe++;
+    problems.push(`${label}: no checked voxel is tagged in a cell decided air before its corners (the corner branch untested)`);
+  }
+}
+
+metricTest('DT2', ['probeBulk', 'compiledReference', 'surfaceProbeBulk', 'surfaceReference', 'editedDensityReference', 'editedSurfaceReference', 'tagProbe', 'caveBiomeProbe', 'aquiferProbe'], () => {
+  const t0 = performance.now();
+  const r = new Xoshiro128(fnv1a32('DT2'));
+  const scan = newSurfaceScan();
+  const rE = new Xoshiro128(fnv1a32('DT2.edited'));
+  const edited: EditedCounts = {
+    densityReference: 0, surfaceReference: 0, densityTrees: 0, surfaceTrees: 0, draws: 0,
+    densityVoxels: 0, densityCorners: 0, densityNonFinite: 0, surfaceVoxels: 0, surfaceExtraVoxels: 0,
+    tagProbe: 0, tagTrees: 0, tagVoxels: 0, tagNonZero: 0, mutedEarlyAirVoxels: 0,
+  };
+  const acc = newDt2Acc();
+  const problems = acc.problems;
+  for (const profile of PROFILES) {
+    for (const seed of SEEDS) {
+      const params = resolveProfile(profile);
+      const ctx = createGenContext(seedFromInput(seed), params);
+      const editedColumns: EditedColumn[] = [];
+      acc.label = `profile ${profile}, seed '${seed}'`;
+      const { maxSurfaceDepth } = dt2Setup(ctx, acc.label);
+      const R = DT2_RANGE[profile];
+      for (let n = 0; n < DT2_COLUMNS; n++) {
+        const cx = -R + r.nextInt(2 * R);
+        const cz = -R + r.nextInt(2 * R);
+        const voxels = dt2Column(ctx, cx, cz, r, acc, { straddle: DT2_STRADDLE });
+        if (n < EDITED_COLUMNS) editedColumns.push({ cx, cz, voxels: voxels.slice(0, DT2_VOXELS_PER_COLUMN), straddle: voxels.slice(DT2_VOXELS_PER_COLUMN) });
+      }
+      editedParts(acc.label, seed, params, editedColumns, maxSurfaceDepth, rE, scan, edited, problems);
+      mutedTagProbe(acc.label, seed, params, editedColumns, edited, problems);
+    }
+  }
+  expect.soft(problems.slice(0, 20), `DT2 mismatches (tier ${TIER}), first 20 of ${problems.length}`).toEqual([]);
+  return {
+    probeBulk: acc.probeBulk, compiledReference: acc.compiledReference, surfaceProbeBulk: acc.surfaceProbeBulk,
+    surfaceReference: acc.surfaceReference, voxels: acc.voxels, maskedVoxels: acc.maskedVoxels, cornerValues: acc.corners,
+    columns: acc.columns, surfaceVoxels: acc.surfaceVoxels, surfaceExtraVoxels: acc.surfaceExtraVoxels,
+    surfaceExtraSkipped: acc.surfaceExtraSkipped,
+    editedDensityReference: edited.densityReference, editedSurfaceReference: edited.surfaceReference,
+    editedDensityTrees: edited.densityTrees, editedSurfaceTrees: edited.surfaceTrees, editedDraws: edited.draws,
+    editedDensityVoxels: edited.densityVoxels, editedDensityCorners: edited.densityCorners, editedDensityNonFinite: edited.densityNonFinite,
+    editedSurfaceVoxels: edited.surfaceVoxels, editedSurfaceExtraVoxels: edited.surfaceExtraVoxels,
+    tagProbe: acc.tagProbe + edited.tagProbe, tagVoxels: acc.tagVoxels, tagNonZero: acc.tagNonZero, straddleVoxels: acc.straddleVoxels,
+    editedTagTrees: edited.tagTrees, editedTagVoxels: edited.tagVoxels, editedTagNonZero: edited.tagNonZero,
+    mutedEarlyAirVoxels: edited.mutedEarlyAirVoxels,
+    caveBiomeProbe: acc.caveBiomeProbe, caveBiomeVoxels: acc.caveBiomeVoxels, caveBiomeQuarts: acc.caveBiomeQuarts,
+    aquiferProbe: acc.aquiferProbe, aquiferVoxels: acc.aquiferVoxels, aquiferTagged: acc.aquiferTagged, aquiferWet: acc.aquiferWet,
+    springVoxels: acc.springVoxels,
+    seconds: Math.round(performance.now() - t0) / 1000,
+  };
+});
