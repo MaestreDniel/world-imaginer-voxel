@@ -81,8 +81,10 @@ const ctx40 = ctxFor('42', { shape: { sigma: flat(40) } });
  */
 const REDUCED: ParamsPatch = { ...CARVERS_OFF, shape: { sigma: flat(0), jag: flat(0) }, density: { detailAmpLo: 0, detailAmpHi: 0, defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue } };
 const ctxReduced = ctxFor('42', REDUCED);
-/** The default world without SP6a's carving cave taps and carvers (the terrain body and detail only). */
-const ctxNoCaves = ctxFor('42', { ...CARVERS_OFF, density: { defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue } });
+/** The default world without SP6a's carving cave taps and carvers (the terrain body and detail only), nor SP8b1's ores and lakes. */
+const ctxNoCaves = ctxFor('42', { ...CARVERS_OFF, density: { defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue } }, {});
+/** The default world without SP8b1's ores and lakes: its rock is the surface tree's alone. */
+const ctxPlain = ctxFor('42', {}, {});
 
 const DCS = new Map<GenContext, DensityContext>();
 const dcOf = (c: GenContext): DensityContext => {
@@ -1007,11 +1009,11 @@ function scanSnapshot(scan: SurfaceScan): unknown {
 
 describe('terrainSurfaceDebug (SP3c §5.2, the DT2 surface hook)', () => {
   test.each(FIXTURES)('%s: the stage\'s scan equals the probe column\'s; solid ⇔ block ≠ air; the stage\'s compiled tree gives the stored block at every solid voxel', (_name, [cx, cz]) => {
-    const { view } = generate(ctx, cx, cz);
+    const { view } = generate(ctxPlain, cx, cz);
     const scan = newSurfaceScan();
-    const evaluated = terrainSurfaceDebug(ctx, cx, cz, scan);
-    expect(scanSnapshot(scan)).toEqual(scanSnapshot(surfaceProbeColumn(scOf(ctx), cx, cz).scan));
-    const compiled = surfaceContextOf(ctx).compiled;
+    const evaluated = terrainSurfaceDebug(ctxPlain, cx, cz, scan);
+    expect(scanSnapshot(scan)).toEqual(scanSnapshot(surfaceProbeColumn(scOf(ctxPlain), cx, cz).scan));
+    const compiled = surfaceContextOf(ctxPlain).compiled;
     const bad: string[] = [];
     let solid = 0;
     for (let p = 0; p < 256; p++) {
@@ -1050,8 +1052,8 @@ describe('T\'s aquifer step (SP7a §1.7, D17-D20)', () => {
     ['(0, 0)', ctx, [0, 0]], ['coast', ctx, COAST], ['(40, 900)', ctx, [40, 900]], ['sea', ctx, SEA],
     ['abyss', ctx, [-3000, -1182]], ['floating_islands island', FLOATING, ISLAND],
   ];
-  /** Rule 1-4's rock states a barrier can take (the surface pass skins it as rock): stone, deepslate, rule 4's. */
-  const BARRIER_STATES: ReadonlySet<number> = new Set([STONE, DEEPSLATE, ...RULE4_STATES]);
+  /** Rule 1-4's rock states a barrier can take (the surface pass skins it as rock): stone, deepslate, rule 4's; and SP8b1's ores in the first two. */
+  const BARRIER_STATES: ReadonlySet<number> = new Set([STONE, DEEPSLATE, ...RULE4_STATES, ...pick<readonly number[]>([], [...STONE_ORES, ...DEEPSLATE_ORES])]);
 
   test.each(COLUMNS)('%s: fluid = fluidAt at every non-solid voxel, solidity = terrainSolidAt at every voxel; barriers hold cave byte 0 and rock; tagged water keeps its kind and nibble; the heightmaps are the top-down scan\'s; caveBiomeQ counts no barrier', (name, c, [cx, cz]) => {
     const aq: AquiferInputs = aquiferOf(c);

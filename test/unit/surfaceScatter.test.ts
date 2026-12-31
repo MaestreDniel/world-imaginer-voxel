@@ -145,7 +145,8 @@ describe('the analyser and the worker handler on real columns', () => {
   }, 30_000);
 
   test('a uniform section counts as its 4096 voxels: the store view and a dense copy of it give the same record', () => {
-    const ctx = createGenContext(seedFromInput(SEED), params);
+    // Without SP8b1's ores: they leave (0, 3) no uniform rock section.
+    const ctx = createGenContext(seedFromInput(SEED), params, {});
     const analyse = createSurfaceColumnAnalyser(SEED, ctx);
     const store = createStore({ shared: false, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
     const uniform = new Set<number>();

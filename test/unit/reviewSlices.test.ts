@@ -22,7 +22,7 @@ import { CARVERS_OFF } from '../harness/carverParams';
 import { ctxFor, paramsWith } from '../harness/gen';
 import { cavesMuted } from '../harness/sp5cTrees';
 import { encodePng, VOXEL_COLORS } from '../harness/png';
-import type { RegionView } from '../harness/region';
+import { genRegion, type RegionView } from '../harness/region';
 import {
   cropProblems, DRAFT_PRESETS, generateLine, generateSite, kindReader, lineSummary, MIN_TOP_POSITIONS, MOUNTAIN_SIGMA, mountainShare,
   needProblems, positionKind, positionVoxels, PRESET_LINE_BLOCKS, presetReviewSite, presetReviewSites, renderSite, REVIEW_KINDS,
@@ -522,13 +522,18 @@ function islandOverWaterOverGround(view: RegionView, x: number, z: number): numb
 describe('SP3e preset review slices on the real lines (spec §8): the committed window centres, each preset\'s params', () => {
   const lines = new Map<DraftPresetId, RegionView>();
   beforeAll(async () => {
-    for (const p of DRAFT_PRESETS) lines.set(p, await generateLine('42', presetParams(p), presetSite(p)));
+    for (const p of DRAFT_PRESETS) {
+      // `generateLine`'s region, without SP8b1's ores and lakes: the committed slices were taken before them.
+      const site = presetSite(p);
+      const r = await genRegion({ seed: '42', params: presetParams(p), cx0: site.cx0, cz0: siteLine(site).z >> 4, w: site.w, h: 1, upTo: 'T', order: 'spiral', threads: 1, options: {} });
+      lines.set(p, r.view);
+    }
   }, 120_000);
   const summaryOf = (p: DraftPresetId): LineSummary => {
     const site = presetSite(p);
     const { z, x0, n } = siteLine(site);
     const view = lines.get(p)!;
-    return lineSummary(view, z, x0, n, kindReader(createGenContext(seedFromInput('42'), presetParams(p)), view, z));
+    return lineSummary(view, z, x0, n, kindReader(createGenContext(seedFromInput('42'), presetParams(p), {}), view, z));
   };
 
   test('the lines through the committed centres: archipelago (128, −128), amplified (−640, 0), floating_islands (−768, −1408)', () => {

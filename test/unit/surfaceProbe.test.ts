@@ -46,6 +46,8 @@ const CTX = ctxFor('42');
 /** The legacy default tree (SP3d: the data default resolves to it, §2.2), as an exact copy of registered keys. */
 const RULES = withRegisteredBlocks(legacyDefaultSurfaceRules(CTX.params.surface));
 const SC = createSurfaceContext(CTX, RULES);
+/** The same without SP8b1's ores and lakes: the probe's answers are the rules' alone. */
+const PLAIN = createSurfaceContext(ctxFor('42', {}, {}), RULES);
 const DEEPSLATE = REGISTRY.parseStateKey(registeredKey('deepslate'));
 
 function generate(c: GenContext, cx: number, cz: number): ColumnView {
@@ -304,16 +306,16 @@ describe('the probe\'s column rebuild (spec §3.6): the T stage\'s fill, the car
 describe('surfaceProbe (spec §3.6)', () => {
   test.each([['land', LAND], ['sea', SEA], ['overhang', OVERHANG]] as const)('%s: its state equals the compiled tree with the fast path at every solid voxel; its path is a root-to-leaf chain', (_name, col) => {
     const [cx, cz] = col;
-    const c = surfaceProbeColumn(SC, cx, cz);
+    const c = surfaceProbeColumn(PLAIN, cx, cz);
     const out = new Uint16Array(98304);
-    const evaluated = SC.compiled.fillColumn(c.scan, out, true);
+    const evaluated = PLAIN.compiled.fillColumn(c.scan, out, true);
     let fast = 0, checked = 0;
     for (let p = 0; p < 256; p++) {
       const x = 16 * cx + (p & 15), z = 16 * cz + (p >> 4);
       for (let y = -63; y <= 319; y++) {
         const i = ((y + 64) << 8) | p;
         if (c.solid[i] === 0) continue;
-        const r = surfaceProbe(SC, x, y, z);
+        const r = surfaceProbe(PLAIN, x, y, z);
         checked++;
         if (r.state !== out[i]) throw new Error(`(${x}, ${y}, ${z}): probe ${r.state}, compiled ${out[i]}`);
         if (r.path.length > 0) {
@@ -375,22 +377,22 @@ describe('surfaceProbe (spec §3.6)', () => {
 
   test('[] for air, water and y −64 (bedrock); [] and stone for an overhang\'s stone at y ≥ 8 (a run without sky)', () => {
     const [lx0, lz0] = LAND;
-    expect(surfaceProbe(SC, 16 * lx0, 319, 16 * lz0)).toEqual({ state: AIR, path: [] });
-    expect(surfaceProbe(SC, 16 * lx0 + 7, -64, 16 * lz0 + 9)).toEqual({ state: BEDROCK, path: [] });
+    expect(surfaceProbe(PLAIN, 16 * lx0, 319, 16 * lz0)).toEqual({ state: AIR, path: [] });
+    expect(surfaceProbe(PLAIN, 16 * lx0 + 7, -64, 16 * lz0 + 9)).toEqual({ state: BEDROCK, path: [] });
     const [sx, sz] = SEA;
-    const sea = surfaceProbeColumn(SC, sx, sz);
+    const sea = surfaceProbeColumn(PLAIN, sx, sz);
     expect(sea.scan.runWaterAbove[sea.scan.runFirst[0]!]).toBe(1);
     const wy = sea.scan.runWaterTop[sea.scan.runFirst[0]!]!;
     expect(sea.water[((wy + 64) << 8) | 0]).toBe(1);
-    expect(surfaceProbe(SC, 16 * sx, wy, 16 * sz)).toEqual({ state: AIR, path: [] });
+    expect(surfaceProbe(PLAIN, 16 * sx, wy, 16 * sz)).toEqual({ state: AIR, path: [] });
     const [ox, oz] = OVERHANG;
-    const c = surfaceProbeColumn(SC, ox, oz);
+    const c = surfaceProbeColumn(PLAIN, ox, oz);
     let found = 0;
     for (let p = 0; p < 256; p++) {
       for (let r = c.scan.runFirst[p]! + 1; r < c.scan.runFirst[p + 1]!; r++) {
         for (let y = Math.max(8, c.scan.runBottom[r]!); y <= c.scan.runTop[r]!; y++) {
           found++;
-          expect(surfaceProbe(SC, 16 * ox + (p & 15), y, 16 * oz + (p >> 4))).toEqual({ state: STONE, path: [] });
+          expect(surfaceProbe(PLAIN, 16 * ox + (p & 15), y, 16 * oz + (p >> 4))).toEqual({ state: STONE, path: [] });
         }
       }
     }

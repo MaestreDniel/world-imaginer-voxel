@@ -56,10 +56,10 @@ const NEVER = () => false;
  */
 const ctx = ctxFor('42');
 /**
- * The same world without SP6a's carving cave taps (`cavesMuted`) and carvers (`CARVERS_OFF`): its deep sections stay
- * uniform rock.
+ * The same world without SP6a's carving cave taps (`cavesMuted`) and carvers (`CARVERS_OFF`), nor SP8b1's ores: its deep
+ * sections stay uniform rock.
  */
-const ctxNoCaves = ctxFor('42', { ...CARVERS_OFF, density: { defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue } });
+const ctxNoCaves = ctxFor('42', { ...CARVERS_OFF, density: { defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue } }, {});
 const CX = -1239;
 const CZ = -2000;
 const MEDIUM: MeshOptions = { ao: true, smoothLight: true };

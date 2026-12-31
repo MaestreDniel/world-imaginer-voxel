@@ -23,6 +23,8 @@ const MiB = 1 << 20;
 const NEVER = () => false;
 const CTX = ctxFor('42');
 const SC: SurfaceContext = surfaceContextOf(CTX);
+/** The same world without SP8b1's ores and lakes, which come after the surface pass. */
+const PLAIN = ctxFor('42', {}, {});
 const P = CTX.params.surface;
 
 /**
@@ -74,10 +76,10 @@ function bandAt(x: number, y: number, z: number): number {
   return BAND_TABLE[(((y + o) % 192) + 192) % 192]!;
 }
 
-function generate(cx: number, cz: number): ColumnView {
+function generate(cx: number, cz: number, ctx = CTX): ColumnView {
   const store = createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB });
   const w = store.claimColumn(cx, cz, 0);
-  expect(terrainStage(CTX, cx, cz, w, NEVER)).toBe(true);
+  expect(terrainStage(ctx, cx, cz, w, NEVER)).toBe(true);
   w.commit(1);
   return store.proto(cx, cz)!;
 }
@@ -303,7 +305,7 @@ describe('the default tree on real columns (spec §4, §8)', () => {
     const seen = newSeen();
     const problems: string[] = [];
     for (const [name, [cx, cz]] of REAL) {
-      const view = generate(cx, cz);
+      const view = generate(cx, cz, PLAIN);
       const scan = surfaceProbeColumn(SC, cx, cz).scan;
       for (let p = 0; p < 256; p++) expect(view.block(p & 15, -64, p >> 4)).toBe(BEDROCK);
       for (const m of checkColumn(scan, (p, y) => view.block(p & 15, y, p >> 4), seen)) problems.push(`${name}: ${m}`);
