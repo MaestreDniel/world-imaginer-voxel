@@ -1404,13 +1404,13 @@ function referenceIce(
  *   result is the same as from nothing).
  * `springs` and `far` are `referenceSettle`'s. Contacts read what lies outside the view as dry, `far` or not: fluid that
  * stands out there turns nothing (§4.8 step 4). With `ctx`, which holds the temperature, the ice comes last
- * (`referenceIce`); without one, for a view made by hand, there is none.
+ * (`referenceIce`); null, for a view made by hand, lays none. It has no default, so that no caller forgets the ice.
  * The slot `referenceReveal` and `referenceSettleOrigins` read holds `view`'s fixed points when no rock was laid, else none: a
  * reader settles `rockedView(view, blocks)` itself.
  */
 export function referenceDecorate(
-  view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList | null = null,
-  far: SettleFar | null = null, ctx: GenContext | null = null,
+  view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList | null,
+  far: SettleFar | null, ctx: GenContext | null,
 ): ReferenceDecorated {
   const region = referenceRegion(view, far);
   const { W, D, blocks, fluid } = region;
@@ -1462,7 +1462,7 @@ export function referenceDecorate(
  * points stay in their slot.
  */
 export function windowedDecorate(
-  view: RegionView, cx: number, cz: number, radius: number, far: SettleFar | null, ctx: GenContext | null = null,
+  view: RegionView, cx: number, cz: number, radius: number, far: SettleFar | null, ctx: GenContext | null,
 ): (x: number, y: number, z: number) => number {
   const cut: RegionView = { ...view, cx0: cx - radius, cz0: cz - radius, w: 2 * radius + 1, h: 2 * radius + 1 };
   const kept = lastFixedPoints;
