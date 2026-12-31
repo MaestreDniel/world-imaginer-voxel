@@ -80,6 +80,13 @@ describe('the caves (SP8a task 10)', () => {
       expect(top(t), t).toBeLessThan(top('deepslate') - 4);
     }
   });
+  test('deepslate: no warm chip stands at the same place in every variant (SP8b1, R48)', () => {
+    // As painted, the ramp's three warm tones are 9 to 17 redder than they are blue; no tone of the slate itself is redder than blue.
+    const warm = (p: Uint8Array, i: number) => p[4 * i]! - p[4 * i + 2]! >= 6;
+    const tiles = paintTile('deepslate'), texels = Array.from({ length: 1024 }, (_, i) => i);
+    for (const [v, p] of tiles.entries()) expect(texels.filter((i) => warm(p, i)).length, `variant ${v}: its own chips`).toBeGreaterThan(0);
+    expect(texels.filter((i) => tiles.every((p) => warm(p, i))).map((i) => `${i % 32},${i >> 5}`)).toEqual([]);
+  });
   test('the vein meets every side at its middle, in every variant', () => {
     const violet = (p: Uint8Array, x: number, y: number) => { const i = 4 * (32 * y + x); return p[i + 2]! - p[i + 1]!; };
     for (const [v, p] of paintTile('abyss_stone_veined').entries()) {

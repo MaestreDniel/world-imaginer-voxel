@@ -23,6 +23,8 @@ The user (SP6a): "sería imprescindible la presencia de minerales y de vez en cu
 
 **Decided by the user (2026-12-31),** on the readings: "Voy con las opciones recomendadas en las respuestas de SP8b1". (1) Contact rock stays, timed at p99 20 ms in its heavy window (§4.8). (2) Its seams at the chunk borders are accepted, at the readings shown (§6). (3) `R5.waterQuadsPerFace` goes from 0.30 to 0.31 (§6). (4) `S3` gates the ice over the water of the frozen biomes, not over their dry banks (§6). (5) The new lake ice tile stays. (6) Asked again about `C7.extraVoxels`, whose worst group on full reads 326 and not the 189 shown: "Vamos con a", one bound per tier, at its worst group: fast 152, quick 189, full 326 (§6). They turned down one bound of 326 for all: fast and quick could then get worse unseen.
 
+**Decided by the user (2026-12-31),** on the pictures of the new world: "Las texturas están generalmente bien, y estoy de acuerdo en que podemos suavizar ligeramente la pizarra". So deepslate is a little softer: no warm chip stands at the same place in every block, and the chips lie a little nearer to the slate's own colour. Its slanted leaves, the ink between them and its mean stay; the seven ores in it take the new rock (§4.3).
+
 **What they will notice**
 - Coloured ores in cave walls; iron and coal on mountain cliffs; rubies mostly under hot, dry land.
 - Snowy seas, rivers and lakes frozen, with ragged floes at the edge. A hole in the ice shows water.
@@ -103,6 +105,7 @@ By touch. The mark (bit 6) misses 266 of the 420 lava voxels that touch water, a
 - **14 new types, ids 71 to 84,** appended: `coal_ore`, `iron_ore`, `copper_ore`, `gold_ore`, `lapis_ore`, `diamond_ore`, `ruby_ore`, then the seven `deepslate_…`. Opaque full cubes, stone's sound, no light.
 - A new palette category, **Ores**, by the suffix `_ore`; the gallery follows it.
 - **Tiles:** the host rock's own tile with the mineral over it, so the outer ring of pixels is the rock's and no joint shows. Marks come to 1 px from the edge, never on it; further in, they showed the grid [t].
+- **Deepslate itself is softened a little** (the user, §1): its warm chips are each variant's own, since one that every block repeated showed the grid on a wall. `painters.test.ts` holds it.
 - **Variants:** three in stone, which also turns (12 looks). Four in deepslate, which cannot turn. That is 49 more layers on 209, under the test's 384; about 0.3 MB [e].
 - **Style: the user's choice, number 2, "Cada mineral, su forma":** coal in glossy lumps, iron as rusty ragged metal, copper in knobbly branches going green, gold in thin leaves, lapis in blue clouds with pyrite flecks, diamond in tall pointed crystals, ruby in six-sided tablets. The painters start from `sp8b1/art`.
 - **To mend in the final painters:** variant means at most 2 of 255 apart (style 2 reads 2.9 [t]); a target mean per ore; layouts stored, not searched when the game opens; iron in stone checked from afar.
