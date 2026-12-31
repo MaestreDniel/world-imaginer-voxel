@@ -56,7 +56,7 @@ import {
   caveShotQuery, nightSurfaceQuery, SHOT_RD, STREAM_SETTLED, OVERLAY_CLOSED, OVERLAY_SHOWN,
 } from '../tools/uiSmoke';
 import { EXAMPLE_IDS } from '../harness/caveMetrics';
-import { generatedOf, naturalContact, touchesWater } from '../harness/lavaScenarios';
+import { contactRockAt, generatedOf, naturalContactRock } from '../harness/lavaScenarios';
 import { genRegion } from '../harness/region';
 import { applyScenarioEdit, createScenarioSim } from '../harness/simScenarios';
 import { createSimWorld } from '../harness/simWorld';
@@ -104,6 +104,8 @@ import { XRAY_BIOME_LABELS, XRAY_FLUID_LABELS, XRAY_LABELS } from '../../src/ren
 import { findBiomeButtonText, findBiomeText } from '../../src/ui/map/cavesTab';
 import { cavePickerOf } from '../../src/gen/biomes/cavePicker';
 import { newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
+import { LAVA_LAKE_CHANCE } from '../../src/core/params/featureTables';
+import { lavaLakeCentres, lavaLakeDraw } from '../../src/gen/fluids/lavaLakes';
 import { caveBiomeIdAt } from '../../src/gen/map/layers';
 import { CAVE_Y_MAX, CAVE_Y_MIN } from '../../src/ui/map/mapState';
 import {
@@ -122,7 +124,7 @@ import { mountSettingsPanel } from '../../src/ui/settingsPanel';
 import { cavesLegend } from '../../src/ui/inspector/sliceModel';
 import { FLUID_LAVA } from '../../src/world/blocks/fluid';
 import { caveSliceY } from '../../src/ui/map/cavesTab';
-import { createGenContext } from '../../src/gen/context';
+import { ambientGenOptions, createGenContext, GEN_OPTIONS_ON, type GenOptions } from '../../src/gen/context';
 import { seedFromInput } from '../../src/core/seed';
 import {
   FALL_COLUMN, FALL_DELTA_MIN, FALL_DRY_MAX, FALL_HALF_PX, FALL_REVEAL_MS, FALL_STRIP_PX, FALL_WATER_MIN, fallPageQuery, fallPixels, fallStripPixels, pixelChanged, projectPoint,
@@ -142,6 +144,8 @@ import {
   type Sp7eReading,
   SP8A_ACTIONS, SP8A_LINK_SET, SP8A_NIGHT_VISION, SP8A_POSE_IDS, SP8A_POSES, SP8A_READINGS, SP8A_SEQUENCES, SP8A_SHOTS, SP8A_STATE, sp8aLink, sp8aShotFile, sp8aShotQuery,
   type CaveExamplePose, type Sp8aPoseId,
+  LINK_SET_NAMES, SP8B1_ACTIONS, SP8B1_CUT_LINE, SP8B1_LINK_SET, SP8B1_NIGHT_VISION, SP8B1_POSE_IDS, SP8B1_POSES, SP8B1_READINGS, SP8B1_SEQUENCES, SP8B1_SHOTS, SP8B1_STATE, SP8B1_XRAY,
+  sp8b1Link, sp8b1ShotFile, sp8b1ShotQuery, type Sp8b1PoseId,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
 import { SIM_TPS } from '../../src/core/constants';
@@ -3697,9 +3701,11 @@ describe('SP7f\'s review links (SP7f spec §12)', () => {
   });
 });
 
-/** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T. */
-const generatedAt = (profile: Sp7aProfile, voxels: ReadonlyArray<readonly [number, number, number]>): Array<{ state: number; fluid: number }> => {
-  const ctx = createGenContext(seedFromInput('42'), resolveProfile(profile));
+/** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T; `options`: the ambient ones. */
+const generatedAt = (
+  profile: Sp7aProfile, voxels: ReadonlyArray<readonly [number, number, number]>, options: GenOptions = ambientGenOptions(),
+): Array<{ state: number; fluid: number }> => {
+  const ctx = createGenContext(seedFromInput('42'), resolveProfile(profile), options);
   const store = createStore({ shared: false });
   const never = (): boolean => false;
   const done = new Set<string>();
@@ -3820,7 +3826,7 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect([top!.is, over!.is, top!.atS, over!.atS]).toEqual([{ state: SMOKE_STATE.obsidian }, 'water', 5, 5]);
     expect(over!.at).toEqual(SP7E_ACTIONS.lavaBucket[0]!.at);
     expect(over!.at.map((v, i) => v - top!.at[i]!)).toEqual([0, 1, 0]);
-    // One stone put beside a natural contact's group and broken again: rock in the group, and no contact left.
+    // One stone put on the rock between a stream and a lava lake and broken again: all the rock is there, and no contact.
     expect(what('contacts')).toEqual([['place', 0], ['break', 1]]);
     expect(SP7E_ACTIONS.contacts[1]!.at).toEqual(SP7E_ACTIONS.contacts[0]!.at);
     expect(reads('contacts')).toEqual([[30, { state: SMOKE_STATE.obsidian }], [30, 'contacts']]);
@@ -3832,29 +3838,37 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect(column.map((r) => r.at.map((v, i) => v - column[0]!.at[i]!))).toEqual([[0, 0, 0], [0, 1, 0], [0, -1, 0]]);
   });
 
-  test('`contacts`\' group is the generated one of `naturalContact`\'s voxel: 65 lava voxels with water beside or above them, joined face to face', async () => {
-    const r = SP7E_READINGS.contacts.find((q) => q.kind === 'count' && q.of === 'contacts')!;
-    if (r.kind !== 'count') throw new Error('a count');
-    // The columns of the lava's window up to the first contact's and its group's, and one more round them: it reads no other.
-    const { view } = await genRegion({ seed: '42', params: resolveProfile('default'), cx0: 5, cz0: -1, w: 6, h: 4, upTo: 'D', order: 'spiral', threads: 1 });
-    const first = naturalContact({ view });
+  test('`contacts`\' rock is the generated one of `naturalContactRock`\'s voxel: 65 obsidian joined face to face, in the reading\'s box', async () => {
+    const [rock, contacts] = SP7E_READINGS.contacts;
+    if (rock?.kind !== 'count' || contacts?.kind !== 'count') throw new Error('two counts');
+    // The columns of the lava's window up to the first rock's and its group's, and one more round them: it reads no other.
+    const { view } = await genRegion({
+      seed: '42', params: resolveProfile('default'), cx0: 5, cz0: -1, w: 6, h: 4, upTo: 'D', order: 'spiral', threads: 1, options: GEN_OPTIONS_ON,
+    });
+    const { store } = view;
     const value = generatedOf({ view });
     const group = new Map<string, Readonly<P3>>();
-    const queue: Readonly<P3>[] = [first];
-    view.store.enterRead();
+    const queue: Readonly<P3>[] = [naturalContactRock({ view })];
+    store.enterRead();
     try {
       for (let p = queue.pop(); p !== undefined; p = queue.pop()) {
         const [x, y, z] = p;
-        if (group.has(p.join(',')) || !touchesWater(value, x, y, z)) continue;
+        if (group.has(p.join(',')) || !contactRockAt({ view }, x, y, z)) continue;
         group.set(p.join(','), p);
         queue.push([x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]);
       }
+      const rocks = [...group.values()];
+      expect(rocks.length).toBe(65);
+      expect(rocks.every((p) => value(...p) >> 8 === SMOKE_STATE.obsidian)).toBe(true);
+      // The box holds the group and touches it on each side; both readings hold before anything is touched.
+      for (const k of [0, 1, 2]) expect([Math.min(...rocks.map((p) => p[k]!)), Math.max(...rocks.map((p) => p[k]!))], `axis ${k}`).toEqual([rock.from[k], rock.to[k]]);
+      for (const r of [rock, contacts]) {
+        const now = readingHolds(r, readingVoxels(r).map((p) => value(...p)));
+        expect(now.ok, `${String(r.of)}: ${now.read}`).toBe(true);
+      }
     } finally {
-      view.store.exitRead();
+      store.exitRead();
     }
-    expect(group.size).toBe(65);
-    // The reading's box holds the group and touches it on each side.
-    for (const k of [0, 1, 2]) expect([Math.min(...[...group.values()].map((p) => p[k]!)), Math.max(...[...group.values()].map((p) => p[k]!))], `axis ${k}`).toEqual([r.from[k], r.to[k]]);
   });
 
   test.each(LINKS.filter((id) => SP7E_ACTIONS[id].length > 0))('%s: each action\'s voxel holds the JSON\'s `seen` on the generated world', (id) => {
@@ -3903,7 +3917,7 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
   test('--links sp7e runs that set alone, --shots takes its pictures too; each PNG is committed in assets/sp7e at 1400 × 900', () => {
     expect(parseArgs(['--links', 'sp7e'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp7e' });
     expect(parseArgs(['--skip-build', '--links', 'sp7e', '--shots', '/tmp/x'])).toEqual({ build: false, profileDir: null, shots: '/tmp/x', links: 'sp7e' });
-    expect(() => parseArgs(['--links', 'sp7d'])).toThrow(/--links takes sp7e or sp8a, not sp7d/);
+    expect(() => parseArgs(['--links', 'sp7d'])).toThrow(/--links takes sp7e, sp8a or sp8b1, not sp7d/);
     expect(() => parseArgs(['--links'])).toThrow(/--links needs a value/);
     expect([sp7eShotFile('torchCorridor', 5.5), sp7eShotFile('currentFall', null)]).toEqual(['review-torch-corridor-5.5s.png', 'review-current-fall.png']);
     expect(SP7E_SHOTS).toEqual(SP7E_POSE_IDS.flatMap((id) => readSp7e().poses[id]!.shots));
@@ -4325,5 +4339,165 @@ describe('SP8a\'s review links (SP8a spec §9)', () => {
     expect(run.indexOf('t.step(')).toBeGreaterThan(gallery);
     expect(run).toContain("case 'sp8a': return linkShots(t, SP8A_LINK_SET);");
     expect(src).toContain('  await runTextures(t);\n');
+  });
+});
+
+describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
+  const src = readFileSync(new URL('../tools/uiSmoke.ts', import.meta.url), 'utf8');
+  type P3 = [number, number, number];
+  type Sp8b1FilePose = {
+    x: number; y: number; z: number; yaw: number; pitch: number; profile: 'default'; at: [number, number]; from: string; shows: string;
+    action: Array<{ at: P3; state: number; fluid: number; afterS: number }>; seen: Array<{ state: number; fluid: number }>;
+    readings: Sp7eReading[]; sequence: number[] | null; nightVision: boolean; shots: string[];
+  };
+  const file = JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp8b1/links.examples.json', import.meta.url), 'utf8')) as {
+    id: string; seed: string; head: string; source: string; xray: string[]; cutLine: unknown; poses: Record<string, Sp8b1FilePose>;
+  };
+  const LINKS: readonly Sp8b1PoseId[] = [
+    'oreCave', 'oreDeep', 'rubies', 'oreHeat', 'oreCliff', 'seaEdge', 'seaBreak', 'seaBelow', 'iceRiver', 'iceLake',
+    'lavaDesert', 'lavaSavanna', 'lavaBadlands', 'lavaHills', 'contactRock', 'xraySea', 'cutOres',
+  ];
+  /** The links that edit the world. */
+  const EDITING = ['seaBreak', 'lavaHills'] as const;
+  /** Per link, what the generated world with every step on holds at its actions, its readings' voxels and round its eye. */
+  const worlds = new Map<Sp8b1PoseId, { seen: unknown[]; readings: number[][]; eye: Array<{ state: number; fluid: number }> }>();
+  const worldOf = (id: Sp8b1PoseId) => {
+    let w = worlds.get(id);
+    if (w === undefined) {
+      const { x, y, z } = SP8B1_POSES[id];
+      const actions = (SP8B1_ACTIONS[id] ?? []).map((a) => a.at);
+      const eye = [-1, 0].flatMap((dx) => [-1, 0].map((dz): P3 => [x + dx, Math.floor(y), z + dz]));
+      const boxes = SP8B1_READINGS[id].map(readingVoxels);
+      const all = generatedAt('default', [...actions, ...eye, ...boxes.flat()], GEN_OPTIONS_ON);
+      let i = actions.length + eye.length;
+      const readings = boxes.map((b) => all.slice(i, i += b.length).map((v) => (v.state << 8) | v.fluid));
+      worlds.set(id, w = { seen: all.slice(0, actions.length), eye: all.slice(actions.length, actions.length + eye.length), readings });
+    }
+    return w;
+  };
+
+  test('--links sp8b1 runs that set alone', () => {
+    expect(LINK_SET_NAMES).toEqual(['sp7e', 'sp8a', 'sp8b1']);
+    expect(parseArgs(['--links', 'sp8b1'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp8b1' });
+    const start = src.indexOf('async function runLinks(');
+    const run = src.slice(start, src.indexOf('\n}\n', start));
+    expect(run).toMatch(/case 'sp8b1':\n\s+await linkShots\(t, SP8B1_LINK_SET\);\n\s+return cutLineShot\(t\);/);
+  });
+
+  test('the SP8B1 constants mirror links.examples.json; each place says what it must show', () => {
+    expect([file.id, file.seed]).toEqual(['sp8b1.links.examples', '42']);
+    expect(file.head).toMatch(/^[0-9a-f]{40}$/);
+    expect(SP8B1_POSE_IDS).toEqual(LINKS);
+    expect(Object.keys(file.poses)).toEqual(LINKS);
+    expect(file.xray).toEqual(SP8B1_XRAY);
+    expect(file.cutLine).toEqual(SP8B1_CUT_LINE);
+    for (const id of LINKS) {
+      const e = file.poses[id]!;
+      expect(Object.keys(e), id).toEqual(['x', 'y', 'z', 'yaw', 'pitch', 'profile', 'at', 'from', 'shows', 'action', 'seen', 'readings', 'sequence', 'nightVision', 'shots']);
+      expect({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: e.pitch, profile: e.profile }, id).toEqual(SP8B1_POSES[id]);
+      expect(e.at, id).toEqual([e.x, e.z]);
+      expect(e.action, id).toEqual(SP8B1_ACTIONS[id] ?? []);
+      expect(e.seen.length, id).toBe(e.action.length);
+      expect(e.readings, id).toEqual(SP8B1_READINGS[id]);
+      expect(e.sequence, id).toEqual(SP8B1_SEQUENCES[id] ?? null);
+      expect(e.nightVision, id).toBe(SP8B1_NIGHT_VISION.includes(id));
+      expect(e.shots, id).toEqual((SP8B1_SEQUENCES[id] ?? [null]).map((t) => sp8b1ShotFile(id, t)));
+      expect(e.from.length, id).toBeGreaterThan(10);
+      expect(e.shows.length, id).toBeGreaterThan(40);
+      // A link that edits says how to do it by hand.
+      expect(e.shows.includes('By hand: '), id).toBe(e.action.length > 0);
+    }
+    expect(SP8B1_SHOTS).toEqual([...LINKS.flatMap((id) => file.poses[id]!.shots), 'review-cut-ores-line.png']);
+    expect(new Set(SP8B1_SHOTS).size).toBe(SP8B1_SHOTS.length);
+    expect([sp8b1ShotFile('oreCave'), sp8b1ShotFile('lavaHills', 20)]).toEqual(['review-ore-cave.png', 'review-lava-hills-20s.png']);
+  });
+
+  test('the states are the registry\'s; every link reads, the two that edit after their edit; the set runs them', () => {
+    const stateOf = (id: string) => REGISTRY.stateOf(REGISTRY.typeId(id));
+    expect(SP8B1_STATE).toEqual({
+      ice: stateOf('ice'), coal: stateOf('coal_ore'), iron: stateOf('iron_ore'), copper: stateOf('copper_ore'), ruby: stateOf('ruby_ore'),
+      deepGold: stateOf('deepslate_gold_ore'), deepLapis: stateOf('deepslate_lapis_ore'), deepDiamond: stateOf('deepslate_diamond_ore'),
+    });
+    expect(Object.keys(SP8B1_ACTIONS)).toEqual(EDITING);
+    expect(Object.keys(SP8B1_READINGS)).toEqual(LINKS);
+    for (const id of LINKS) {
+      const last = SP8B1_ACTIONS[id]?.at(-1)?.afterS;
+      expect(SP8B1_READINGS[id].length, id).toBeGreaterThan(0);
+      for (const r of SP8B1_READINGS[id]) expect(last === undefined ? r.atS === 0 : r.atS > last, `${id} at ${r.atS} s`).toBe(true);
+    }
+    expect([SP8B1_LINK_SET.actions, SP8B1_LINK_SET.readings, SP8B1_LINK_SET.sequences, SP8B1_LINK_SET.nightVision, SP8B1_LINK_SET.xray])
+      .toEqual([SP8B1_ACTIONS, SP8B1_READINGS, SP8B1_SEQUENCES, SP8B1_NIGHT_VISION, SP8B1_XRAY]);
+  });
+
+  test.each(LINKS)('%s: the generated world with every step on holds the JSON\'s `seen` and its readings, or not yet what its action does', (id) => {
+    const e = file.poses[id]!;
+    const world = worldOf(id);
+    expect(world.seen).toEqual(e.seen);
+    const holds = SP8B1_READINGS[id].map((r, i) => {
+      if (r.kind === 'feet') throw new Error('a reading of voxels');
+      return readingHolds(r, world.readings[i]!);
+    });
+    if (e.action.length === 0) expect(holds.map((h) => h.ok), holds.map((h) => h.read).join('; ')).toEqual(holds.map(() => true));
+    else expect(holds[0]!.ok, holds[0]!.read).toBe(false);
+  });
+
+  test('each link opens at its own corner, open at the eye\'s height (the generated world)', () => {
+    for (const id of LINKS) {
+      const { eye } = worldOf(id);
+      expect(eye.map((v) => v.state), id).toEqual([0, 0, 0, 0]);
+      // Only seaBelow's eye is under water.
+      expect(eye.every((v) => (v.fluid !== 0) === (id === 'seaBelow')), id).toBe(true);
+    }
+  });
+
+  test('the places are in their biomes; each lava lake is in a chunk whose draw passes; the contact\'s chunk is in C42', () => {
+    const ctx = createGenContext(seedFromInput('42'), resolveProfile('default'), GEN_OPTIONS_ON);
+    const p = newPointRecord();
+    const biomeAt = (x: number, z: number) => { samplePoint(ctx, x, z, false, p); return SURFACE_BIOMES[p.biome]!; };
+    const { rubies, oreHeat, oreCliff, iceRiver, iceLake, contactRock } = SP8B1_POSES;
+    expect([rubies, oreHeat, iceRiver, iceLake].map((e) => biomeAt(e.x, e.z))).toEqual(['desert', 'desert', 'frozen_river', 'snowy_slopes']);
+    expect(SP8B1_READINGS.oreCliff.every((r) => r.kind === 'voxel' && r.at[1] >= 110)).toBe(true);
+    expect(oreCliff.y).toBeGreaterThan(110);
+    const lakes = { lavaDesert: 'desert', lavaSavanna: 'savanna', lavaBadlands: 'badlands', lavaHills: 'windswept_hills' } as const;
+    /** The centres of a chunk's eight outlines, x and z in turn. */
+    const centres = new Float64Array(16);
+    for (const [id, biome] of Object.entries(lakes) as Array<[keyof typeof lakes, 'desert' | 'savanna' | 'badlands' | 'windswept_hills']>) {
+      const box = SP8B1_READINGS[id].at(-1)!;
+      if (box.kind !== 'count') throw new Error('a count of the lake');
+      const [cx, cz] = [box.from[0] >> 4, box.from[2] >> 4];
+      expect([box.to[0] >> 4, box.to[2] >> 4], id).toEqual([cx, cz]);
+      expect(lavaLakeDraw(ctx.seed, cx, cz), id).toBeLessThan(LAVA_LAKE_CHANCE[biome]!);
+      lavaLakeCentres(ctx.seed, cx, cz, centres);
+      const own = Array.from({ length: 8 }, (_, k) => biomeAt(cx * 16 + Math.floor(centres[2 * k]!), cz * 16 + Math.floor(centres[2 * k + 1]!)));
+      expect(own, id).toContain(biome);
+    }
+    // The plan's window C42: 6 x 6 columns from (-194, -110).
+    expect([Math.floor(contactRock.x / 16) + 194, Math.floor(contactRock.z / 16) + 110].every((d) => d >= 0 && d < 6)).toBe(true);
+  });
+
+  test('cutOres stands on the cut line, which goes through lavaHills\' lake and shows the map 1 to 1', () => {
+    const { a, b, view } = SP8B1_CUT_LINE;
+    const { x, z } = SP8B1_POSES.cutOres;
+    expect([a[1], b[1], view.z, z]).toEqual([3, 3, 3, 3]);
+    expect([view.x - a[0], b[0] - view.x, view.bpp]).toEqual([128, 128, 1]);
+    expect(x).toBeGreaterThan(a[0]);
+    for (const r of SP8B1_READINGS.cutOres) expect(r.kind === 'voxel' && r.at[2] === 3 && r.at[0] > a[0] && r.at[0] < b[0]).toBe(true);
+  });
+
+  test('every link opens its place in flight at RD 12, its page in the smoke at noon in the capture mode', () => {
+    for (const id of LINKS) {
+      const pose = SP8B1_POSES[id];
+      const shot = new URL(`/${sp8b1ShotQuery(id)}`, 'http://127.0.0.1');
+      expect(decodeMapState(shot.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: 'default' });
+      const q = parseWorldQuery(shot.searchParams);
+      expect([q.at, q.y, q.yaw, q.pitch, q.rd, q.renderer, q.shot, q.time, shot.searchParams.get('wiTest')], id)
+        .toEqual([{ x: pose.x, z: pose.z }, pose.y, pose.yaw, pose.pitch, SHOT_RD, 'batch', true, 12, '1']);
+      const link = sp8b1Link(id);
+      expect(link, id).toMatch(/^\/\?at=-?\d+,-?\d+&y=-?[\d.]+&yaw=[\d.]+&pitch=-?[\d.]+&rd=12#/);
+      const own = new URL(link, 'http://127.0.0.1');
+      const lq = parseWorldQuery(own.searchParams);
+      expect([lq.at, lq.y, lq.yaw, lq.pitch, lq.rd, lq.renderer, lq.shot, own.searchParams.get('wiTest'), own.hash], id)
+        .toEqual([q.at, q.y, q.yaw, q.pitch, SHOT_RD, null, false, null, shot.hash]);
+    }
   });
 });

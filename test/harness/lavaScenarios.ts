@@ -10,8 +10,7 @@
  *
  * `LAVA_FIXTURES` are the ones F1 reads (§15; `lavaSim.metric.ts`), each run by `runLava`, and `naturalContactRock` and
  * `naturalBank` are the rock between water and lava and the endless pool's bank of the generated world, on
- * `DT1_LAVA_REGION`, that F1 cuts, copies and breaks at. `naturalContact` is the lava beside water of a world without
- * contact rock (SP8b1 spec §4.8).
+ * `DT1_LAVA_REGION`, that F1 cuts, copies and breaks at.
  */
 import { HEIGHT, MIN_Y } from '../../src/core/constants';
 import { editedValue, generatedAt, returnRules } from '../../src/sim/edits';
@@ -462,13 +461,6 @@ const firstLava = (run: Pick<StoreSimRun, 'view'>, is: VoxelTest): readonly [num
   },
   (value, x, y, z) => fluidType(value(x, y, z) & 0xFF) === FLUID_LAVA && is(value, x, y, z),
 );
-
-/** The first voxel of `LAVA_WINDOW`, in `firstLava`'s order, where generated lava in air has generated water beside it or above it. */
-export function naturalContact(run: Pick<StoreSimRun, 'view'>): readonly [number, number, number] {
-  const p = firstLava(run, touchesWater);
-  if (p === null) throw new Error('naturalContact: no generated lava in air of the window touches water');
-  return p;
-}
 
 /** Whether voxel (x, y, z) of `run`'s region is rock that D laid where water met lava: obsidian or cobblestone, air in T. Inside a read section. */
 export function contactRockAt(run: Pick<StoreSimRun, 'view'>, x: number, y: number, z: number): boolean {

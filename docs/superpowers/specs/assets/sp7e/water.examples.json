@@ -1614,7 +1614,7 @@
       ]
     },
     "contacts": {
-      "rule": "the group: default, chunks x 6 … 11, z 0 … 5, the first voxel in the order cz, cx, index in the column that holds generated lava in air with generated water beside or above it (naturalContact's rule, Task 44), then every such voxel joined to it face to face. The stone: in the water on top of a voxel of the group, against rock that is seen from open air within reach; broken at 1 s in the sim in Node, it leaves none of the group. dry: a stone in the dry air beside the water, which wakes no lava",
+      "rule": "the group: default, chunks x 6 … 11, z 0 … 5, the first voxel in the order cz, cx, index in the column that holds generated lava in air with generated water beside or above it (Task 44's rule, in the world before SP8b1), then every such voxel joined to it face to face. The stone: in the water on top of a voxel of the group, against rock that is seen from open air within reach; broken at 1 s in the sim in Node, it leaves none of the group. dry: a stone in the dry air beside the water, which wakes no lava",
       "candidates": [
         {
           "voxel": [
@@ -2805,7 +2805,7 @@
       "yaw": 147.2,
       "pitch": -36.5,
       "profile": "default",
-      "from": "naturalContact's voxel (151, -51, 10)",
+      "from": "naturalContactRock's voxel (151, -51, 10)",
       "action": [
         {
           "at": [
@@ -2855,8 +2855,8 @@
           "of": {
             "state": 65
           },
-          "min": 1,
-          "max": 153
+          "min": 65,
+          "max": 65
         },
         {
           "atS": 30,
@@ -2885,7 +2885,7 @@
         "review-contacts-0s.png",
         "review-contacts-30s.png"
       ],
-      "note": "a stream over a lava lake that stands as generated: 65 lava voxels under the water, still until something touches them. The stone goes in the water at (156, -50, 26), on top of one of them, and is broken at 1 s; by 10 s all 65 are obsidian. By hand: fly to ?at=154,26&y=-48.5&yaw=99.5&pitch=-18.2 (3 blocks), put a stone against the rock (157, -50, 26) and break it. A stone beside the water in dry air, (151, -50, 9), wakes nothing. The contact (148, -51, 13) stays: it meets the group only at a corner, so it is a group of its own"
+      "note": "a stream over a lava lake, and the rock between them: 65 obsidian under the water, laid there by the generator since SP8b1, so no lava lies against the water. Until then they were lava, and the first touch turned them to rock. The stone goes in the water at (156, -50, 26), on top of one of them, and is broken at 1 s: the water comes back and the rock stays. By hand: fly to ?at=154,26&y=-48.5&yaw=99.5&pitch=-18.2 (3 blocks), put a stone against the rock (157, -50, 26) and break it"
     },
     "lavaFall": {
       "x": -536,

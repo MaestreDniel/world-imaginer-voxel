@@ -17,7 +17,7 @@ import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DENSITY3D_DEF, JAG, OFFSET, SIGMA } from '../../src/metrics/sp1Fixtures';
 import { seedFromInput } from '../../src/core/seed';
-import { createGenContext, GEN_OPTIONS_ON } from '../../src/gen/context';
+import { createGenContext, GEN_OPTIONS_ON, type GenOptions } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { cavePickerOf, newCaveColumnPass } from '../../src/gen/biomes/cavePicker';
 import { surfaceContextOf } from '../../src/gen/surface/context';
@@ -77,7 +77,7 @@ import { cellProvenance, type CellProvenance } from '../harness/browserMap';
 import { capDensityTree, capSurfaceRules } from '../harness/capTrees';
 import { caveSites } from '../harness/caveSites';
 import { persistFlushFixture } from '../harness/persistFixture';
-import { generatedOf, LAVA_WINDOW, naturalContact, touchesWater, voxels } from '../harness/lavaScenarios';
+import { generatedOf, LAVA_WINDOW, naturalContactRock, voxels } from '../harness/lavaScenarios';
 import { drainKept, DT1_LAVA_REGION, isTimer, storeSimRunOf, voxelKey, worstFlood, type FloodRun, type StoreSimRun } from '../harness/simScenarios';
 import { buildImpactMap } from '../harness/impactMap';
 import { genRegion } from '../harness/region';
@@ -957,6 +957,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // SP7f (rulings R32): the row reads a warm seed memo. `decorateStage`'s memo (`resetSeedMemo`) is never emptied here,
   // so a timed call finds most of its 5 × 5's seed lists scanned by an earlier call (the probe, the warm-up, a
   // neighbour's run), not as a column's first D in a fresh worker reads them.
+  // SP8b1: the first settle window's sea is cold, so its columns also freeze. It stays, since the ice is part of what D
+  // costs; when the row is recorded again, its note says so.
   const decGen = createGenContext(seedFromInput('42'), DEFAULTS);
   const decStore = createStore({ shared: true });
   const settle0 = SETTLE_WINDOWS[0]!;
@@ -1211,8 +1213,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }
   const regionSections = meshRows ? Array.from({ length: MESH_RUN.iterations }, (_, i) => nonTrivial[Math.floor((i * nonTrivial.length) / MESH_RUN.iterations)]!) : [];
   // SP7a §13.5 (D32; rulings P42): the sample gains flowing water and lava, the non-trivial sections of the 6 × 6
-  // interiors of the first two settle windows (`SETTLE_WINDOWS[0]`, the coast with its spills, a spring's falls and a
-  // flooded cave's border, and `SETTLE_WINDOWS[1]`, the water/lava contact with its flowing lava), each window's 10 × 10
+  // interiors of two settle windows: the coast with a spill, its springs' falls and its caves' water, and the water/lava
+  // contact with its flowing lava (`SETTLE_WINDOWS[1]`). Since SP8b1 the coast is the warm one (`SETTLE_WINDOWS[3]`, not
+  // the first): the first one's sea freezes, and ice would take flowing water out of the sample. Each window's 10 × 10
   // (`settleWindowAt`) generated outside the timing on a store of their own: T on it grown by two rings, D on it, L on
   // its 8 × 8 inner columns, so each interior column's 3 × 3 is Published. Each window's sections in (cz, cx, sy) order
   // after the region's; their sections holding flowing fluid (a level above 0 or falling) are counted for the log.
@@ -1221,7 +1224,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const winSections: { readonly nb: NeighborhoodReader; readonly sy: number }[] = [];
   let winFlowing = 0;
   let winLava = 0;
-  for (const w of meshRows ? SETTLE_WINDOWS.slice(0, 2) : []) {
+  for (const w of meshRows ? [SETTLE_WINDOWS[3]!, SETTLE_WINDOWS[1]!] : []) {
     const r = settleWindowAt(w.a, w.b);
     for (let z = r.cz0 - 2; z < r.cz0 + r.size + 2; z++) for (let x = r.cx0 - 2; x < r.cx0 + r.size + 2; x++) fillColumnT(winStore, winGen, x, z, never);
     for (let z = r.cz0; z < r.cz0 + r.size; z++) {
@@ -1261,7 +1264,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // the row's gates with pass 3 inside it) and the connectivity, with the Medium preset's AO and smooth light (the page's
   // jobs); cyclic over the region's 1024 sections and the windows', each section timed once. SP7b §13.3: the static path
   // (no reveal keys: every offset done) with L1's sloped-top merge and L2's ceiling-full, both inside `meshFluid`; the
-  // sample is unchanged, so its population matches its baseline's.
+  // sample is unchanged, so its population matches its baseline's (until SP8b1, whose sample has another coast).
   const meshScratch = createMeshScratch();
   const meshOptions: MeshOptions = { ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight };
   let mc = 0;
@@ -2402,42 +2405,18 @@ function darkRoom(run: StoreSimRun, cls: number): { readonly wall: Pos; readonly
 }
 
 /**
- * The block that `sim.lavaContact` breaks: the first beside `naturalContact`'s voxel, or, since that one has fluid or air
- * on all six sides, beside the nearest lava of its group (lava that touches water, joined face to face) that has one.
- */
-function blockBesideContact(run: StoreSimRun): Pos {
-  const { store } = run.view;
-  const value = generatedOf(run);
-  const group: Pos[] = [naturalContact(run)];
-  const seen = new Set(group.map((p) => voxelKey(...p)));
-  store.enterRead();
-  try {
-    for (const [x, y, z] of group) {
-      const sides: readonly Pos[] = [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]];
-      const block = sides.find((p) => !isPassable(store.blockAt(...p)));
-      if (block !== undefined) return block;
-      for (const p of sides) {
-        if (seen.has(voxelKey(...p)) || !touchesWater(value, ...p)) continue;
-        seen.add(voxelKey(...p));
-        group.push(p);
-      }
-    }
-  } finally {
-    store.exitRead();
-  }
-  throw new Error('sim.lavaContact: no block beside the contact\'s group');
-}
-
-/**
  * SP7e spec §9.6: what a tick with its relight costs while lava runs, on `DT1_LAVA_REGION`; recorded in
  * `test/metrics/.out/lava.bench.json` and gated by nothing. Only with `LAVA_BENCH=1`, so a full bench run does not grow.
  * - `front`: a dark room dug beside small lava and one beside endless lava (`darkRoom`), at rest; then both walls broken.
- * - `contact`: a block beside the generated lava that touches water broken (`blockBesideContact`), so that both react.
+ * - `contact`: the rock between generated water and lava broken (`naturalContactRock`), in the world with every step of
+ *   SP8b1 on, so that both run in and react. Since SP8b1; not comparable with older readings, which broke a block beside
+ *   lava that already touched water.
  * - `pool`: the bank of a small lava pool broken (`LAVA_POOL`), read while it drains.
  * Three fresh runs of each, their busy ticks pooled (ten for the contact where three give fewer than 50).
  */
 test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront, sim.lavaContact and sim.lavaPool: a tick with its relight (recorded, SP7e S §9.6)', async () => {
-  const fresh = (): Promise<StoreSimRun> => storeSimRunOf({ ...DT1_LAVA_REGION, workerDir: 'lavaBenchWorker', disc: 4 });
+  const fresh = (options?: GenOptions): Promise<StoreSimRun> =>
+    storeSimRunOf({ ...DT1_LAVA_REGION, workerDir: 'lavaBenchWorker', disc: 4, ...(options === undefined ? {} : { options }) });
   const ticksOf = (): LavaTicks => ({ ms: [], relightMs: [], groups: [], writes: [], lava: [], held: [] });
   const [front, contact, pool] = [ticksOf(), ticksOf(), ticksOf()];
   for (let k = 0; k < 3; k++) {
@@ -2457,10 +2436,10 @@ test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront, sim.lavaContact and 
   expect(front.ms.length, 'sim.lavaFront: busy ticks').toBeGreaterThanOrEqual(50);
   let runs = 0;
   for (; runs < 3 || (runs < 10 && contact.ms.length < 50); runs++) {
-    const run = await fresh();
+    const run = await fresh(GEN_OPTIONS_ON);
     const { store } = run.view;
     const watch = lavaWatch(run);
-    watch.edit([breakEdit(store, blockBesideContact(run))]);
+    watch.edit([breakEdit(store, naturalContactRock(run))]);
     expect(readLava(run, watch, contact).rock, 'sim.lavaContact: the rock made').toBeGreaterThan(0);
   }
   for (let k = 0; k < 3; k++) {
