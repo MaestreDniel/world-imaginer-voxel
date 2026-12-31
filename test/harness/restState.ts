@@ -4,9 +4,10 @@
  *
  * - `restState` runs the tick engine over a site (`storeSimRunOf`, 32 × 32 columns, nothing parked by a disc) through its
  *   phases: every permanent voxel of the interior and of one column more round it woken, each of the site's breaks, 250
- *   random edits beside permanent flows. The interior is the region less `REST_MARGIN` columns, so the classes of every
- *   voxel read there find their protos. Water has `REST_STATE_TICKS` ticks to rest, lava and the water beside it
- *   `SCENARIO_REST_MAX` (SP7e spec §15): lava steps every 30 ticks, water every 5.
+ *   edits beside permanent flows, random but on the default site, which has a written list (`restStateEdits.ts`). The
+ *   interior is the region less `REST_MARGIN` columns, so the classes of every voxel read there find their protos. Water
+ *   has `REST_STATE_TICKS` ticks to rest, lava and the water beside it `SCENARIO_REST_MAX` (SP7e spec §15): lava steps
+ *   every 30 ticks, water every 5.
  * - `auditRest` then compares the world with its **reference**: the settle (`sparseSettle`) of the
  *   permanent sources that still stand, over the blocks as they are. Codes are the settle's, the lower the fuller. Lava
  *   stops the reference; small water does not, unless it is a source of its own, which stands and gives nothing.
@@ -31,10 +32,13 @@ import {
   applyScenarioEdit, assertDecoratedReads, bandOf, createScenarioSim, isTimer, isWater, SCENARIO_REST_MAX, storeSimRunOf,
   type SimScenario, type StoreSimRun,
 } from './simScenarios';
+import { DEFAULT_SITE_EDITS } from './restStateEdits';
 import { createSimWorld, type SimWorld } from './simWorld';
 import { regionVoxelOf, type WaterBox } from './water';
 
 type Pos = readonly [x: number, y: number, z: number];
+/** An edit of the edits phase: its voxel, and the ticks that run after it. */
+export type RestEdit = readonly [x: number, y: number, z: number, ticks: number];
 
 /** A region the rest state is read on, with the blocks broken there one after another. */
 export interface RestSite {
@@ -45,6 +49,8 @@ export interface RestSite {
   cz0: number;
   size: number;
   breaks: readonly (readonly [number, number, number])[];
+  /** The edits phase's edits where they are a written list; without one they are drawn (`drawEdits`). */
+  edits?: readonly RestEdit[];
 }
 
 /**
@@ -53,7 +59,10 @@ export interface RestSite {
  * first and floating_islands' second.
  */
 export const REST_SITES: readonly RestSite[] = [
-  { label: 'default', seed: '42', profile: 'default', cx0: 16, cz0: -16, size: 32, breaks: [[617, -4, -31], [647, 10, -48], [399, -8, -131]] },
+  {
+    label: 'default', seed: '42', profile: 'default', cx0: 16, cz0: -16, size: 32,
+    breaks: [[617, -4, -31], [647, 10, -48], [399, -8, -131]], edits: DEFAULT_SITE_EDITS,
+  },
   {
     label: 'amplified', seed: '42', profile: 'amplified', cx0: -56, cz0: -24, size: 32,
     breaks: [[-594, 72, -21], [-600, 54, -87], [-531, 40, -179], [-752, 82, -243], [-496, 73, -221]],
@@ -422,46 +431,53 @@ function permanentFlows(run: StoreSimRun, box: WaterBox): number[] {
 }
 
 /**
- * The edits phase's clicks: `EDITS` of them, each near a generated permanent flow `EDITS_INSET` blocks or more inside the
- * interior, moved by up to 2, 1 and 2 blocks: stone where fluid could pass, else the block broken; then 0 to
- * `EDITS_GAP` − 1 ticks. Every draw comes from one xorshift that starts at `editsSeed` (not 0), so two runs make the same
- * edits.
+ * The first `n` edits that `editsSeed` (not 0) draws: each near a generated permanent flow `EDITS_INSET` blocks or more
+ * inside the interior, moved by up to 2, 1 and 2 blocks, and the 0 to `EDITS_GAP` − 1 ticks after it. Every draw comes
+ * from one xorshift, so two runs draw the same edits.
  */
-function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work, editsSeed: number): void {
+export function drawEdits(run: StoreSimRun, interior: WaterBox, editsSeed: number, n = EDITS): RestEdit[] {
   // `eachFluid` walks whole columns: the inset, 24 blocks, is cut from the columns' voxels.
   const inset = { x0: interior.x0 + EDITS_INSET, z0: interior.z0 + EDITS_INSET, x1: interior.x1 - EDITS_INSET, z1: interior.z1 - EDITS_INSET };
   const flows = permanentFlows(run, interior).filter((k) => {
     const [x, , z] = regionVoxelOf(run.view, k);
     return inBox(inset, x, z);
   });
-  if (flows.length === 0) throw new Error('randomEdits: the interior holds no permanent flow');
+  if (flows.length === 0) throw new Error('drawEdits: the interior holds no permanent flow');
   let seed = editsSeed;
-  const draw = (n: number): number => {
+  const draw = (m: number): number => {
     seed ^= seed << 13;
     seed ^= seed >>> 17;
     seed ^= seed << 5;
-    return (seed >>> 0) % n;
+    return (seed >>> 0) % m;
   };
-  for (let done = 0; done < EDITS;) {
+  const out: RestEdit[] = [];
+  while (out.length < n) {
     const [fx, fy, fz] = regionVoxelOf(run.view, flows[draw(flows.length)]!);
     const p: Pos = [fx + draw(5) - 2, fy + draw(3) - 1, fz + draw(5) - 2];
-    if (p[1] < EDITS_Y_MIN) continue;
+    if (p[1] >= EDITS_Y_MIN) out.push([...p, draw(EDITS_GAP)]);
+  }
+  return out;
+}
+
+/** The edits phase's clicks: at each of `edits`, stone where fluid could pass, else the block broken; then its ticks. */
+function makeEdits(run: StoreSimRun, edits: readonly RestEdit[], sum: Work): void {
+  for (const [x, y, z, ticks] of edits) {
     // A step still open could change the block after it is read (lava turning to rock), and the click would be refused.
     sum.changed += run.sim.closeStep();
-    const v = reading(run, (w) => w.value(...p));
-    run.edit([click(p, isPassable(v >> 8) ? STONE : AIR, v)]);
-    done++;
-    for (let t = draw(EDITS_GAP); t > 0; t--) tickOnce(run, sum);
+    const v = reading(run, (w) => w.value(x, y, z));
+    run.edit([click([x, y, z], isPassable(v >> 8) ? STONE : AIR, v)]);
+    for (let t = ticks; t > 0; t--) tickOnce(run, sum);
   }
 }
 
 /**
  * `site`'s phases in order: `'wake'` (`wakePermanent`), one per break, `'edits'`. Each starts where the one before
  * stopped, runs until nothing is pending or `SCENARIO_REST_MAX` ticks have passed (after the last edit, in `'edits'`),
- * and is audited as it then stands; from `REST_STATE_TICKS` on none of its water may be pending (`waterPending`). `workerDir` is
- * `genRegion`'s worker bundle directory; `editsSeed` starts the edits' draws (`randomEdits`).
+ * and is audited as it then stands; from `REST_STATE_TICKS` on none of its water may be pending (`waterPending`).
+ * `workerDir` is `genRegion`'s worker bundle directory. The edits are those `editsSeed` draws (`drawEdits`); without it,
+ * the site's written list, or 777's where it has none.
  */
-export async function restState(site: RestSite, workerDir: string, editsSeed = 777): Promise<RestPhase[]> {
+export async function restState(site: RestSite, workerDir: string, editsSeed?: number): Promise<RestPhase[]> {
   const { seed, profile, cx0, cz0, size } = site;
   // Always generated: a tick needs the protos 4 columns out (`FluidSim`'s `classReady`), and a dump holds none of the rings
   // round the region, so water that flows on into its last columns parks there for ever (the biome region's column (28, 13)).
@@ -488,7 +504,7 @@ export async function restState(site: RestSite, workerDir: string, editsSeed = 7
   };
   phase('wake', () => { wakePermanent(run, within(WAKE_MARGIN)); }, () => offSeamOf(run, interior, wholeDecorate(run.view)));
   for (const p of site.breaks) phase(`break ${p.join(' ')}`, () => run.edit([click(p, AIR, reading(run, (w) => w.value(...p)))]));
-  phase('edits', (sum) => randomEdits(run, interior, sum, editsSeed));
+  phase('edits', (sum) => makeEdits(run, editsSeed === undefined && site.edits !== undefined ? site.edits : drawEdits(run, interior, editsSeed ?? 777), sum));
   assertDecoratedReads(run, `restState ${site.label}`);
   return phases;
 }
