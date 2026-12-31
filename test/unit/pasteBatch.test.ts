@@ -13,7 +13,7 @@ import {
   bodyHits, boxChecks, cutBatch, moveBatch, pasteBatch, refusalText, type Box, type Refusal,
 } from '../../src/ui/world/pasteBatch';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, GLASS, LADDER, OAK_LOG, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { AIR, DIRT, GLASS, ICE, LADDER, OAK_LOG, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { testRng } from '../harness/stats';
 
 const dry = (s: number): number => (s << 8) >>> 0;
@@ -244,7 +244,7 @@ describe('moveBatch (§2.4, D8)', () => {
     expect(sets.some((e) => e.value === dry(TORCH))).toBe(true);
   });
 
-  test('a source cell outside the target gets its `revert` when it differs from its generated value, holds fluid now, or was generated with fluid; a dry cell as generated gets none (SP7e spec §6.4)', () => {
+  test('a source cell outside the target gets its `revert` when it differs from its generated value, holds fluid now, was generated with fluid, or is ice as generated; any other dry cell as generated gets none (SP7e spec §6.4; SP8b1 spec §4.6)', () => {
     const LAVA = LAVA_SOURCE;
     const cells: Array<[what: string, now: number, gen: number, sent: boolean]> = [
       ['untouched water', WATER_SOURCE, WATER_SOURCE, true],
@@ -253,6 +253,7 @@ describe('moveBatch (§2.4, D8)', () => {
       ['dry where water was generated', 0, WATER_SOURCE, true],
       ['water where dry air was generated', WATER_SOURCE, 0, true],
       ['a block over stone', dry(GLASS), dry(STONE), true],
+      ['untouched ice', dry(ICE), dry(ICE), true],
       ['untouched stone', dry(STONE), dry(STONE), false],
       ['untouched air', 0, 0, false],
     ];
