@@ -45,25 +45,31 @@
  *   and MOTION_BLOCKING count the waterfalls. No proto is freed.
  * - The tint of aux A (`writeTint`, SP8a spec §4.5): `tintTH` holds temperature and humidity per block column, the third
  *   byte 0, with a diff or without. It moves no block and is saved nowhere, so `decorate` keeps its stage version.
+ * - The ice (SP8b1 spec §4.4; with `ctx.options.ice`), after the tint, whose temperatures it reads, and before the sections
+ *   are written: the open water of K that T placed and that is cold enough turns to ice, `freeze`. It reads the settled
+ *   fluids with the contact rock laid and never the diff, so a player's build changes no generated value.
  * `resetSeedMemo` (it empties the far memo too) and `seedMemoStatsInto` are the seed memo's test hooks.
  * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries,
- * far reads, voxels no entry names, contact rounds and rocks). freeze_top_layer (SP8b) is a later step. Never commits: the
- * caller does (`fillColumnD`, `metrics/region.ts`). Follows the gen determinism rules.
+ * far reads, voxels no entry names, contact rounds and rocks, ice and the sources left open). Never commits: the caller
+ * does (`fillColumnD`, `metrics/region.ts`). Follows the gen determinism rules.
  */
 import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../../core/constants';
 import { colKey, inWindow } from '../../core/coords';
+import { deriveSeed, hash2 } from '../../core/hash';
 import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter as ColumnWriterT, NeighborhoodReader as NeighborhoodReaderT } from '../../world/store/api';
-import { FLUID_LAVA, FLUID_WATER, fluidType, NO_FLUID } from '../../world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../world/blocks/fluid';
 import { isPassable } from '../../world/blocks/fluidRules';
-import { EMIT, FLUID_MODE, OBSIDIAN, STONE } from '../../world/blocks/index';
+import { AIR, EMIT, FLUID_MODE, ICE, OBSIDIAN, STONE } from '../../world/blocks/index';
 import { writeTint } from '../column/tintSampler';
 import type { GenContext } from '../context';
+import { freezes } from '../features/freeze';
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../fluids/reveal';
 import {
   createSettleContacts, createSettleScratch, isInColumnSeed, isSeedTarget, settleWindow, type SeedColumn, type SettleFar, type SettleFlowSink,
   type SettleSink, type SettleSource,
 } from '../fluids/settle';
 import { settleFarOf } from '../fluids/springs';
+import { tEff } from '../surface/scan';
 import { writeFinalHeightmaps } from './finalHeightmaps';
 
 const COL_KEY = colKey;
@@ -77,6 +83,15 @@ const WATER = FLUID_WATER;
 const typeOf = fluidType;
 const STOOD = OBSIDIAN;
 const SUNK = STONE;
+const AIR_ = AIR;
+const ICE_ = ICE;
+const STILL = WATER_SOURCE;
+const DERIVE = deriveSeed;
+const HASH2 = hash2;
+const FREEZES = freezes;
+const T_EFF = tEff;
+/** 2^−32: a u32 hash times this lies in [0, 1). */
+const INV_U32 = 1 / 4294967296;
 const PASSABLE = isPassable;
 const SEED = isInColumnSeed;
 const TARGET = isSeedTarget;
@@ -571,6 +586,55 @@ function placeRocks(): void {
   STATS[8] = n;
 }
 
+/** Whether a voxel that fluid can enter is dry in the protos with the contact rock laid. */
+const openAt = (x: number, y: number, z: number): boolean => PASSABLE(SOURCE.block(x, y, z)) && SOURCE.fluid(x, y, z) === DRY;
+
+/** Whether the source at the world voxel (x, y, z) of K can feed a flow: an open voxel (`openAt`) lies below or beside it. */
+function feeds(x: number, y: number, z: number): boolean {
+  return (y > Y_MIN && openAt(x, y - 1, z)) || openAt(x - 1, y, z) || openAt(x + 1, y, z) || openAt(x, y, z - 1) || openAt(x, y, z + 1);
+}
+
+/** The temperature of K's block columns, at lz·16 + lx (`writeTint`'s). */
+const COLUMN_T = new Float64Array(256);
+
+/**
+ * The ice (SP8b1 spec §4.4): in each of K's positions the highest voxel that is not dry air turns to ice if it is a water
+ * source, T's own, is cold enough (`freezes`) and feeds no flow. Records how many, and how many cold ones feed.
+ */
+function freeze(ctx: GenContext): void {
+  const { snowline, lapse, lapseBase } = ctx.params.surface;
+  let coldest = Infinity;
+  for (let p = 0; p < 256; p++) coldest = Math.min(coldest, COLUMN_T[p]!);
+  let high = 23;
+  while (high > 0 && SECTION_BLOCKS[high] === AIR_ && SECTION_FLUID[high] === DRY) high--;
+  const top = Y_MIN + 16 * high + 15;
+  // No voxel up to `top` is colder than this: a warm column ends here.
+  if (T_EFF(coldest, top, lapse, lapseBase) >= snowline) return;
+  const seed = DERIVE(ctx.seed, 'freeze');
+  const patch = ctx.noise.get('surface.noises.patch')!;
+  for (let p = 0; p < 256; p++) {
+    const lx = p & 15;
+    const lz = p >> 4;
+    let y = top;
+    while (y > Y_MIN && blockAt(lx, y, lz) === AIR_ && fluidAt(lx, y, lz) === DRY) y--;
+    if (blockAt(lx, y, lz) !== AIR_ || fluidAt(lx, y, lz) !== STILL) continue;
+    const x = kx0 + lx;
+    const z = kz0 + lz;
+    // A source that only the settle made is running water that met: it stays.
+    if (SOURCE.fluid(x, y, z) !== STILL) continue;
+    const te = T_EFF(COLUMN_T[p]!, y, lapse, lapseBase);
+    if (te >= snowline) continue;
+    // Below the edge band no wobble keeps it open, so only the band reads the noise and the hash.
+    if (!FREEZES(te, snowline, Infinity, 1) && !FREEZES(te, snowline, patch.z2(x, z), HASH2(seed, x, z) * INV_U32)) continue;
+    if (feeds(x, y, z)) {
+      STATS[10]!++;
+      continue;
+    }
+    place(lx, y, lz, ICE_);
+    STATS[9]!++;
+  }
+}
+
 /** Receives K's settled voxels (after convergence), each into its section's scratch over the proto's fluid. */
 const SINK: SettleSink = {
   set(x, y, z, byte) {
@@ -742,11 +806,11 @@ function reveal(w: ColumnWriterT): void {
 
 /**
  * Test and bench hook: the last completed run's [visits, seeds, changedSections, springs, revealEntries, farReads,
- * dropped, rounds, rocks] into `out[0 … 8]` (the settle's pops, the seeds it was given, K's sections it changed, contact
- * rock not counted, the springs found among the seeds, the entries of K's reveal table: 0 without one or when truncated,
- * the voxels it read outside its window: 0 unless they could change K, K's spring-flow voxels the table may not name, SP7f
- * spec §6.4, the settles run with the contacts on, 0 with them off, and K's contact rocks, SP8b1 spec §4.8); a shorter
- * `out` takes the first values.
+ * dropped, rounds, rocks, ice, open] into `out[0 … 10]` (the settle's pops, the seeds it was given, K's sections it
+ * changed, contact rock and ice not counted, the springs found among the seeds, the entries of K's reveal table: 0 without
+ * one or when truncated, the voxels it read outside its window: 0 unless they could change K, K's spring-flow voxels the table may not name, SP7f
+ * spec §6.4, the settles run with the contacts on, 0 with them off, K's contact rocks, SP8b1 spec §4.8, its ice, and its
+ * sources cold enough for ice that were left open since they feed a flow, §4.4); a shorter `out` takes the first values.
  */
 export function decorateStatsInto(out: Int32Array): void {
   out[0] = STATS[0]!;
@@ -758,6 +822,8 @@ export function decorateStatsInto(out: Int32Array): void {
   out[6] = STATS[6]!;
   out[7] = STATS[7]!;
   out[8] = STATS[8]!;
+  out[9] = STATS[9]!;
+  out[10] = STATS[10]!;
 }
 
 /** Test hook: empties the seed memo and the far memo. */
@@ -779,9 +845,9 @@ export function seedMemoStatsInto(out: Int32Array): void {
 /**
  * Decorates column K = (nb.cx, nb.cz) through `w` (a writer of K reopened at Proto): the steps over the 3 × 3, the
  * settle over the 5 × 5, the shares, K's contact rock (SP8b1), the tint (`tintTH`: T and H of every block column, one byte
- * each, SP8a spec §4.5), the changed sections with their generated layers, the reveal table (SP7b), the overlay of `diff`
- * (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing written, as soon as `stop()`
- * returns true.
+ * each, SP8a spec §4.5), its ice (SP8b1), the changed sections with their generated layers, the reveal table (SP7b), the
+ * overlay of `diff` (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing written, as
+ * soon as `stop()` returns true.
  */
 export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: ColumnWriterT, stop: () => boolean, diff: ColumnDiffT | null = null): boolean {
   for (let dz = -1; dz <= 1; dz++) {
@@ -806,7 +872,10 @@ export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: Colum
     for (let sy = 0; sy < 24; sy++) if (CHANGED[sy] === 1) SECTION_FLUID[sy] = SETTLED[sy]!;
     PLACED_IN.fill(0);
     placeRocks();
-    WRITE_TINT(ctx, nb.cx, nb.cz, w.aux().tintTH);
+    WRITE_TINT(ctx, nb.cx, nb.cz, w.aux().tintTH, ctx.options.ice ? COLUMN_T : null);
+    STATS[9] = 0;
+    STATS[10] = 0;
+    if (ctx.options.ice) freeze(ctx);
     for (let sy = 0; sy < 24; sy++) {
       if (PLACED_IN[sy] === 1) {
         w.replaceBlocks(sy, PLACED[sy]!, SETTLED[sy]!);

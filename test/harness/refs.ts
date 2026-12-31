@@ -23,23 +23,25 @@
  * cap off), `F4.endFaces`' side against `bruteFaces`. SP7f: `windowedReference`, `referenceSettle` of one column over
  * the columns within the settle's radius of it. SP8b1 (its spec §4.8, §6): `referenceDecorate`, `referenceSettle` in
  * rounds, each contact of water and lava turned to rock (`rockedView`) and settled again, and `windowedDecorate`, the same
- * of one column over its window; the contact rule is written here from the design and shares no code with `gen/`.
+ * of one column over its window; the contact rule and the ice's (spec §4.4) are written here from the design and share no
+ * code with `gen/`.
  */
 import {
   CARVER_WINDOW_R, CAVE_FILM_KIND, CAVE_KIND, CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_NEVER, caveBiomeOf, caveKindOf,
 } from '../../src/core/constants';
+import { deriveSeed, hash2 } from '../../src/core/hash';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { carveTest, densityTopOf, floorYAt, wetAt } from '../../src/gen/caves/carve';
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
-import { buildColumnSample, newColumnSample } from '../../src/gen/column/columnStage';
+import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
 import { createGenContext, noiseFor, type GenContext, type GenOptions } from '../../src/gen/context';
 import { createSettleScratch, type SettleFar } from '../../src/gen/fluids/settle';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { MESH_PASS_CUTOUT, MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, type ColumnMeshPayload } from '../../src/mesh/column';
-import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight,
   type FluidRuleReader,
@@ -1238,15 +1240,66 @@ function referenceContacts(bytes: Uint8Array, W: number, D: number): Map<number,
 }
 
 /**
- * What D makes of the fluids of `box` (SP8b1 spec §4.8, §6), slow and plain: `referenceSettle` in rounds over the whole
+ * Lays the ice of `box` over `out` (SP8b1 spec §4.4), after the settle and the contacts. `laid` is the view with the contact
+ * rocks in its protos. In each position the first voxel from the top that is not dry air freezes when:
+ * - it is source water in air now, and in T's output;
+ * - no dry voxel that fluid can enter lies below it or beside it in `laid` (outside the region, in `far`; closed without);
+ * - its temperature, the column sample's T less the lapse with height, is under the snow line, and from 0.024 below that line
+ *   up it still is once the wobble of the patch noise and the position's hash is added.
+ */
+function referenceIce(
+  laid: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, out: ReferenceDecorated, far: SettleFar | null, ctx: GenContext,
+): void {
+  const { snowline, lapse, lapseBase } = ctx.params.surface;
+  const patchNoise = ctx.noise.get('surface.noises.patch')!;
+  const hashSeed = deriveSeed(ctx.seed, 'freeze');
+  const inRegion = (x: number, z: number): boolean =>
+    x >= 16 * laid.cx0 && x < 16 * (laid.cx0 + laid.w) && z >= 16 * laid.cz0 && z < 16 * (laid.cz0 + laid.h);
+  const protoAt = (x: number, z: number): ColumnView => laid.store.proto(x >> 4, z >> 4)!;
+  const open = (x: number, y: number, z: number): boolean => {
+    if (y < -64) return false;
+    if (!inRegion(x, z)) return far !== null && !far.solid(x, y, z) && far.fluid(x, y, z) === NO_FLUID;
+    return isPassable(protoAt(x, z).block(x & 15, y, z & 15)) && protoAt(x, z).fluid(x & 15, y, z & 15) === NO_FLUID;
+  };
+  const samples = new Map<string, ReturnType<typeof newColumnSample>>();
+  const temperatureAt = (x: number, z: number): number => {
+    const key = `${x >> 4},${z >> 4}`;
+    if (!samples.has(key)) samples.set(key, buildColumnSample(ctx, x >> 4, z >> 4, newColumnSample()));
+    return readField(samples.get(key)!, 'T', x, z);
+  };
+  for (let z = box.z0; z < box.z1; z++) {
+    for (let x = box.x0; x < box.x1; x++) {
+      if (!inRegion(x, z)) continue;
+      const proto = protoAt(x, z);
+      const blockNow = (y: number): number => proto.block(x & 15, y, z & 15);
+      const fluidNow = (y: number): number => out.bytes.get(referenceSettleKey(laid, x, y, z)) ?? proto.fluid(x & 15, y, z & 15);
+      let y = 319;
+      while (y >= -64 && blockNow(y) === AIR && fluidNow(y) === NO_FLUID) y--;
+      if (y < -64 || blockNow(y) !== AIR || fluidNow(y) !== WATER_SOURCE || proto.fluid(x & 15, y, z & 15) !== WATER_SOURCE) continue;
+      if (open(x, y - 1, z) || open(x - 1, y, z) || open(x + 1, y, z) || open(x, y, z - 1) || open(x, y, z + 1)) continue;
+      let t = temperatureAt(x, z) - (y > lapseBase ? lapse * (y - lapseBase) : 0);
+      if (t >= snowline - 0.024) {
+        const wobble = 0.6 * patchNoise.z2(x, z) + 0.8 + 0.3 * (hash2(hashSeed, x, z) / 4294967296 - 0.5);
+        if (t < snowline && wobble > 0) t += 0.012 * wobble;
+      }
+      if (t >= snowline) continue;
+      const k = referenceSettleKey(laid, x, y, z);
+      out.blocks.set(k, ICE);
+      out.bytes.set(k, NO_FLUID);
+    }
+  }
+}
+
+/**
+ * What D makes of the fluids of `box` (SP8b1 spec §4.4, §4.8, §6), slow and plain: `referenceSettle` in rounds over the whole
  * view, not the box alone, since a rock far off can cut a flow that reaches it.
  * - **Round 0:** `referenceContacts` over the protos alone; those rocks are laid before anything runs.
  * - **Each round:** `referenceSettle` over `rockedView(view, rocks)`, from nothing, then `referenceContacts` over the settled
  *   bytes of every voxel. The new rocks are laid and the next round runs; a round that finds none is the last. A rock is
  *   never taken out, so it ends.
  * `springs` and `far` are `referenceSettle`'s. Contacts read what lies outside the view as dry, `far` or not: fluid that
- * stands out there turns nothing (§4.8 step 4). With `options.contacts` off it is one `referenceSettle` and no block. The
- * ice (`options.ice`, which needs `ctx`) is not in yet: Task 15's.
+ * stands out there turns nothing (§4.8 step 4). With `options.contacts` off it is one `referenceSettle` and no rock. With
+ * `options.ice` the ice comes last (`referenceIce`), and `ctx` holds its temperature: without one it throws.
  * The slot `referenceReveal` and `referenceSettleOrigins` read holds `view`'s fixed points when no rock was laid; else the
  * last rocked view's, which no caller holds: a reader settles `rockedView(view, blocks)` itself.
  */
@@ -1254,7 +1307,12 @@ export function referenceDecorate(
   view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, options: GenOptions, springs: SpringList | null = null,
   far: SettleFar | null = null, ctx: GenContext | null = null,
 ): ReferenceDecorated {
-  if (!options.contacts) return { bytes: referenceSettle(view, box, springs, null, far), blocks: new Map() };
+  if (options.ice && ctx === null) throw new Error('referenceDecorate: the ice needs ctx');
+  if (!options.contacts) {
+    const settled: ReferenceDecorated = { bytes: referenceSettle(view, box, springs, null, far), blocks: new Map() };
+    if (options.ice) referenceIce(view, box, settled, far, ctx!);
+    return settled;
+  }
   const W = 16 * view.w;
   const D = 16 * view.h;
   const x0 = 16 * view.cx0;
@@ -1272,7 +1330,8 @@ export function referenceDecorate(
   }
   const rocks = referenceContacts(proto, W, D);
   for (;;) {
-    const settled = referenceSettle(rocks.size === 0 ? view : rockedView(view, rocks), all, springs, null, far);
+    const laid = rocks.size === 0 ? view : rockedView(view, rocks);
+    const settled = referenceSettle(laid, all, springs, null, far);
     const now = proto.slice();
     for (const k of rocks.keys()) now[k] = NO_FLUID;
     for (const [k, byte] of settled) now[k] = byte;
@@ -1289,7 +1348,9 @@ export function referenceDecorate(
     const bytes = new Map([...settled].filter(([k]) => inBox(k)));
     const blocks = new Map([...rocks].filter(([k]) => inBox(k)));
     for (const k of blocks.keys()) if (hasFluid(proto[k]!)) bytes.set(k, NO_FLUID);
-    return { bytes, blocks };
+    const decorated: ReferenceDecorated = { bytes, blocks };
+    if (options.ice) referenceIce(laid, box, decorated, far, ctx!);
+    return decorated;
   }
 }
 
