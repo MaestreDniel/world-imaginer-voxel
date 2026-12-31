@@ -174,6 +174,18 @@ describe('settleWindow with contacts: the guards', () => {
     }
   });
 
+  test('a caller whose `block` does not answer the rock: a round that finds no new rock is the last', () => {
+    const w = box().setFluid(0, 2, 0, LAVA_SOURCE).setBlock(0, 3, 0, AIR).setFluid(0, 4, 0, WATER_SOURCE);
+    const c = createSettleContacts();
+    const seeds = w.seeds();
+    let polls = 0;
+    const visits = settleWindow(w, seeds, seeds.length, whole(w), { set: () => {} }, createSettleScratch(), () => ++polls > 100,
+      FLUID_MODE, null, 0, null, null, c);
+    expect(visits, 'ended before the stop').toBeGreaterThan(0);
+    expect(sorted(c.rocks)).toEqual([[w.key(0, 2, 0), OBSIDIAN]]);
+    expect(c.rounds).toBe(2);
+  });
+
   test('a stop at any poll, one after the first round among them, returns −1 and the sink receives nothing', () => {
     const w = randomProtoWorld(1);
     // The polls of the first round alone: the settle without contacts.

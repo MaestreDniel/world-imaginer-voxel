@@ -392,25 +392,25 @@ test('parseBenchExempt: a comma-separated list of BENCH_ROWS names, empty when u
   expect(parseBenchExempt([...BENCH_ROWS].reverse().join(','))).toEqual([...BENCH_ROWS].reverse());
 });
 
-test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner and real T rows, SP3c surface.column, SP3d\'s slice and session rows, SP3e\'s terrain.islands, SP4a\'s light.column and mesh.section, SP5a\'s relight.edit, SP5b\'s persist.flush, SP5c\'s paste.max and paste.maxLit, then SP6a\'s terrain.caves.warm, carver.paths, mesh.xray and slice.caves128, then SP6b\'s slice.biome3d128, cull.walk.rd12 and cull.walk.rd16, with SP6a\'s density.cornerInlined right after density.corner, SP7a\'s aquifer.column right after terrain.real, then SP6b\'s caveBiome.column, and SP7a\'s light.column.lava right after light.column, then decorate.column, then SP7b\'s reveal.table right after decorate.column and reveal.frame right after mesh.section, then SP7c\'s sim.classify, sim.tick and persist.flush.flood right after paste.maxLit, with SP8a\'s decorate.tint right after decorate.column (51 rows)', () => {
+test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner and real T rows, SP3c surface.column, SP3d\'s slice and session rows, SP3e\'s terrain.islands, SP4a\'s light.column and mesh.section, SP5a\'s relight.edit, SP5b\'s persist.flush, SP5c\'s paste.max and paste.maxLit, then SP6a\'s terrain.caves.warm, carver.paths, mesh.xray and slice.caves128, then SP6b\'s slice.biome3d128, cull.walk.rd12 and cull.walk.rd16, with SP6a\'s density.cornerInlined right after density.corner, SP7a\'s aquifer.column right after terrain.real, then SP6b\'s caveBiome.column, and SP7a\'s light.column.lava right after light.column, then decorate.column, then SP7b\'s reveal.table right after decorate.column and reveal.frame right after mesh.section, then SP7c\'s sim.classify, sim.tick and persist.flush.flood right after paste.maxLit, with SP8a\'s decorate.tint and SP8b1\'s decorate.column.contacts right after decorate.column and light.column.lake right after light.column.lava (53 rows)', () => {
   expect(BENCH_ROWS).toEqual([
     'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
     'normal.z3.density3d', 'spline.offset', 'spline.mix3', 'detErf', 'stageHashes.genKey', 'column.point', 'column.sample',
     'map.tile.b64.biome', 'map.tile.b16.relief', 'worker.configure', 'map.tile.b256.biome', 'map.tile.b256.relief',
     'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
     'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
-    'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+    'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.column.contacts', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
     'sim.classify', 'sim.tick', 'persist.flush.flood',
     'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
   ]);
-  expect(BENCH_ROWS).toHaveLength(52);
+  expect(BENCH_ROWS).toHaveLength(53);
   // SP7a §13.5 (D14, D32): light.column's lava twin on a region holding generated lava (light.column.lava), measured
   // right after light.column; then D with its settle (decorate.column) on light.column's region. SP7b §13.3: the
   // arrival BFS alone (reveal.table) right after decorate.column, the reveal manager's step (reveal.frame) right after
   // mesh.section, where each is measured. SP8a §4.5: D's tint sampler alone (decorate.tint) right after decorate.column.
-  // SP8b1 §7: the light job on columns with a lava lake (light.column.lake), measured right after light.column.lava.
-  expect(BENCH_ROWS.slice(-22, -12)).toEqual([
-    'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush',
+  // SP8b1 §7: the light job on columns with a lava lake (light.column.lake), right after light.column.lava; D with the contacts on (decorate.column.contacts), right after decorate.column.
+  expect(BENCH_ROWS.slice(-23, -12)).toEqual([
+    'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.column.contacts', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush',
   ]);
   expect(BENCH_ROWS.slice(BENCH_ROWS.indexOf('density.corner'), BENCH_ROWS.indexOf('density.corner') + 3)).toEqual(['density.corner', 'density.cornerInlined', 'terrain.real']);
   // SP7a §13.5 (D32): T's aquifer step alone, measured right after terrain.real; then SP6b §12.5's (D25) cave-biome step
@@ -444,7 +444,7 @@ test('decorate.heavy (SP7f spec §6.5): one printed line per region, nearest-ran
 });
 
 test('test/baselines.json records every bench row but the ones UNRECORDED_ROWS names, so none is silently ungated', () => {
-  expect(UNRECORDED_ROWS).toEqual(['light.column.lake']);
+  expect(UNRECORDED_ROWS).toEqual(['light.column.lake', 'decorate.column.contacts']);
   const baseline = JSON.parse(readFileSync(new URL('../baselines.json', import.meta.url), 'utf8')) as Baselines;
   expect(Object.keys(baseline.kernels)).toEqual(BENCH_ROWS.filter((row) => !UNRECORDED_ROWS.includes(row)));
   for (const [name, k] of Object.entries(baseline.kernels)) {
