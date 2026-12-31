@@ -16,8 +16,8 @@ import { metricTest } from '../harness/metric';
  * §10.4, D30; SP6a spec §10.6, D29; SP6b spec §12.6, D31; SP7a spec §13.6, D36: every G1 file re-measured into
  * `assets/sp7a/`; SP7b spec §13.4: every gated file re-measured into `assets/sp7b/`; SP7c spec §12.3: every gated file
  * re-measured into `assets/sp7c/`; SP7d spec §6.3: every gated Iris Xe file re-measured into `assets/sp7d/`; SP7f
- * spec §10: into `assets/sp7f/`; SP7e spec §14: into `assets/sp7e/`; SP8a spec §9: into `assets/sp8a/`, read through
- * `gatedDir`, the earlier files staying where they were). Its shape
+ * spec §10: into `assets/sp7f/`; SP7e spec §14: into `assets/sp7e/`; SP8a spec §9: into `assets/sp8a/`; since
+ * SP8b1 into `assets/sp8b1/`, read through `gatedDir`, the earlier files staying where they were). Its shape
  * is checked first: the route's JSON with the renderer naming the Iris Xe (as reported), the section renderer
  * RegionBatch ('batch'), RD 12, the default profile, a cold driver shader cache (`shaderCache`, rulings R11) and the
  * window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1 viewport (`screenFailures`, final review GOV-4). The three
@@ -210,9 +210,10 @@ import { metricTest } from '../harness/metric';
  * `floodHeldTicks`; `floodRemeshHzMax`, `simDropped`, `deferredMax`, `posts`, `refillMs`, the refused clicks) and, when
  * present, the w4 and Firefox bench files' `flood` blocks.
  *
- * Since SP8a (spec §9, Task 25) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter
- * file) takes `assets/sp8a/<file>` when that file is committed there, the cell re-measured with the painted blocks, else
- * `assets/sp7e/<file>` (SP7e's, SP7e spec §14; `gatedDir`). A cell read from `assets/sp8a/` must also show that the tiles
+ * Since SP8b1 (Task 21) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter file) takes
+ * `assets/sp8b1/<file>` when that file is committed there, the cell measured on SP8b1's world, else `assets/sp8a/<file>`
+ * (re-measured with the painted blocks, SP8a spec §9, Task 25), else `assets/sp7e/<file>` (SP7e's, SP7e spec §14;
+ * `gatedDir`). A cell read from `assets/sp8b1/` or `assets/sp8a/` must also show that the tiles
  * were painted and uploaded (`paintFailures`), since the page goes on with flat colours when they are not.
  * SP7b's run with the simulation distance at the RD (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
  */
@@ -220,28 +221,30 @@ const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/'
 const ASSETS_SP6A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url));
 const ASSETS_SP6B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6b/', import.meta.url));
 const ASSETS_SP7A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url));
-/** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run (recorded), and `othersDir`'s sixth choice. */
+/** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run (recorded), and `othersDir`'s seventh choice. */
 const ASSETS_SP7B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url));
-/** SP7c's cells (SP7c spec §12.3): `othersDir`'s fifth choice. */
+/** SP7c's cells (SP7c spec §12.3): `othersDir`'s sixth choice. */
 const ASSETS_SP7C = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url));
-/** SP7d's cells (SP7d spec §6.3, Task 26): `othersDir`'s fourth choice. */
+/** SP7d's cells (SP7d spec §6.3, Task 26): `othersDir`'s fifth choice. */
 const ASSETS_SP7D = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url));
-/** SP7f's cells (SP7f spec §10, Task 23), re-measured on the water-motion batch's code (14917ee0; §17, "After SP7f"): `othersDir`'s third choice. */
+/** SP7f's cells (SP7f spec §10, Task 23), re-measured on the water-motion batch's code (14917ee0; §17, "After SP7f"): `othersDir`'s fourth choice. */
 const ASSETS_SP7F = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7f/', import.meta.url));
-/** SP7e's cells (SP7e spec §14, Task 55), all four gated ones: a gated read not re-measured since, and `othersDir`'s second choice. */
+/** SP7e's cells (SP7e spec §14, Task 55), all four gated ones: a gated read not re-measured since, and `othersDir`'s third choice. */
 const ASSETS_SP7E = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7e/', import.meta.url));
-/** SP8a's cells (SP8a spec §9, Task 25): every gated Iris Xe read, re-measured with the painted blocks, and `othersDir`'s first choice. */
+/** SP8a's cells (SP8a spec §9, Task 25), re-measured with the painted blocks: a gated read not re-measured since, and `othersDir`'s second choice. */
 const ASSETS_SP8A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp8a/', import.meta.url));
+/** SP8b1's cells, measured on its world: every gated Iris Xe read once they are committed, and `othersDir`'s first choice. */
+const ASSETS_SP8B1 = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp8b1/', import.meta.url));
 /**
- * Where a gated Iris Xe Chrome `file` is read (SP8a spec §9): `assets/sp8a/` when the file is committed there, else
- * `assets/sp7e/` (a cell that is not stale stays where it was measured).
+ * Where a gated Iris Xe Chrome `file` is read: `assets/sp8b1/` when the file is committed there, else `assets/sp8a/`,
+ * else `assets/sp7e/` (a cell that is not stale stays where it was measured).
  */
 function gatedDir(file: string): string {
-  return existsSync(join(ASSETS_SP8A, file)) ? ASSETS_SP8A : ASSETS_SP7E;
+  return [ASSETS_SP8B1, ASSETS_SP8A].find((d) => existsSync(join(d, file))) ?? ASSETS_SP7E;
 }
-/** A gated `file` read from `assets/sp8a/` was measured with the painted tiles; SP7e's, from before them, cannot say. */
+/** A gated `file` read from `assets/sp8b1/` or `assets/sp8a/` was measured with the painted tiles; SP7e's, from before them, cannot say. */
 function checkPainted(route: 'bench' | 'flight' | 'enter', file: string, f: PaintOf): void {
-  if (gatedDir(file) === ASSETS_SP8A) expect(paintFailures(route, f), `${file}: measured with the painted tiles (SP8a spec §9)`).toEqual([]);
+  if (gatedDir(file) !== ASSETS_SP7E) expect(paintFailures(route, f), `${file}: measured with the painted tiles (SP8a spec §9)`).toEqual([]);
 }
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
 const GATED = 'flight-iris-chrome.json';
@@ -308,15 +311,16 @@ const BENCH_W4 = 'bench-iris-chrome-w4.json';
 const BENCH_OTHERS = ['bench-rtx-chrome.json', 'bench-iris-firefox.json', 'bench-rtx-firefox.json'] as const;
 
 /**
- * Where a recorded file beside the gated ones is read: `assets/sp8a/` when it was measured there (SP8a spec §9), else
- * `assets/sp7e/` (SP7e spec §14), else `assets/sp7f/` (SP7f spec §10), else `assets/sp7d/` (SP7d spec §6.3), else
+ * Where a recorded file beside the gated ones is read: `assets/sp8b1/` when it was measured there, else `assets/sp8a/`
+ * (SP8a spec §9), else `assets/sp7e/` (SP7e spec §14), else `assets/sp7f/` (SP7f spec §10), else `assets/sp7d/` (SP7d spec §6.3), else
  * `assets/sp7c/` (SP7c spec §12.3), else `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else
  * `assets/sp7a/` (the w4 file, SP7a's Firefox bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task
  * 52's), else `assets/sp6a/` (the RTX Chrome files and SP6a's Firefox bench, not re-measured since SP6a, so their
  * records stay in `.out/*.others.json`); null when none holds it. The newest directory wins, so an older copy never
- * shadows a file re-measured later. The w4 file never falls back past sp7c: it is gated from sp8a or sp7e (`gatedDir`).
+ * shadows a file re-measured later. The w4 file never falls back past sp7c: it is gated from sp8b1, sp8a or sp7e (`gatedDir`).
  */
 function othersDir(file: string): string | null {
+  if (existsSync(join(ASSETS_SP8B1, file))) return ASSETS_SP8B1;
   if (existsSync(join(ASSETS_SP8A, file))) return ASSETS_SP8A;
   if (existsSync(join(ASSETS_SP7E, file))) return ASSETS_SP7E;
   if (existsSync(join(ASSETS_SP7F, file))) return ASSETS_SP7F;
@@ -330,8 +334,8 @@ function othersDir(file: string): string | null {
   return null;
 }
 /** The `dir` field of an others record: which assets directory `othersDir` read it from. */
-function dirLabel(dir: string): 'assets/sp8a' | 'assets/sp7e' | 'assets/sp7f' | 'assets/sp7d' | 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
-  return dir === ASSETS_SP8A ? 'assets/sp8a' : dir === ASSETS_SP7E ? 'assets/sp7e' : dir === ASSETS_SP7F ? 'assets/sp7f' : dir === ASSETS_SP7D ? 'assets/sp7d' : dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
+function dirLabel(dir: string): 'assets/sp8b1' | 'assets/sp8a' | 'assets/sp7e' | 'assets/sp7f' | 'assets/sp7d' | 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
+  return dir === ASSETS_SP8B1 ? 'assets/sp8b1' : dir === ASSETS_SP8A ? 'assets/sp8a' : dir === ASSETS_SP7E ? 'assets/sp7e' : dir === ASSETS_SP7F ? 'assets/sp7f' : dir === ASSETS_SP7D ? 'assets/sp7d' : dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
 }
 /** SP4a's rule (spec §8.4): a snapped frame time above 33 ms counts; here, a structural frame's `stutterMs`. */
 const OVER_MS = 33;

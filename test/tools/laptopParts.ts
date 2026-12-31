@@ -70,7 +70,7 @@ export interface LedgerEntry {
 }
 
 /** Where the results, the copies and the ledger go, from the repository's root (untracked). */
-const RUNS = '.superpowers/sp8a/runs';
+const RUNS = '.superpowers/sp8b1/runs';
 
 const MEMORY_MIN_MB = 6_000;
 const LOAD_MAX = 1;
@@ -128,7 +128,7 @@ export const PARTS: readonly LaptopPart[] = [
   },
   {
     id: 'L8', what: 'the older bundle\'s check', length: 'about 20 s', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
-    artifacts: ['docs/superpowers/specs/assets/sp8a/older-bundle.json'],
+    artifacts: ['docs/superpowers/specs/assets/sp8b1/older-bundle.json'],
   },
   // With no worker limit `npm test` is killed for memory under H's 6 GB (exit 137 after 33 s, 2026-12-26).
   node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test -- --maxWorkers=6']),

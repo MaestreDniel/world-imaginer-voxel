@@ -159,11 +159,11 @@ describe('the table', () => {
 });
 
 test('the result has its own name', () => expect(resultPath('LA', '7e84dedc00112233', new Date(2026, 11, 26, 9, 5, 7)))
-  .toBe('.superpowers/sp8a/runs/LA-7e84dedc-20261226-090507.json'));
+  .toBe('.superpowers/sp8b1/runs/LA-7e84dedc-20261226-090507.json'));
 
 describe('runPart', () => {
   const COMMIT = '7e84dedc00112233';
-  const RUNS = '.superpowers/sp8a/runs';
+  const RUNS = '.superpowers/sp8b1/runs';
   const FIRST = `${RUNS}/L1-7e84dedc-20261226-090507`;
   const SECOND = `${RUNS}/L1-7e84dedc-20261226-090508`;
   const part = (o: Partial<LaptopPart> = {}): LaptopPart => ({ id: 'L1', what: 'a part', length: 'a second', commands: ['one'], needs: ['ac', 'clock'], artifacts: [], ...o });
@@ -312,8 +312,8 @@ describe('runPart', () => {
 });
 
 describe('the older bundle\'s check (`olderBundle.ts`, L8)', () => {
-  test('its record goes to SP8a\'s folder, where the part takes its copy from', () => {
-    expect(OLDER_RECORD).toEqual({ id: 'sp8a.older-bundle', file: 'docs/superpowers/specs/assets/sp8a/older-bundle.json' });
+  test('its record goes to SP8b1\'s folder, where the part takes its copy from', () => {
+    expect(OLDER_RECORD).toEqual({ id: 'sp8b1.older-bundle', file: 'docs/superpowers/specs/assets/sp8b1/older-bundle.json' });
     expect(PARTS.find((p) => p.id === 'L8')!.artifacts).toEqual([OLDER_RECORD.file]);
   });
 
