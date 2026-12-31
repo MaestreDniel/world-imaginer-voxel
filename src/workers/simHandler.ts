@@ -104,8 +104,9 @@
  *   `simResume` and over an Apply's pause, when such a voxel of the sea is left dry and one of a lava pool refuses its
  *   batch (`'regenerating'`), a spring's own voxel aside.
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
- *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c);
- *   over an Apply's pause it stays, answering `CLASS_MISSING` for untouched water and lava, so a take there is refused.
+ *   value (under ice the water it froze, `underIce`) with the classifier's `classOf`, absent before the first
+ *   `simResume` (a take then removes, as before SP7c); over an Apply's pause it stays, answering `CLASS_MISSING` for
+ *   untouched water and lava, so a take there is refused.
  * - **Steps** (§4.2; rulings R59, the user's O2): the engine commits a step's writes once, when the step closes, so the
  *   store and the page see whole steps, but for one of lava's, committed over its ticks (SP7e spec §9.6), which stays
  *   open to its end all the same. No save and no disc change may meet a step's staged writes, so a message that
@@ -186,6 +187,7 @@ import { applyEdits, createEditScratch, generatedAt, readDiff, readVolume, type 
 import { createFluidSim, createSimLoop, voxelClass, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
 import { createPermanence, createSimSampler } from '../sim/permanence';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
+import { underIce } from '../sim/underIce';
 import { FLUID_LAVA, FLUID_WATER } from '../world/blocks/fluid';
 import type { ColumnDiff } from '../world/store/api';
 import { R_STORE_ID, SIM_THREAD } from '../world/store/reclaim';
@@ -772,7 +774,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick: onTickOrError, onError });
     const currentClass = (x: number, y: number, z: number): number => {
       const g = s.generated(x >> 4, z >> 4);
-      return voxelClass((s.blockAt(x, y, z) << 8) | s.fluidAt(x, y, z), g === null ? -1 : generatedAt(g, x, y, z), perm.classOf, x, y, z);
+      const p = s.proto(x >> 4, z >> 4);
+      const generated = g === null || p === null ? -1 : underIce(generatedAt(g, x, y, z), p.fluid(x & 15, y, z & 15));
+      return voxelClass((s.blockAt(x, y, z) << 8) | s.fluidAt(x, y, z), generated, perm.classOf, x, y, z);
     };
     return {
       access, sim, loop, dropClasses: () => perm.dropAll(), closeClasses: () => perm.close(), openClasses: () => perm.open(),

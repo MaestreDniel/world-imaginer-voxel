@@ -33,7 +33,7 @@ export interface SimAccess {
   value(x: number, y: number, z: number): number;
   /** The retained proto's fluid byte; −1 without a proto. */
   protoFluid(x: number, y: number, z: number): number;
-  /** The value as generated, `state << 8 | fluid`; −1 without a proto. */
+  /** The value as generated, `state << 8 | fluid`, ice read as the water it froze (`underIce`); −1 without a proto. */
   generated(x: number, y: number, z: number): number;
   /**
    * Optional (rulings R35: the drain map's grids read a column's layer at once): column (cx, cz)'s 256 voxels at layer

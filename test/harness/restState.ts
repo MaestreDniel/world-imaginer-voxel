@@ -21,6 +21,7 @@ import { TICK_INDEX_MASK } from '../../src/persist/diffCodec';
 import type { Edit } from '../../src/sim/edits';
 import { voxelClass } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
+import { underIce } from '../../src/sim/underIce';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { isPassable, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -136,6 +137,7 @@ export interface RestPhase {
 
 /** A column of `StandingWorld`. `sectionFluid` is the proto fluid that still stands, so `openSources` scans it as is. */
 interface StandingColumn extends SourceColumn {
+  readonly proto: ColumnView;
   readonly final: ColumnView;
   readonly generated: ColumnView;
 }
@@ -143,7 +145,7 @@ interface StandingColumn extends SourceColumn {
 /** The region as it stands, over the store's views: valid inside the read section it was built in. */
 interface StandingWorld {
   column(cx: number, cz: number): StandingColumn;
-  /** The value (`block << 8 | fluid`) now, and as generated; −1 outside the region. */
+  /** The value (`block << 8 | fluid`) now, and as generated (ice read as the water it froze, `underIce`); −1 outside. */
   value(x: number, y: number, z: number): number;
   generated(x: number, y: number, z: number): number;
   /** The voxel's class now (`voxelClass`). */
@@ -154,7 +156,8 @@ interface StandingWorld {
 
 /**
  * Section `sy` of the proto fluid `proto` where the fluid now, bit 7 aside, is still the generated one and the generated
- * block lets fluid through (`standingProto`: under contact rock no source stands).
+ * block lets fluid through (`standingProto`: under contact rock no source stands). Generated ice counts as the water it
+ * froze (`underIce`), so once broken the source stands.
  */
 function standingSection(proto: ColumnView, generated: ColumnView, final: ColumnView, sy: number): Uint8Array | number {
   const p = proto.sectionFluid(sy);
@@ -168,8 +171,9 @@ function standingSection(proto: ColumnView, generated: ColumnView, final: Column
   }
   const out = new Uint8Array(4096);
   for (let i = 0; i < 4096; i++) {
-    if (!isPassable(typeof b === 'number' ? b : b[i]!)) continue;
-    if (stands(typeof f === 'number' ? f : f[i]!, typeof g === 'number' ? g : g[i]!)) out[i] = typeof p === 'number' ? p : p[i]!;
+    const source = typeof p === 'number' ? p : p[i]!;
+    const then = underIce(((typeof b === 'number' ? b : b[i]!) << 8) | (typeof g === 'number' ? g : g[i]!), source);
+    if (isPassable(then >> 8) && stands(typeof f === 'number' ? f : f[i]!, then & 0xFF)) out[i] = source;
   }
   return out;
 }
@@ -187,7 +191,7 @@ function standingWorld(run: Pick<StoreSimRun, 'view' | 'perm'>): StandingWorld {
       if (proto === null || generated === null || final === null) throw new Error(`standingWorld: column (${cx}, ${cz}) is not Published`);
       const standing = new Array<Uint8Array | number | undefined>(24);
       c = {
-        final, generated,
+        proto, final, generated,
         sectionBlocks: (sy) => final.sectionBlocks(sy),
         sectionFluid: (sy) => (standing[sy] ??= standingSection(proto, generated, final, sy)),
       };
@@ -199,7 +203,11 @@ function standingWorld(run: Pick<StoreSimRun, 'view' | 'perm'>): StandingWorld {
     && x >= 16 * view.cx0 && x < 16 * (view.cx0 + view.w) && z >= 16 * view.cz0 && z < 16 * (view.cz0 + view.h);
   const read = (v: ColumnView, x: number, y: number, z: number): number => (v.block(x & 15, y, z & 15) << 8) | v.fluid(x & 15, y, z & 15);
   const value = (x: number, y: number, z: number): number => (inside(x, y, z) ? read(column(x >> 4, z >> 4).final, x, y, z) : -1);
-  const generated = (x: number, y: number, z: number): number => (inside(x, y, z) ? read(column(x >> 4, z >> 4).generated, x, y, z) : -1);
+  const generated = (x: number, y: number, z: number): number => {
+    if (!inside(x, y, z)) return -1;
+    const c = column(x >> 4, z >> 4);
+    return underIce(read(c.generated, x, y, z), c.proto.fluid(x & 15, y, z & 15));
+  };
   const passable = (x: number, y: number, z: number): boolean => {
     const v = value(x, y, z);
     return v >= 0 && isPassable(v >> 8);
