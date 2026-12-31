@@ -1,7 +1,7 @@
 /**
  * The ore veins (SP8b1 spec §4.1, §4.2): `oresColumn` against `referenceOres`, a reading of §4.2 written here that asks
  * every vein of the 3 × 3 sources at every voxel with no bounding box, then the order of columns, the rock replaced, the
- * hot rule, the even spread of the centres, the shares of a try and the parameters.
+ * hot rule, the even spread of the centres, the shares of a try and the parameters. Then U2's verdicts on their leaves.
  */
 import { describe, expect, test } from 'vitest';
 import { deriveSeed, hash2, hash3 } from '../../src/core/hash';
@@ -10,13 +10,16 @@ import { HOT_BIOMES, ORE_AMOUNTS, ORE_NAMES, ORE_ROWS, type OreRow } from '../..
 import { Xoshiro128 } from '../../src/core/rng';
 import { seedFromInput } from '../../src/core/seed';
 import { biomeName, SURFACE_BIOMES } from '../../src/gen/biomes/registry';
+import { buildColumnSample, newColumnSample, readBiome } from '../../src/gen/column/columnStage';
 import type { GenContext } from '../../src/gen/context';
 import { DEEPSLATE_ORES, hotMask, orePlan, orePlanOf, oresColumn, STONE_ORES } from '../../src/gen/features/ores';
+import { featureWitness, leafLiveness } from '../../src/metrics/liveness';
 import { fillColumnT } from '../../src/metrics/region';
 import { DEEPSLATE, GRAVEL, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
 import { chiSquareP } from '../harness/stats';
+import { FEATURE_LEAVES } from './fixtures/liveness';
 
 const VOXELS = 98304;
 const ABYSS = REGISTRY.parseStateKey('abyss_stone');
@@ -231,5 +234,52 @@ describe('ore veins (SP8b1 §4.1, §4.2)', () => {
     expect(half).toBeLessThan(whole);
     const gold = ORE_ROWS.findIndex((r) => r.name === 'gold');
     expect(orePlanOf(ctxFor('42', { ores: { tries: { gold: 0 } } })).rows.map((r) => r.tries)).toEqual(PLAN.rows.map((r, k) => (k === gold ? 0 : r.tries)));
+  });
+});
+
+/** Each ore leaf's witness column at seed 42 (Task 22b), searched with no class column. */
+const WITNESS: Readonly<Record<string, readonly [cx: number, cz: number]>> = {
+  'ores.amount': [-30293, 19904], 'ores.tries.coal': [-30293, 19904], 'ores.tries.iron': [-30293, 19904],
+  'ores.tries.iron_upper': [-25912, -12610], 'ores.tries.copper': [-30293, 19904], 'ores.tries.gold': [-30293, 19904],
+  'ores.tries.lapis': [-30293, 19904], 'ores.tries.diamond': [-30293, 19904], 'ores.tries.ruby': [14238, 4712],
+  'ores.tries.ruby_hot': [-6170, -20271],
+};
+
+describe('the ores\' leaves in U2 (SP8b1 §4.9, §9)', () => {
+  /** A context without the steps: U2 decides these leaves on a base of its own. */
+  const CTX = ctxFor('42', {}, {});
+  const ROWS = Object.entries(WITNESS).map(([path, [cx, cz]]) => ({ path, cx, cz, via: `feature witness column (${cx}, ${cz})` }));
+
+  test('each of the ten is live on its pinned column, in 24 checks or fewer', () => {
+    expect([...Object.keys(WITNESS), 'lavaLakes.amount']).toEqual([...FEATURE_LEAVES]);
+    for (const { path, via } of ROWS) {
+      const w = featureWitness(CTX, path);
+      expect([path, w.via, w.draws <= 4096, w.checks >= 1 && w.checks <= 24]).toEqual([path, via, true, true]);
+      expect(leafLiveness(CTX, path, [])).toEqual({ path, live: true, via, cls: null });
+    }
+    expect(() => featureWitness(CTX, 'springs.water.tries')).toThrow('not a leaf of the ores or the lava lakes');
+  });
+
+  test('the class columns come first, but for ruby and the mountain iron, whose witnesses lie in badlands and on high ground', () => {
+    const sited = ['ores.tries.iron_upper', 'ores.tries.ruby', 'ores.tries.ruby_hot'];
+    for (const { path, cx, cz, via } of ROWS) {
+      // The witness itself, offered as a class column.
+      const r = leafLiveness(CTX, path, [{ cx, cz, cls: 'land' }]);
+      if (!sited.includes(path)) {
+        expect(r).toEqual({ path, live: true, via: `land column (${cx}, ${cz})`, cls: 'land' });
+        continue;
+      }
+      expect(r).toEqual({ path, live: true, via, cls: null });
+      const s = buildColumnSample(CTX, cx, cz, newColumnSample());
+      if (path === 'ores.tries.iron_upper') expect(Math.max(...s.f.offset)).toBeGreaterThanOrEqual(110);
+      else expect([path, biomeName(readBiome(s, CTX, 16 * cx + 8, 16 * cz + 8))]).toEqual([path, 'badlands']);
+    }
+  });
+
+  test('a skipped column is not the witness', () => {
+    const [cx, cz] = WITNESS['ores.amount']!;
+    const w = featureWitness(CTX, 'ores.amount', [{ cx, cz, cls: 'land' }]);
+    expect(w.via).toMatch(/^feature witness column/);
+    expect(w.via).not.toBe(`feature witness column (${cx}, ${cz})`);
   });
 });

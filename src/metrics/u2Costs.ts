@@ -9,6 +9,8 @@
  * a partial table (SP7c Task 49's review, minor 2).
  * The 0.1 s floor (134 leaves took under 0.05 s) makes the table sum to 138.7 s against the 126.4 s measured, so each
  * part's sum reads about 6 s high (69.4 and 69.3 s); spread evenly, it keeps the balance (SP7c Task 2's review, minor 3).
+ * The 11 leaves of the ores and the lava lakes (SP8b1 Task 22b) were timed the same way on 2026-12-31, over the same
+ * class columns: 1.1 s in all, the base of their own in the first.
  */
 export const U2_LEAF_COST: Readonly<Record<string, number>> = {
   'climate.scaleMul': 0.1,
@@ -224,4 +226,15 @@ export const U2_LEAF_COST: Readonly<Record<string, number>> = {
   'springs.island.tries': 14.7,
   'springs.lava.tries': 11.4,
   'springs.lava.minFall': 1.8,
+  'ores.amount': 0.1,
+  'ores.tries.coal': 0.1,
+  'ores.tries.iron': 0.1,
+  'ores.tries.iron_upper': 0.1,
+  'ores.tries.copper': 0.1,
+  'ores.tries.gold': 0.1,
+  'ores.tries.lapis': 0.1,
+  'ores.tries.diamond': 0.1,
+  'ores.tries.ruby': 0.2,
+  'ores.tries.ruby_hot': 0.1,
+  'lavaLakes.amount': 0.3,
 };
