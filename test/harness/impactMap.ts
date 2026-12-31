@@ -57,6 +57,7 @@ const SP7D = 'docs/superpowers/specs/assets/sp7d/';
 const SP7F = 'docs/superpowers/specs/assets/sp7f/';
 const SP7E = 'docs/superpowers/specs/assets/sp7e/';
 const SP8A = 'docs/superpowers/specs/assets/sp8a/';
+const SP8B1 = 'docs/superpowers/specs/assets/sp8b1/';
 const GOLDENS = 'test/goldens.json';
 /** `sim-tick.json`, re-recorded on SP7e's code (SP7e §14, Task 55): noise.bench.ts writes it, F2.tickP95Ms reads it. */
 const SIM_TICK = `${SP7E}sim-tick.json`;
@@ -113,11 +114,14 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
     ]),
     ...under(SP7C, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'bench-iris-firefox', 'enter-iris-chrome']),
     // The gated cells re-measured on SP7d's code (SP7d §6.3, Task 26), on SP7f's (SP7f §10, Task 23), on SP7e's (SP7e
-    // §14, Task 55) and with SP8a's painted blocks (SP8a §9, Task 25; `gatedDir`, sp8a first).
+    // §14, Task 55) and with SP8a's painted blocks (SP8a §9, Task 25; `gatedDir`).
     ...under(SP7D, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP7F, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP7E, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP8A, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
+    // SP8b1's folder comes first (`gatedDir`): the whole of it until its cells are committed (Task 25), since a declared
+    // file must exist; then those four.
+    SP8B1,
   ],
   'test/metrics/params.metric.ts': PRESET_FIXTURES,
   'test/metrics/persist.metric.ts': ['test/fixtures/columnDiffV1.json'],
@@ -126,7 +130,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/tools/uiSmoke.ts': [GOLDENS, 'test/stateIds.lock.json'],
   'test/unit/bench.test.ts': ['src/main.ts', WORLD_PAGE],
   // `WORLD_PAGE`: the words of a failed painting, which `paintFailures` looks for.
-  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, WORLD_PAGE],
+  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, SP8B1, WORLD_PAGE],
   'test/unit/benchGates.test.ts': ['test/baselines.json'],
   'test/unit/buildHud.test.ts': [STYLES],
   'test/unit/carverPaths.test.ts': ['src/gen/caves/carvers.ts'],
@@ -188,7 +192,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
     'docs/superpowers/specs/2026-11-02-sp6a-cave-shapes-design.md', 'docs/superpowers/specs/2026-11-12-sp6b-cave-biomes-design.md',
     'docs/superpowers/specs/2026-11-17-sp7a-water-design.md', 'docs/superpowers/specs/2026-11-28-sp7b-water-reveal-design.md',
     'docs/superpowers/specs/2026-12-04-sp7c-water-sim-design.md', 'docs/superpowers/specs/assets/sp3e/',
-    'docs/superpowers/specs/assets/sp5b/', 'docs/superpowers/specs/assets/sp5c/', SP6A, SP6B, SP7A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A,
+    'docs/superpowers/specs/assets/sp5b/', 'docs/superpowers/specs/assets/sp5c/', SP6A, SP6B, SP7A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, SP8B1,
     'src/ui/inspector/sliceView.ts', 'src/ui/map/cavesTab.ts', 'src/ui/map/mapView.ts', 'src/ui/map/toolbar.ts', STYLES,
     'src/ui/world/modifyMode.ts', WORLD_PAGE, 'src/ui/worldsMenu.ts', GOLDENS, 'test/stateIds.lock.json', 'test/tools/uiSmoke.ts',
   ],

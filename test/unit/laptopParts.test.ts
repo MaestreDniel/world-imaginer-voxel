@@ -116,9 +116,11 @@ describe('the table', () => {
     expect(PARTS.filter((p) => p.commands.length === 0).map((p) => p.id)).toEqual(['L0']);
   });
 
-  test('L7 runs SP7e\'s and SP8a\'s review links alone, each with its readings, on one build; FP7 keeps the whole smoke', () => {
-    expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual(['node test/tools/uiSmoke.ts --links sp7e', 'node test/tools/uiSmoke.ts --skip-build --links sp8a']);
-    // SP8a's links are read even when one of SP7e's is red; no other part goes on.
+  test('L7 runs SP7e\'s, SP8a\'s and SP8b1\'s review links alone, each with its readings, on one build; FP7 keeps the whole smoke', () => {
+    expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual([
+      'node test/tools/uiSmoke.ts --links sp7e', 'node test/tools/uiSmoke.ts --skip-build --links sp8a', 'node test/tools/uiSmoke.ts --skip-build --links sp8b1',
+    ]);
+    // The later sets are read even when a link of an earlier one is red; no other part goes on.
     expect(PARTS.filter((p) => p.goesOn === true).map((p) => p.id)).toEqual(['L7']);
     // It reads frame times (`SP7E_FRAMES_S`), so it waits for a quiet machine.
     expect(PARTS.find((p) => p.id === 'L7')!.needs).toEqual(['memory', 'load']);
@@ -159,11 +161,11 @@ describe('the table', () => {
 });
 
 test('the result has its own name', () => expect(resultPath('LA', '7e84dedc00112233', new Date(2026, 11, 26, 9, 5, 7)))
-  .toBe('.superpowers/sp8a/runs/LA-7e84dedc-20261226-090507.json'));
+  .toBe('.superpowers/sp8b1/runs/LA-7e84dedc-20261226-090507.json'));
 
 describe('runPart', () => {
   const COMMIT = '7e84dedc00112233';
-  const RUNS = '.superpowers/sp8a/runs';
+  const RUNS = '.superpowers/sp8b1/runs';
   const FIRST = `${RUNS}/L1-7e84dedc-20261226-090507`;
   const SECOND = `${RUNS}/L1-7e84dedc-20261226-090508`;
   const part = (o: Partial<LaptopPart> = {}): LaptopPart => ({ id: 'L1', what: 'a part', length: 'a second', commands: ['one'], needs: ['ac', 'clock'], artifacts: [], ...o });
@@ -312,8 +314,8 @@ describe('runPart', () => {
 });
 
 describe('the older bundle\'s check (`olderBundle.ts`, L8)', () => {
-  test('its record goes to SP8a\'s folder, where the part takes its copy from', () => {
-    expect(OLDER_RECORD).toEqual({ id: 'sp8a.older-bundle', file: 'docs/superpowers/specs/assets/sp8a/older-bundle.json' });
+  test('its record goes to SP8b1\'s folder, where the part takes its copy from', () => {
+    expect(OLDER_RECORD).toEqual({ id: 'sp8b1.older-bundle', file: 'docs/superpowers/specs/assets/sp8b1/older-bundle.json' });
     expect(PARTS.find((p) => p.id === 'L8')!.artifacts).toEqual([OLDER_RECORD.file]);
   });
 

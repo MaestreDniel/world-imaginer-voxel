@@ -35,8 +35,8 @@ import {
 /** What `main` serves before SP8a: schema 7, export file version 2. SP7e's record was read against 6f64dcac, schema 6. */
 export const OLDER_COMMIT = '2461a186';
 
-/** The record's id and its file, from the repository's root. SP7e's, read against its own older build, stays in `assets/sp7e/`. */
-export const OLDER_RECORD = { id: 'sp8a.older-bundle', file: 'docs/superpowers/specs/assets/sp8a/older-bundle.json' } as const;
+/** The record's id and its file, from the repository's root. SP7e's and SP8a's, each read against its own older build, stay in `assets/sp7e/` and `assets/sp8a/`. */
+export const OLDER_RECORD = { id: 'sp8b1.older-bundle', file: 'docs/superpowers/specs/assets/sp8b1/older-bundle.json' } as const;
 /** What a build reads: one of these changed or untracked, and the bundle is not the commit's. */
 const BUILD_INPUTS = ['src', 'public', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'tsconfig.base.json', 'tsconfig.worker.json'] as const;
 /** A file both builds serve as it is; a path that does not exist would answer with the app. */

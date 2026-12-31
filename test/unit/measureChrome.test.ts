@@ -24,7 +24,7 @@ import {
  * unit but L7-L14, except the edges of four parts (`mediumGpuMB`, `waterFancyGpuMs`, `floodMainP95`,
  * `floodEditVisibleP95`) widened for the water-motion batch (the user's approval, 2026-12-24), whose
  * source is in the header of `benchUnitBands.ts` and SP7f §17. L7-L14's bands come from SP7f's cells (SP7f §10, §17).
- * `benchFiles.test.ts` reads the gated cells from `assets/sp8a/`, else `assets/sp7e/`; the bands are read from `assets/sp7f/`.
+ * `benchFiles.test.ts` reads the gated cells from `assets/sp8b1/`, else `assets/sp8a/`, else `assets/sp7e/`; the bands are read from `assets/sp7f/`.
  */
 const CALIBRATION = '../../docs/superpowers/specs/assets/sp7d/bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json';
 /** The gated whole-script cell measured on the same tree (bench2, SP7d Task 26 Step 8). */
@@ -134,8 +134,8 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
   });
 
-  test('every route writes to assets/sp8a since SP8a (SP8a spec §9: the painted blocks); SP4a\'s-SP7e\'s files stay where they are', () => {
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8a');
+  test('every route writes to assets/sp8b1 since SP8b1 (its spec §7: the new world); SP4a\'s-SP8a\'s files stay where they are', () => {
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8b1');
   });
 
   test('the bench summary line, read defensively', () => {
@@ -185,10 +185,10 @@ describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
     expect(enterSummary([], { gpu: 'iris', renderer: IRIS, shaderCache: 'cold', newWorldRevealMs: ms }).newWorldRevealMs).toBe(2345.5);
   });
 
-  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp8a/`', () => {
+  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp8b1/`', () => {
     expect(outputName(args({ route: 'enter', gpu: 'iris' }))).toBe('enter-iris-chrome.json');
     expect(outputName(args({ route: 'enter', gpu: 'rtx' }))).toBe('enter-rtx-chrome.json');
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8a');
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8b1');
   });
 
   test('`enterRatio` of pairs whose first is 10× slower is the median of the five kept pairs\' ratios (the first discarded)', () => {

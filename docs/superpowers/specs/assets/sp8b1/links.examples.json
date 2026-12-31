@@ -1,0 +1,650 @@
+{
+  "id": "sp8b1.links.examples",
+  "seed": "42",
+  "head": "f937f1ce00053e6912ff602baa56ffef8d52b827",
+  "source": "SP8b1 task 21: scratch scans at f937f1ce00053e6912ff602baa56ffef8d52b827, never committed, over regions generated and decorated in Node with every option of SP8b1 on (GEN_OPTIONS_ON); what each eye sees was read by rays through the generated blocks, then looked at in the page, headless on the laptop's Iris Xe with the options on. The lava lakes are each biome's first chunk, counted in square rings from (0, 0), whose draw passes and whose ground holds a lake. seen: the generated world at each action's voxel (block state, fluid byte). Every reading of a link without an action already holds in the generated world. The two actions are played in the real sim in Node, their readings green (test/unit/uiSmoke.test.ts); seaBreak's is a cut of one block (tool), which leaves the water under the ice as a click's break does (spec §4.6). xray: the links shot with the X-ray on. cutLine: the line that cutOres' second picture draws on the map, its view and its ends.",
+  "xray": [
+    "xraySea"
+  ],
+  "cutLine": {
+    "view": {
+      "x": -293,
+      "z": 3,
+      "bpp": 1,
+      "layer": "relief"
+    },
+    "a": [-421, 3],
+    "b": [-165, 3],
+    "shot": "review-cut-ores-line.png"
+  },
+  "poses": {
+    "oreCave": {
+      "x": 86,
+      "y": 50.5,
+      "z": 48,
+      "yaw": 260,
+      "pitch": 19,
+      "profile": "default",
+      "at": [86, 48],
+      "from": "a scan of eyes in the caves near the spawn, by the coal, iron and copper each one sees 6 to 20 blocks away",
+      "shows": "a cave wall with three ores, with night vision: a big vein of copper on the right some 7 blocks away, iron low on the left, coal at the top left. Can you tell the three apart?",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [79, 49, 44],
+          "is": {"state": 73}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [75, 48, 52],
+          "is": {"state": 72}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [78, 60, 59],
+          "is": {"state": 71}
+        }
+      ],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-ore-cave.png"
+      ]
+    },
+    "oreDeep": {
+      "x": 138,
+      "y": -29.5,
+      "z": 84,
+      "yaw": 260,
+      "pitch": 10,
+      "profile": "default",
+      "at": [138, 84],
+      "from": "the same scan below y 0, for gold, lapis and diamond in one view",
+      "shows": "a deep cave with water on its floor, with night vision: lapis on the wall on the left, diamond and gold on the far wall on the right, all in deepslate",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [131, -28, 86],
+          "is": {"state": 82}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [124, -28, 77],
+          "is": {"state": 83}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [125, -31, 77],
+          "is": {"state": 81}
+        }
+      ],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-ore-deep.png"
+      ]
+    },
+    "rubies": {
+      "x": -330,
+      "y": 12.5,
+      "z": 934,
+      "yaw": 200,
+      "pitch": 0,
+      "profile": "default",
+      "at": [-330, 934],
+      "from": "a scan of the caves under the deserts nearest the spawn, by the rubies each eye sees",
+      "shows": "a big cave under a desert, with night vision: rubies in three places on its walls, 12 to 16 blocks away, one or two together, for a ruby never comes as a big vein",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-341, 10, 940],
+          "is": {"state": 77}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-325, 18, 948],
+          "is": {"state": 77}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-335, 11, 947],
+          "is": {"state": 77}
+        }
+      ],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-rubies.png"
+      ]
+    },
+    "oreHeat": {
+      "x": -2126,
+      "y": 28.5,
+      "z": 232,
+      "yaw": 140,
+      "pitch": 5,
+      "profile": "default",
+      "at": [-2126, 232],
+      "from": "a scan of the ravines and open caves under some 14,000 chunks of desert, savanna and badlands for rubies that daylight reaches: this is the only place it found",
+      "shows": "rubies by daylight, without night vision: the bottom of an open cave in a desert, with two rubies together in the rock ahead on the right and one more on the left, where it gets dark, 7 to 9 blocks away",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-2120, 26, 234],
+          "is": {"state": 77}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-2125, 28, 241],
+          "is": {"state": 77}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-2124, 27, 240],
+          "is": {"state": 77}
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-ore-heat.png"
+      ]
+    },
+    "oreCliff": {
+      "x": -384,
+      "y": 144.5,
+      "z": 368,
+      "yaw": 180,
+      "pitch": -15,
+      "profile": "default",
+      "at": [-384, 368],
+      "from": "a scan of eyes by the cliffs of the mountains at y 110 and more, by the iron and coal they see",
+      "shows": "a cliff high in the mountains, by daylight: coal in the rock face ahead, iron at the top on the left and past a small waterfall on the right",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-384, 144, 375],
+          "is": {"state": 71}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-379, 145, 374],
+          "is": {"state": 72}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-393, 141, 375],
+          "is": {"state": 72}
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-ore-cliff.png"
+      ]
+    },
+    "seaEdge": {
+      "x": 2078,
+      "y": 70.5,
+      "z": -1290,
+      "yaw": 180,
+      "pitch": -14,
+      "profile": "default",
+      "at": [2078, -1290],
+      "from": "the nearest place to the spawn where the sea turns cold, from a scan of the temperature every 32 blocks",
+      "shows": "where a frozen sea ends: ice on the left, open water on the right, and a ragged edge between them that runs away from you. The ice is one block thick and has no grid on it",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [2084, 63, -1270],
+          "is": {"state": 41}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [2076, 63, -1270],
+          "is": "water"
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-sea-edge.png"
+      ]
+    },
+    "seaBreak": {
+      "x": 2092,
+      "y": 67.5,
+      "z": -1260,
+      "yaw": 45,
+      "pitch": -32,
+      "profile": "default",
+      "at": [2092, -1260],
+      "from": "the ice a few steps in from seaEdge's edge",
+      "shows": "at 1 s one block of ice is gone and there is water in the hole, level with the ice around it; at 5 s nothing has changed: the sea stays full and nothing runs. By hand: break any block of the ice and wait",
+      "action": [
+        {
+          "at": [2096, 63, -1265],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0,
+          "tool": "cut"
+        }
+      ],
+      "seen": [
+        {"state": 41, "fluid": 0}
+      ],
+      "readings": [
+        {
+          "atS": 5,
+          "kind": "voxel",
+          "at": [2096, 63, -1265],
+          "is": "water"
+        },
+        {
+          "atS": 5,
+          "kind": "count",
+          "from": [2095, 63, -1266],
+          "to": [2097, 63, -1264],
+          "of": {"state": 0},
+          "min": 1,
+          "max": 1
+        },
+        {
+          "atS": 5,
+          "kind": "count",
+          "from": [2095, 63, -1266],
+          "to": [2097, 63, -1264],
+          "of": {"state": 41},
+          "min": 8,
+          "max": 8
+        }
+      ],
+      "sequence": [1, 5],
+      "nightVision": false,
+      "shots": [
+        "review-sea-break-1s.png",
+        "review-sea-break-5s.png"
+      ]
+    },
+    "seaBelow": {
+      "x": 2088,
+      "y": 57.5,
+      "z": -1262,
+      "yaw": 270,
+      "pitch": 31,
+      "profile": "default",
+      "at": [2088, -1262],
+      "from": "the water 6 blocks under the ice at seaEdge's edge",
+      "shows": "the frozen sea from below: the underside of the ice overhead and on the left, pale and ribbed, and the open water's surface on the right, darker, with its ripples. Light comes through the ice, so it is no black lid: does it look right?",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [2082, 63, -1262],
+          "is": {"state": 41}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [2074, 63, -1262],
+          "is": "water"
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [2088, 57, -1262],
+          "is": "water"
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-sea-below.png"
+      ]
+    },
+    "iceRiver": {
+      "x": 4540,
+      "y": 72.5,
+      "z": 5562,
+      "yaw": 190,
+      "pitch": -15,
+      "profile": "default",
+      "at": [4540, 5562],
+      "from": "the frozen river that the ice is measured on (window (282, 348), seed 42)",
+      "shows": "a frozen river between its snowy banks: the ice runs from bank to bank, with no open water left along them",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [4540, 63, 5562],
+          "is": {"state": 41}
+        },
+        {
+          "atS": 0,
+          "kind": "count",
+          "from": [4530, 63, 5552],
+          "to": [4550, 63, 5572],
+          "of": "water",
+          "min": 0,
+          "max": 0
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-ice-river.png"
+      ]
+    },
+    "iceLake": {
+      "x": 5650,
+      "y": 78.5,
+      "z": 7864,
+      "yaw": 45,
+      "pitch": -14,
+      "profile": "default",
+      "at": [5650, 7864],
+      "from": "the frozen lake that the ice is measured on (window (349, 487), seed 42), in the snowy slopes",
+      "shows": "a wide mountain lake frozen from shore to shore, level with its banks, with the snow and stone of the slopes behind it",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [5656, 66, 7836],
+          "is": {"state": 41}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [5670, 66, 7836],
+          "is": {"state": 41}
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-ice-lake.png"
+      ]
+    },
+    "lavaDesert": {
+      "x": -565,
+      "y": 80.5,
+      "z": 601,
+      "yaw": 312,
+      "pitch": -29,
+      "profile": "default",
+      "at": [-565, 601],
+      "from": "the first lava lake, going out from the spawn, in a desert, chunk (-36, 37)",
+      "shows": "a small lava lake where a desert's sand meets grass: a rim of stone and some cobblestone, and the lava level with it. It lies still",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "count",
+          "from": [-573, 75, 594],
+          "to": [-568, 75, 598],
+          "of": "lava",
+          "min": 24,
+          "max": 24
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-lava-desert.png"
+      ]
+    },
+    "lavaSavanna": {
+      "x": -5,
+      "y": 74.5,
+      "z": 464,
+      "yaw": 199,
+      "pitch": -29,
+      "profile": "default",
+      "at": [-5, 464],
+      "from": "the first lava lake, going out from the spawn, in a savanna, chunk (-1, 29)",
+      "shows": "the same in a savanna's grass: a small lava lake with its rim of stone and cobblestone",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "count",
+          "from": [-9, 69, 468],
+          "to": [-6, 69, 472],
+          "of": "lava",
+          "min": 18,
+          "max": 18
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-lava-savanna.png"
+      ]
+    },
+    "lavaBadlands": {
+      "x": -557,
+      "y": 119.5,
+      "z": -483,
+      "yaw": 158,
+      "pitch": -29,
+      "profile": "default",
+      "at": [-557, -483],
+      "from": "the first lava lake, going out from the spawn, in the badlands, chunk (-35, -30)",
+      "shows": "the same in the badlands: a small lava lake on a bare stone slope, with orange terracotta right behind it",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "count",
+          "from": [-557, 114, -479],
+          "to": [-553, 114, -476],
+          "of": "lava",
+          "min": 17,
+          "max": 17
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-lava-badlands.png"
+      ]
+    },
+    "lavaHills": {
+      "x": -297,
+      "y": 132.5,
+      "z": 9,
+      "yaw": 72,
+      "pitch": -40,
+      "profile": "default",
+      "at": [-297, 9],
+      "from": "the first lava lake, going out from the spawn, in the windswept hills, chunk (-19, 0)",
+      "shows": "at 0 s a lava lake at the top of a slope; then one block of its rim is broken, and at 20 s the lava runs out through the gap and down the hillside, while the lake stays full. By hand: break any block of the rim on the downhill side",
+      "action": [
+        {
+          "at": [-293, 128, 7],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "seen": [
+        {"state": 1, "fluid": 0}
+      ],
+      "readings": [
+        {
+          "atS": 20,
+          "kind": "count",
+          "from": [-294, 121, 8],
+          "to": [-292, 128, 12],
+          "of": "lava",
+          "min": 10,
+          "max": 40
+        },
+        {
+          "atS": 20,
+          "kind": "count",
+          "from": [-295, 128, 1],
+          "to": [-291, 128, 6],
+          "of": "lava",
+          "min": 24,
+          "max": 24
+        }
+      ],
+      "sequence": [0, 20],
+      "nightVision": false,
+      "shots": [
+        "review-lava-hills-0s.png",
+        "review-lava-hills-20s.png"
+      ]
+    },
+    "contactRock": {
+      "x": -3017,
+      "y": -18.5,
+      "z": -1734,
+      "yaw": 322,
+      "pitch": -17,
+      "profile": "default",
+      "at": [-3017, -1734],
+      "from": "site C42 of the plan, a cave with springs over a lava pool; the eye from a scan by the new rock, water and lava it sees",
+      "shows": "a deep cave where falling water meets a lava pool, with night vision: a crust of cobblestone and some obsidian wherever the two would touch, so no water lies against the lava. It is there from the start, and nothing moves",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-3016, -22, -1743],
+          "is": {"state": 29}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-3018, -23, -1741],
+          "is": {"state": 65}
+        },
+        {
+          "atS": 0,
+          "kind": "count",
+          "from": [-3030, -26, -1748],
+          "to": [-3012, -14, -1736],
+          "of": "contacts",
+          "min": 0,
+          "max": 0
+        }
+      ],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-contact-rock.png"
+      ]
+    },
+    "xraySea": {
+      "x": 2076,
+      "y": 80.5,
+      "z": -1294,
+      "yaw": 170,
+      "pitch": -30,
+      "profile": "default",
+      "at": [2076, -1294],
+      "from": "over seaEdge's edge, higher up",
+      "shows": "press X for the X-ray: the caves show under the sea, and a faint grey film covers the sea's top, the same over the ice (on the left) and over the open water (on the right). Without it the frozen side would look like a hole",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [2084, 63, -1270],
+          "is": {"state": 41}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [2076, 63, -1270],
+          "is": "water"
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-xray-sea.png"
+      ]
+    },
+    "cutOres": {
+      "x": -302,
+      "y": 136.5,
+      "z": 3,
+      "yaw": 90,
+      "pitch": -22,
+      "profile": "default",
+      "at": [-302, 3],
+      "from": "over lavaHills' lake, on the line itself, looking along it",
+      "shows": "press M for the map, then Cut line, and click once some way to the left of the middle and once as far to the right: in the panel that opens choose Voxels. The slice shows the ores as short coloured dashes in the rock, gold, lapis and diamond only low down, and the lava lake as a thin orange strip on top of the ground; the big orange patch at the bottom is the lava of the deep caves",
+      "action": [],
+      "seen": [],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-293, 128, 3],
+          "is": "lava"
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-299, -23, 3],
+          "is": {"state": 83}
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [-341, 28, 3],
+          "is": {"state": 77}
+        }
+      ],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-cut-ores.png"
+      ]
+    }
+  }
+}

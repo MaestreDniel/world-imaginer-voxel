@@ -243,10 +243,12 @@
  * §9, §11) run only by `--links sp8a`, after the `textures` step: `gallery.png` and `SP8A_SHOTS`, at noon; four of them
  * edit the world (`SP8A_ACTIONS`) and have readings (`SP8A_READINGS`), checked with or without --shots. The committed
  * pictures (`assets/sp8a/`) were taken by the same steps on the laptop's Iris Xe, headless; this file draws on SwiftShader.
+ * SP8b1's 17 links (`SP8B1_POSES`, SP8b1 spec §10) run only by `--links sp8b1`: each has readings (`SP8B1_READINGS`), two
+ * edit the world (`SP8B1_ACTIONS`), one is shot with the X-ray on, and the cut line through ores comes last.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
- * Options: --skip-build, --profile-dir DIR, --shots DIR, --links sp7e|sp8a. The exit code is 0 only when every check passes.
+ * Options: --skip-build, --profile-dir DIR, --shots DIR, --links sp7e|sp8a|sp8b1. The exit code is 0 only when every check passes.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -2314,7 +2316,8 @@ export const SP7F_SHOTS: readonly string[] = SP7F_POSE_IDS.flatMap((id) => (SP7F
  * - `lavaEndless`: a bank of Task 7's endless pool with a fall of 6 blocks outside it (out of Task 7's own bank the lava
  *   falls 13, and some of it is still there at 35 s); the box cut at 40 s lies in the pool, out of view;
  * - `lavaSmall`, `lavaBucket`: Task 7's small pool, and its other one seen from above;
- * - `contacts`: the 65 lava voxels under a stream that `naturalContact`'s voxel belongs to, seen from above;
+ * - `contacts`: the rock between a stream and a lava lake, 65 obsidian that `naturalContactRock`'s voxel belongs to, seen
+ *   from above (lava until SP8b1, whose generator lays the rock);
  * - `lavaFall`: a spring's fall onto a floor 2 blocks wide, where the action brings the water: no lava spring that its
  *   scan read falls on any.
  */
@@ -2462,7 +2465,7 @@ export const SP7E_READINGS: Readonly<Record<Sp7ePoseId, readonly Sp7eReading[]>>
     { atS: 5, kind: 'voxel', at: [-1335, -22, 1551], is: 'water' },
   ],
   contacts: [
-    { atS: 30, kind: 'count', from: [149, -51, 10], to: [157, -51, 26], of: { state: SMOKE_STATE.obsidian }, min: 1, max: 153 },
+    { atS: 30, kind: 'count', from: [149, -51, 10], to: [157, -51, 26], of: { state: SMOKE_STATE.obsidian }, min: 65, max: 65 },
     { atS: 30, kind: 'count', from: [149, -51, 10], to: [157, -51, 26], of: 'contacts', min: 0, max: 0 },
   ],
   lavaFall: [
@@ -2681,6 +2684,171 @@ export function sp8aShotFile(id: Sp8aPoseId, t: number | null = null): string {
 
 /** SP8a's review shots (1400 × 900), per link in order: its sequence, else one. */
 export const SP8A_SHOTS: readonly string[] = SP8A_POSE_IDS.flatMap((id) => (SP8A_SEQUENCES[id] ?? [null]).map((t) => sp8aShotFile(id, t)));
+
+// ---------------------------------------------------------------- SP8b1's review links, their readings and shots (SP8b1 spec §10)
+
+/**
+ * SP8b1's review poses at seed '42', all on the default profile, committed as
+ * `docs/superpowers/specs/assets/sp8b1/links.examples.json`, in SP8a's form (a unit test keeps them equal to it). Each
+ * eye is at its own corner. The places are the ones of the world with SP8b1's steps on (`GEN_OPTIONS_ON`).
+ * - `oreCave`, `oreDeep`, `rubies`, `oreHeat`, `oreCliff`: ores in view 6 to 20 blocks away; `rubies` in a dark cave under
+ *   a desert, `oreHeat` in one that daylight reaches;
+ * - `seaEdge`, `seaBreak`, `seaBelow`: one place, where the nearest cold sea ends; `iceRiver` and `iceLake`: the frozen
+ *   river and lake the ice is measured on;
+ * - `lavaDesert`, `lavaSavanna`, `lavaBadlands`, `lavaHills`: the first chunk of each biome that holds a lava lake;
+ * - `contactRock`: rock between falling water and a lava pool, in the plan's window C42;
+ * - `xraySea`: over `seaEdge`, for the X-ray (`SP8B1_XRAY`); `cutOres`: on the line of `SP8B1_CUT_LINE`.
+ */
+export const SP8B1_POSES = {
+  oreCave: { x: 86, y: 50.5, z: 48, yaw: 260, pitch: 19, profile: 'default' },
+  oreDeep: { x: 138, y: -29.5, z: 84, yaw: 260, pitch: 10, profile: 'default' },
+  rubies: { x: -330, y: 12.5, z: 934, yaw: 200, pitch: 0, profile: 'default' },
+  oreHeat: { x: -2126, y: 28.5, z: 232, yaw: 140, pitch: 5, profile: 'default' },
+  oreCliff: { x: -384, y: 144.5, z: 368, yaw: 180, pitch: -15, profile: 'default' },
+  seaEdge: { x: 2078, y: 70.5, z: -1290, yaw: 180, pitch: -14, profile: 'default' },
+  seaBreak: { x: 2092, y: 67.5, z: -1260, yaw: 45, pitch: -32, profile: 'default' },
+  seaBelow: { x: 2088, y: 57.5, z: -1262, yaw: 270, pitch: 31, profile: 'default' },
+  iceRiver: { x: 4540, y: 72.5, z: 5562, yaw: 190, pitch: -15, profile: 'default' },
+  iceLake: { x: 5650, y: 78.5, z: 7864, yaw: 45, pitch: -14, profile: 'default' },
+  lavaDesert: { x: -565, y: 80.5, z: 601, yaw: 312, pitch: -29, profile: 'default' },
+  lavaSavanna: { x: -5, y: 74.5, z: 464, yaw: 199, pitch: -29, profile: 'default' },
+  lavaBadlands: { x: -557, y: 119.5, z: -483, yaw: 158, pitch: -29, profile: 'default' },
+  lavaHills: { x: -297, y: 132.5, z: 9, yaw: 72, pitch: -40, profile: 'default' },
+  contactRock: { x: -3017, y: -18.5, z: -1734, yaw: 322, pitch: -17, profile: 'default' },
+  xraySea: { x: 2076, y: 80.5, z: -1294, yaw: 170, pitch: -30, profile: 'default' },
+  cutOres: { x: -302, y: 136.5, z: 3, yaw: 90, pitch: -22, profile: 'default' },
+} as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
+export type Sp8b1PoseId = keyof typeof SP8B1_POSES;
+/** The SP8b1 poses in the file's order. */
+export const SP8B1_POSE_IDS = Object.keys(SP8B1_POSES) as readonly Sp8b1PoseId[];
+
+/** The states SP8b1's readings name (`test/stateIds.lock.json`; a unit test keeps them the registry's); `deep…` in deepslate. */
+export const SP8B1_STATE = { ice: 41, coal: 71, iron: 72, copper: 73, ruby: 77, deepGold: 81, deepLapis: 82, deepDiamond: 83 } as const;
+
+/**
+ * What the two links that edit do: a block of ice taken, and a block of a lava lake's rim. The ice goes by a cut of that
+ * one block, which leaves the water it froze as a player's click does; the hook's plain edit writes the dry air it names,
+ * as an undo does (SP8b1 spec §4.6).
+ */
+export const SP8B1_ACTIONS: Readonly<Partial<Record<Sp8b1PoseId, readonly Sp7eAction[]>>> = {
+  seaBreak: [{ at: [2096, 63, -1265], state: SMOKE_STATE.air, fluid: 0, afterS: 0, tool: 'cut' }],
+  lavaHills: [{ at: [-293, 128, 7], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+};
+
+/**
+ * What must hold at each link. Without an action it is what the generated world has there, so a link whose place moved
+ * is red. The count of air in `seaBreak` is the broken voxel alone, which holds water: no other block beside it went.
+ */
+export const SP8B1_READINGS: Readonly<Record<Sp8b1PoseId, readonly Sp7eReading[]>> = {
+  oreCave: [
+    { atS: 0, kind: 'voxel', at: [79, 49, 44], is: { state: SP8B1_STATE.copper } },
+    { atS: 0, kind: 'voxel', at: [75, 48, 52], is: { state: SP8B1_STATE.iron } },
+    { atS: 0, kind: 'voxel', at: [78, 60, 59], is: { state: SP8B1_STATE.coal } },
+  ],
+  oreDeep: [
+    { atS: 0, kind: 'voxel', at: [131, -28, 86], is: { state: SP8B1_STATE.deepLapis } },
+    { atS: 0, kind: 'voxel', at: [124, -28, 77], is: { state: SP8B1_STATE.deepDiamond } },
+    { atS: 0, kind: 'voxel', at: [125, -31, 77], is: { state: SP8B1_STATE.deepGold } },
+  ],
+  rubies: [
+    { atS: 0, kind: 'voxel', at: [-341, 10, 940], is: { state: SP8B1_STATE.ruby } },
+    { atS: 0, kind: 'voxel', at: [-325, 18, 948], is: { state: SP8B1_STATE.ruby } },
+    { atS: 0, kind: 'voxel', at: [-335, 11, 947], is: { state: SP8B1_STATE.ruby } },
+  ],
+  oreHeat: [
+    { atS: 0, kind: 'voxel', at: [-2120, 26, 234], is: { state: SP8B1_STATE.ruby } },
+    { atS: 0, kind: 'voxel', at: [-2125, 28, 241], is: { state: SP8B1_STATE.ruby } },
+    { atS: 0, kind: 'voxel', at: [-2124, 27, 240], is: { state: SP8B1_STATE.ruby } },
+  ],
+  oreCliff: [
+    { atS: 0, kind: 'voxel', at: [-384, 144, 375], is: { state: SP8B1_STATE.coal } },
+    { atS: 0, kind: 'voxel', at: [-379, 145, 374], is: { state: SP8B1_STATE.iron } },
+    { atS: 0, kind: 'voxel', at: [-393, 141, 375], is: { state: SP8B1_STATE.iron } },
+  ],
+  seaEdge: [
+    { atS: 0, kind: 'voxel', at: [2084, 63, -1270], is: { state: SP8B1_STATE.ice } },
+    { atS: 0, kind: 'voxel', at: [2076, 63, -1270], is: 'water' },
+  ],
+  seaBreak: [
+    { atS: 5, kind: 'voxel', at: [2096, 63, -1265], is: 'water' },
+    { atS: 5, kind: 'count', from: [2095, 63, -1266], to: [2097, 63, -1264], of: { state: SMOKE_STATE.air }, min: 1, max: 1 },
+    { atS: 5, kind: 'count', from: [2095, 63, -1266], to: [2097, 63, -1264], of: { state: SP8B1_STATE.ice }, min: 8, max: 8 },
+  ],
+  seaBelow: [
+    { atS: 0, kind: 'voxel', at: [2082, 63, -1262], is: { state: SP8B1_STATE.ice } },
+    { atS: 0, kind: 'voxel', at: [2074, 63, -1262], is: 'water' },
+    { atS: 0, kind: 'voxel', at: [2088, 57, -1262], is: 'water' },
+  ],
+  iceRiver: [
+    { atS: 0, kind: 'voxel', at: [4540, 63, 5562], is: { state: SP8B1_STATE.ice } },
+    { atS: 0, kind: 'count', from: [4530, 63, 5552], to: [4550, 63, 5572], of: 'water', min: 0, max: 0 },
+  ],
+  iceLake: [
+    { atS: 0, kind: 'voxel', at: [5656, 66, 7836], is: { state: SP8B1_STATE.ice } },
+    { atS: 0, kind: 'voxel', at: [5670, 66, 7836], is: { state: SP8B1_STATE.ice } },
+  ],
+  lavaDesert: [
+    { atS: 0, kind: 'count', from: [-573, 75, 594], to: [-568, 75, 598], of: 'lava', min: 24, max: 24 },
+  ],
+  lavaSavanna: [
+    { atS: 0, kind: 'count', from: [-9, 69, 468], to: [-6, 69, 472], of: 'lava', min: 18, max: 18 },
+  ],
+  lavaBadlands: [
+    { atS: 0, kind: 'count', from: [-557, 114, -479], to: [-553, 114, -476], of: 'lava', min: 17, max: 17 },
+  ],
+  lavaHills: [
+    { atS: 20, kind: 'count', from: [-294, 121, 8], to: [-292, 128, 12], of: 'lava', min: 10, max: 40 },
+    { atS: 20, kind: 'count', from: [-295, 128, 1], to: [-291, 128, 6], of: 'lava', min: 24, max: 24 },
+  ],
+  contactRock: [
+    { atS: 0, kind: 'voxel', at: [-3016, -22, -1743], is: { state: SMOKE_STATE.cobblestone } },
+    { atS: 0, kind: 'voxel', at: [-3018, -23, -1741], is: { state: SMOKE_STATE.obsidian } },
+    { atS: 0, kind: 'count', from: [-3030, -26, -1748], to: [-3012, -14, -1736], of: 'contacts', min: 0, max: 0 },
+  ],
+  xraySea: [
+    { atS: 0, kind: 'voxel', at: [2084, 63, -1270], is: { state: SP8B1_STATE.ice } },
+    { atS: 0, kind: 'voxel', at: [2076, 63, -1270], is: 'water' },
+  ],
+  cutOres: [
+    { atS: 0, kind: 'voxel', at: [-293, 128, 3], is: 'lava' },
+    { atS: 0, kind: 'voxel', at: [-299, -23, 3], is: { state: SP8B1_STATE.deepDiamond } },
+    { atS: 0, kind: 'voxel', at: [-341, 28, 3], is: { state: SP8B1_STATE.ruby } },
+  ],
+};
+
+/** The seconds of the links shot twice: the hole in the ice at once and later; the rim whole, and the lava down the hill. */
+export const SP8B1_SEQUENCES: Readonly<Partial<Record<Sp8b1PoseId, readonly number[]>>> = { seaBreak: [1, 5], lavaHills: [0, 20] };
+
+/** The links shot with night vision: the caves without daylight. */
+export const SP8B1_NIGHT_VISION: readonly Sp8b1PoseId[] = ['oreCave', 'oreDeep', 'rubies', 'contactRock'];
+
+/** The links shot with the X-ray on. */
+export const SP8B1_XRAY: readonly Sp8b1PoseId[] = ['xraySea'];
+
+/** The cut line of `cutOres`' second picture, through `lavaHills`' lake, and that picture's file. */
+export const SP8B1_CUT_LINE = { view: { x: -293, z: 3, bpp: 1, layer: 'relief' }, a: [-421, 3], b: [-165, 3], shot: 'review-cut-ores-line.png' } as const satisfies SmokeLine & { readonly shot: string };
+
+/** An SP8b1 review link: its pose on its profile's world, in flight at `SHOT_RD`. */
+export function sp8b1Link(id: Sp8b1PoseId): string {
+  const pose = SP8B1_POSES[id];
+  return `/${caveQuery(pose, `&rd=${SHOT_RD}`, profileHash(pose.profile))}`;
+}
+
+/** The query of an SP8b1 link's page in the smoke, `sp8aShotQuery`'s form, at noon. */
+export function sp8b1ShotQuery(id: Sp8b1PoseId): string {
+  const pose = SP8B1_POSES[id];
+  return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1&shot=1&time=12`, profileHash(pose.profile));
+}
+
+/** A shot's file, `sp7eShotFile`'s rule: `review-<link in kebab case>[-<t>s].png` (`review-lava-hills-20s.png`). */
+export function sp8b1ShotFile(id: Sp8b1PoseId, t: number | null = null): string {
+  return `review-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}${t === null ? '' : `-${t}s`}.png`;
+}
+
+/** SP8b1's review shots (1400 × 900): per link in order its sequence, else one; then the cut line's slice. */
+export const SP8B1_SHOTS: readonly string[] = [
+  ...SP8B1_POSE_IDS.flatMap((id) => (SP8B1_SEQUENCES[id] ?? [null]).map((t) => sp8b1ShotFile(id, t))), SP8B1_CUT_LINE.shot,
+];
 
 /** The voxels a reading reads: its one, or its box's (`contacts`: and one more on every side), y ascending, then z, then x; none for `feet`. */
 export function readingVoxels(r: Sp7eReading): Array<[number, number, number]> {
@@ -3471,12 +3639,12 @@ export interface SmokeArgs {
   readonly profileDir: string | null;
   /** Where the spec §12 screenshots go; null: none. */
   readonly shots: string | null;
-  /** The one set of review links to run in place of every step (`--links sp7e`, `--links sp8a`); null: the whole smoke. */
+  /** The one set of review links to run in place of every step (`--links sp7e`, `sp8a`, `sp8b1`); null: the whole smoke. */
   readonly links: LinkSetName | null;
 }
 
 /** The sets of review links `--links` runs alone. */
-export const LINK_SET_NAMES = ['sp7e', 'sp8a'] as const;
+export const LINK_SET_NAMES = ['sp7e', 'sp8a', 'sp8b1'] as const;
 export type LinkSetName = (typeof LINK_SET_NAMES)[number];
 
 export function parseArgs(argv: readonly string[]): SmokeArgs {
@@ -3497,7 +3665,7 @@ export function parseArgs(argv: readonly string[]): SmokeArgs {
     else if (a === '--links') {
       const v = value();
       links = LINK_SET_NAMES.find((n) => n === v) ?? null;
-      if (links === null) throw new Error(`--links takes ${LINK_SET_NAMES.join(' or ')}, not ${v}`);
+      if (links === null) throw new Error(`--links takes ${LINK_SET_NAMES.slice(0, -1).join(', ')} or ${LINK_SET_NAMES.at(-1)}, not ${v}`);
     } else throw new Error(`unknown argument ${a}`);
   }
   return { build, profileDir, shots, links };
@@ -8599,7 +8767,7 @@ function sp7dReplies(actions: readonly Sp7dAction[]): string[] {
 }
 
 /**
- * A set of review links `linkShots` shoots (SP7d's, SP7f's, SP7e's, SP8a's): the checks' label, the links in order, each
+ * A set of review links `linkShots` shoots (SP7d's, SP7f's, SP7e's, SP8a's, SP8b1's): the checks' label, the links in order, each
  * link's shot page, action, sequence and file, the links shot with night vision and, for a set that has them, its readings.
  */
 interface LinkShotSet<Id extends string> {
@@ -8613,6 +8781,8 @@ interface LinkShotSet<Id extends string> {
   readonly readings?: Readonly<Partial<Record<Id, readonly Sp7eReading[]>>>;
   /** The links whose frames are read, and for how many seconds (`SP7E_FRAMES_S`). */
   readonly framesS?: Readonly<Partial<Record<Id, number>>>;
+  /** The links shot with the X-ray on. */
+  readonly xray?: readonly Id[];
   readonly nightVision: readonly Id[];
   readonly file: (id: Id, t: number | null) => string;
   /** How long a link waits for its reveals to end (ms). */
@@ -8641,6 +8811,11 @@ const SP7E_LINK_SET: LinkShotSet<Sp7ePoseId> = {
 export const SP8A_LINK_SET: LinkShotSet<Sp8aPoseId> = {
   label: 'SP8a links', ids: SP8A_POSE_IDS, query: sp8aShotQuery, actions: SP8A_ACTIONS, sequences: SP8A_SEQUENCES, readings: SP8A_READINGS,
   nightVision: SP8A_NIGHT_VISION, file: sp8aShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
+};
+
+export const SP8B1_LINK_SET: LinkShotSet<Sp8b1PoseId> = {
+  label: 'SP8b1 links', ids: SP8B1_POSE_IDS, query: sp8b1ShotQuery, actions: SP8B1_ACTIONS, sequences: SP8B1_SEQUENCES, readings: SP8B1_READINGS,
+  nightVision: SP8B1_NIGHT_VISION, xray: SP8B1_XRAY, file: sp8b1ShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
 /** The values (`state << 8 | fluid`, −1 off the loaded area) of a reading's voxels now, in `readingVoxels`' order. */
@@ -8826,6 +9001,11 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
       await p.until('__wiTest.revealActive() > 0', `${set.label}: a reveal starts at ${id}`, REVEAL_START_MS).catch(() => 0);
       await holds(t, REVEALS_IDLE, `${set.label}: the reveals ended at ${id}`, set.revealsIdleMs, () => p.eval('__wiTest.revealActive()'));
       await sleep(night ? 1600 : 500);
+      if (t.shots !== null && set.xray?.includes(id) === true) {
+        await worldKey(p, 'x', SMOKE_KEYS.xray, 88);
+        await holds(t, stripIs(true, XRAY_ALL_TEXT), `${set.label}: X turns the X-ray on at ${id}`, 5000, stripDetail(p));
+        await sleep(6500); // X's first notice (6 s) gone
+      }
       await dismissSlow(p);
       const actions = set.actions[id] ?? [];
       const sequence = set.sequences[id];
@@ -8921,6 +9101,14 @@ async function runSim(t: Smoke): Promise<void> {
   t.check(t.errors.length === errors0, 'sim: no page error during the shots', t.errors.slice(errors0));
 }
 
+/** `cutOres`' second picture, with --shots only: the Voxels slice under `SP8B1_CUT_LINE`, on the map page. */
+async function cutLineShot(t: Smoke): Promise<void> {
+  if (t.shots === null) return;
+  const { summary } = await openLineVoxels(t.page, { ...START, view: SP8B1_CUT_LINE.view }, SP8B1_CUT_LINE, 'the ores\' line');
+  t.check(voxelSummaryOk(summary), `SP8b1 links: the slice under the ores' line: ${summary}`, summary);
+  t.save(SP8B1_CUT_LINE.shot, (await t.page.capture()).png);
+}
+
 /** `--links`: that set's review links alone, with their readings (and, under --shots, their pictures); SP8a's after the gallery. */
 async function runLinks(t: Smoke, links: LinkSetName): Promise<void> {
   if (links === 'sp8a') await runTextures(t);
@@ -8930,6 +9118,9 @@ async function runLinks(t: Smoke, links: LinkSetName): Promise<void> {
   switch (links) {
     case 'sp7e': return linkShots(t, SP7E_LINK_SET);
     case 'sp8a': return linkShots(t, SP8A_LINK_SET);
+    case 'sp8b1':
+      await linkShots(t, SP8B1_LINK_SET);
+      return cutLineShot(t);
   }
 }
 

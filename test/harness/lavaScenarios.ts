@@ -8,11 +8,11 @@
  * `lavaBesideStream` and `gapBetween`; small lava that endless lava takes in, `lavaOnEndless`; and a spring's stream
  * beside water that fills every place of the queue, `floodBesideLava` (§9.7).
  *
- * `LAVA_FIXTURES` are the ones F1 reads (§15; `lavaSim.metric.ts`), each run by `runLava`, and `naturalContact` and
- * `naturalBank` are the lava beside water and the endless pool's bank of the generated world, on `DT1_LAVA_REGION`, that
- * F1 cuts, copies and breaks at.
+ * `LAVA_FIXTURES` are the ones F1 reads (§15; `lavaSim.metric.ts`), each run by `runLava`, and `naturalContactRock` and
+ * `naturalBank` are the rock between water and lava and the endless pool's bank of the generated world, on
+ * `DT1_LAVA_REGION`, that F1 cuts, copies and breaks at.
  */
-import { MIN_Y } from '../../src/core/constants';
+import { HEIGHT, MIN_Y } from '../../src/core/constants';
 import { editedValue, generatedAt, returnRules } from '../../src/sim/edits';
 import { fluidReturns, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
@@ -20,8 +20,9 @@ import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { cutBatch } from '../../src/ui/world/pasteBatch';
 import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { isPassable } from '../../src/world/blocks/fluidRules';
-import { AIR, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, FLUID_MODE, GLASS, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_DISPLACE } from '../../src/world/blocks/kinds';
+import type { ColumnView } from '../../src/world/store/api';
 import { bandOf, runScenario, voxelKey, type ScenarioBox, type ScenarioRun, type SimScenario, type StoreSimRun } from './simScenarios';
 import { createSimWorld, worldReturnRead, type SimWorld } from './simWorld';
 
@@ -422,9 +423,14 @@ export function generatedOf(run: Pick<StoreSimRun, 'view'>): (x: number, y: numb
   };
 }
 
-/** The first voxel of `LAVA_WINDOW`, by cz, cx and the index in its column, with generated lava in it, for which `is` holds; null when none. */
-function firstLava(
-  run: Pick<StoreSimRun, 'view'>, is: (value: ReturnType<typeof generatedOf>, x: number, y: number, z: number) => boolean,
+type VoxelTest = (value: ReturnType<typeof generatedOf>, x: number, y: number, z: number) => boolean;
+
+/**
+ * The first voxel of `LAVA_WINDOW`, by cz, cx and the index in its column, for which `is` holds, in the sections where
+ * `may` lets one be (`g` the column's generated view); null when none.
+ */
+function firstVoxel(
+  run: Pick<StoreSimRun, 'view'>, may: (g: ColumnView, sy: number) => boolean, is: VoxelTest,
 ): readonly [number, number, number] | null {
   const { store } = run.view;
   const { cx0, cz0, cx1, cz1 } = LAVA_WINDOW;
@@ -434,10 +440,9 @@ function firstLava(
     for (let cz = cz0; cz < cz1; cz++) for (let cx = cx0; cx < cx1; cx++) {
       const g = store.generated(cx, cz)!;
       for (let sy = 0; sy < 24; sy++) {
-        const f = g.sectionFluid(sy);
-        if (typeof f === 'number' && fluidType(f) !== FLUID_LAVA) continue;
+        if (!may(g, sy)) continue;
         for (const p of voxels([16 * cx, MIN_Y + 16 * sy, 16 * cz, 16 * cx + 16, MIN_Y + 16 * sy + 16, 16 * cz + 16])) {
-          if (fluidType(value(...p) & 0xFF) === FLUID_LAVA && is(value, ...p)) return p;
+          if (is(value, ...p)) return p;
         }
       }
     }
@@ -447,10 +452,40 @@ function firstLava(
   }
 }
 
-/** The first voxel of `LAVA_WINDOW`, in `firstLava`'s order, where generated lava in air has generated water beside it or above it. */
-export function naturalContact(run: Pick<StoreSimRun, 'view'>): readonly [number, number, number] {
-  const p = firstLava(run, touchesWater);
-  if (p === null) throw new Error('naturalContact: no generated lava in air of the window touches water');
+/** `firstVoxel` among those with generated lava in them. */
+const firstLava = (run: Pick<StoreSimRun, 'view'>, is: VoxelTest): readonly [number, number, number] | null => firstVoxel(
+  run,
+  (g, sy) => {
+    const f = g.sectionFluid(sy);
+    return typeof f !== 'number' || fluidType(f) === FLUID_LAVA;
+  },
+  (value, x, y, z) => fluidType(value(x, y, z) & 0xFF) === FLUID_LAVA && is(value, x, y, z),
+);
+
+/** Whether voxel (x, y, z) of `run`'s region is rock that D laid where water met lava: obsidian or cobblestone, air in T. Inside a read section. */
+export function contactRockAt(run: Pick<StoreSimRun, 'view'>, x: number, y: number, z: number): boolean {
+  const block = generatedOf(run)(x, y, z) >> 8;
+  return (block === OBSIDIAN || block === COBBLESTONE) && run.view.store.proto(x >> 4, z >> 4)!.block(x & 15, y, z & 15) === AIR;
+}
+
+/**
+ * The first contact rock (`contactRockAt`) of `LAVA_WINDOW`, in `firstVoxel`'s order, with generated water and generated
+ * lava among its six neighbours; when the window has none, the first block of any kind that stands between the two and
+ * lets no fluid pass (SP8b1 spec §6). Broken, it lets both in.
+ */
+export function naturalContactRock(run: Pick<StoreSimRun, 'view'>): readonly [number, number, number] {
+  const between: VoxelTest = (value, x, y, z) => {
+    const beside = (type: number): boolean => ([[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]] as const)
+      .some((p) => p[1] >= MIN_Y && p[1] < MIN_Y + HEIGHT && fluidType(value(...p) & 0xFF) === type);
+    return beside(FLUID_WATER) && beside(FLUID_LAVA);
+  };
+  const holds = (is: (state: number) => boolean) => (g: ColumnView, sy: number): boolean => {
+    const blocks = g.sectionBlocks(sy);
+    return typeof blocks === 'number' ? is(blocks) : blocks.some(is);
+  };
+  const p = firstVoxel(run, holds((b) => b === OBSIDIAN || b === COBBLESTONE), (value, x, y, z) => contactRockAt(run, x, y, z) && between(value, x, y, z))
+    ?? firstVoxel(run, holds((b) => !isPassable(b)), (value, x, y, z) => !isPassable(value(x, y, z) >> 8) && between(value, x, y, z));
+  if (p === null) throw new Error('naturalContactRock: no rock or wall between water and lava in the window');
   return p;
 }
 

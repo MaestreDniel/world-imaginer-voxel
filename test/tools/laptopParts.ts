@@ -70,7 +70,7 @@ export interface LedgerEntry {
 }
 
 /** Where the results, the copies and the ledger go, from the repository's root (untracked). */
-const RUNS = '.superpowers/sp8a/runs';
+const RUNS = '.superpowers/sp8b1/runs';
 
 const MEMORY_MIN_MB = 6_000;
 const LOAD_MAX = 1;
@@ -122,13 +122,13 @@ export const PARTS: readonly LaptopPart[] = [
   // The script adds the sentinel unit L0-L6 by itself, so the file names both.
   chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '9 to 16 min', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
   {
-    id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s, 12 min for SP8a\'s',
-    // The second set runs on the build the first one made: if that build failed, its readings are of an older one.
-    commands: [`${SMOKE} --links sp7e`, `${SMOKE} --skip-build --links sp8a`], needs: ['memory', 'load'], artifacts: [], goesOn: true,
+    id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s, 12 min for SP8a\'s, SP8b1\'s not read yet',
+    // The later sets run on the build the first one made: if that build failed, their readings are of an older one.
+    commands: [`${SMOKE} --links sp7e`, `${SMOKE} --skip-build --links sp8a`, `${SMOKE} --skip-build --links sp8b1`], needs: ['memory', 'load'], artifacts: [], goesOn: true,
   },
   {
     id: 'L8', what: 'the older bundle\'s check', length: 'about 20 s', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
-    artifacts: ['docs/superpowers/specs/assets/sp8a/older-bundle.json'],
+    artifacts: ['docs/superpowers/specs/assets/sp8b1/older-bundle.json'],
   },
   // With no worker limit `npm test` is killed for memory under H's 6 GB (exit 137 after 33 s, 2026-12-26).
   node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test -- --maxWorkers=6']),

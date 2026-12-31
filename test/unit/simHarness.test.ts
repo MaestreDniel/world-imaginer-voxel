@@ -3,16 +3,20 @@
  * decorated from its store, as the sim worker's `buildEngine` does; the array world (`simWorld.ts`) keeps the section
  * arrays its column views answer, until a writer changes what they were built from. And the drying basins
  * (`dryScenarios.ts`, SP7e Task 20), the small ones here, all of them in `lavaSim.metric.ts`. And `runScenario`'s cut
- * steps and drying (SP7e Task 44).
+ * steps and drying (SP7e Task 44). And `naturalContactRock` (`lavaScenarios.ts`, SP8b1 spec §6) on a hand-made store.
  */
 import { describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
 import type { GenOptions } from '../../src/gen/context';
 import { CLASS_MISSING } from '../../src/sim/permanence';
-import { FLUID_FINITE, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, STONE } from '../../src/world/blocks/index';
+import { FLUID_FINITE, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, COBBLESTONE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
+import { createStore } from '../../src/world/store/store';
 import { DRY_BASINS, runDry } from '../harness/dryScenarios';
-import { bucketPair, cutBoxOf, LAVA_FIXTURES, lavaAndDrying, lavaCutWalled, lavaOnEndless, lavaOverWater, runLava } from '../harness/lavaScenarios';
+import {
+  bucketPair, cutBoxOf, LAVA_FIXTURES, LAVA_WINDOW, lavaAndDrying, lavaCutWalled, lavaOnEndless, lavaOverWater, naturalContactRock, runLava,
+} from '../harness/lavaScenarios';
+import { regionView, type RegionView } from '../harness/regionView';
 import { assertDecoratedReads, bigLakeRim, fourColumnCave, lakeRim, runScenario, scenarioHash, storeSimRunOf } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 
@@ -60,6 +64,64 @@ test('contact rock: storeSimRunOf generates with the options it is given, a miss
   };
   expect(await rocks({ contacts: true })).toBeGreaterThan(0);
   expect(await rocks({})).toBe(0);
+});
+
+describe('contact rock: naturalContactRock (SP8b1 spec §6)', () => {
+  type Voxel = readonly [x: number, y: number, z: number, block: number, fluid?: number];
+  /** `LAVA_WINDOW` and one ring: stone at y −64 … −49 and 0 … 15, else air; `t` over it in T, then `d`'s blocks laid by D. */
+  function world(t: readonly Voxel[], d: readonly Voxel[]): { readonly view: RegionView } {
+    const store = createStore({ shared: false, maxBlockBytes: 4 << 20, maxByteBytes: 4 << 20 });
+    const [cx0, cz0, w, h] = [LAVA_WINDOW.cx0 - 1, LAVA_WINDOW.cz0 - 1, LAVA_WINDOW.cx1 - LAVA_WINDOW.cx0 + 2, LAVA_WINDOW.cz1 - LAVA_WINDOW.cz0 + 2];
+    for (let cz = cz0; cz < cz0 + h; cz++) for (let cx = cx0; cx < cx0 + w; cx++) {
+      const blocks = new Uint16Array(4096).fill(STONE);
+      const fluid = new Uint8Array(4096);
+      const lay = (voxels: readonly Voxel[]): boolean => {
+        const here = voxels.filter(([x, , z]) => x >> 4 === cx && z >> 4 === cz);
+        for (const [x, y, z, block, f = 0] of here) {
+          const i = (y << 8) | ((z & 15) << 4) | (x & 15);
+          blocks[i] = block;
+          fluid[i] = f;
+        }
+        return here.length > 0;
+      };
+      lay(t);
+      const terrain = store.claimColumn(cx, cz, 0);
+      terrain.setProto(0, new Uint16Array(4096).fill(STONE), new Uint8Array(4096));
+      terrain.setProto(4, blocks, fluid);
+      terrain.commit(1);
+      const decorated = store.reopenColumn(cx, cz, 1);
+      for (let sy = 0; sy < 24; sy++) decorated.shareFinal(sy, new Uint8Array(4096));
+      if (lay(d)) {
+        decorated.replaceBlocks(4, blocks, fluid);
+        decorated.setGeneratedBlocks(4);
+        decorated.setGeneratedFluid(4);
+      }
+      decorated.commit(2);
+    }
+    return { view: regionView(store, cx0, cz0, w, h, { upTo: 'D' }) };
+  }
+  const water = (x: number, y: number, z: number): Voxel => [x, y, z, AIR, WATER_SOURCE];
+  const lava = (x: number, y: number, z: number): Voxel => [x, y, z, AIR, LAVA_SOURCE];
+  /** The window's first column: obsidian of T's own, water west of it and lava east. */
+  const OLD_ROCK = [water(100, 4, 4), [101, 4, 4, OBSIDIAN], lava(102, 4, 4)] as const;
+  /** Before it in the window's order: stone with water above it and lava north of it. */
+  const WALL = [water(98, 3, 2), lava(98, 2, 1)] as const;
+  /** The window's last column, the lava in the ring: a voxel that T left open, and D's rock in it. */
+  const OPEN = [water(190, 4, 90), [191, 4, 90, AIR], lava(192, 4, 90)] as const;
+  const ROCK = [[191, 4, 90, COBBLESTONE]] as const;
+
+  test('the rock that D laid in air, past a wall and past T\'s own obsidian', () => {
+    expect(naturalContactRock(world([...OLD_ROCK, ...WALL, ...OPEN], ROCK))).toEqual([191, 4, 90]);
+  });
+
+  test('with none, the first wall between water and lava', () => {
+    expect(naturalContactRock(world([...OLD_ROCK, ...WALL], []))).toEqual([98, 2, 2]);
+  });
+
+  test('with neither it throws, also where rock has water alone beside it', () => {
+    const run = world([water(190, 4, 90), [191, 4, 90, AIR], water(192, 4, 90)], ROCK);
+    expect(() => naturalContactRock(run)).toThrow('naturalContactRock: no rock or wall between water and lava in the window');
+  });
 });
 
 describe("the array world's section arrays (SP7f spec §10)", () => {
