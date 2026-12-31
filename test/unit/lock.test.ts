@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { canonicalJson, diffGovernance, formatChanges, makeLock, verifyLock, type GovernanceState } from '../harness/lock';
-import { seamPinOf } from '../harness/seams';
+import { evaluateMetric } from '../harness/metric';
+import { extraOverPin, seamPinOf } from '../harness/seams';
+import { SEAM_PINS } from '../thresholds';
 
 const base: GovernanceState = {
   thresholds: { T1: { band: { max: 0.25, activeFrom: 'SP3a' }, span: { min: 60, activeFrom: 'SP3a' } } },
@@ -79,12 +81,42 @@ describe('diffGovernance', () => {
   });
 
   test('a seam pin raised or removed loosens; lowered or added tightens; the lock records it', () => {
-    const at = (columns: number): GovernanceState => ({ ...base, seamPins: { quick: { default: { columns, voxels: 1093, fronts: 9 } } } });
+    const at = (columns: number): GovernanceState => ({ ...base, seamPins: { quick: { default: { columns, voxels: 1093, fronts: 9, extra: 99 } } } });
     expect(diffGovernance(at(16), at(17))).toEqual([{ path: 'SEAM_PINS.quick.default.columns', detail: '16→17', kind: 'LOOSEN' }]);
     expect(diffGovernance(at(16), at(15))[0]!.kind).toBe('TIGHTEN');
-    expect(diffGovernance(at(16), base).map((c) => c.kind)).toEqual(['LOOSEN', 'LOOSEN', 'LOOSEN']);
-    expect(diffGovernance(base, at(16)).every((c) => c.kind === 'TIGHTEN')).toBe(true);
+    expect(diffGovernance(at(16), base).map((c) => c.kind)).toEqual(['LOOSEN', 'LOOSEN', 'LOOSEN', 'LOOSEN']);
+    expect(diffGovernance(base, at(16)).filter((c) => !c.path.endsWith('.extra')).map((c) => c.kind)).toEqual(['TIGHTEN', 'TIGHTEN', 'TIGHTEN']);
     expect(makeLock(at(16)).sha256).not.toBe(makeLock(at(17)).sha256);
+  });
+
+  test('a pin of extra voxels raised, added or removed loosens; lowered tightens; fast holds it alone', () => {
+    const at = (extra: number): GovernanceState => ({ ...base, seamPins: { fast: { biomes: { extra } } } });
+    const path = 'SEAM_PINS.fast.biomes.extra';
+    expect(diffGovernance(at(152), at(153))).toEqual([{ path, detail: '152→153', kind: 'LOOSEN' }]);
+    expect(diffGovernance(at(152), at(151))).toEqual([{ path, detail: '152→151', kind: 'TIGHTEN' }]);
+    // Without its pin a group fails, so a new one lets voxels through that nothing allowed before.
+    expect(diffGovernance(base, at(152))).toEqual([{ path, detail: 'added', kind: 'LOOSEN' }]);
+    expect(diffGovernance(at(152), base)).toEqual([{ path, detail: 'removed', kind: 'LOOSEN' }]);
+    expect(makeLock(at(152)).sha256).not.toBe(makeLock(at(153)).sha256);
+  });
+
+  test('C7.extraVoxels: at the pin passes, one over fails; with the contacts off one voxel fails; a missing pin fails', () => {
+    const errors = (count: number, pin: number | undefined, contacts: boolean): string[] =>
+      evaluateMetric('C7', ['extraVoxels'], { extraVoxels: extraOverPin(count, pin, contacts) }, undefined, undefined, 'fast').errors;
+    const pin = SEAM_PINS.fast!.biomes!.extra;
+    expect(errors(pin, pin, true)).toEqual([]);
+    expect(errors(pin - 1, pin, true)).toEqual([]);
+    expect(errors(pin + 1, pin, true)).toEqual(['C7.extraVoxels = 1 > max 0']);
+    expect(errors(0, pin, false)).toEqual([]);
+    expect(errors(1, pin, false)).toEqual(['C7.extraVoxels = 1 > max 0']);
+    for (const contacts of [true, false]) expect(errors(0, undefined, contacts)).toEqual(['C7.extraVoxels = NaN (not a number)']);
+  });
+
+  test('the pins of extra voxels are the user\'s (2026-12-31; SP8b1 spec §6): each tier\'s worst group 152, 189, 326', () => {
+    const extra = (tier: 'fast' | 'quick' | 'full') => Object.fromEntries(Object.entries(SEAM_PINS[tier]!).map(([g, p]) => [g, p.extra]));
+    expect([extra('fast'), extra('quick'), extra('full')]).toEqual([
+      { default: 0, biomes: 152 }, { default: 99, presets: 40, biomes: 189 }, { default: 138, presets: 41, biomes: 326 },
+    ]);
   });
 
   test('seamPinOf: reading × 1.15, at least one above', () => {

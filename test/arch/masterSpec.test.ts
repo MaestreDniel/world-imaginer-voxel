@@ -3166,7 +3166,7 @@ describe('master spec amendments (SP6b §15)', () => {
     expect(row64('C6')[2]).toBe('≤ 1.1 (1.25 at SP6a (R21), 1.1 pending (SP12, with the structural levers)) |');
     const [, c7, c7Cell] = row64('C7');
     // `waterWall`'s cell 0 and SP7f's parts' cells appended, rewritten in place by SP7f (its spec §16 item 3).
-    expect(c7Cell).toBe('0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / 0 (≤ 3.3 per km² before SP7f) / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) / 0 / ≤ 1 each over its pin (quick, full) |');
+    expect(c7Cell).toBe('0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / 0 (≤ 3.3 per km² before SP7f) / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) / 0 above its pin / ≤ 1 each over its pin (quick, full) |');
     sp6bParts('C7', c7!, [
       ['bottomPlane', { max: 0.01 }], ['bedrockExposed', { max: 0 }], ['bottomFloorSpread', { min: 6 }],
       ['bottomFlatRatio', { max: 2.05, tiers: ['quick', 'full'] }],
@@ -6351,14 +6351,16 @@ describe('master spec amendments (SP7f §16)', () => {
   test('§6.4\'s C7, B4, DT1, F4, A5, A2 and F1 rows name SP7f\'s parts with their bounds (SP7f spec §16 item 3)', () => {
     const row = (id: string): string => line(`| ${id} |`);
     const bounds = (id: string): string => row(id).split(' | ').at(-1)!;
-    // C7: `waterWall` 0 on the rule itself, `extraVoxels` 0, the seam parts 1 over their pins (`SEAM_PINS`).
+    // C7: `waterWall` 0 on the rule itself, `extraVoxels` 0 above its pins, the seam parts 1 over theirs (`SEAM_PINS`).
     const c7 = THRESHOLDS.C7!;
     expect([c7.waterWall, c7.extraVoxels]).toEqual([{ max: 0, activeFrom: 'SP7f' }, { max: 0, activeFrom: 'SP7f' }]);
     for (const k of ['seamColumns', 'seamVoxels', 'seamFronts']) expect(c7[k], k).toEqual({ max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] });
     const pins = (tier: 'quick' | 'full', k: 'columns' | 'voxels' | 'fronts'): string => (['default', 'presets', 'biomes'] as const).map((g) => thousands(SEAM_PINS[tier]![g]![k])).join(' / ');
     expect(row('C7')).toContain('SP7f\'s parts (its spec §8.2): `waterWall` on the rule itself (the whole region\'s settle: any stream with open cave air beside it that it should have entered, whatever bit 6 says), gated 0 from SP7f (a TIGHTEN of 3.3 per km²) / `extraVoxels`, D\'s output on every profile, open air included, bit 6 aside, against the whole region\'s settle: water that should not exist, fuller than it should be or the wrong fluid, every tier / `seamColumns`, `seamVoxels` and `seamFronts`');
-    expect(row('C7')).toContain(`quick, default / presets / biomes, ${pins('quick', 'columns')} columns, ${pins('quick', 'voxels')} voxels, ${pins('quick', 'fronts')} fronts; full ${pins('full', 'columns')}, ${pins('full', 'voxels')}, ${pins('full', 'fronts')}), gated on quick and full (amended by SP7f); the presets' ${SEAM_PINS.quick!.presets!.fronts} fronts on quick are the reading with contact rock, 6 before (amended by SP8b1) |`);
-    expect(bounds('C7')).toBe(`0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / ${c7.waterWall!.max} (≤ 3.3 per km² before SP7f) / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) / ${c7.extraVoxels!.max} / ≤ ${c7.seamColumns!.max} each over its pin (quick, full) |`);
+    expect(row('C7')).toContain(`quick, default / presets / biomes, ${pins('quick', 'columns')} columns, ${pins('quick', 'voxels')} voxels, ${pins('quick', 'fronts')} fronts; full ${pins('full', 'columns')}, ${pins('full', 'voxels')}, ${pins('full', 'fronts')}), gated on quick and full (amended by SP7f); the presets' ${SEAM_PINS.quick!.presets!.fronts} fronts on quick are the reading with contact rock, 6 before; `);
+    const extra = (tier: 'fast' | 'quick' | 'full'): string => (['default', 'presets', 'biomes'] as const).map((g) => SEAM_PINS[tier]![g]?.extra ?? '–').join(' / ');
+    expect(row('C7')).toContain(`\`extraVoxels\` is read as the voxels above the count pinned there for its group and tier (\`extra\`; default / presets / biomes, fast ${extra('fast')}, quick ${extra('quick')}, full ${extra('full')}), what contact rock leaves at the chunk borders: one bound per tier, at its worst group, the user's of 2026-12-31 (full is a sum over nine regions, the worst single one still ${SEAM_PINS.fast!.biomes!.extra}); with the contacts off every pin counts as 0 (amended by SP8b1) |`);
+    expect(bounds('C7')).toBe(`0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / ${c7.waterWall!.max} (≤ 3.3 per km² before SP7f) / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) / ${c7.extraVoxels!.max} above its pin / ≤ ${c7.seamColumns!.max} each over its pin (quick, full) |`);
     // B4: `landTopsBelowSea` leaves the filled hollows out (approval II), `filledHollowShare` counts them.
     expect(THRESHOLDS.B4?.landTopsBelowSea).toEqual({ max: 0.01, activeFrom: 'SP3c' });
     expect(row('B4')).toContain('SP7f (its spec §6.6, §8.2, approval II): `landTopsBelowSea` leaves out the positions filled only by the coast\'s fill');

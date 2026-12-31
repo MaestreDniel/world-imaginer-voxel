@@ -17,9 +17,13 @@ export interface ThresholdPart {
 /** One entry per metric id; part keys are stable slugs, one per threshold cell of the §6.4 row. */
 export type ThresholdTable = Partial<Record<MetricId, Record<string, ThresholdPart>>>;
 
-/** The seam counts of one caves group on one tier that C7's `seamColumns`, `seamVoxels` and `seamFronts` are read over. */
-export interface SeamPin { readonly columns: number; readonly voxels: number; readonly fronts: number }
-export type SeamPins = Readonly<Partial<Record<'quick' | 'full', Readonly<Partial<Record<'default' | 'presets' | 'biomes', SeamPin>>>>>>;
+/** The voxels one caves group on one tier may hold too much of (C7's `extraVoxels`, read as those above this count). */
+export interface ExtraPin { readonly extra: number }
+/** With it, the counts that C7's `seamColumns`, `seamVoxels` and `seamFronts` are read over. */
+export interface SeamPin extends ExtraPin { readonly columns: number; readonly voxels: number; readonly fronts: number }
+type ByGroup<T> = Readonly<Partial<Record<'default' | 'presets' | 'biomes', T>>>;
+/** Fast gates no seam part, so it holds the extra voxels alone. */
+export interface SeamPins { readonly fast?: ByGroup<ExtraPin>; readonly quick?: ByGroup<SeamPin>; readonly full?: ByGroup<SeamPin> }
 
 /**
  * The pins of C7's seam parts (SP7f spec §8.2; Task 18), per tier and caves group: the columns that differ from the settle
@@ -30,14 +34,20 @@ export type SeamPins = Readonly<Partial<Record<'quick' | 'full', Readonly<Partia
  * counts are not independent: seed 4's default group reads 31 columns, 20 distinct places (and `extraVoxels` 0).
  * SP8b1 (the user, 2026-12-31; its spec §6): the presets' fronts on quick 6 → 7, the reading with contact rock itself; the
  * other groups read within their pins with it (quick 9 / 7 / 10, full 12 / 46 / 22).
- * Under the lock as the rows are: raising or removing one is a LOOSEN.
+ * `extra` (the user, 2026-12-31, "Vamos con a": one bound per tier; SP8b1 spec §6): the voxels with fluid they
+ * should not hold that contact rock leaves, each group's own reading with every step of SP8b1 on. The worst group of each
+ * tier is the user's figure: fast 152, quick 189, full 326. Full is higher because it is a sum over nine regions; the worst single region is still 152. The
+ * presets group does not run on fast and has no pin there. With the contacts off every one counts as 0 (`seams.ts`'
+ * `extraOverPin`). A reading above its pin is a regression and goes back to the user.
+ * Under the lock as the rows are: raising or removing one is a LOOSEN, and so is adding an `extra`.
  */
 export const SEAM_PINS: SeamPins = {
+  fast: { default: { extra: 0 }, biomes: { extra: 152 } },
   quick: {
-    default: { columns: 16, voxels: 1093, fronts: 9 }, presets: { columns: 8, voxels: 514, fronts: 7 }, biomes: { columns: 23, voxels: 2413, fronts: 11 },
+    default: { columns: 16, voxels: 1093, fronts: 9, extra: 99 }, presets: { columns: 8, voxels: 514, fronts: 7, extra: 40 }, biomes: { columns: 23, voxels: 2413, fronts: 11, extra: 189 },
   },
   full: {
-    default: { columns: 21, voxels: 1810, fronts: 14 }, presets: { columns: 51, voxels: 6303, fronts: 50 }, biomes: { columns: 43, voxels: 4407, fronts: 24 },
+    default: { columns: 21, voxels: 1810, fronts: 14, extra: 138 }, presets: { columns: 51, voxels: 6303, fronts: 50, extra: 41 }, biomes: { columns: 43, voxels: 4407, fronts: 24, extra: 326 },
   },
 };
 
@@ -185,7 +195,9 @@ export const THRESHOLDS: ThresholdTable = {
     // the whole region's settle whatever bit 6 says; 3.3 → 0.
     waterWall: { max: 0, activeFrom: 'SP7f' },
     // SP7f spec §8.2 (Task 18; `.out/C7.seam.json`): D's output against the settle of the whole region. `extraVoxels`, the
-    // water that should not be there, every tier; the seams, each count over its pin (`SEAM_PINS`), on quick and full.
+    // water or lava that should not be there, every tier: the voxels above the group's and tier's pin (`SEAM_PINS`' `extra`,
+    // the user's, 2026-12-31; SP8b1 spec §6), all of them with the contacts off; the seams, each count over its pin, on
+    // quick and full.
     extraVoxels: { max: 0, activeFrom: 'SP7f' }, seamColumns: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
     seamVoxels: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] }, seamFronts: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
     // SP6b spec §12.3 (D6, D26; Task 20): the flat floor faces on the bedrock plane (y −63) over all flat faces, per group
@@ -390,14 +402,14 @@ export const THRESHOLDS: ThresholdTable = {
   // whose origin is not a spring, those whose settled byte differs from the slow reference over the column's own 5 × 5
   // (SP7f approval III; the region's settle before), a column's table alone
   // against the region's, the spring predicate's misses and false hits against T's springs, the truncated tables; each
-  // 0, gated from its commit (new parts). Its render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15; `render.metric.ts`,
-  // `.out/F4.render.json`) on R1's spring window meshed revealing: `endFaces`, R1's two counts of the revealing mesh in
+  // 0 but the two that contact rock moved (below), gated from its commit (new parts). Its render parts (SP7b spec §13.1,
+  // §4.2, D9, D30; Task 15; `render.metric.ts`, `.out/F4.render.json`) on R1's spring window meshed revealing: `endFaces`, R1's two counts of the revealing mesh in
   // its final state (shows on, caps off) against the brute force, D30's kept cutout faces aside; `capOverlap`, coplanar
   // overlapping fluid quads that can be visible at one moment; each 0, gated from Task 15's commit (new parts).
   F4: {
     // SP8b1 spec §6 (the user, 2026-12-31): 0 → 18 and 0 → 14, what contact rock leaves where D's 5 × 5 cannot see the
-    // region's rock: in the biome region alone, on every tier. `caves.metric.ts`' `CONTACT_SEAMS` keeps every other
-    // group at 0, and every group with the contacts off.
+    // region's rock: in the biome region alone, on every tier. `caves.metric.ts`' `contactSeamsMax` keeps every
+    // other group at 0, and every group with the contacts off.
     arrivalMismatch: { max: 18, activeFrom: 'SP7b' }, standingAnimated: { max: 14, activeFrom: 'SP7b' }, finalBytes: { max: 0, activeFrom: 'SP7b' },
     isolated: { max: 0, activeFrom: 'SP7b' }, springMisses: { max: 0, activeFrom: 'SP7b' }, springFalseHits: { max: 0, activeFrom: 'SP7b' },
     truncatedColumns: { max: 0, activeFrom: 'SP7b' }, endFaces: { max: 0, activeFrom: 'SP7b' }, capOverlap: { max: 0, activeFrom: 'SP7b' },

@@ -29,7 +29,7 @@ import { metricTest as registerMetric, type MetricEnv } from '../harness/metric'
 import { permanenceParts } from '../harness/permanenceRef';
 import { b5WorkerDir, genRegion } from '../harness/region';
 import { referenceSettle } from '../harness/refs';
-import { poolSeams, type SeamCounts } from '../harness/seams';
+import { extraOverPin, poolSeams, type SeamCounts } from '../harness/seams';
 import { a2Parts, A5_EXAMPLE_IDS, a5Parts, lakeAirAdjacentCount, lakeSpillCount, WATER_EXAMPLE_IDS, waterParts, type A5Pose, type PondCounts } from '../harness/water';
 import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
 
@@ -90,9 +90,9 @@ import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
  * - the biomes group (SP7a Task 55b, §14's lever (2); rulings P53): B5's lake windows, moved from `region.metric.ts`
  *   (they read none of the group's regions; `.out/B5.lake.json`, at the end of this file).
  * - every group (SP7b spec §13.1, D23; Task 13): F4's caves parts, D's reveal tables against the replay reference over
- *   each region's interior (`caveRegionWorker.ts`' `measureF4`, last in the region's pass), gated max 0 from that
- *   commit (`.out/F4.caves.json`, the sums over the run's regions, so each job gates its own group), and its recorded
- *   figures per job in `.out/F4.recorded.<group>.json`.
+ *   each region's interior (`caveRegionWorker.ts`' `measureF4`, last in the region's pass), gated from that commit, at 0
+ *   but for what contact rock leaves (below; `.out/F4.caves.json`, the sums over the run's regions, so each job gates its
+ *   own group), and its recorded figures per job in `.out/F4.recorded.<group>.json`.
  * - every group (SP7c spec §2.3, §12.1; Task 23): A2's permanence parts, the sim's classes of each region's interior
  *   water against the harness reference (`caveRegionWorker.ts`' `measurePermanence`, after F4), gated max 0 from that
  *   commit (`.out/A2.permanence.json`, the sums over the run's regions), and the flow classes, `connectSearchAtBound`
@@ -104,7 +104,7 @@ import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
  * - every group (SP7f spec §8.2; Tasks 3, 18): the seam measure, D's own output against the settle of the whole region
  *   with the cut fronts it leaves (`caveRegionWorker.ts`' `measureSeams`, last in the region's pass), and the ponds and
  *   dry hollows below sea level (`water.ts`' `pondCounts`), recorded per job in `.out/C7.seams.<group>.json` and
- *   `.out/B4.ponds.<group>.json`; `C7.extraVoxels` and, over the counts `SEAM_PINS` pins, the three seam parts
+ *   `.out/B4.ponds.<group>.json`; `C7.extraVoxels` and the three seam parts, each against the counts `SEAM_PINS` pins
  *   (`.out/C7.seam.json`), and `A2.flowClass` (`.out/A2.flowClass.json`), gated from SP7f. With `METRICS_SEAM_SEEDS`
  *   (world seeds, comma-separated) the seam measure alone on more seeds, recorded in `.out/C7.seam.seeds.json`.
  *
@@ -112,11 +112,13 @@ import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
  * columns, so rock that the whole region makes from fluid farther away is not there, and what that rock would have
  * stopped runs on. So the parts that compare D with the whole region's rock leave 0 with the contacts on:
  * - `F4.arrivalMismatch` 18 and `F4.standingAnimated` 14, all in the biome region, on every tier. The rows hold these;
- *   `CONTACT_SEAMS` holds each group at its own, so the other groups stay at 0, and so does every group with the contacts
- *   off;
+ *   `contactSeamsMax` lets that group alone read them, so the other groups stay at 0, and so does every group with the
+ *   contacts off;
  * - `C7.seamFronts`: the presets group on quick reads 7 fronts, its pin; the other pins are SP7f's;
- * - `C7.extraVoxels` (default / presets / biomes): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326. Its bound is still 0: the
- *   user was shown 189 as the worst.
+ * - `C7.extraVoxels` (default / presets / biomes): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326.
+ *   The user's answer (2026-12-31, "Vamos con a"): one bound per tier, at its worst group, fast 152, quick 189, full 326;
+ *   `SEAM_PINS` holds each group at its own reading (`extra`). Full is higher because the biomes group sums nine regions
+ *   there; the worst single region is still 152. With the contacts off every group stays at 0.
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -974,13 +976,11 @@ metricTest('A3', ['aquiferLavaAbove10'], async () => {
 }, 900_000);
 
 /**
- * The accepted seams of contact rock in F4 (header, "Contact rock at the chunk borders"), by group: the readings with every
- * step of SP8b1 on, the same on the three tiers. A group that is not named reads 0; `THRESHOLDS` holds the worst group's.
+ * The most that F4's `part` may read in group `g` (header, "Contact rock at the chunk borders"): the row's bound in the
+ * biomes group, the only one with accepted seams, 0 in the others and with the contacts off.
  */
-const CONTACT_SEAMS = { biomes: { arrivalMismatch: 18, standingAnimated: 14 } } as const;
-/** The most that F4's `part` may read in group `g`: its accepted seams, 0 with the contacts off. */
 const contactSeamsMax = (g: CaveGroup, part: 'arrivalMismatch' | 'standingAnimated'): number =>
-  (ambientGenOptions().contacts && g === 'biomes' ? CONTACT_SEAMS[g][part] : 0);
+  (ambientGenOptions().contacts && g === 'biomes' ? THRESHOLDS.F4![part]!.max! : 0);
 
 // ---------------------------------------------------------------- F4, the natural reveal (SP7b §13.1, D23; Task 13)
 
@@ -988,12 +988,12 @@ const contactSeamsMax = (g: CaveGroup, part: 'arrivalMismatch' | 'standingAnimat
  * F4's caves parts (SP7b spec §13.1, D23; Task 13), as built in `test/harness/caveRegionWorker.ts` (`measureF4`,
  * `f4RegionCounts`, `f4Parts`): over the interiors of the run's regions, D's reveal tables (D run on the interior
  * columns near a spring, last in each region's pass) against the replay reference (`refs.ts`' `referenceReveal`, phase 2
- * of each settle tile's two-phase `referenceSettle`), every part max 0 from this commit: `arrivalMismatch`,
- * `standingAnimated`, `finalBytes` (the listed voxels' bytes against `windowedReference`, the slow reference over the
- * column's own 5 × 5; SP7f spec §8.2, approval III: was the region's settle), `isolated` (each table from its column's
- * own 5 × 5 on a fresh store), the spring predicate's `springMisses` and `springFalseHits` against T's springs (adjacent
+ * of each settle tile's two-phase `referenceSettle`), every part max 0 from this commit but the first two, which may
+ * read what contact rock leaves (`contactSeamsMax`): `arrivalMismatch`, `standingAnimated`, `finalBytes` (the listed
+ * voxels' bytes against `windowedReference`, the slow reference over the column's own 5 × 5; SP7f spec §8.2, approval III:
+ * was the region's settle), `isolated` (each table from its column's own 5 × 5 on a fresh store), the spring predicate's `springMisses` and `springFalseHits` against T's springs (adjacent
  * springs excluded, `A5.adjacentSprings`) and `truncatedColumns`; the sums over the regions, so each job gates its own
- * group (max 0 per region).
+ * group.
  */
 metricTest('F4', ['arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated', 'springMisses', 'springFalseHits', 'truncatedColumns'], async () => {
   const rs = (await measuredRegions()).filter((m) => m.f4 !== null).map((m) => m.f4!);
@@ -1339,23 +1339,30 @@ if (RUN_GROUPS.some((g) => BORDER_RATIO_GATED[g])) {
 
 /**
  * C7's seam parts (SP7f spec §8.2; Task 18), D's own output against the settle of the whole region, per group, the worst:
- * - `extraVoxels` (max 0, every tier): the voxels that hold water they should not, hold more than they should or the wrong
- *   fluid, bit 6 aside. The settle never guesses past its window, so it may miss water and never adds any (§6.3);
+ * - `extraVoxels` (every tier): the voxels that hold water they should not, hold more than they should or the wrong fluid,
+ *   bit 6 aside, above the group's pin (`SEAM_PINS`' `extra`; `extraOverPin`), max 0. The settle never guesses past its
+ *   window, so without contact rock it may miss water and never adds any (§6.3), and the pins count as 0. With it, fluid
+ *   runs on where only the whole region has the rock that stops it (header);
  * - `seamColumns`, `seamVoxels` (missing or weaker) and `seamFronts` (the cut fronts of both fluids): each count over the
- *   one `SEAM_PINS` pins for the tier and group, max 1 on quick and full; fast has no pin and reads NaN.
- * Beside them each group's counts: `columns.<group>`, `voxels.<group>`, `fronts.<group>`.
+ *   one `SEAM_PINS` pins for the tier and group, max 1 on quick and full; fast has no such pin and reads NaN.
+ * Beside them each group's counts: `extra.<group>`, `columns.<group>`, `voxels.<group>`, `fronts.<group>`.
  */
 metricTest('C7', ['extraVoxels', 'seamColumns', 'seamVoxels', 'seamFronts'], async () => {
   const rec: Record<string, number> = {};
   const gs = (await regionsByGroup((m) => m.seams)).map(([g, rs]) => [g, poolSeams(rs)] as const);
-  const pins = TIER === 'fast' ? undefined : SEAM_PINS[TIER];
+  const pins: Readonly<Partial<Record<CaveGroup, Partial<SeamPin>>>> = SEAM_PINS[TIER] ?? {};
+  const { contacts } = ambientGenOptions();
   const overPin = (part: string, count: keyof SeamPin, of: (s: SeamCounts) => number): number =>
     worstOfGroups(part, gs.map(([g, s]) => {
       rec[`${count}.${g}`] = of(s);
-      return [g, of(s) / (pins?.[g]?.[count] ?? Number.NaN)] as const;
+      return [g, of(s) / (pins[g]?.[count] ?? Number.NaN)] as const;
     }), 'max', rec);
   return {
-    extraVoxels: worstOfGroups('extraVoxels', gs.map(([g, s]) => [g, s.extra + s.stronger + s.wrongType] as const), 'max', rec),
+    extraVoxels: worstOfGroups('extraVoxels', gs.map(([g, s]) => {
+      const extra = s.extra + s.stronger + s.wrongType;
+      rec[`extra.${g}`] = extra;
+      return [g, extraOverPin(extra, pins[g]?.extra, contacts)] as const;
+    }), 'max', rec),
     seamColumns: overPin('seamColumns', 'columns', (s) => s.wrongColumns),
     seamVoxels: overPin('seamVoxels', 'voxels', (s) => s.missing + s.weaker),
     seamFronts: overPin('seamFronts', 'fronts', (s) => s.waterFronts + s.lavaFronts),

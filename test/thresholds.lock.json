@@ -1,20 +1,31 @@
 {
-  "sha256": "6844f7ba35de35df91e6432a4193067a05647bf8829f9be99b94210314706db9",
+  "sha256": "90dfdab701e97ae49556e8b4536ac3986e983c589f4e573db1332dade2784646",
   "canonical": {
     "seamPins": {
+      "fast": {
+        "biomes": {
+          "extra": 152
+        },
+        "default": {
+          "extra": 0
+        }
+      },
       "full": {
         "biomes": {
           "columns": 43,
+          "extra": 326,
           "fronts": 24,
           "voxels": 4407
         },
         "default": {
           "columns": 21,
+          "extra": 138,
           "fronts": 14,
           "voxels": 1810
         },
         "presets": {
           "columns": 51,
+          "extra": 41,
           "fronts": 50,
           "voxels": 6303
         }
@@ -22,16 +33,19 @@
       "quick": {
         "biomes": {
           "columns": 23,
+          "extra": 189,
           "fronts": 11,
           "voxels": 2413
         },
         "default": {
           "columns": 16,
+          "extra": 99,
           "fronts": 9,
           "voxels": 1093
         },
         "presets": {
           "columns": 8,
+          "extra": 40,
           "fronts": 7,
           "voxels": 514
         }

@@ -21,7 +21,7 @@ The user (SP6a): "sería imprescindible la presencia de minerales y de vez en cu
 - Told, and not objected to: saved worlds keep every build; generated water and lava that touch become rock; the ore pictures are shown before they are final.
 - The ore tiles, from the three pictures: "Me quedo con el 2", each mineral its own shape.
 
-**Decided by the user (2026-12-31),** on the readings: "Voy con las opciones recomendadas en las respuestas de SP8b1". (1) Contact rock stays, timed at p99 20 ms in its heavy window (§4.8). (2) Its seams at the chunk borders are accepted, at the readings shown (§6). (3) `R5.waterQuadsPerFace` goes from 0.30 to 0.31 (§6). (4) `S3` gates the ice over the water of the frozen biomes, not over their dry banks (§6). (5) The new lake ice tile stays.
+**Decided by the user (2026-12-31),** on the readings: "Voy con las opciones recomendadas en las respuestas de SP8b1". (1) Contact rock stays, timed at p99 20 ms in its heavy window (§4.8). (2) Its seams at the chunk borders are accepted, at the readings shown (§6). (3) `R5.waterQuadsPerFace` goes from 0.30 to 0.31 (§6). (4) `S3` gates the ice over the water of the frozen biomes, not over their dry banks (§6). (5) The new lake ice tile stays. (6) Asked again about `C7.extraVoxels`, whose worst group on full reads 326 and not the 189 shown: "Vamos con a", one bound per tier, at its worst group: fast 152, quick 189, full 326 (§6). They turned down one bound of 326 for all: fast and quick could then get worse unseen.
 
 **What they will notice**
 - Coloured ores in cave walls; iron and coal on mountain cliffs; rubies mostly under hot, dry land.
@@ -238,15 +238,15 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | `R5.waterQuadsPerFace`, full | ≤ 0.31, the user's (2026-12-31); 0.30 before | 0.3048 with every step on, 0.2972 off. Ice covers the flat water, the kind that merges best, so what is left takes more quads a face |
 | `F4.arrivalMismatch`, `F4.standingAnimated` | ≤ 18, ≤ 14, the user's (2026-12-31); 0 before | 18 and 14, all in the biome region; every other region 0 |
 | `C7.seamFronts`, presets on quick | 7 fronts, the user's (2026-12-31); 6 before | 7; the other groups are within SP7f's pins |
-| `C7.extraVoxels` | 0, **open** | default / presets / biomes: fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326 |
+| `C7.extraVoxels` | the worst group ≤ 152 on fast, 189 on quick, 326 on full, the user's (2026-12-31); 0 before, and still 0 with the contacts off | default / presets / biomes: fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326 |
 
 **Why contact rock leaves seams.** A column's settle sees 5 × 5 chunks. Where fluid from farther away makes rock in the whole region, D does not make it, and what that rock would have stopped runs on: some deep lava or water stays at a chunk border where the region has rock or nothing. Over the slow reference's own 5 × 5, D is right. These parts compare D with the region's rock, so they leave 0 with the contacts on, and only then: with every option off they read 0, as before, and the fronts 8 / 5 / 10.
-- `F4`'s two parts are asserted per group too (`CONTACT_SEAMS` in `caves.metric.ts`): a group that reads 0 stays at 0, and so does every group with the contacts off. `F4.finalBytes`, which reads each column's own window, stays at 0.
-- **`C7.extraVoxels` keeps its bound of 0.** The user accepted 189, the worst group on quick. On full the biomes group reads 326, over its nine regions: 152 in the biome region, 37, 48, 47 and 42 in `cave_heavy` (seeds 42, 1, 2 and 2). That figure goes back to the user, so the part is red with the contacts on until they answer.
+- `F4`'s two parts are asserted per group too (`contactSeamsMax` in `caves.metric.ts`): a group that reads 0 stays at 0, and so does every group with the contacts off. `F4.finalBytes`, which reads each column's own window, stays at 0.
+- **`C7.extraVoxels` has one bound per tier** (the user, 2026-12-31, "Vamos con a"): fast 152, quick 189, full 326. Full is higher because it is a sum over nine regions, not because any place is worse: 152 in the biome region, the worst single region on every tier, and 37, 48, 47 and 42 in `cave_heavy` (seeds 42, 1, 2 and 2). `SEAM_PINS` holds every group at its own reading (`extra`), tighter than the user's three figures, so that no group hides behind a worse one. The part reads the voxels above the pin, at most 0; with the contacts off every pin counts as 0, and a group without a pin fails. A reading above its pin goes back to the user.
 
 **Where they read.** `S3`'s ice: four 8 × 8 windows from `m2/ice.json` (sea, river, lake, mountain). `A2.contacts`: three windows from `m2/contacts.json`, run to D. Both as literals in `features.metric.ts`. `A6` computes the draw and the biomes at the outlines' centres first, and runs T only where the draw passes: some hundreds of columns, not the 20,000 or so chunks its area holds.
 
-`R4` starts to gate here and is read again with leaves in part 2. `R2` (0.822 of 0.85) and every other bound stay. If ice misses an `S3` bound, the user is asked; no bound is moved silently.
+`R4` starts to gate here and is read again with leaves in part 2. `R2` (0.822 of 0.85) stays, and so does every bound but those the table marks as the user's. If ice misses an `S3` bound, the user is asked; no bound is moved silently.
 
 **Goldens.** New: `sp8b1.registry`, and `sp8b1.region.D`, which hashes D's final blocks *and* fluid over small windows holding ice, contact rock, a lava lake and a vein across a border. Today no golden sees D's blocks. Changed, in the one push: `sp1.params`, the seven `region.T`, `sp7a.region.D.water`.
 
@@ -263,7 +263,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 |---|---|---|
 | `terrain.real` p50 / p99 | 13 / 20 ms | about 10.0 ms p50 [t] |
 | `decorate.column` p50 | 1.47 ms (1.3 × 1.1285) | up to about 1.35 [e]: SP8a's exit read up to 1.236, and the trial adds up to 9 % |
-| `decorate.column.contacts` (new; the amplified window of §4.8) | p99 20 ms, the user's (2026-12-31); the goal was 8 | 16.6 to 17.5 as built; 98.8 before task 11 [t] |
+| `decorate.column.contacts` (new; the amplified window of §4.8) | p99 20 ms, the user's (2026-12-31); the goal was 8 | 16.6 to 16.7 as built, clocks checked (§4.8); 17.5 in one later filtered run whose clocks were not checked; 98.8 before task 11 [t] |
 | `light.column`, `light.column.lava` | 4 / 8 ms | unchanged |
 | `light.column.lake` (new; 48 columns with a lake) | recorded | 4.04 ms p50 [t] |
 | Loading, CPU at RD 12 / 16 | +5 % | +2.4 / +1.4 % for ores (one run each) [t] |
@@ -390,3 +390,4 @@ In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIG
 - 2026-12-31 — SP8b1 Task ans: R5 waterQuadsPerFace max 0.3 → 0.31, quick and full (LOOSEN; the user, §1, §6): full reads 0.3048 with every step on.
 - 2026-12-31 — SP8b1 Task ans: F4 arrivalMismatch max 0 → 18, standingAnimated max 0 → 14, every tier (LOOSEN; the user, §1, §6): the biome region's readings with contact rock, the same on the three tiers; the other groups are held at 0 in the metric.
 - 2026-12-31 — SP8b1 Task ans: SEAM_PINS quick presets fronts 6 → 7 (LOOSEN; the user, §1, §6): the reading with contact rock.
+- 2026-12-31 — SP8b1 Task c7: SEAM_PINS extra added (LOOSEN; the user, §1, §6): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326 (default / presets / biomes), the readings with every step on. C7 extraVoxels stays max 0 in its row, now over these pins.

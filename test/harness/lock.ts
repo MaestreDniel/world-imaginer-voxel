@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { SubProjectId } from '../../src/core/ids';
-import type { SeamPin, SeamPins, ThresholdPart, ThresholdTable } from '../thresholds';
+import type { SeamPins, ThresholdPart, ThresholdTable } from '../thresholds';
 import { spIndex } from './sp';
 
 export interface GovernanceState {
   thresholds: ThresholdTable;
   startedSps: readonly SubProjectId[];
-  /** The seam counts pinned per tier and group (SP7f spec §8.2), which C7's three seam parts are read over. */
+  /** The counts pinned per tier and group, which C7's seam parts (SP7f spec §8.2) and `extraVoxels` (SP8b1 spec §6) are read over. */
   seamPins?: SeamPins;
 }
 
@@ -82,14 +82,17 @@ function partChanges(path: string, prev: ThresholdPart, next: ThresholdPart): Lo
 function seamPinsByPath(pins: SeamPins | undefined): Map<string, number> {
   const out = new Map<string, number>();
   for (const [tier, groups] of Object.entries(pins ?? {})) {
-    for (const [group, pin] of Object.entries(groups ?? {}) as [string, SeamPin][]) {
-      for (const [count, v] of Object.entries(pin) as [string, number][]) out.set(`SEAM_PINS.${tier}.${group}.${count}`, v);
+    for (const [group, pin] of Object.entries(groups ?? {}) as [string, Readonly<Record<string, number>>][]) {
+      for (const [count, v] of Object.entries(pin)) out.set(`SEAM_PINS.${tier}.${group}.${count}`, v);
     }
   }
   return out;
 }
 
-/** The pins' changes: one raised or removed loosens, one lowered or added tightens. */
+/**
+ * The pins' changes: one raised or removed loosens, one lowered or added tightens. An `extra` added loosens: it lets voxels
+ * through that no group may hold without it.
+ */
 function seamPinChanges(prev: SeamPins | undefined, next: SeamPins | undefined): LockChange[] {
   const a = seamPinsByPath(prev);
   const b = seamPinsByPath(next);
@@ -99,7 +102,7 @@ function seamPinChanges(prev: SeamPins | undefined, next: SeamPins | undefined):
     const pb = b.get(path);
     if (pa === pb) continue;
     if (pb === undefined) out.push({ path, detail: 'removed', kind: 'LOOSEN' });
-    else if (pa === undefined) out.push({ path, detail: 'added', kind: 'TIGHTEN' });
+    else if (pa === undefined) out.push({ path, detail: 'added', kind: path.endsWith('.extra') ? 'LOOSEN' : 'TIGHTEN' });
     else out.push({ path, detail: `${pa}→${pb}`, kind: pb > pa ? 'LOOSEN' : 'TIGHTEN' });
   }
   return out;
