@@ -1,0 +1,85 @@
+{
+  "id": "sp8b1.older-bundle",
+  "date": "2026-12-31",
+  "head": "ab389c46473d1f20dc05999bca6bc1643778c95f",
+  "olderCommit": "1a5fde88",
+  "chrome": "Chrome/158.0.8127.107",
+  "worlds": [
+    {
+      "how": "opened",
+      "id": "7adc34ac-6be9-40ce-bff5-11448ade3655",
+      "schemaVersion": 9,
+      "stateTableLength": 85
+    },
+    {
+      "how": "imported",
+      "id": "f707b3d5-a28b-434b-9401-ebdfbc7f6d55",
+      "schemaVersion": 9,
+      "stateTableLength": 85
+    }
+  ],
+  "older": [
+    {
+      "id": "7adc34ac-6be9-40ce-bff5-11448ade3655",
+      "listed": true,
+      "text": "This world could not be opened: made by a newer version of world-imaginer-voxelDelete",
+      "buttons": [
+        "Delete"
+      ]
+    },
+    {
+      "id": "f707b3d5-a28b-434b-9401-ebdfbc7f6d55",
+      "listed": true,
+      "text": "This world could not be opened: made by a newer version of world-imaginer-voxelDelete",
+      "buttons": [
+        "Delete"
+      ]
+    }
+  ],
+  "direct": [
+    {
+      "id": "7adc34ac-6be9-40ce-bff5-11448ade3655",
+      "url": "/",
+      "notice": "This world could not be opened: made by a newer version of world-imaginer-voxel"
+    },
+    {
+      "id": "f707b3d5-a28b-434b-9401-ebdfbc7f6d55",
+      "url": "/",
+      "notice": "This world could not be opened: made by a newer version of world-imaginer-voxel"
+    }
+  ],
+  "stores": {
+    "worlds": {
+      "records": 2,
+      "hashBefore": "c36c2807e62b8742f2e10f643f9d193ce70a8f3894db5b5548cfd0e672e2505c",
+      "hashAfter": "c36c2807e62b8742f2e10f643f9d193ce70a8f3894db5b5548cfd0e672e2505c"
+    },
+    "state": {
+      "records": 2,
+      "hashBefore": "22a5bb1955f9d96cf8edc7c4c75b5755a1a1092c428339e3b5f22166dcdccf01",
+      "hashAfter": "22a5bb1955f9d96cf8edc7c4c75b5755a1a1092c428339e3b5f22166dcdccf01"
+    },
+    "history": {
+      "records": 2,
+      "hashBefore": "f04eb1a444ecd1cb92e572d7b6a57dec9953432513e5dcce691e611869e33615",
+      "hashAfter": "f04eb1a444ecd1cb92e572d7b6a57dec9953432513e5dcce691e611869e33615"
+    },
+    "diffs": {
+      "records": 4,
+      "hashBefore": "7af91b540a125ac5343d950e8cb7062ff05b66f6e16bbfdd6adfd2574f0ec4d5",
+      "hashAfter": "7af91b540a125ac5343d950e8cb7062ff05b66f6e16bbfdd6adfd2574f0ec4d5"
+    },
+    "meta": {
+      "records": 0,
+      "hashBefore": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "hashAfter": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "historySteps": {
+      "records": 16,
+      "hashBefore": "bbbdc992f61ad747284a426002765d52774957c4a67d74f5304ba3543054ff4f",
+      "hashAfter": "bbbdc992f61ad747284a426002765d52774957c4a67d74f5304ba3543054ff4f"
+    }
+  },
+  "equal": true,
+  "pageErrors": []
+}

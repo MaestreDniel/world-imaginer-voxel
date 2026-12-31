@@ -32,8 +32,8 @@ import {
   VIEWPORT, WORLD_RD, type GuardedCdp,
 } from './uiSmoke.ts';
 
-/** What `main` serves before SP8a: schema 7, export file version 2. SP7e's record was read against 6f64dcac, schema 6. */
-export const OLDER_COMMIT = '2461a186';
+/** What `main` serves before SP8b1: schema 8, export file version 2. SP8a's record was read against 2461a186, schema 7, and SP7e's against 6f64dcac, schema 6. */
+export const OLDER_COMMIT = '1a5fde88';
 
 /** The record's id and its file, from the repository's root. SP7e's and SP8a's, each read against its own older build, stay in `assets/sp7e/` and `assets/sp8a/`. */
 export const OLDER_RECORD = { id: 'sp8b1.older-bundle', file: 'docs/superpowers/specs/assets/sp8b1/older-bundle.json' } as const;
@@ -56,7 +56,7 @@ const SCHEMA_OLDER = 8;
 const REFUSAL = 'This world could not be opened: made by a newer version of world-imaginer-voxel';
 
 const OBSIDIAN = 65;
-/** The first of SP8b1's states, the first that the build before it does not have (SP8b1 Task 25 sets `OLDER_COMMIT` to that build). */
+/** The first of SP8b1's states, the first that `OLDER_COMMIT` does not have. */
 const COAL_ORE = 71;
 /** Air with a full lava block that has bit 7 (small lava). */
 const SMALL_LAVA = 0xA0;

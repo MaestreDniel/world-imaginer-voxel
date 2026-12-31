@@ -155,17 +155,22 @@ const DIR = 'test/unit';
  * SP8b1 Task 8: `generatedBlocks` joins `heavy-b`, where SP8b1's new unit files go.
  * Task 2b: `goldens.sp8b1` too; Task 10a: `contactRounds`; Task 4: `ores`; Task 6: `lavaLakes`;
  * Task 15: `freeze`; Task 16a: `brokenIce`; Task 25a: `v11World`.
+ * SP8b1 Task 25b (its spec §8; rulings R42): `heavy-b` read 5:12 and 5:21 on an EPYC 7763 (runs 52990541917 and
+ * 52985931263), so `localFlow` moves to `heavy-a` and `v11World` to `rest`. Projected there (each file's 7763 seconds, or
+ * its 9V74 ones times 1.29; four workers in the sequencer's order plus each job's own overhead), before and after:
+ * heavy-a 4:34 and 4:52, heavy-b 5:17 and 4:52, heavy-c 4:42, liveness 4:36, rest 4:37 and 4:43. The five average 4:45:
+ * no placement brings one under 4:30 and leaves the others at 4:40.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
     'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
     'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'climateColors',
-    'tintTexture', 'tileIcons', 'meshCross'),
+    'tintTexture', 'tileIcons', 'meshCross', 'localFlow'),
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
-    'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'localFlow',
+    'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
-    'lavaLakes', 'freeze', 'brokenIce', 'v11World'),
+    'lavaLakes', 'freeze', 'brokenIce'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
