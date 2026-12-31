@@ -7,8 +7,8 @@
  * - **Move** (§2.4): one pass over the union of the source and target boxes, one edit per voxel: a target cell takes the
  *   turned source value read at RMB (`srcNow`) where it differs, a source cell outside the target is `revert`ed where
  *   its generated value differs from its read value, or it holds fluid (SP7e spec §6.4): moved fluid leaves its place,
- *   as the sim writes a `still` `revert` without the generated fluid. A voxel appears once, so the sim's in-batch rule is
- *   never needed.
+ *   as the sim writes a `still` `revert` without the generated fluid; or it holds ice (SP8b1 spec §4.6): moved ice leaves
+ *   the water it froze. A voxel appears once, so the sim's in-batch rule is never needed.
  * - **Cut** (§2.2): every cell of the box whose value is not 0, or that was generated as standing lava (SP7e spec §6.4),
  *   becomes `{op: 'set', value: 0, expect: v}`.
  * - Every edit of the three carries `still: true` (SP7c spec §6.3): the sim writes the water or lava it sets as finite,
@@ -31,7 +31,7 @@ import { cellIntersects, type BodyBox } from '../../player/interaction';
 import { MAX_STEP_EDITS } from '../../sim/editLimits';
 import type { Edit } from '../../sim/edits';
 import { hasFluid, LAVA_SOURCE } from '../../world/blocks/fluid';
-import { COLLIDE } from '../../world/blocks/index';
+import { COLLIDE, ICE } from '../../world/blocks/index';
 import { COLLIDE_NONE } from '../../world/blocks/kinds';
 import { turnedCell, turnedSize, type Clipboard } from './clipboard';
 import { formatCount } from './editPath';
@@ -136,8 +136,8 @@ export function pasteBatch(c: Clipboard, q: number, at: Box, target: Uint32Array
  * the batch order: a target cell a `set` of the turned `srcNow` value (the source as read at RMB) where it differs from
  * `target`'s read value; a source cell outside the target `{op: 'revert', value: 0, expect: srcNow}` where `srcGen`
  * (its generated value) differs from `srcNow`, or the cell holds fluid, now or as generated (SP7e spec §6.4: the sim
- * brings back a spring's own voxel and the endless lava beside standing lava, and no other fluid). More than
- * `MAX_STEP_EDITS` over both → `tooMany`.
+ * brings back a spring's own voxel and the endless lava beside standing lava, and no other fluid), or ice (SP8b1 spec
+ * §4.6: the sim leaves the water under generated ice). More than `MAX_STEP_EDITS` over both → `tooMany`.
  */
 export function moveBatch(q: number, src: Box, srcNow: Uint32Array, srcGen: Uint32Array, at: Box,
   target: Uint32Array): Edit[] | Refusal {
@@ -159,8 +159,8 @@ export function moveBatch(q: number, src: Box, srcNow: Uint32Array, srcGen: Uint
     } else {
       const k = ((y - src.y0) * src.d + (z - src.z0)) * src.w + (x - src.x0);
       const expect = srcNow[k]!;
-      // Where the two are equal, the cell's fluid now is the generated one.
-      if (srcGen[k] !== expect || hasFluid(expect & 0xFF)) edit = { x, y, z, op: 'revert', value: 0, expect, still: true, tool: true };
+      // Where the two are equal, the cell's fluid now is the generated one, and its ice is generated ice.
+      if (srcGen[k] !== expect || hasFluid(expect & 0xFF) || expect >>> 8 === ICE) edit = { x, y, z, op: 'revert', value: 0, expect, still: true, tool: true };
     }
     if (edit !== null && ++n <= MAX_STEP_EDITS) edits.push(edit);
   };

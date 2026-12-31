@@ -12,7 +12,8 @@
  *    `fluidReturns`; SP7e §6.4) take their generated value, or the batch is refused (`'regenerating'`) where the class
  *    of the lava beside one is unknown.
  * 2. **Per edit** (§2.2): the column's `EditWriter` (`reopenPublished`); the voxel's section copied into scratch and
- *    the voxel set to `editedValue`'s value (`revert`: the generated value, a move's without its fluid);
+ *    the voxel set to `editedValue`'s value (`revert`: the generated value, a move's without its fluid), or to the water
+ *    under generated ice that a click, a cut or a move takes away (`meltedValue`, SP8b1 spec §4.6);
  *    `replaceBlocks` (copy-on-write, so the proto's shared slot stays the proto's); `setDiffFlag` (D23);
  *    `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a sparse section cache that reads
  *    the sections in place and copies a section's light on its first write; each changed light section written back with
@@ -91,7 +92,7 @@ import {
   type RelightAccess, type RelightReport, type RelightScratch, type RelightSeeds,
 } from '../light/relight';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, hasFluid, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
-import { AIR, FLUID_MODE, STATE_TYPE } from '../world/blocks/index';
+import { AIR, FLUID_MODE, ICE, STATE_TYPE } from '../world/blocks/index';
 import { FLUID_MODE_BLOCK, FLUID_MODE_DISPLACE, FLUID_MODE_HOLD } from '../world/blocks/kinds';
 import { REACTION_ROCK } from '../world/blocks/tags';
 import type { ColumnDiff, ColumnView, EditWriter } from '../world/store/api';
@@ -102,12 +103,13 @@ import { MAX_COPY_SIDE } from './editLimits';
 import { airSourceType, fluidReturns, RETURN_OWN, RETURN_TOUCH, springOwnVoxel, type GeneratedRead } from './fluidReturn';
 import { CLASS_FINITE, CLASS_MISSING } from './permanence';
 import { GATHER_MAX_VOXELS, GATHER_RADIUS } from './simLimits';
+import { underIce } from './underIce';
 import type { EditedVoxels } from './wake';
 
 /**
  * One voxel edit (§2.1): world block coordinates (y −64 … 319), `value` the voxel's new `state << 8 | fluid` (ignored
- * by `revert`, which writes the generated value, with `still` without its fluid: SP7e spec §6.4), `expect` the voxel's
- * value the main thread saw when it decided.
+ * by `revert`, which writes the generated value, with `still` without its fluid: SP7e spec §6.4, and with `still` the
+ * water under generated ice: SP8b1 spec §4.6), `expect` the voxel's value the main thread saw when it decided.
  * SP7c (spec §6.1-§6.4, D6, D8, D12): `looseFluid` marks a click's `set` (break, place, the buckets): validated on the
  * block state alone and written by the loose rule (`editedValue`); `still` marks a paste's, cut's or move's edit, which
  * writes the water or lava it sets as finite and wakes as any other (SP7e spec §6.1, §9.5), a `still` `revert` being a
@@ -417,7 +419,8 @@ export function editAccepts(e: Edit, current: number, generated: number): boolea
  * it is refused `'changed'` (SP7c spec §6.2, §6.3, §3.2; D8, D12, D16; Spec correction 1): first where `editAccepts` does
  * not take `current` (SP7e spec §6.3). `generated` is the voxel's generated value, read only by a `revert` and an edit
  * with `generatedExpect` (a caller may pass anything else for the others). A break's value is the one with no generated
- * fluid back: whether that returns is decided for the whole batch after it (`returnRules`, `fluidReturns`).
+ * fluid back: whether that returns is decided for the whole batch after it (`returnRules`, `fluidReturns`). Nor does it
+ * know of the water under generated ice, which `validate` puts in its place (`meltedValue`).
  * - **`revert`:** the generated value; a `still` one (a move's source cell, SP7e spec §6.4) where that holds water or
  *   lava, its state with no fluid: `returnRules` and the ticks bring back what touches it.
  * - **A `set` without `looseFluid`** (undo, redo, paste, cut, move): `value`, except that a `still` set whose fluid is
@@ -464,6 +467,7 @@ export function editedValue(e: Edit, current: number, generated: number): number
  * break. For a `still` edit (a cut, a paste of air, a move's source cell) both for lava, which no tick brings back, and
  * `RETURN_OWN` alone for water, as the ticks bring the sea back from an open side and only a spring would stay dry. A
  * click over air breaks no block (a bucket's), so it asks for none. Undo and redo carry neither mark and stay exact.
+ * `generated` is the generated value as the simulation reads it: under ice, the water it froze (`simGenerated`).
  */
 export function returnRules(e: Edit, written: number, generated: number): number {
   const type = airSourceType(generated);
@@ -471,6 +475,19 @@ export function returnRules(e: Edit, written: number, generated: number): number
   if (e.still === true) return type === FLUID_LAVA ? RETURN_OWN | RETURN_TOUCH : RETURN_OWN;
   const breaks = e.op === 'set' && e.looseFluid === true && e.bucket === undefined && e.value >>> 8 === AIR && e.expect >>> 8 !== AIR;
   return breaks ? RETURN_OWN | RETURN_TOUCH : 0;
+}
+
+/**
+ * What the accepted edit `e` leaves in a voxel generated as `generated`, given `editedValue`'s `w` for it over `current`
+ * (SP8b1 spec §4.6): the water that generated ice froze, `under` (`underIce`), where a click's break or a `still` `set`
+ * empties ice as generated, and where a `still` `revert` (a move's source cell) empties a voxel generated as ice,
+ * whatever it holds; else `w`. Undo, redo and a plain revert carry neither mark and stay exact.
+ */
+function meltedValue(e: Edit, w: number, current: number, generated: number, under: number): number {
+  if (under === generated) return w;
+  if (e.op === 'revert') return e.still === true ? under : w;
+  const empties = e.still === true || (e.looseFluid === true && e.bucket === undefined);
+  return empties && current === generated && w === ((AIR << 8) | NO_FLUID) ? under : w;
 }
 
 /**
@@ -486,9 +503,9 @@ const packedPos = (x: number, y: number, z: number): number => colKey(x >> 4, z 
  * the edit expects the generated value), and its written value (`editedValue`) not refused; an empty bucket's take
  * (`bucket: 'take'`, SP7c spec §6.4, D6) whose voxel holds water or lava whose class (`hooks.currentClass`) is not
  * finite refuses the batch `'permanent'` (`CLASS_MISSING` too: it never drains what might be endless; without the hook
- * a take removes any fluid, as before SP7c). A valid batch in which some edit asks for it (`returnRules`) then has the
- * generated fluid that comes back put in `written`, or is refused `'regenerating'` (`returnFluid`, SP7e §6.4). Linear
- * in the batch (SP5c D20): a batch of more than one edit keeps a `Map` from the voxel's packed position (`packedPos`)
+ * a take removes any fluid, as before SP7c). Generated ice taken away leaves its water (`meltedValue`, SP8b1 §4.6). A
+ * valid batch in which some edit asks for it (`returnRules`) then has the generated fluid that comes back put in
+ * `written`, or is refused `'regenerating'` (`returnFluid`, SP7e §6.4). Linear in the batch (SP5c D20): a batch of more than one edit keeps a `Map` from the voxel's packed position (`packedPos`)
  * to the batch's value so far: the value each edit writes. `prevValue[k]` receives the value edit k replaces (the
  * batch's value so far, else the store's), which a compensating pass writes back, and `written[k]` the value it writes;
  * an edit refused `'permanent'` has its `prevValue` too, which says what fluid the take met (SP7e §7.7).
@@ -514,20 +531,29 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
     // The generated value is read only by a revert, an edit that expects it (`editedValue`), a loose break and a tool's
     // edit (`returnRules`).
     const generated = e.op === 'revert' || loose || own || e.still === true ? generatedAt(p, e.x, e.y, e.z) : 0;
-    const w = editedValue(e, current, generated);
-    if (w < 0) return 'changed';
+    const edited = editedValue(e, current, generated);
+    if (edited < 0) return 'changed';
+    const under = simGenerated(store, generated, e.x, e.y, e.z);
+    const w = meltedValue(e, edited, current, generated, under);
     prevValue[k] = current;
     if (e.bucket === 'take' && currentClass !== undefined && hasFluid(current & 0xFF)
       && currentClass(e.x, e.y, e.z) !== CLASS_FINITE) return 'permanent';
     written[k] = w;
     inBatch?.set(key, w);
-    const asked = returnRules(e, w, generated);
+    const asked = returnRules(e, w, under);
     if (asked !== 0) (rules ??= new Uint8Array(edits.length))[k] = asked;
   }
   return rules === null ? null : returnFluid(store, edits, written, rules, inBatch, hooks);
 }
 
-/** The store's generated world (`generatedAt`), each column's view taken once; −1 (cave byte 0) where it has none. */
+/** The generated value `generated` of voxel (x, y, z) as the simulation reads it (`underIce`): its proto is read under ice only. */
+const simGenerated = (store: VoxelStore, generated: number, x: number, y: number, z: number): number =>
+  (generated >>> 8 === ICE ? underIce(generated, store.proto(x >> 4, z >> 4)?.fluid(x & 15, y, z & 15) ?? -1) : generated);
+
+/**
+ * The store's generated world as the simulation reads it (`generatedAt`, the water under ice: `simGenerated`), each
+ * column's view taken once; −1 (cave byte 0) where it has none.
+ */
 function generatedRead(store: VoxelStore): GeneratedRead {
   const views = new Map<number, ColumnView | null>();
   const viewOf = (x: number, z: number): ColumnView | null => {
@@ -539,7 +565,7 @@ function generatedRead(store: VoxelStore): GeneratedRead {
   return {
     value: (x, y, z) => {
       const p = yInWorld(y) ? viewOf(x, z) : null;
-      return p === null ? -1 : generatedAt(p, x, y, z);
+      return p === null ? -1 : simGenerated(store, generatedAt(p, x, y, z), x, y, z);
     },
     cave: (x, y, z) => viewOf(x, z)?.cave(x & 15, y, z & 15) ?? 0,
   };

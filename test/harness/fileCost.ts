@@ -171,7 +171,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // 8573C (`painters`, `gallery`, `tilePaint`, `paintCore`, `textureClient`, `textureTiles`) and `heavy-a` on an EPYC 9V45.
     painters: 10.3, gallery: 3.8, tilePaint: 1.9, paintCore: 1.2, textureClient: 0.5, textureTiles: 0,
     meshCross: 0.2, tintTexture: 0.1, climateColors: 0.1, tileIcons: 0,
-    lavaStep: 7.3, lavaClock: 4.5, wake: 4.4, evaporation: 2.7, ores: 2.1, lavaLakes: 6, freeze: 9, brokenIce: 2.6, fluidReturn: 1.7, laptopParts: 0.1,
+    lavaStep: 7.3, lavaClock: 4.5, wake: 4.4, evaporation: 2.7, ores: 2.1, lavaLakes: 6, freeze: 9, brokenIce: 15, fluidReturn: 1.7, laptopParts: 0.1,
     toolbar: 0.1, aux: 0, base64url: 0, biomeSize: 0, blockDefs: 0, blockTags: 0, boxTable: 0, buildHud: 0,
     capabilityRules: 0, capacity: 0, clickAction: 0, columnSlices: 0, connectivity: 0, constants: 0, context: 0,
     cull: 0, diffStore: 0, disposers: 0, editLatency: 0, effOpacity: 0, epochs: 0, fallback: 0, firstView: 0,

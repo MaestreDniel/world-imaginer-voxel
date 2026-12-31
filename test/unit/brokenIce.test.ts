@@ -1,23 +1,27 @@
 /**
  * Broken ice (SP8b1 spec §4.6): for the simulation the generated value under ice is the water it froze, for the saves it
  * is the ice. `underIce` itself; `SimAccess`, the drain map's bits, `standingProto` and the rest audit on the frozen sea
- * of seed 42 with one voxel broken; and the bucket's class in the sim worker's handler, on a small frozen pond.
+ * of seed 42 with one voxel broken; the bucket's class in the sim worker's handler, on a small frozen pond; and what the
+ * edits write there (`applyEdits`: a click's break, a cut, a move's source, a revert, their undo and redo), over ticks and
+ * a save and load: a small pond drains into a hole, the sea does not, and the player's own ice breaks as before.
  */
 import { beforeAll, describe, expect, test } from 'vitest';
+import { colKey } from '../../src/core/coords';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { createGenContext } from '../../src/gen/context';
 import { createMemoryKV } from '../../src/persist/memory';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { drainCell } from '../../src/sim/drainMap';
-import { generatedAt } from '../../src/sim/edits';
+import { applyEdits, createEditScratch, generatedAt, type Edit, type EditResult } from '../../src/sim/edits';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler } from '../../src/sim/permanence';
 import { standingProto } from '../../src/sim/simReader';
 import { underIce } from '../../src/sim/underIce';
 import type { EditedMsg, FromSim } from '../../src/workers/protocol';
 import { createSimHandler } from '../../src/workers/simHandler';
-import { FLUID_WATER, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_WATER, fluidType, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, ICE, STONE } from '../../src/world/blocks/index';
+import type { ColumnDiff } from '../../src/world/store/api';
 import type { VoxelStore } from '../../src/world/store/store';
 import { createFakeClock } from '../harness/fakeClock';
 import { genRegion } from '../harness/region';
@@ -30,6 +34,44 @@ const DRY = (AIR << 8) | NO_FLUID;
 
 const valueAt = (s: VoxelStore, x: number, y: number, z: number): number => (s.blockAt(x, y, z) << 8) | s.fluidAt(x, y, z);
 const generatedOf = (s: VoxelStore, x: number, y: number, z: number): number => generatedAt(s.generated(x >> 4, z >> 4)!, x, y, z);
+
+/** The region of w × w columns round (cx, cz), with ice; `diff` the saved entries it is loaded with. */
+const iceRun = (seed: string, cx: number, cz: number, w: number, diff?: ReadonlyMap<number, ColumnDiff>): Promise<StoreSimRun> =>
+  storeSimRunOf({
+    seed, profile: 'default', cx0: cx - (w >> 1), cz0: cz - (w >> 1), w, h: w, workerDir: 'brokenIceWorker', disc: null, threads: 1, cache: false,
+    options: { ice: true }, ...(diff === undefined ? {} : { diff }),
+  });
+/** The entry of voxel (x, y, z). */
+const entryOf = (run: StoreSimRun, x: number, y: number, z: number): number =>
+  run.diffs.get(x >> 4, z >> 4, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15));
+/** Whether the voxel holds water, of any level. */
+const wet = (s: VoxelStore, [x, y, z]: Voxel): boolean => fluidType(s.fluidAt(x, y, z)) === FLUID_WATER;
+/** Ticks until nothing is pending, at most `most`. */
+const restWithin = (run: StoreSimRun, most: number): void => {
+  for (let t = 0; t < most && run.sim.pendingCount() > 0; t++) run.tick();
+  expect([run.sim.pendingCount(), run.sim.parkedCount()], `at rest within ${most} ticks`).toEqual([0, 0]);
+};
+
+type Voxel = readonly [x: number, y: number, z: number];
+/** A click that takes the voxel to `state` (a break: `AIR`). */
+const click = (s: VoxelStore, [x, y, z]: Voxel, state: number): Edit =>
+  ({ x, y, z, op: 'set', value: state << 8, expect: valueAt(s, x, y, z), looseFluid: true });
+/** `set` to `value` exactly, as an undo or a redo writes it. */
+const exact = (s: VoxelStore, [x, y, z]: Voxel, value: number): Edit => ({ x, y, z, op: 'set', value, expect: valueAt(s, x, y, z) });
+const revert = (s: VoxelStore, [x, y, z]: Voxel): Edit => ({ x, y, z, op: 'revert', value: 0, expect: valueAt(s, x, y, z) });
+/** The selection tool's marks: a cut's or a move's edit. */
+const tool = (e: Edit): Edit => ({ ...e, still: true, tool: true });
+
+const scratch = createEditScratch();
+/** One batch as `StoreSimRun.edit` applies it, with its result. */
+const applied = (run: StoreSimRun, edits: readonly Edit[]): EditResult => {
+  run.sim.closeStep();
+  const r = applyEdits(run.view.store, run.diffs, scratch, edits, () => performance.now(), {
+    written: (b) => { run.sim.editedBatch(b, new Set()); }, standingClass: run.perm.classOf,
+  });
+  expect(r.refused).toBeNull();
+  return r;
+};
 
 /** The rest audit of column (cx, cz) alone: the region's edge has no protos to class its water by. */
 const auditColumn = (run: Pick<StoreSimRun, 'view' | 'perm'>, cx: number, cz: number): RestAudit =>
@@ -53,22 +95,16 @@ describe('the frozen sea (seed 42, column (170, −185))', () => {
   let store: VoxelStore;
   /** The ice's layer. */
   let y = 0;
-  /** The entry of voxel (x, y, z) of the middle column. */
-  const entry = (x: number, z: number): number => run.diffs.get(CX, CZ, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15));
+  /** The entry of voxel (x, y, z). */
+  const entry = (x: number, z: number): number => entryOf(run, x, y, z);
   /** Sets ice of the middle column to `value`, exactly. */
   const put = (x: number, z: number, value: number): void => run.edit([{ x, y, z, op: 'set', value, expect: FROZEN }]);
   /** Ticks until nothing is pending. */
-  const rest = (): void => {
-    for (let t = 0; t < 400 && run.sim.pendingCount() > 0; t++) run.tick();
-    expect([run.sim.pendingCount(), run.sim.parkedCount()]).toEqual([0, 0]);
-  };
+  const rest = (): void => restWithin(run, 400);
   const expectNoFault = (): void => expect(auditColumn(run, CX, CZ)).toMatchObject(NO_FAULT);
 
   beforeAll(async () => {
-    run = await storeSimRunOf({
-      seed: '42', profile: 'default', cx0: CX - 2, cz0: CZ - 2, w: 5, h: 5, workerDir: 'brokenIceWorker', disc: null, threads: 1, cache: false,
-      options: { ice: true },
-    });
+    run = await iceRun('42', CX, CZ, 5);
     store = run.view.store;
     y = store.heightAt('motionBlocking', X, Z)! - 1;
   }, 60_000);
@@ -138,6 +174,199 @@ describe('the frozen sea (seed 42, column (170, −185))', () => {
     expect([entry(x + 1, Z), entry(x, Z + 1)]).toEqual([W, flow]);
     expectNoFault();
   });
+
+  /** What a batch of one edit did to its voxel: the value it left, the entry before it and the entry after it. */
+  const did = (v: Voxel, e: Edit): { value: number; prev: number; next: number } => {
+    const r = applied(run, [e]);
+    expect(entryOf(run, ...v)).toBe(r.next[0]);
+    return { value: valueAt(store, ...v), prev: r.prev[0]!, next: r.next[0]! };
+  };
+
+  test('a cut takes the ice, not the water', () => {
+    const v: Voxel = [X, y, Z + 4];
+    expect(did(v, tool(exact(store, v, DRY)))).toEqual({ value: W, prev: NO_ENTRY, next: W });
+  });
+
+  test('a click\'s break: undo gives the ice back and leaves no entry, redo the water', () => {
+    const v: Voxel = [X + 2, y, Z + 4];
+    expect(did(v, click(store, v, AIR))).toEqual({ value: W, prev: NO_ENTRY, next: W });
+    expect(did(v, revert(store, v))).toEqual({ value: FROZEN, prev: W, next: NO_ENTRY });
+    expect(did(v, exact(store, v, W))).toEqual({ value: W, prev: NO_ENTRY, next: W });
+  });
+
+  test('ice put in a dry hole, undone, is exactly the dry hole', () => {
+    const v: Voxel = [X + 4, y, Z + 4];
+    did(v, click(store, v, AIR));
+    expect(did(v, tool(exact(store, v, DRY)))).toEqual({ value: DRY, prev: W, next: DRY });
+    // The generated value again, so no entry.
+    expect(did(v, click(store, v, ICE))).toEqual({ value: FROZEN, prev: DRY, next: NO_ENTRY });
+    expect(did(v, exact(store, v, DRY))).toEqual({ value: DRY, prev: NO_ENTRY, next: DRY });
+  });
+
+  test('a revert over broken ice gives the ice, with no entry', () => {
+    const v: Voxel = [X + 6, y, Z + 4];
+    did(v, click(store, v, AIR));
+    expect(did(v, revert(store, v))).toEqual({ value: FROZEN, prev: W, next: NO_ENTRY });
+  });
+
+  test('a move leaves water where its source was ice, or stone the player put there; its undo gives back what was there', () => {
+    const ice: Voxel = [X - 2, y, Z + 4];
+    expect(did(ice, tool(revert(store, ice)))).toEqual({ value: W, prev: NO_ENTRY, next: W });
+    expect(did(ice, { ...revert(store, ice), tool: true })).toEqual({ value: FROZEN, prev: W, next: NO_ENTRY });
+    const stone: Voxel = [X - 4, y, Z + 4];
+    did(stone, click(store, stone, AIR));
+    did(stone, click(store, stone, STONE));
+    expect(did(stone, tool(revert(store, stone)))).toEqual({ value: W, prev: STONE << 8, next: W });
+    expect(did(stone, { ...exact(store, stone, STONE << 8), tool: true })).toEqual({ value: STONE << 8, prev: W, next: STONE << 8 });
+  });
+
+  test('stone put where ice was broken, then broken: the sea comes back in the edit itself', () => {
+    const v: Voxel = [X - 6, y, Z + 4];
+    did(v, click(store, v, AIR));
+    did(v, click(store, v, STONE));
+    expect(did(v, click(store, v, AIR))).toEqual({ value: W, prev: STONE << 8, next: W });
+  });
+
+  test('a hole beside broken ice, 5 × 5 × 5: at rest every broken voxel still holds water', () => {
+    // No shore is near: the hole is a box of the sea emptied whole, the broken ice along its side.
+    const [hx, hz] = [X - 2, Z - 7];
+    const broken: Voxel[] = [];
+    for (let dz = 0; dz < 5; dz++) broken.push([hx - 1, y, hz + dz], [hx - 2, y, hz + dz]);
+    applied(run, broken.map((v) => click(store, v, AIR)));
+    const hole: Voxel[] = [];
+    for (let i = 0; i < 125; i++) hole.push([hx + (i % 5), y - ((i / 25) | 0), hz + (((i / 5) | 0) % 5)]);
+    applied(run, hole.map((v) => exact(store, v, DRY)));
+    expect([broken.filter((v) => wet(store, v)).length, hole.filter((v) => wet(store, v)).length]).toEqual([10, 0]);
+    restWithin(run, 4000);
+    expect(broken.map((v) => valueAt(store, ...v))).toEqual(broken.map(() => W));
+    expectNoFault();
+  });
+});
+
+describe('broken ice over ticks, a save and a load', () => {
+  test.each([['a frozen sea', '42', 170, -185, CLASS_PERMANENT], ['a frozen lake', '7', 143, -219, null]] as const)('%s', async (_name, seed, cx, cz, cls) => {
+    const run = await iceRun(seed, cx, cz, 5);
+    const { store } = run.view;
+    const x = 16 * cx + 8;
+    let z = 16 * cz + 8;
+    let y = store.heightAt('motionBlocking', x, z)! - 1;
+    while (store.blockAt(x, y, z) !== ICE) y = store.heightAt('motionBlocking', x, ++z)! - 1;
+    const at = (r: StoreSimRun, dx: number): number => valueAt(r.view.store, x + dx, y, z);
+    const put = (r: StoreSimRun, dx: number, state: number): void => r.edit([click(r.view.store, [x + dx, y, z], state)]);
+    expect([at(run, 0), at(run, -1), at(run, 1)]).toEqual([FROZEN, FROZEN, FROZEN]);
+    expect(store.proto(cx, z >> 4)!.fluid(8, y, z & 15)).toBe(WATER_SOURCE);
+    const lakeClass = run.perm.classOf(x, y, z);
+    if (cls !== null) expect(lakeClass).toBe(cls);
+    // Broken by hand: water, kept as an edit equal to the proto's value and unlike the generated one.
+    put(run, 0, AIR);
+    expect(at(run, 0)).toBe(W);
+    expect(entryOf(run, x, y, z)).toBe(W);
+    restWithin(run, 400);
+    expect(at(run, 0)).toBe(W);
+    // Its neighbour: stone where the ice was.
+    put(run, 1, AIR);
+    put(run, 1, STONE);
+    restWithin(run, 400);
+    expect([at(run, 0), at(run, 1)]).toEqual([W, STONE << 8]);
+    // The third dried by a paste of air: no phantom source in it.
+    put(run, -1, AIR);
+    run.edit([{ x: x - 1, y, z, op: 'set', value: DRY, expect: at(run, -1), still: true }]);
+    expect(at(run, -1)).toBe(DRY);
+    // Save, load.
+    const diff = new Map<number, ColumnDiff>();
+    for (let c = cx - 1; c <= cx + 1; c++) {
+      for (let d = cz - 1; d <= cz + 1; d++) {
+        const e = run.diffs.columnDiff(c, d);
+        if (e !== null) diff.set(colKey(c, d), e);
+      }
+    }
+    const loaded = await iceRun(seed, cx, cz, 5, diff);
+    expect([at(loaded, 0), at(loaded, 1), at(loaded, -1)]).toEqual([W, STONE << 8, DRY]);
+    restWithin(loaded, 400);
+    expect([at(loaded, 0), at(loaded, 1)]).toEqual([W, STONE << 8]);
+    // The stone broken: the water comes back where it touches endless water.
+    put(loaded, 1, AIR);
+    restWithin(loaded, 400);
+    if (lakeClass !== CLASS_FINITE) expect(at(loaded, 1)).toBe(W);
+    // Ice put back is the generated value: no entry.
+    loaded.edit([exact(loaded.view.store, [x, y, z], FROZEN)]);
+    expect(entryOf(loaded, x, y, z)).toBe(NO_ENTRY);
+  }, 60_000);
+});
+
+test('the player\'s own ice on a sea that never froze (seed 42, column (−96, −96)): put, broken, cut and moved as before', async () => {
+  const run = await iceRun('42', -96, -96, 3);
+  const { store } = run.view;
+  const [x, z] = [16 * -96 + 8, 16 * -96 + 8];
+  const y = store.heightAt('motionBlocking', x, z)! - 1;
+  const v: Voxel = [x, y, z];
+  expect([valueAt(store, ...v), generatedOf(store, ...v)]).toEqual([W, W]);
+  /** What a batch of one edit did: the entry before it, the entry after it and the value it left. */
+  const did = (e: Edit): number[] => {
+    const r = applied(run, [e]);
+    return [r.prev[0]!, r.next[0]!, valueAt(store, ...v)];
+  };
+  // Pinned from a run before the edits knew of generated ice (Review Focus 1).
+  expect(did(click(store, v, ICE)), 'ice put on the water').toEqual([NO_ENTRY, FROZEN, FROZEN]);
+  expect(did(click(store, v, AIR)), 'broken: the sea comes back').toEqual([FROZEN, NO_ENTRY, W]);
+  did(click(store, v, ICE));
+  expect(did(tool(exact(store, v, DRY))), 'cut: dry, until a tick fills it').toEqual([FROZEN, DRY, DRY]);
+  expect(did(revert(store, v)), 'reverted').toEqual([DRY, NO_ENTRY, W]);
+  did(click(store, v, ICE));
+  expect(did(tool(revert(store, v))), 'a move\'s source: dry, until a tick fills it').toEqual([FROZEN, DRY, DRY]);
+}, 60_000);
+
+describe('the small pond (seed 7, column (111, −301), 7 × 7 columns)', () => {
+  const [CX, CZ] = [111, -301];
+  /** The pond with its 13 ice voxels broken by clicks. */
+  const brokenPond = async (): Promise<{ run: StoreSimRun; pond: Voxel[] }> => {
+    const run = await iceRun('7', CX, CZ, 7);
+    const { store } = run.view;
+    const pond: Voxel[] = [];
+    for (let z = 16 * CZ - 16; z < 16 * CZ + 32; z++) {
+      for (let x = 16 * CX - 16; x < 16 * CX + 32; x++) {
+        const y = store.heightAt('motionBlocking', x, z)! - 1;
+        if (store.blockAt(x, y, z) === ICE && run.perm.classOf(x, y, z) === CLASS_FINITE) pond.push([x, y, z]);
+      }
+    }
+    run.edit(pond.map((v) => click(store, v, AIR)));
+    expect(pond.map((v) => valueAt(store, ...v))).toEqual(Array.from({ length: 13 }, () => W));
+    return { run, pond };
+  };
+  /** Digs the 5 × 5 × 5 at the pond's shore, from its first voxel with rock on its +x side. */
+  const digHole = (run: StoreSimRun, pond: readonly Voxel[]): void => {
+    const { store } = run.view;
+    const inside = new Set(pond.map(([x, , z]) => `${x},${z}`));
+    const [sx, sy, sz] = pond.find(([x, y, z]) => !inside.has(`${x + 1},${z}`) && store.blockAt(x + 1, y, z) !== AIR)!;
+    const dig: Voxel[] = [];
+    for (let i = 0; i < 125; i++) {
+      const v: Voxel = [sx + 1 + (i % 5), sy - ((i / 25) | 0), sz - 2 + (((i / 5) | 0) % 5)];
+      const b = store.blockAt(...v);
+      if (b !== AIR && b !== ICE) dig.push(v);
+    }
+    run.edit(dig.map((v) => click(store, v, AIR)));
+  };
+
+  test('a hole at the shore drains it: at rest, and fewer of the 13 hold water', async () => {
+    const { run, pond } = await brokenPond();
+    digHole(run, pond);
+    restWithin(run, 4000);
+    expect(pond.filter((v) => wet(run.view.store, v)).length).toBeLessThan(13);
+  }, 60_000);
+
+  test('endless water let in keeps it: at rest, and every voxel holds water', async () => {
+    const { run, pond } = await brokenPond();
+    const { store } = run.view;
+    // One voxel of the big lake's ice, broken, and the rock between it and the pond, dug.
+    const lake: Voxel = [1775, 92, -4812];
+    const rock: Voxel = [1775, 92, -4811];
+    expect([valueAt(store, ...lake), run.perm.classOf(...lake)]).toEqual([FROZEN, CLASS_PERMANENT]);
+    expect(valueAt(store, ...rock) & 0xFF).toBe(NO_FLUID);
+    run.edit([click(store, lake, AIR), click(store, rock, AIR)]);
+    restWithin(run, 4000);
+    expect(valueAt(store, ...lake)).toBe(W);
+    expect(pond.filter((v) => !wet(store, v))).toEqual([]);
+  }, 60_000);
 });
 
 test('a small pond\'s broken ice (seed 7, column (111, −301)): the audit and the empty bucket read it as small water', async () => {
