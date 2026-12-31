@@ -219,6 +219,18 @@ describe('stone and packed ice are smooth (SP8a spec §15.2, the user on 2026-12
   });
 });
 
+test('no mark of the ice stands more than 12 levels from its sheet, so a frozen sea shows no rows of them (SP8b1 §4.4)', () => {
+  // Levels of 255, over the mean of the three channels. The white crack, glints and bubbles stood 21 over the mean, and the
+  // bubbles' shade 21 under it: at 24 m they drew the blocks in straight rows and columns.
+  for (const [v, p] of paintTile('ice').entries()) {
+    const tone = Array.from({ length: 1024 }, (_, i) => (p[4 * i]! + p[4 * i + 1]! + p[4 * i + 2]!) / 3);
+    const mean = tone.reduce((a, b) => a + b, 0) / 1024;
+    const most = Math.max(...tone.map((a) => Math.abs(a - mean)));
+    expect.soft(most, `variant ${v}`).toBeLessThanOrEqual(12);
+    expect.soft(most, `variant ${v}: the marks are still there`).toBeGreaterThan(8);
+  }
+});
+
 describe('gravel blends in a little better (SP8a spec §15.2, the user on 2026-12-30)', () => {
   // Levels of 255. Tone is the mean of the three channels, warmth is red less blue.
   const spread = (a: readonly number[]) => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };

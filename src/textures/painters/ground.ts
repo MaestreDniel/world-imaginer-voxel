@@ -371,9 +371,11 @@ function packedIce(s: Sheet): void {
   });
 }
 
-const ICE: Ramp = [[120, 162, 238], [138, 178, 250], [145, 183, 252], [153, 189, 253], [180, 211, 255]];
+// A bubble's shade, the sheet's three tones, and the marks. The marks stand little over the lightest reflection: whiter
+// ones, at the same places in every block, drew rows and columns a block apart on a frozen sea.
+const ICE: Ramp = [[132, 173, 247], [138, 178, 250], [145, 183, 252], [153, 189, 253], [162, 196, 254]];
 
-/** Lake ice: a smooth pale sheet with slanted reflections; one variant has a white crack, the others trapped air. */
+/** Lake ice: a smooth pale sheet with slanted reflections; one variant has a pale crack, the others trapped air. */
 function ice(s: Sheet): void {
   s.each((x, y) => {
     const along = x + y + 4 * s.field(x, y, 3, 3, 2, 'all');
@@ -383,7 +385,7 @@ function ice(s: Sheet): void {
   const r = STREAM(s.own + 5);
   const cracked = s.variant === 0;
   if (cracked) iceCrack(s, r);
-  // Marks well apart, or two would join into a figure; and none by the crack, whose pixels have x + y from 29 to 34.
+  // Marks well apart, or two would join into a figure; and none by the crack, whose pixels have x + y of 29 or 30.
   const places = SITES(s, { gap: 6.5, band: 4.5, turned: false, salt: 4 })
     .filter((at) => !at.shared && !(cracked && Math.abs(at.x + at.y - 29) < 9));
   places.slice(0, cracked ? 2 : 6).forEach((at, k) => {
@@ -402,16 +404,16 @@ function ice(s: Sheet): void {
 }
 
 /**
- * The white crack: a hairline that rises to the right in three runs, near the slant of the reflections, and closes for a
- * moment at the first bend. It passes among the reflections, because a mark that stands out shows again all over a wall.
+ * The pale crack: a short hairline that rises to the right in three runs, near the slant of the reflections, and closes
+ * for a moment at each bend. It passes among the reflections, because a mark that stands out shows again all over a wall.
  */
 function iceCrack(s: Sheet, r: () => number): void {
-  let x = 7, y = 23;
+  let x = 9, y = 21;
   for (let run = 0; run < 3; run++) {
-    const lie = (run === 1 ? -0.4 : -0.95) + 0.3 * (r() - 0.5);
+    const lie = (run === 1 ? -0.55 : -0.95) + 0.3 * (r() - 0.5);
     let ex = x, ey = y;
-    WALK(x, y, lie, 5 + 2 * r(), 0.05, r, (a, b, t) => {
-      if ((run > 0 || t < 0.7) && EDGE(a, b) >= 3) s.set(a, b, 4);
+    WALK(x, y, lie, 4 + 1.5 * r(), 0.05, r, (a, b, t) => {
+      if ((run === 2 || t < 0.7) && EDGE(a, b) >= 3) s.set(a, b, 4);
       ex = a; ey = b;
     });
     x = ex; y = ey;
