@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { fnv1a32, hex64 } from '../../src/core/hash';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { applyPatch } from '../../src/core/params/kit';
-import { resolveProfile } from '../../src/core/params/profiles';
+import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { SCHEMA, type Params } from '../../src/core/params/schema';
 import { Xoshiro128 } from '../../src/core/rng';
 import { seedFromInput } from '../../src/core/seed';
@@ -16,7 +16,7 @@ import { caveTagAt } from '../../src/gen/caves/tags';
 import { aquiferOf, barrierAt } from '../../src/gen/fluids/aquifer';
 import { carverCacheOf } from '../../src/gen/caves/carverCache';
 import { CARVER_CACHE_PATHS, CARVER_WINDOW_R, caveKindOf } from '../../src/core/constants';
-import { fillColumnT, genRegionInProcess, regionHash } from '../../src/metrics/region';
+import { fillColumnT, finalBlocksHash, genRegionInProcess, regionHash } from '../../src/metrics/region';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import type { JsonValue } from '../../src/core/params/json';
 import { terrainSurfaceDebug } from '../../src/gen/pipeline/terrainStage';
@@ -31,7 +31,7 @@ import { referenceDecorate, referenceSettleKey, windowedDecorate } from '../harn
 import { dt1WorkerDir, finalFluidHash, genRegion, isolatedColumn, type GenRegionOptions, type RegionResult } from '../harness/region';
 import { HARNESS_SETTLE_RADIUS } from '../harness/regionView';
 import { EDGE_SETTLE_WINDOW, SETTLE_WINDOWS } from '../harness/settleWindows';
-import { settleBoxOf, settleFeatures, settleWindowAt, settleWindowHolds, type SettleFeatures } from '../harness/windowScans';
+import { settleBoxOf, settleFeatures, settleWindowAt, settleWindowHolds, type SettleFeatures, type WindowRegion } from '../harness/windowScans';
 import { mutateTree } from '../harness/treeMutator';
 
 /**
@@ -233,7 +233,8 @@ metricTest('DT1', ['mismatches', 'carverCache', 'isolated'], async () => {
  * "each SETTLE_WINDOWS entry still holds its feature" shares the measurement: a window that lost its feature
  * is re-scanned (`scanSettleWindow`) and its literal updated (Tasks 19-21, 27-28, 31, 32); the fourth holds its own when
  * its column settles otherwise without the edge rule (`edgeVoxels`).
- * Written to `.out/DT1.settle.json`.
+ * Written to `.out/DT1.settle.json`. `DT1.blocks` (below) reads the same regions: the measurement counts the voxels it
+ * asks the reference about and keeps the regions' column hashes.
  */
 interface SettleMeasurement {
   readonly values: Record<string, number>;
@@ -241,6 +242,26 @@ interface SettleMeasurement {
   readonly features: ReadonlyArray<SettleFeatures>;
   /** The voxels of `EDGE_SETTLE_WINDOW`'s column that `windowedDecorate` settles otherwise with rock outside the window. */
   readonly edgeVoxels: number;
+  readonly blocks: readonly BlocksWindow[];
+  readonly blocksProblems: readonly string[];
+}
+
+/** What `DT1.blocks` takes of a settle window's region. */
+interface BlocksWindow {
+  readonly at: string;
+  readonly profile: ProfileId;
+  readonly r: WindowRegion;
+  /** The interior's voxels whose final block or fluid is not `windowedDecorate`'s. */
+  readonly reference: number;
+  /** `finalBlocksHash` of each column of the region, row-major. */
+  readonly hashes: readonly string[];
+  /** The interior column that the whole-window reference changes most (`settleIsolated`'s, in window 0). */
+  readonly column: readonly [cx: number, cz: number];
+}
+
+/** `finalBlocksHash` of each column of `r`, row-major. */
+function columnHashes(store: VoxelStore, r: WindowRegion): string[] {
+  return Array.from({ length: r.size * r.size }, (_, i) => hex64(finalBlocksHash(store, r.cx0 + (i % r.size), r.cz0 + Math.floor(i / r.size), 1, 1)));
 }
 
 /** The windows measured: `SETTLE_WINDOWS`, then `EDGE_SETTLE_WINDOW`. */
@@ -254,6 +275,8 @@ async function measureSettle(): Promise<SettleMeasurement> {
   const values: Record<string, number> = {};
   const problems: string[] = [];
   const features: SettleFeatures[] = [];
+  const blocks: BlocksWindow[] = [];
+  const blocksProblems: string[] = [];
   let settleReference = 0;
   let settleIsolated = 0;
   let genMs = 0;
@@ -295,18 +318,27 @@ async function measureSettle(): Promise<SettleMeasurement> {
     const w0 = performance.now();
     let mismatches = 0;
     let windowed = 0;
+    let blocksReference = 0;
     for (let cz = z0 >> 4; cz < (z0 + side) >> 4; cz++) {
       for (let cx = x0 >> 4; cx < (x0 + side) >> 4; cx++) {
         const settled = windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, far, ctx.options, ctx);
         const blind = w.name === 'edge' && cx === EDGE_SETTLE_WINDOW.column[0] && cz === EDGE_SETTLE_WINDOW.column[1]
           ? windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, null, ctx.options, ctx)
           : null;
+        const final = view.store.final(cx, cz)!;
         for (let y = -64; y < 320; y++) {
+          const section = final.sectionBlocks((y + 64) >> 4);
           for (let z = 16 * cz; z < 16 * cz + 16; z++) {
             for (let x = 16 * cx; x < 16 * cx + 16; x++) {
               const k = ((y + 64) * S + (z - 16 * r.cz0)) * S + (x - 16 * r.cx0);
-              const want = settled(x, y, z) & 0xFF;
+              const both = settled(x, y, z);
+              const want = both & 0xFF;
               voxels++;
+              const block = typeof section === 'number' ? section : section[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)]!;
+              if (((block << 8) | box.final[k]!) !== both) {
+                blocksReference++;
+                if (blocksProblems.length < 20) blocksProblems.push(`${at}: (${x}, ${y}, ${z}) final block ${block}, fluid ${box.final[k]} ≠ reference ${both >> 8}, ${want}`);
+              }
               if (want !== (ref.get(referenceSettleKey(view, x, y, z)) ?? box.proto[k]!)) windowed++;
               if (blind !== null && (blind(x, y, z) & 0xFF) !== want) edgeVoxels++;
               if (box.final[k] === want) continue;
@@ -324,17 +356,19 @@ async function measureSettle(): Promise<SettleMeasurement> {
     values[`referenceChanged.${i}`] = ref.size;
     values[`referenceSeconds.${i}`] = Math.round(ms) / 1000;
     for (const [name, v] of Object.entries(f)) values[`${name}.${i}`] = v;
-    if (i === 0) {
-      // DT1.settleIsolated: the interior column the reference changes most, decorated alone.
-      let cx = r.cx0 + 2;
-      let cz = r.cz0 + 2;
-      let most = -1;
-      for (let z = r.cz0 + 2; z < r.cz0 + r.size - 2; z++) {
-        for (let x = r.cx0 + 2; x < r.cx0 + r.size - 2; x++) {
-          const n = perColumn.get(`${x},${z}`) ?? 0;
-          if (n > most) { most = n; cx = x; cz = z; }
-        }
+    // The interior column the reference changes most.
+    let cx = r.cx0 + 2;
+    let cz = r.cz0 + 2;
+    let most = -1;
+    for (let z = r.cz0 + 2; z < r.cz0 + r.size - 2; z++) {
+      for (let x = r.cx0 + 2; x < r.cx0 + r.size - 2; x++) {
+        const n = perColumn.get(`${x},${z}`) ?? 0;
+        if (n > most) { most = n; cx = x; cz = z; }
       }
+    }
+    blocks.push({ at, profile: w.profile, r, reference: blocksReference, hashes: columnHashes(view.store, r), column: [cx, cz] });
+    if (i === 0) {
+      // DT1.settleIsolated: that column decorated alone.
       const got = hex64(await isolatedColumn({ seed: '42', params, cx, cz, upTo: 'D' }));
       const want = hex64(finalFluidHash(view.store, cx, cz));
       values.isolatedCx = cx;
@@ -355,6 +389,8 @@ async function measureSettle(): Promise<SettleMeasurement> {
     problems,
     features,
     edgeVoxels,
+    blocks,
+    blocksProblems,
   };
 }
 
@@ -366,6 +402,61 @@ metricTest('DT1', ['settleReference', 'settleIsolated'], async () => {
   expect.soft(m.problems, `DT1 settle mismatches (tier ${TIER}), first 20`).toEqual([]);
   return m.values;
 }, 600_000, { outName: 'DT1.settle' });
+
+/**
+ * DT1's part over all that D writes (SP8b1 spec §6), exact (0), on every tier, gated from SP8b1, over the four settle
+ * windows as `measureSettle` generated them, in the world of this run's ambient options. `blocks` is the sum of:
+ * - `reference`: the interior voxels whose final block or fluid differs from `windowedDecorate`'s, counted in
+ *   `measureSettle`'s own loop;
+ * - `order`: the region's columns whose `finalBlocksHash` differs in one more run of it, in shuffled order, with 1 thread
+ *   for window `BLOCKS_ONE_THREAD` and 4 for the others (the first run is spiral, 4 threads). One window only, because
+ *   CI's `region-params` job has no more room (its §8);
+ * - `isolated`: the interior column that the reference changes most, decorated alone (`isolatedColumn`), its
+ *   `finalBlocksHash` against the window's.
+ * Written to `.out/DT1.blocks.json`, each part per window too (`.<i>`), with the seconds that this test adds.
+ */
+const BLOCKS_ONE_THREAD = 1;
+
+metricTest('DT1', ['blocks'], async () => {
+  const m = await settleMeasurement();
+  const t0 = performance.now();
+  const problems = [...m.blocksProblems];
+  const values: Record<string, number> = {};
+  let reference = 0;
+  let order = 0;
+  let isolated = 0;
+  let columns = 0;
+  for (const [i, w] of m.blocks.entries()) {
+    const w0 = performance.now();
+    const params = resolveProfile(w.profile);
+    const { cx0, cz0, size } = w.r;
+    const threads = i === BLOCKS_ONE_THREAD ? 1 : 4;
+    const again = await genRegion({
+      seed: '42', params, cx0, cz0, w: size, h: size, upTo: 'D', order: 'shuffled', threads, shuffleSeed: SHUFFLE_SEED, workerDir: dt1WorkerDir(TIER),
+    });
+    let differing = 0;
+    for (const [j, hash] of columnHashes(again.view.store, w.r).entries()) {
+      columns++;
+      if (hash === w.hashes[j]) continue;
+      differing++;
+      if (problems.length < 20) problems.push(`${w.at}: column (${cx0 + (j % size)}, ${cz0 + Math.floor(j / size)}) shuffled/${threads}: ${hash} vs ${w.hashes[j]}`);
+    }
+    const [cx, cz] = w.column;
+    const got = hex64(await isolatedColumn({ seed: '42', params, cx, cz, upTo: 'D', hash: 'blocks' }));
+    const want = w.hashes[(cz - cz0) * size + (cx - cx0)]!;
+    const alone = got === want ? 0 : 1;
+    if (alone === 1) problems.push(`${w.at}: column (${cx}, ${cz}) decorated alone: ${got} vs the window's ${want}`);
+    reference += w.reference;
+    order += differing;
+    isolated += alone;
+    values[`reference.${i}`] = w.reference;
+    values[`order.${i}`] = differing;
+    values[`isolated.${i}`] = alone;
+    values[`seconds.${i}`] = Math.round(performance.now() - w0) / 1000;
+  }
+  expect.soft(problems, `DT1.blocks mismatches (tier ${TIER}, DT1_SHUFFLE_SEED=${SHUFFLE_SEED}), first 20`).toEqual([]);
+  return { blocks: reference + order + isolated, reference, order, isolated, columns, ...values, seconds: Math.round(performance.now() - t0) / 1000 };
+}, 600_000, { outName: 'DT1.blocks' });
 
 test('each SETTLE_WINDOWS entry still holds its feature (SP7a spec §13.4; re-scanned by Tasks 19-21, 27-28, 31, 32), and EDGE_SETTLE_WINDOW its own', async () => {
   const m = await settleMeasurement();
