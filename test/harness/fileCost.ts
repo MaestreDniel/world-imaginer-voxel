@@ -129,11 +129,13 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP8b1 Task ci: `refsSettle` (was 37.4) read 106.3 to 141 s, median 115.6, in the last five runs that hold SP8b1's
     // Task 12 and its later cases (52889953851 to 52922066893), times 0.56, the laptop's reading with the reference that keeps
     // what stands over the one before it (28.1 and 50.2 s).
+    // SP8b1 Task 24: `uiSmoke` (was 3.8) with SP8a's and SP8b1's links, 46.5, 54.8 and 46.3 s in runs 52922066893,
+    // 52985931263 and 52990541917, the median.
     surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
     fieldSlice: 65, workerPool: 64.8,
-    densityFast: 57.6, localFlow: 57.1, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, refsReveal: 43.3,
+    densityFast: 57.6, localFlow: 57.1, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, uiSmoke: 46.5, refsReveal: 43.3,
     'goldens.sp7a': 39, refsSettle: 64.7, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30,
     aquifer: 29.8, carve: 29,
     reviewSlices: 28, caveTerms: 26.2, regionHarness: 26.2, tile: 25.1, 'goldens.sp3e': 24.9, decorateStage: 24.8,
@@ -150,7 +152,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     cornerSample: 5.3, lightInitial: 5.1, wetCover: 5.1, canonical: 5, 'goldens.sp3c': 5, detMath: 4.9,
     clipboard: 4.6, contactRounds: 4.6, fieldSliceJob: 4.6, simHarness: 5.3, meshFluid: 4.5, densityMinSkip: 4.4, surfaceDefaults: 4.3,
     surfaceReference: 4.3, columnPoint: 4.2, splineHermite: 4.2, archipelago: 4, cavePicker: 4, caveCulling: 3.9,
-    densityCompile: 3.8, meshReveal: 3.8, spawn: 3.8, uiSmoke: 3.8, densitySoundBounds: 3.7, worldsMenu: 3.7,
+    densityCompile: 3.8, meshReveal: 3.8, spawn: 3.8, densitySoundBounds: 3.7, worldsMenu: 3.7,
     benchGates: 3.6, fluidLight: 3.5, clipboardCodec: 3.2, permanence: 3.2, worldLock: 3.2, store: 3,
     raycastVisible: 2.9, drainMap: 2.7, padded: 2.6, 'goldens.sp3b': 2.3, perfHook: 2.3, regionMesh: 2.3,
     revealSprings: 2.3, splineStats: 2.2, rings: 2.1, presetFile: 1.8, surfaceEstimate: 1.8, coords: 1.7, flood: 1.7,

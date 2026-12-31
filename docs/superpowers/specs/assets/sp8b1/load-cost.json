@@ -1,0 +1,483 @@
+{
+  "what": "node test/tools/loadCost.ts around (0, 0), seed 42, default: SP8b1 against main, minutes apart; bounds CPU +5 %, store 135 / 208 MiB at RD 12 / 16",
+  "machine": "12th Gen Intel(R) Core(TM) i7-12700H",
+  "node": "v24.21.0",
+  "date": "2026-12-31",
+  "workers": 6,
+  "commits": {
+    "main": "1a5fde88",
+    "sp8b1": "5c3a07758adea449cfded8f05413cd83b39ed117"
+  },
+  "passes": [
+    {
+      "pass": "1",
+      "medians [main, sp8b1]": {
+        "rd12": {
+          "cpuPercent": 6.3,
+          "cpuMs": [
+            41872,
+            44506
+          ],
+          "wallMs": [
+            5837,
+            6111
+          ],
+          "storeMiB": [
+            114.5,
+            131.5
+          ]
+        },
+        "rd16": {
+          "cpuPercent": 4.9,
+          "cpuMs": [
+            59665,
+            62571
+          ],
+          "wallMs": [
+            8847,
+            9153
+          ],
+          "storeMiB": [
+            176.3,
+            202.6
+          ]
+        }
+      },
+      "main": [
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 42013.251,
+          "wallMs": 5837.209321,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 41871.912,
+          "wallMs": 5849.056301,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 41743.2,
+          "wallMs": 5830.483534,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 16,
+          "workers": 6,
+          "cpuMs": 59058.391,
+          "wallMs": 8721.509243999999,
+          "storeMB": 176.28515625,
+          "columns": {
+            "T": 1453,
+            "D": 1141,
+            "L": 997,
+            "MESH": 861
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 16,
+          "workers": 6,
+          "cpuMs": 59664.921,
+          "wallMs": 8847.315173,
+          "storeMB": 176.28515625,
+          "columns": {
+            "T": 1453,
+            "D": 1141,
+            "L": 997,
+            "MESH": 861
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 16,
+          "workers": 6,
+          "cpuMs": 59885.654,
+          "wallMs": 8849.204114,
+          "storeMB": 176.28515625,
+          "columns": {
+            "T": 1453,
+            "D": 1141,
+            "L": 997,
+            "MESH": 861
+          },
+          "storeFull": 0
+        }
+      ],
+      "sp8b1": [
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 43864.02,
+          "wallMs": 6101.837603,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 44505.814,
+          "wallMs": 6111.303113,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 45491.001,
+          "wallMs": 6271.774936,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 16,
+          "workers": 6,
+          "cpuMs": 62743.934,
+          "wallMs": 9174.636634,
+          "storeMB": 202.6328125,
+          "columns": {
+            "T": 1453,
+            "D": 1141,
+            "L": 997,
+            "MESH": 861
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 16,
+          "workers": 6,
+          "cpuMs": 62474.829,
+          "wallMs": 9118.12169,
+          "storeMB": 202.6328125,
+          "columns": {
+            "T": 1453,
+            "D": 1141,
+            "L": 997,
+            "MESH": 861
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 16,
+          "workers": 6,
+          "cpuMs": 62570.966,
+          "wallMs": 9153.127241,
+          "storeMB": 202.6328125,
+          "columns": {
+            "T": 1453,
+            "D": 1141,
+            "L": 997,
+            "MESH": 861
+          },
+          "storeFull": 0
+        }
+      ]
+    },
+    {
+      "pass": "2, RD 12 again",
+      "medians [main, sp8b1]": {
+        "rd12": {
+          "cpuPercent": 6.9,
+          "cpuMs": [
+            41854,
+            44736
+          ],
+          "wallMs": [
+            5857,
+            6198
+          ],
+          "storeMiB": [
+            114.5,
+            131.5
+          ]
+        }
+      },
+      "main": [
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 42506.229,
+          "wallMs": 5980.20057,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 41854.436,
+          "wallMs": 5856.96979,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 41513.433,
+          "wallMs": 5803.531328,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        }
+      ],
+      "sp8b1": [
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 44736.128,
+          "wallMs": 6197.591995000001,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 44021.433,
+          "wallMs": 6145.144217,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 44916.996,
+          "wallMs": 6214.252377999999,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        }
+      ]
+    },
+    {
+      "pass": "3, RD 12 beside the split",
+      "medians [main, sp8b1]": {
+        "rd12": {
+          "cpuPercent": 5.4,
+          "cpuMs": [
+            42296,
+            44588
+          ],
+          "wallMs": [
+            5947,
+            6146
+          ],
+          "storeMiB": [
+            114.5,
+            131.5
+          ]
+        }
+      },
+      "main": [
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 42295.556,
+          "wallMs": 5947.053362,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 42822.61,
+          "wallMs": 5965.430197,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 42162.885,
+          "wallMs": 5927.664503,
+          "storeMB": 114.51953125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        }
+      ],
+      "sp8b1": [
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 44770.036,
+          "wallMs": 6124.351994000001,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 44588.393,
+          "wallMs": 6146.037472,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        },
+        {
+          "rd": 12,
+          "workers": 6,
+          "cpuMs": 44464.608,
+          "wallMs": 6190.3861529999995,
+          "storeMB": 131.5078125,
+          "columns": {
+            "T": 953,
+            "D": 705,
+            "L": 593,
+            "MESH": 489
+          },
+          "storeFull": 0
+        }
+      ]
+    }
+  ],
+  "split": {
+    "what": "pass 3's third arm: SP8b1 with ores.amount 0 and lavaLakes.amount 0, from a copy that is not committed",
+    "runs": [
+      {
+        "rd": 12,
+        "workers": 6,
+        "cpuMs": 44463.116,
+        "wallMs": 6116.731633,
+        "storeMB": 114.78125,
+        "columns": {
+          "T": 953,
+          "D": 705,
+          "L": 593,
+          "MESH": 489
+        },
+        "storeFull": 0
+      },
+      {
+        "rd": 12,
+        "workers": 6,
+        "cpuMs": 43826.215,
+        "wallMs": 6144.953922000001,
+        "storeMB": 114.78125,
+        "columns": {
+          "T": 953,
+          "D": 705,
+          "L": 593,
+          "MESH": 489
+        },
+        "storeFull": 0
+      },
+      {
+        "rd": 12,
+        "workers": 6,
+        "cpuMs": 43656.425,
+        "wallMs": 6031.321393,
+        "storeMB": 114.78125,
+        "columns": {
+          "T": 953,
+          "D": 705,
+          "L": 593,
+          "MESH": 489
+        },
+        "storeFull": 0
+      }
+    ]
+  }
+}

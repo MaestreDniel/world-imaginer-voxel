@@ -1,20 +1,20 @@
 {
-  "date": "2026-12-26",
+  "date": "2026-12-31",
   "machine": "12th Gen Intel(R) Core(TM) i7-12700H",
   "node": "v24.21.0",
   "cap": 256,
   "busyTicks": 1200,
-  "p50Ms": 0.782,
-  "p95Ms": 1.306,
-  "p99Ms": 1.57,
-  "maxMs": 5.358,
+  "p50Ms": 0.789,
+  "p95Ms": 1.32,
+  "p99Ms": 1.589,
+  "maxMs": 5.356,
   "atCapShare": 0.929,
   "firstTouchTicks": 3,
   "provenance": {
-    "gitSha": "7c4308dfa7db294a086402504a503785423b949b",
+    "gitSha": "5c3a07758adea449cfded8f05413cd83b39ed117",
     "dirty": true,
     "srcFingerprint": {
-      "bench": "5e36120debc6be59"
+      "bench": "45d759d8d17a5da7"
     },
     "env": {
       "kernel": "7.0.0-48-generic",

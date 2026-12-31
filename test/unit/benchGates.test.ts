@@ -7,7 +7,7 @@ import {
   LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, LIGHT_RUN, MESH_P50_MAX_MS, MESH_P99_MAX_MS, MESH_RUN, measureBracketed, P1_MAX_REGRESSION, parseBenchExempt,
   parseSimBenchEnv, PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
   CARVER_PATH_SOURCES, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
-  DECORATE_CONTACTS_P99_MAX_MS, DECORATE_P99_MAX_MS, decorateHeavyLine, LIGHT_LAKE_RUN, parseBenchOnly, sentinelLine, UNRECORDED_ROWS,
+  DECORATE_CONTACTS_P99_MAX_MS, DECORATE_P99_MAX_MS, decorateHeavyLine, LIGHT_LAKE_RUN, parseBenchOnly, sentinelLine,
 } from '../bench/gates';
 import { SENTINEL_BENCH_ROW } from '../harness/sentinels';
 
@@ -182,7 +182,7 @@ test('absolute gates (SP7a §13.5, D14, D32): light.column.lava at light.column\
 test('absolute gate (SP8b1 §4.8): decorate.column.contacts p99 ≤ 20 ms, inclusive, after the light rows and before mesh.section', () => {
   expect(absoluteGateFailures({ ...AT_GATES, decorateContactsP99: 20 })).toEqual([]);
   expect(absoluteGateFailures({ ...AT_GATES, decorateContactsP99: 20.1 })).toEqual(['decorate.column.contacts p99 20.100 ms > 20 ms']);
-  // Absolute: it holds while the row has no baseline (`UNRECORDED_ROWS`).
+  // Absolute: it holds whether or not the row has a baseline.
   expect(absoluteGateFailures({ ...AT_GATES, lightLavaP99: 8.1, decorateContactsP99: 21, meshP50: 1.01 })).toEqual([
     'light.column.lava p99 8.100 ms > 8 ms',
     'decorate.column.contacts p99 21.000 ms > 20 ms',
@@ -456,10 +456,9 @@ test('decorate.heavy (SP7f spec §6.5): one printed line per region, nearest-ran
   expect(BENCH_ROWS as readonly string[]).not.toContain('decorate.heavy');
 });
 
-test('test/baselines.json records every bench row but the ones UNRECORDED_ROWS names, so none is silently ungated', () => {
-  expect(UNRECORDED_ROWS).toEqual(['light.column.lake', 'decorate.column.contacts']);
+test('test/baselines.json records every bench row, so none is silently ungated', () => {
   const baseline = JSON.parse(readFileSync(new URL('../baselines.json', import.meta.url), 'utf8')) as Baselines;
-  expect(Object.keys(baseline.kernels)).toEqual(BENCH_ROWS.filter((row) => !UNRECORDED_ROWS.includes(row)));
+  expect(Object.keys(baseline.kernels)).toEqual(BENCH_ROWS);
   for (const [name, k] of Object.entries(baseline.kernels)) {
     expect(k.nsPerEval, name).toBeGreaterThan(0);
     expect(k.ratio, name).toBeGreaterThan(0);

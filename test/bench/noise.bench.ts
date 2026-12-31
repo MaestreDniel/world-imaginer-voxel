@@ -2163,7 +2163,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     + `${revealFlowKeys.length} spring-flow voxels, ${revealOut.count} entries, ${revealStates} states; ${rtc} calls)`,
   );
   console.log(
-    `mesh.section ${ms(meshRun)} (${regionSections.length} of the ${nonTrivial.length} non-trivial sections of its 14 × 14 inner columns and the ${winSections.length} of settle windows 0-1's `
+    `mesh.section ${ms(meshRun)} (${regionSections.length} of the ${nonTrivial.length} non-trivial sections of its 14 × 14 inner columns and the ${winSections.length} of settle windows 3 and 1's `
     + `6 × 6 interiors, ${winFlowing} with flowing fluid, ${winLava} with lava; ${mc} calls, ${quads} quads)`,
   );
   {
