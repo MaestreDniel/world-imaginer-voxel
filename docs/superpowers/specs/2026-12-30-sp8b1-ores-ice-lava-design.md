@@ -96,7 +96,7 @@ By touch. The mark (bit 6) misses 266 of the 420 lava voxels that touch water, a
 ### 4.2 The vein pass (`src/gen/features/ores.ts`)
 - Column K applies the veins of its 3 × 3 source chunks. A vein is a pure function of the seed, the row and the source chunk.
 - **Nine draws a vein,** always all nine: x, z, two for the height, three for the axis, the elongation, the size.
-- **Shape:** an ellipsoid along its axis, its edge roughened by a hash of the voxel's world position. The elongation, the spread of sizes and the roughness are `sp8b1/m1`'s.
+- **Shape:** an ellipsoid along its axis, its edge roughened by a hash of the voxel's world position (y counted from −64). The elongation, the spread of sizes and the roughness are `sp8b1/m1`'s.
 - **Order:** row, source cz, source cx, try. The first vein to reach a voxel keeps it. Bounding box first.
 - **It replaces only stone and deepslate** that are solid at that moment. The rock replaced picks the variant, not y, since the two mix over y 1 to 7. Tagged cave voxels are never solid, so no ore hangs in air.
 - **The hot rule** reads the biome of the *target* position. Those six tries come last in the row and are drawn everywhere.
@@ -108,7 +108,7 @@ By touch. The mark (bit 6) misses 266 of the 420 lava voxels that touch water, a
 - A new palette category, **Ores**, by the suffix `_ore`; the gallery follows it.
 - **Tiles:** the host rock's own tile with the mineral over it, so the outer ring of pixels is the rock's and no joint shows. Marks come to 1 px from the edge, never on it; further in, they showed the grid [t].
 - **Deepslate itself is softened a little** (the user, §1): its warm chips are each variant's own, since one that every block repeated showed the grid on a wall. `painters.test.ts` holds it.
-- **Variants:** three in stone, which also turns (12 looks). Four in deepslate, which cannot turn. That is 49 more layers on 209, under the test's 384; about 0.3 MB [e].
+- **Variants:** three in stone, which also turns (12 looks). Four in deepslate, which cannot turn. That is 49 more layers on 209, 258 in all; about 0.3 MB [e]. The test's 384 is a budget of memory. WebGL2 itself promises only 256 layers in one texture array, so `capabilityRules.ts` stops the 3D page, with a text of its own, on a card that holds fewer than the tiles take; the cards measured hold 2,048. SP8b2 splits the array or frees layers (backlog).
 - **Style: the user's choice, number 2, "Cada mineral, su forma":** coal in glossy lumps, iron as rusty ragged metal, copper in knobbly branches going green, gold in thin leaves, lapis in blue clouds with pyrite flecks, diamond in tall pointed crystals, ruby in six-sided tablets. The painters start from `sp8b1/art`.
 - **To mend in the final painters:** variant means at most 2 of 255 apart (style 2 reads 2.9 [t]); a target mean per ore; layouts stored, not searched when the game opens; iron in stone checked from afar.
 - **Flat colours:** a vivid one per ore, near the mineral, at least 24 from every other, used by the cut line.
@@ -136,6 +136,11 @@ Taking generated ice away leaves the water it froze, stored as a normal edit. It
 The raw generated value stays for the saves (`entryFor`). Two readers outside `SimAccess` use the same helper: `sim/edits.ts` (`validate`, `returnRules`, `generatedRead`) and `workers/simHandler.ts` (`currentClass`, the bucket's).
 
 **Which edits:** a click's break, and `still` edits (cut, clear, a move's source) (*my call*). Undo and redo write their history exactly, so an undo back to a dry hole gives a dry hole. Putting ice back removes the entry.
+
+**Known limits,** all three in the backlog, under Water:
+- **A weak stream beside a frozen lake spreads wider once it is touched.** A stream at level 4 to 6 that stops short of the lake was steered by the drop over its water; D settles before the ice is laid, and the sim then sees ice, no drop. Built by hand at column (170, −185); a search of about 8,900 columns found none in the generated world.
+- **Ice put into a dry hole of a drained pond breaks into full water.** It equals the generated value, so its entry goes and nothing tells it from the ice that was there.
+- **Stone moved from under a sea frozen on all sides leaves a dry hole** until ice beside it breaks: the cell under the stone has no water next to it that runs.
 
 ### 4.7 Lava lakes (`src/gen/fluids/lavaLakes.ts`)
 - **At most one a chunk,** from one draw. An outline counts only if the draw is under the chance of the biome at its own centre:
@@ -173,7 +178,7 @@ They aim at one lake per 225 × 225 blocks, 19.8 a km². Task 7 read the room wi
 4. SP7f's look at the window's edge is made in every round, before that round's rock is laid. If an offer that depends on what lies outside reaches the column, or wets a voxel that touches the other fluid **anywhere in the window**, the voxels at the edge that it came from read outside from then on, and the look is made again. Rock made far from the column can cut a flow that reaches it. (Amended in task 10a: the trial looked once, after the last round, and only at the column, so two windows could differ. Amended in task 11: it started again from 1, reading outside everywhere; the bytes are the same.) Fluid that stands outside the window is still not followed: a voxel at the window's own edge that touches it does not turn.
 
 **Read in the trial [t]**
-- 0 lava voxels left touching water, and 0 voxels different from the same rule run over a whole region, in four windows (inner 12 × 12 columns; 0, 24, 53 and 802 rocks; up to 10 rounds). So neighbours agree there.
+- 0 lava voxels left touching water, and 0 voxels different from the same rule run over a whole region, in four windows (inner 12 × 12 columns; 0, 24, 53 and 802 rocks; up to 10 rounds). So neighbours agree there. That is not so everywhere: a column sees 5 × 5 chunks, and where rock is made by fluid from farther away it differs from the whole region's (§6, "Why contact rock leaves seams").
 - `F1.restState`: 0 off seam on its four sites, and the wake writes 0, 236, 305 and 17,554 voxels (`main`: 0, 236, 305, 17,694). Three of the four were read before step 1 was added.
 - D's p50: 1.07 to 1.16 ms on 256 of the bench's columns; 1.32 to 1.56 and 1.55 to 1.85 in two windows with contacts, where p99 goes from about 2 to 2.8 and 4.5.
 - **The heavy case does not fit yet.** In an amplified window full of lava and water (64 columns, 710 rocks) D goes from 2.4 to 9.4 ms at p50 and from 6.8 to 98.8 at p99. The trial starts every round from nothing. **As built** (task 11, two bench runs, clocks checked): p50 3.3 to 3.4 ms, p99 16.6 to 16.7, with the same bytes. The goal below, 8 ms, is missed: with contacts off the worst columns there already take about 6.5 ms, and the settle's first round is the largest piece. Three ordinary amplified windows read 2.3 to 2.9 ms at p99, `default` 2.4; loading an amplified area of render distance 12 takes 14 to 57 ms more with 4 workers [e]. **The user's answer (2026-12-31): contact rock stays,** and `decorate.column.contacts` is gated at p99 20 ms (`DECORATE_CONTACTS_P99_MAX_MS`).
@@ -185,14 +190,14 @@ They aim at one lake per 225 × 225 blocks, 19.8 a km². Task 7 read the room wi
 - The reveal table names no rock, because the last round never wets one [d].
 - A broken contact rock lets water and lava in, and they harden again by SP7e's table.
 
-**A fault of today, found here.** Breaking the block at (537, 59, 117), seed 42, leaves one voxel of water weaker than the rule says, with contacts on or off [t]. `F1.restState`'s random edits depend on the world's streams, so the new world draws others: on default, three of six draws leave 1 to 8 such voxels, against one of six today. Only that one was traced. Task 14 mends the runtime. If it cannot, the edits become a written list, the fault goes to the backlog, and the exit says so. The bound stays 0.
+**A fault of today, found here.** Breaking the block at (537, 59, 117), seed 42, leaves one voxel of water weaker than the rule says, with contacts on or off [t]. `F1.restState`'s random edits depend on the world's streams, so the new world draws others: on default, three of six draws leave 1 to 8 such voxels, against one of six today. Only that one was traced. **As built** (task 14, rulings R23): the runtime is not mended. The weak voxel is SP7f §7.2's known limit, a held stream over small water that passes nothing on, so `src/` stays as it was and the limit is in the backlog, under Water. `restState`'s `default` site takes a written list of 250 edits (`test/harness/restStateEdits.ts`), those drawn from seed 777 but for one, `[539, 61, 115, 39]`, which meets that limit; its three other sites draw theirs as before. The bound stays 0.
 
 ### 4.9 Parameters and panel
 Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 = none; 0 to 3, step 0.05), `ores.tries.*` (nine: the eight rows and ruby's hot tries; 0 to 64, step 0.1) and `lavaLakes.amount` (0 to 10, step 0.1). Both groups go after `springs`, and into the `terrain` stage's prefixes. A share of a try is settled by a hash of the row and the source chunk. The panel shows the two groups by itself. Vein sizes, heights and lake chances are frozen tables in `src/core/params/featureTables.ts` (*my call*: each leaf costs CI time in U2). Ice has no parameter of its own.
 
 ### 4.10 What else reads the change
 - **Cut line:** it draws T, so ores and lava lakes show. Ice and contact rock do not: that water and lava are drawn as today.
-- **Hover:** the surface probe runs springs, ores and lakes through the same function as T, and names `ores.<row>` or `lavaLake`.
+- **Hover:** the surface probe runs springs, ores and lakes through the same function as T, and names `ores.<row>` or `lavaLake`. The cut line's rule mask shows surface rules, and an ore is none, so at an ore it keeps the rule of the rock the vein lies in.
 - **Heightmaps:** `OCEAN_FLOOR` rises to the ice, so `hasWaterAt` answers no there; only the bench's flight reads it [d].
 - **X-ray:** ores stay plain walls. The surface film also covers ice, by a per-state table, under open air at sky light 15; today every frozen sea would be a hole in it [d]. `R1`'s brute force gets the same line of its own, and its fixture a frozen patch.
 
@@ -204,6 +209,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | `SCHEMA_VERSION` | 8 | 9, an identity step: an older build must refuse, or it would turn placed ores into air |
 
 - An old world opens with the new terrain under its edits, keeps every entry, and shows the "older generator" notice once, as now.
+- **Known limit (backlog, Water): a canal dug from a cold sea or lake in an old world can dry.** Where the canal is one block deep, its mouth is ice at version 12. The water in it is the player's and reaches the sea only through that mouth, so it dries when touched, or at once if it was still filling. Breaking the ice at the mouth fills it again. Not tried: an old cellar dug beside what is now a lava lake.
 - **One push for all changed bytes.** Until then the new steps sit behind a third, optional argument of `createGenContext`, `{ ores, lavaLakes, contacts, ice }`, all off by default. The page never sets it. The tests' region workers carry it in their start message and in the cache's key, and `SP8B1=1` turns it all on in every test context. The switch-on (task 23) deletes it.
 
 ## 5. Determinism
@@ -220,7 +226,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 - Contact rock: pairs that touch in the protos; the rounds in any order; dug where T has a source; the reveal table names none.
 - The region cache: a column with ice and contact rock dumped and loaded.
 
-**The slow reference.** `referenceSettle` stays the settle alone; A1, A3 to A5, C7, `A2.unsupported` and `A2.unsettled` keep reading it. A new `referenceDecorate` runs the rounds and then the ice over it, in its own plain code. `DT1.settleReference`, `F4.finalBytes` and `restState`'s whole settle compare with that, and the permanence parts take their generated values after the contacts. Their bounds stay.
+**The slow reference.** `referenceSettle` stays the settle alone; A1, A3 to A5, C7's other parts, `A2.unsupported` and `A2.unsettled` keep reading it; C7's seam parts follow the rounds with the contacts, over the whole region (`wholeDecorate`). A new `referenceDecorate` runs the rounds and then the ice over it, in its own plain code. `DT1.settleReference`, `F4.finalBytes` and `restState`'s whole settle compare with that, and the permanence parts take their generated values after the contacts. Their bounds stay.
 
 **Metrics** (gated from SP8b1; `O1`, `S3`, `A2.contacts` and `A6` on quick and full)
 
@@ -230,14 +236,14 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | `O1.iron` per column | ≥ 30 | 68 to 157 |
 | `O1.outOfBand`, 6 blocks allowed | 0 | 0 |
 | `O1.diamondBelow16` | 100 % | 100 % |
-| `O1.pattern`: vein *centres* by x, z and y mod 16, y against the band's own shares | p ≥ 0.001 | 0.007 or more |
+| `O1.pattern`: vein *centres* by x, z and y mod 16, y against the band's own shares | p ≥ 0.001 | 0.007 or more; 0.0065 as built, by the exact p |
 | `O1.visible`: mean per land column, default, at least 6 seeds pooled | 5 to 10 | 7.6 and 8.2 |
 | `S3.iceNoSky`, and ice at or above the snow line | 0 | not read |
 | `S3.iceShare`: still water under open sky, T_eff below snowline − 0.024 (the wobble's width) | ≥ 95 % | not read |
 | `S3.iceBiomeWet`: frozen ocean and frozen river positions that T tops with source water, with an ice top | ≥ 90 %, the user's (2026-12-31) | 100 % as built. Over the two biomes whole (`S3.iceBiome`, recorded, not gated) 87.7 %, 3,822 of 4,358: the other 536 are dry snow banks of the frozen river |
 | `A2.contacts`, redefined: lava touching water in D's output (the old count stays in `.out` as `contactMarks`) | 0 | 0 |
 | `A6` (new): lake lava unsealed, touching water, or at a position whose surface biome is not one of the five | 0 | 0 unsealed, 0 touching water |
-| `A6.perKm2`: lakes per km² of the listed biomes, over ≥ 100 expected lakes | 14 to 28 | not read; the aim is 19.8 |
+| `A6.perKm2`: lakes per km² of the listed biomes, over ≥ 100 expected lakes | 14 to 28 | 22.4 as built; the aim is 19.8 |
 | `DT1.blocks` (new): D's blocks and fluid over orders, threads and columns alone | 0 | not read |
 | `R4` | median ≤ 2,000 on every tier; p95 ≤ 4,000 on fast and full, ≤ 4,229 on quick, the user's (2026-12-31); 4,000 there before | fast 1,293 / 3,191 (32 columns), quick 1,564 / 4,229 (272), full 1,479 / 3,565 (656). Quick read 1,562 / 4,217 before SP8b1, not gated. The amplified window alone takes it over: its own p95 is 6,601 and it holds 14 of quick's 17 columns over 4,000; without it quick reads 3,118. Its 64 columns are 24 % of quick's and 10 % of full's |
 | `R5.waterQuadsPerFace`, full | ≤ 0.31, the user's (2026-12-31); 0.30 before | 0.3048 with every step on, 0.2972 off. Ice covers the flat water, the kind that merges best, so what is left takes more quads a face |
@@ -247,7 +253,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 
 **Why contact rock leaves seams.** A column's settle sees 5 × 5 chunks. Where fluid from farther away makes rock in the whole region, D does not make it, and what that rock would have stopped runs on: some deep lava or water stays at a chunk border where the region has rock or nothing. Over the slow reference's own 5 × 5, D is right. These parts compare D with the region's rock, so they leave 0 with the contacts on, and only then: with every option off they read 0, as before, and the fronts 8 / 5 / 10.
 - `F4`'s two parts are asserted per group too (`contactSeamsMax` in `caves.metric.ts`): a group that reads 0 stays at 0, and so does every group with the contacts off. `F4.finalBytes`, which reads each column's own window, stays at 0.
-- **`C7.extraVoxels` has one bound per tier** (the user, 2026-12-31, "Vamos con a"): fast 152, quick 189, full 326. Full is higher because it is a sum over nine regions, not because any place is worse: 152 in the biome region, the worst single region on every tier, and 37, 48, 47 and 42 in `cave_heavy` (seeds 42, 1, 2 and 2). `SEAM_PINS` holds every group at its own reading (`extra`), tighter than the user's three figures, so that no group hides behind a worse one. The part reads the voxels above the pin, at most 0; with the contacts off every pin counts as 0, and a group without a pin fails. A reading above its pin goes back to the user.
+- **`C7.extraVoxels` has one bound per tier** (the user, 2026-12-31, "Vamos con a"): fast 152, quick 189, full 326. Full is higher because it is a sum over nine regions, not because any place is worse: 152 in the biome region, the worst single region on every tier, and 37, 48, 47 and 42 in `cave_heavy` (seeds 42, 1, 2 and 2). `SEAM_PINS` holds every group at its own reading (`extra`), tighter than the user's three figures, so that no group hides behind a worse one. **The bound counts fluid alone.** Rock that differs is counted beside it, recorded and not gated (`rockOnlyD`, `rockOnlyRegion`, `rockOther` in `.out/C7.seam.json`): laid only by D, only by the whole region, or of another kind. One reading, seed 42, the inner 4 × 4 of the 8 × 8 chunks from (−88, 90): 179 rocks in both, 30 only in D, 98 only in the region, none of another kind; at 11 of those 128 voxels the fluid bytes are equal, so `extra` does not see them. On quick, only in D / only in the region: default 7 / 85, presets 17 / 23, biomes 30 / 135, and none of another kind. The part reads the voxels above the pin, at most 0; with the contacts off every pin counts as 0, and a group without a pin fails. A reading above its pin goes back to the user.
 
 **Where they read.** `S3`'s ice: four 8 × 8 windows from `m2/ice.json` (sea, river, lake, mountain). `A2.contacts`: three windows from `m2/contacts.json`, run to D. Both as literals in `features.metric.ts`. `A6` computes the draw and the biomes at the outlines' centres first, and runs T only where the draw passes: some hundreds of columns, not the 20,000 or so chunks its area holds.
 
@@ -267,7 +273,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | Row | Bound | Expected |
 |---|---|---|
 | `terrain.real` p50 / p99 | 13 / 20 ms | about 10.0 ms p50 [t] |
-| `decorate.column` p50 | 1.47 ms (1.3 × 1.1285) | up to about 1.35 [e]: SP8a's exit read up to 1.236, and the trial adds up to 9 % |
+| `decorate.column` p50 | 1.47 ms (1.3 × 1.1285) as designed; 1.60 (1.3 × 1.231) since it was recorded again | up to about 1.35 [e]: SP8a's exit read up to 1.236, and the trial adds up to 9 % |
 | `decorate.column.contacts` (new; the amplified window of §4.8) | p99 20 ms, the user's (2026-12-31); the goal was 8 | 16.6 to 16.7 as built, clocks checked (§4.8); 17.5 in one later filtered run whose clocks were not checked; 98.8 before task 11 [t] |
 | `light.column`, `light.column.lava` | 4 / 8 ms | unchanged |
 | `light.column.lake` (new; 48 columns with a lake) | recorded | 4.04 ms p50 [t] |
@@ -283,12 +289,12 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 
 | Test | Goes to (worst reading) |
 |---|---|
-| New unit files | `heavy-b` (208 s), each named in `unitShards.mjs`; not `liveness` (274) nor `rest` (270) |
+| New unit files | `heavy-b` (208 s), each named in `unitShards.mjs`; not `liveness` (274) nor `rest` (270). As built, `v11World` runs in `rest` (rulings R49) |
 | `painters` grows by 14 tiles | stays in `heavy-c` (250 s); if that passes 4:40, `gallery` moves to `heavy-b` |
 | `O1` (the trial's windows on six seeds: 2,688 columns of T, about 27 s of one core here [e]), `S3` ice, `A2.contacts`, `A6` | a new `features.metric.ts`, quick and full, in `caves-biomes-edit` (200 s; no merge reads it) |
 | `DT1.blocks` | `regionSettle.metric.ts`, split off `region.metric.ts` with DT1's settle parts, on the settle windows, already generated, with one more run a window in shuffled order (`region-params`, 5:00 at most; DT2 left `region.metric.ts` too, for `dt2.metric.ts` in the same job) |
 | U2's eleven leaves | the three `params` parts; each search tests the draw and the biome before it runs T |
-| Nothing new | `persist-render` (288 s), `terrain-surface-large-slice-0` (257 s of 280) |
+| Nothing planned (as built, `render.metric.ts` grew by the frozen patch) | `persist-render` (288 s), `terrain-surface-large-slice-0` (257 s of 280) |
 
 **As placed (Task ci).** The slow reference keeps what stands between its rounds, `regionSettle` and `dt2` are files of their own, and three files changed places: `persist` from `persist-render` to `terrain-surface-default`, `clipboard` from there to `rest`, `dt1Sim` from `rest` to `persist-render`. Worst reading on a slow machine (EPYC 7763) in 28 green runs, options off, and the time projected there with the options on, good to about 15 s:
 
@@ -387,7 +393,7 @@ With them: the `SP…` patterns in `masterSpec.test.ts`, which do not accept a d
 9. The amounts are sliders; heights and vein sizes are not. An ore slider regenerates the terrain (§2.1, §4.9).
 10. The cut line shows neither ice nor contact rock (§4.10).
 11. Where water and lava meet, the streams are worked out again round the new rock, so some will run differently from today. On amplified, places full of both could load more slowly; if task 11 cannot bring that down, you are asked (§4.8).
-12. A fault in today's running water, found on the way, is mended here (§4.8).
+12. A fault in today's running water, found on the way, is **not** mended here: it is SP7f §7.2's known limit, kept in the backlog, and the check that met it takes a written list of edits that leaves out the one place (§4.8).
 13. The names SP8b1, SP8b2 and SP8b3 (§11).
 
 ## 13. Not established
@@ -397,7 +403,6 @@ With them: the `SP…` patterns in `masterSpec.test.ts`, which do not accept a d
 - The real density of lava lakes. How the veins look in the 3D world: nobody has looked yet.
 - What a frozen sea costs in quads, frame time and GPU memory.
 - Old worlds against the new generation: read in the code, not run.
-- `R4` and `R1` on their own regions with these changes.
 
 ## Threshold log
 In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIGHTEN or LOOSEN and its approval.
