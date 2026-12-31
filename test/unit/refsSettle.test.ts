@@ -518,6 +518,25 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
     expect(cut).toEqual({ bytes: new Map([[at(1, 2, 4), lava(2)]]), blocks: new Map() });
   });
 
+  test('with springs: the replay is ready where no rock is laid; a spring that turns to rock is the rock alone, and leaves none', () => {
+    const h = hand((x, y, z) => (y === 3 && x === 0 && (z === 0 || z === 4) ? AIR : STONE));
+    h.fluid.set(key(0, 4, 0), WATER_SOURCE);
+    const springOf = (view: RegionView, x: number, y: number, z: number): SpringList =>
+      ({ n: 1, pos: Int32Array.of(referenceSettleKey(view, x, y, z)), kind: new Uint8Array(1), dir: new Uint8Array(1) });
+    const dry = viewOf(h);
+    const falls = springOf(dry, 0, 4, 0);
+    const fall = referenceSettleKey(dry, 0, 3, 0);
+    expect(referenceDecorate(dry, ALL, CONTACTS, falls)).toEqual({ bytes: new Map([[fall, water(0, true)]]), blocks: new Map() });
+    expect(referenceReveal(dry, ALL, falls).hops).toEqual(new Map([[fall, 1]]));
+    // The same fall on a spring of lava, which nothing touches before the water runs.
+    h.fluid.set(key(0, 2, 0), LAVA_SOURCE);
+    const view = viewOf(h);
+    const spring = springOf(view, 0, 2, 0);
+    const at = referenceSettleKey(view, 0, 2, 0);
+    expect(referenceDecorate(view, ALL, CONTACTS, spring)).toEqual({ bytes: new Map([[at, NO_FLUID], [fall, water(0, true)]]), blocks: new Map([[at, OBSIDIAN]]) });
+    expect(() => referenceReveal(view, ALL, spring)).toThrow(/not two-phase on this view/);
+  });
+
   test('RULE_REACH: a rule reads its own layer and the one below, less than that far beside its voxel, and offers below or beside', () => {
     const view = viewOf(randomHand(2));
     const open = viewOf(plane());

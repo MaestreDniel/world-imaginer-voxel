@@ -1009,11 +1009,13 @@ function referenceFixedPoints(
   };
   /**
    * Whether a source of `type` at voxel i can lower anything: every offer goes to the voxel below or to one beside, and fluid
-   * enters neither rock nor what lies outside, and lowers no other source.
+   * enters neither rock nor what lies outside, and lowers no other source. With `far`, one on the region's edge always is
+   * applied: what stands beside it lies outside, for the rule to ask.
    */
   const canGive = (type: number, i: number): boolean => {
     const x = i % W;
     const z = Math.floor(i / W) % D;
+    if (far !== null && (x === 0 || x === W - 1 || z === 0 || z === D - 1)) return true;
     const takes = (j: number): boolean => isPassable(blocks[j]!) && fluidType(fluid[j]!) !== type;
     return (i >= layer && takes(i - layer)) || (x > 0 && takes(i - 1)) || (x < W - 1 && takes(i + 1)) || (z > 0 && takes(i - W)) || (z < D - 1 && takes(i + W));
   };
