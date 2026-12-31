@@ -58,7 +58,7 @@ import {
 import { EXAMPLE_IDS } from '../harness/caveMetrics';
 import { contactRockAt, generatedOf, naturalContactRock } from '../harness/lavaScenarios';
 import { genRegion } from '../harness/region';
-import { applyScenarioEdit, createScenarioSim } from '../harness/simScenarios';
+import { applyScenarioEdit, assertDecoratedReads, createScenarioSim, storeSimRunOf } from '../harness/simScenarios';
 import { createSimWorld } from '../harness/simWorld';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf } from '../../src/gen/fluids/aquifer';
@@ -98,7 +98,7 @@ import { BACKUP_NOTICE_MS, MODIFY_ON_NOTICE } from '../../src/ui/world/modifyMod
 import { MODE_OFF_TIP } from '../../src/ui/common/modeTip';
 import { PLACE_COLOURS, PLACE_SAVED_NOTICE } from '../../src/ui/world/places';
 import { turnClipboard } from '../../src/ui/world/clipboard';
-import { clipboardHash, xrayColorNotice } from '../../src/ui/world/worldPage';
+import { clipboardHash, createHookEdit, createHookTool, xrayColorNotice } from '../../src/ui/world/worldPage';
 import { CAVE_BIOME, CAVE_BIOME_COLORS } from '../../src/core/constants';
 import { XRAY_BIOME_LABELS, XRAY_FLUID_LABELS, XRAY_LABELS } from '../../src/render/xrayPalette';
 import { findBiomeButtonText, findBiomeText } from '../../src/ui/map/cavesTab';
@@ -154,6 +154,8 @@ import { FLUID_FINITE } from '../../src/world/blocks/fluid';
 import { RD_MAX, RD_MIN, SIM_MIN } from '../../src/engine/renderDistance';
 import { fillColumnD, fillColumnT } from '../../src/metrics/region';
 import { createStore } from '../../src/world/store/store';
+import { generatedAt as generatedValueAt, type Edit } from '../../src/sim/edits';
+import type { EditOutcome } from '../../src/ui/world/editPath';
 
 const EDITED: MapState = {
   v: 1, seed: '42', profile: 'default',
@@ -4347,7 +4349,7 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
   type P3 = [number, number, number];
   type Sp8b1FilePose = {
     x: number; y: number; z: number; yaw: number; pitch: number; profile: 'default'; at: [number, number]; from: string; shows: string;
-    action: Array<{ at: P3; state: number; fluid: number; afterS: number }>; seen: Array<{ state: number; fluid: number }>;
+    action: Array<{ at: P3; state: number; fluid: number; afterS: number; tool?: 'cut' }>; seen: Array<{ state: number; fluid: number }>;
     readings: Sp7eReading[]; sequence: number[] | null; nightVision: boolean; shots: string[];
   };
   const file = JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp8b1/links.examples.json', import.meta.url), 'utf8')) as {
@@ -4439,6 +4441,48 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
     });
     if (e.action.length === 0) expect(holds.map((h) => h.ok), holds.map((h) => h.read).join('; ')).toEqual(holds.map(() => true));
     else expect(holds[0]!.ok, holds[0]!.read).toBe(false);
+  });
+
+  test.each(EDITING)('%s: its action, played through the page\'s own hooks, gives its readings at their seconds', async (id) => {
+    const actions = SP8B1_ACTIONS[id]!;
+    const [ax, ay, az] = actions[0]!.at;
+    const run = await storeSimRunOf({
+      seed: '42', profile: 'default', cx0: (ax >> 4) - 2, cz0: (az >> 4) - 2, w: 5, h: 5, workerDir: 'reviewLinkWorker', disc: null, threads: 1, cache: false,
+      options: GEN_OPTIONS_ON,
+    });
+    const { store } = run.view;
+    const valueAt = (x: number, y: number, z: number): number => (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z);
+    // `linkActions`' two hooks over the store: the batch each builds reaches the simulation's own `applyEdits`.
+    const none = new Uint32Array(0);
+    const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
+      run.edit(edits);
+      return Promise.resolve({ ok: true, prev: none, next: none, gathered: new Int32Array(0), gatheredPrev: none, gatheredNext: none, takenFluid: 0, takenEighths: 0 });
+    };
+    const edit = createHookEdit(post, valueAt);
+    const tool = createHookTool(({ x0, y0, z0, w, h, d }, generated) => {
+      const cells = Array.from({ length: w * h * d }, (_, i): P3 => [x0 + (i % w), y0 + Math.floor(i / (w * d)), z0 + (Math.floor(i / w) % d)]);
+      return Promise.resolve({
+        values: Uint32Array.from(cells, ([x, y, z]) => valueAt(x, y, z)),
+        generated: generated ? Uint32Array.from(cells, ([x, y, z]) => generatedValueAt(store.generated(x >> 4, z >> 4)!, x, y, z)) : null,
+      });
+    }, post);
+    for (const a of actions) {
+      expect([a.afterS, a.take, a.undo], 'an edit or a tool, at once').toEqual([0, undefined, undefined]);
+      const value = (a.state << 8) | a.fluid;
+      expect(await (a.tool === undefined ? edit(...a.at, a.state, a.fluid) : tool(a.tool, a.at, a.to ?? a.at, value))).toBe('ok');
+    }
+    // The hole in the ice is full in the first picture too.
+    const hole = (AIR << 8) | WATER_SOURCE;
+    if (id === 'seaBreak') expect(valueAt(ax, ay, az), 'at once').toBe(hole);
+    let ticks = 0;
+    for (const r of SP8B1_READINGS[id]) {
+      if (r.kind === 'feet') throw new Error('a reading of voxels');
+      for (; ticks < r.atS * SHOT_TPS; ticks++) run.tick();
+      const { ok, read } = readingHolds(r, readingVoxels(r).map(([x, y, z]) => valueAt(x, y, z)));
+      expect(ok, `${r.kind} at ${r.atS} s: ${read}`).toBe(true);
+    }
+    if (id === 'seaBreak') expect(valueAt(ax, ay, az), 'a source, not water that runs in').toBe(hole);
+    assertDecoratedReads(run, id);
   });
 
   test('each link opens at its own corner, open at the eye\'s height (the generated world)', () => {
