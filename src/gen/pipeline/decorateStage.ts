@@ -808,9 +808,10 @@ function reveal(w: ColumnWriterT): void {
  * Test and bench hook: the last completed run's [visits, seeds, changedSections, springs, revealEntries, farReads,
  * dropped, rounds, rocks, ice, open] into `out[0 … 10]` (the settle's pops, the seeds it was given, K's sections it
  * changed, contact rock and ice not counted, the springs found among the seeds, the entries of K's reveal table: 0 without
- * one or when truncated, the voxels it read outside its window: 0 unless they could change K, K's spring-flow voxels the table may not name, SP7f
- * spec §6.4, the settles run with the contacts on, 0 with them off, K's contact rocks, SP8b1 spec §4.8, its ice, and its
- * sources cold enough for ice that were left open since they feed a flow, §4.4); a shorter `out` takes the first values.
+ * one or when truncated, the voxels it read outside its window: 0 unless they could change K, K's spring-flow voxels the
+ * table may not name, SP7f spec §6.4, the rounds with the contacts on, 0 with them off, K's contact rocks, SP8b1 spec §4.8,
+ * its ice, and its sources cold enough for ice that were left open since they feed a flow, §4.4); a shorter `out` takes the
+ * first values.
  */
 export function decorateStatsInto(out: Int32Array): void {
   out[0] = STATS[0]!;

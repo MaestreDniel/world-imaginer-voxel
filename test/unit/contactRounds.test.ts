@@ -71,11 +71,10 @@ const presetOf = (w: ProtoWorld): number[] => [...touching(w, w.fluids)].flat();
  * `far` each settle reads it whenever any voxel of the window hangs on it, for its box is the window.
  */
 function byHand(
-  w: ProtoWorld, preset: readonly number[], springs: Int32Array | null = null, far: SettleFar | null = null,
+  w: ProtoWorld, preset: readonly number[], springs: Int32Array | null = null, far: SettleFar | null = null, seeds: Int32Array = w.seeds(),
 ): { rocks: Map<number, number>; bytes: Map<number, number>; flow: Map<number, number>; rounds: number } {
   const rocks = new Map<number, number>();
   for (let i = 0; i < preset.length; i += 2) rocks.set(preset[i]!, preset[i + 1]!);
-  const seeds = w.seeds();
   const s = HAND_SCRATCH;
   const base = baseOf(w);
   for (let rounds = 1; ; rounds++) {
@@ -172,6 +171,39 @@ describe('settleWindow with contacts against the rounds by hand', () => {
     }
     expect(flows).toBeGreaterThan(1000);
     expect(rocks).toBeGreaterThan(100);
+  });
+
+  test('100 random windows with still fluid left out of the seeds, as D leaves it: with every pair of the protos as preset the rocks, rounds and sink are those by hand; without it a pair may stay', () => {
+    let left = 0;
+    let missed = 0;
+    for (let seed = 1; seed <= 100; seed++) {
+      const w = randomProtoWorld(seed);
+      const rng = new Xoshiro128(seed + 9000);
+      // Pairs that touch, side by side or one on the other, most of them walled in.
+      for (let i = 0; i < 12; i++) {
+        const [x, y, z] = [w.x0 + rng.nextInt(w.W - 1), 1 + rng.nextInt(30), w.z0 + rng.nextInt(w.W)];
+        const up = rng.nextInt(2);
+        const lavaFirst = rng.nextInt(2) === 0;
+        w.setFluid(x, y, z, lavaFirst ? LAVA_SOURCE : WATER_SOURCE).setFluid(x + 1 - up, y + up, z, lavaFirst ? WATER_SOURCE : LAVA_SOURCE);
+      }
+      // D's seeds: a fluid voxel with a dry open one below or beside it.
+      const dry = (x: number, y: number, z: number): boolean =>
+        x >= w.x0 && x < w.x1 && z >= w.z0 && z < w.z1 && w.block(x, y, z) === AIR && w.fluid(x, y, z) === NO_FLUID;
+      const seeds = w.seeds().filter((key) => {
+        const [x, y, z] = [w.x0 + (key % w.W), Math.floor(key / (w.W * w.W)) - 64, w.z0 + (Math.floor(key / w.W) % w.W)];
+        return dry(x, y - 1, z) || dry(x + 1, y, z) || dry(x - 1, y, z) || dry(x, y, z + 1) || dry(x, y, z - 1);
+      });
+      left += w.seeds().length - seeds.length;
+      const preset = presetOf(w);
+      const hand = byHand(w, preset, null, null, seeds);
+      const { c, set } = run(w, { preset, seeds });
+      expect(sorted(c.rocks).join(' '), `seed ${seed}`).toBe(sorted(hand.rocks).join(' '));
+      expect(c.rounds, `seed ${seed}`).toBe(hand.rounds);
+      expect(sorted(set).join(' '), `seed ${seed}`).toBe(sorted(hand.bytes).join(' '));
+      if (run(w, { seeds }).c.rocks.size < byHand(w, [], null, null, seeds).rocks.size) missed++;
+    }
+    expect(left, 'still fluid left out').toBeGreaterThan(100);
+    expect(missed, 'windows where a preset that is missing leaves a pair').toBeGreaterThan(10);
   });
 
   test('150 random windows with holes and sources outside, a third of the seeds springs in most: the rock and rounds of the whole window, and both sinks in its middle, are those of rounds that read what lies outside', () => {
@@ -281,7 +313,7 @@ describe('settleWindow with contacts: the guards', () => {
     for (const [key, type] of flow) expect(fluidType(set.get(key) ?? NO_FLUID)).toBe(type);
   });
 
-  test('the edge read outside: the rounds start again from the preset, with no rock of the first look laid', () => {
+  test('the edge read outside: the rounds go on from what stands, with the preset\'s rock and no more than the contacts make', () => {
     // The corridor and its preset at z 0; water falling on a lava source at z 4, which both looks turn; and at z −4 a water
     // source 3 blocks from the window's edge, whose way only the drop beyond it, at x 8, decides: east, not west.
     const w = box().setFluid(4, 2, 0, WATER_SOURCE).setFluid(3, 2, 0, LAVA_SOURCE).setFluid(-1, 2, 0, WATER_SOURCE)

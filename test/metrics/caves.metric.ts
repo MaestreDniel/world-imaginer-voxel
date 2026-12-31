@@ -11,7 +11,7 @@ import { carverPath, type CarverKind, type CarverParams, type CarverPath } from 
 import { buildColumnSample, newColumnSample, readLevel } from '../../src/gen/column/columnStage';
 import { lakeCell, type LakeCell } from '../../src/gen/column/lakes';
 import { findSpawn } from '../../src/gen/column/spawn';
-import { createGenContext, type GenContext } from '../../src/gen/context';
+import { ambientGenOptions, createGenContext, type GenContext } from '../../src/gen/context';
 import {
   abyssRockStraight, aperiodicRatios, BIOME_EXAMPLE_IDS, poolAbyssRockCounts, poolBorderCounts, borderSampleProblems, bandDetail, borderPlaneRatio, BORDER_PAIR_NAMES, C1_C6_PARTS, caveBorderParts, c1c6Parts, C7_C9_PARTS, c7c9Groups, c7c9Parts, caveBottomGroups, caveBottomParts, emptyBandCounts,
   emptyLayerCounts, emptyWallResidues, EXAMPLE_IDS, floorFaceResidues, GRID_H, GRID_Y0, SP6B_EXAMPLE_IDS, verticalStepDetail, worstToBound,
@@ -107,6 +107,16 @@ import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
  *   `.out/B4.ponds.<group>.json`; `C7.extraVoxels` and, over the counts `SEAM_PINS` pins, the three seam parts
  *   (`.out/C7.seam.json`), and `A2.flowClass` (`.out/A2.flowClass.json`), gated from SP7f. With `METRICS_SEAM_SEEDS`
  *   (world seeds, comma-separated) the seam measure alone on more seeds, recorded in `.out/C7.seam.seeds.json`.
+ *
+ * Contact rock at the chunk borders (SP8b1 spec §4.8, §6; the user, 2026-12-31): D settles a column from its own 5 × 5
+ * columns, so rock that the whole region makes from fluid farther away is not there, and what that rock would have
+ * stopped runs on. So the parts that compare D with the whole region's rock leave 0 with the contacts on:
+ * - `F4.arrivalMismatch` 18 and `F4.standingAnimated` 14, all in the biome region, on every tier. The rows hold these;
+ *   `CONTACT_SEAMS` holds each group at its own, so the other groups stay at 0, and so does every group with the contacts
+ *   off;
+ * - `C7.seamFronts`: the presets group on quick reads 7 fronts, its pin; the other pins are SP7f's;
+ * - `C7.extraVoxels` (default / presets / biomes): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326. Its bound is still 0: the
+ *   user was shown 189 as the worst.
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -963,6 +973,15 @@ metricTest('A3', ['aquiferLavaAbove10'], async () => {
   return { aquiferLavaAbove10: waterParts(rs).aquiferLavaAbove10, regions: rs.length };
 }, 900_000);
 
+/**
+ * The accepted seams of contact rock in F4 (header, "Contact rock at the chunk borders"), by group: the readings with every
+ * step of SP8b1 on, the same on the three tiers. A group that is not named reads 0; `THRESHOLDS` holds the worst group's.
+ */
+const CONTACT_SEAMS = { biomes: { arrivalMismatch: 18, standingAnimated: 14 } } as const;
+/** The most that F4's `part` may read in group `g`: its accepted seams, 0 with the contacts off. */
+const contactSeamsMax = (g: CaveGroup, part: 'arrivalMismatch' | 'standingAnimated'): number =>
+  (ambientGenOptions().contacts && g === 'biomes' ? CONTACT_SEAMS[g][part] : 0);
+
 // ---------------------------------------------------------------- F4, the natural reveal (SP7b §13.1, D23; Task 13)
 
 /**
@@ -980,6 +999,10 @@ metricTest('F4', ['arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated
   const rs = (await measuredRegions()).filter((m) => m.f4 !== null).map((m) => m.f4!);
   expect(rs.length).toBeGreaterThan(0);
   const p = f4Parts(rs);
+  const gs = (await regionsByGroup((m) => m.f4)).map(([g, of]) => [g, f4Parts(of)] as const);
+  for (const [g, q] of gs) {
+    for (const part of ['arrivalMismatch', 'standingAnimated'] as const) expect.soft(q[part], `F4.${part} of the ${g} group`).toBeLessThanOrEqual(contactSeamsMax(g, part));
+  }
   return {
     arrivalMismatch: p.arrivalMismatch, standingAnimated: p.standingAnimated, finalBytes: p.finalBytes, isolated: p.isolated,
     springMisses: p.springMisses, springFalseHits: p.springFalseHits, truncatedColumns: p.truncatedColumns, regions: rs.length,
