@@ -27,9 +27,11 @@ export const SHARDS = {
   // `cache: false`.
   'terrain-surface': [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`],
   // The caves' metrics (caves.metric.ts, every group in one process, with B5's lake windows; SP6a spec §11, D26) beside
-  // clipboard.metric.ts (one region thread; SP7b Task 38's lever, rulings R42), DT1 (region.metric.ts) and its sim part
-  // (dt1Sim.metric.ts; SP7c Task 41b, rulings R40, out of `rest`, which ran 5:53 in CI run 48134738565).
-  'caves-clipboard-dt1': [`${DIR}/caves.metric.ts`, `${DIR}/clipboard.metric.ts`, `${DIR}/region.metric.ts`, `${DIR}/dt1Sim.metric.ts`],
+  // clipboard.metric.ts (one region thread; SP7b Task 38's lever, rulings R42), DT1 (region.metric.ts), its settle part
+  // (regionSettle.metric.ts, split off it by SP8b1's Task ci) and its sim part (dt1Sim.metric.ts; SP7c Task 41b, rulings
+  // R40, out of `rest`, which ran 5:53 in CI run 48134738565).
+  'caves-clipboard-dt1': [`${DIR}/caves.metric.ts`, `${DIR}/clipboard.metric.ts`, `${DIR}/region.metric.ts`, `${DIR}/regionSettle.metric.ts`,
+    `${DIR}/dt1Sim.metric.ts`],
   // persistCopies.metric.ts and persist.metric.ts (one region thread each; one file until SP7f §10) first by their cost,
   // edit.metric.ts and the single-threaded files beside them.
   rest: null,

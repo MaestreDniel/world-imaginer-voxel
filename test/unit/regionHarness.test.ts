@@ -28,7 +28,8 @@ import { featuresOf, pick, SP8B1_GOLDENS } from '../harness/genOptions';
 import { ask, buildNodeTaskWorker } from '../harness/nodeWorker';
 import { bruteFaces, bruteXrayFaces, faceDiff, meshFaceCounts, PLANT_KEYS, plantKey } from '../harness/refs';
 import {
-  b5WorkerDir, caveDebugColumn, dt1SimWorkerDir, dt1WorkerDir, genRegion, isolatedColumn, litRegionHash, regionColumns, regionDiff, regionView, type GenRegionOptions,
+  b5WorkerDir, caveDebugColumn, dt1SettleWorkerDir, dt1SimWorkerDir, dt1WorkerDir, genRegion, isolatedColumn, litRegionHash, regionColumns, regionDiff,
+  regionView, type GenRegionOptions,
 } from '../harness/region';
 
 const MiB = 1 << 20;
@@ -225,11 +226,11 @@ test('b5WorkerDir: B5\'s lake windows build apart from region.metric.ts\'s DT1 d
   for (const d of dirs) expect(d).toMatch(/^[A-Za-z0-9-]+$/);
 });
 
-test('dt1SimWorkerDir: DT1\'s sim part builds apart from region.metric.ts\'s and B5\'s directories of every tier (SP7c Task 41b, rulings R40)', () => {
+test('dt1SimWorkerDir, dt1SettleWorkerDir: DT1\'s sim and settle parts build apart from region.metric.ts\'s and B5\'s directories of every tier (SP7c Task 41b, rulings R40; SP8b1 §8)', () => {
   const tiers = ['fast', 'quick', 'full'] as const;
-  for (const t of tiers) expect(dt1SimWorkerDir(t)).toBe(`dt1RegionWorker-${t}-sim`);
-  const dirs = [...tiers.map((t) => dt1WorkerDir(t)), ...tiers.map((t) => b5WorkerDir(t)), ...tiers.map((t) => dt1SimWorkerDir(t)), 'regionWorker'];
-  expect(new Set(dirs).size).toBe(10);
+  for (const t of tiers) expect([dt1SimWorkerDir(t), dt1SettleWorkerDir(t)]).toEqual([`dt1RegionWorker-${t}-sim`, `dt1RegionWorker-${t}-settle`]);
+  const dirs = [...[dt1WorkerDir, b5WorkerDir, dt1SimWorkerDir, dt1SettleWorkerDir].flatMap((dir) => tiers.map((t) => dir(t))), 'regionWorker'];
+  expect(new Set(dirs).size).toBe(13);
   for (const d of dirs) expect(d).toMatch(/^[A-Za-z0-9-]+$/);
 });
 

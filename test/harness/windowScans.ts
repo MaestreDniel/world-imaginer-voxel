@@ -25,7 +25,7 @@ import { genRegion, type RegionView } from './region';
  *   floating_islands; a candidate whose 16 × 16 lattice (block (16·8a + 8i + 4, 16·8b + 8j + 4)) holds fewer than 32
  *   points with `columnPoint` islandMask ≥ 0.9 is skipped, and the first whose interior, generated up to 'T', holds
  *   ≥ 64 deep grass positions under islands (`grassUnderIslands`) is the window.
- * - DT1's settle windows (`region.metric.ts`, `light.metric.ts`; the literals in `settleWindows.ts`, rulings P18,
+ * - DT1's settle windows (`regionSettle.metric.ts`, `light.metric.ts`; the literals in `settleWindows.ts`, rulings P18,
  *   P28): candidate S(a, b) is the 10 × 10 region at chunk origin (6a − 2, 6b − 2), whose interior is the 6 × 6 chunks
  *   at (6a, 6b) (the region minus two rings, so each interior column's 5 × 5 and its 16-block reach lie in the
  *   region), in the same rings, seed '42', profile default, generated up to 'D' (D on the region, T two rings more). A

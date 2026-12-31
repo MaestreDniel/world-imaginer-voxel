@@ -2,10 +2,10 @@
  * DT1's settle windows (SP7a spec §13.4, D30; Task 17), pinned as literals with their scans (rulings P18, P28):
  * candidate S(a, b) is `windowScans.ts`' `settleWindowAt` (the 10 × 10 region at chunk origin (6a − 2, 6b − 2), whose
  * 6 × 6 interior is at (6a, 6b)), seed '42', profile default, generated up to 'D', each holding its feature over the
- * interior (`settleFeatures`, `settleWindowHolds`). Kept apart from the metric files so that `region.metric.ts`,
+ * interior (`settleFeatures`, `settleWindowHolds`). Kept apart from the metric files so that `regionSettle.metric.ts`,
  * `light.metric.ts` and later readers (streaming, the bench, R1's sites, the golden) import it without registering a
  * metric file's tests. A re-scan (`scanSettleWindow`, from a throwaway test) edits this file only, the metrics re-check
- * each window's feature ("each SETTLE_WINDOWS entry still holds its feature", `region.metric.ts`).
+ * each window's feature ("each SETTLE_WINDOWS entry still holds its feature", `regionSettle.metric.ts`).
  * The scans at Task 17 (`GENERATOR_VERSION` 10, before the springs):
  * - `coast`: S(−10, −10) at ring 10, the first candidate past the coast's prefilter (none within ring 9): 1,534 sea
  *   and 5,552 land positions, 1,520 settled voxels, 73 spills from the sea's walls and 554 settle-made voxels in caves
