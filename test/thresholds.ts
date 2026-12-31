@@ -19,7 +19,7 @@ export interface ThresholdPart {
 /** One entry per metric id; part keys are stable slugs, one per threshold cell of the §6.4 row. */
 export type ThresholdTable = Partial<Record<MetricId, Record<string, ThresholdPart>>>;
 
-/** The voxels one caves group on one tier may hold too much of (C7's `extraVoxels`, read as those above this count). */
+/** How many voxels one caves group on one tier may hold with fluid they should not (C7's `extraVoxels` reads those above it). */
 export interface ExtraPin { readonly extra: number }
 /** With it, the counts that C7's `seamColumns`, `seamVoxels` and `seamFronts` are read over. */
 export interface SeamPin extends ExtraPin { readonly columns: number; readonly voxels: number; readonly fronts: number }
@@ -404,10 +404,10 @@ export const THRESHOLDS: ThresholdTable = {
   // the caves regions' interiors, D's reveal tables against the replay reference (`refs.ts`' `referenceReveal`): the
   // spring-flow voxels whose hop, spring column or listing differs and the columns whose links differ, the listed voxels
   // whose origin is not a spring, those whose settled byte differs from the slow reference over the column's own 5 × 5
-  // (SP7f approval III; the region's settle before), a column's table alone
-  // against the region's, the spring predicate's misses and false hits against T's springs, the truncated tables; each
-  // 0 but the two that contact rock moved (below), gated from its commit (new parts). Its render parts (SP7b spec §13.1,
-  // §4.2, D9, D30; Task 15; `render.metric.ts`, `.out/F4.render.json`) on R1's spring window meshed revealing: `endFaces`, R1's two counts of the revealing mesh in
+  // (SP7f approval III; the region's settle before), a column's table alone against the region's, the spring predicate's
+  // misses and false hits against T's springs, the truncated tables; each 0 but the two that contact rock moved (below),
+  // gated from its commit (new parts). Its render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15; `render.metric.ts`,
+  // `.out/F4.render.json`) on R1's spring window meshed revealing: `endFaces`, R1's two counts of the revealing mesh in
   // its final state (shows on, caps off) against the brute force, D30's kept cutout faces aside; `capOverlap`, coplanar
   // overlapping fluid quads that can be visible at one moment; each 0, gated from Task 15's commit (new parts).
   F4: {

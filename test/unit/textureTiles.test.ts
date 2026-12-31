@@ -15,6 +15,7 @@ test('names are unique, missing is 0, and the count is the plan\'s', () => {
   expect(TILE_ID.missing).toBe(0);
   TILE_NAMES.forEach((n, i) => expect(TILE_ID[n]).toBe(i));
   expect([TILE_NAMES.length, LAYER_COUNT]).toEqual([87, layersMode ? 303 : 258]);
+  // The memory's budget (SP8a spec §4.1), not a card's limit: WebGL2 promises 256, which `capabilityRules.ts` checks.
   expect(LAYER_COUNT).toBeLessThanOrEqual(384);
 });
 

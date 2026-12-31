@@ -98,7 +98,9 @@ function layers(s: Sheet, list: readonly Site[], draw: (r: Chance, put: Put, at:
   }, at));
 }
 
-// Deep slate: leaves of rock pressed on a slant, ink blue between them, a dry warm edge here and there.
+// Deep slate: leaves of rock pressed on a slant, ink blue between them, a dry warm edge here and there. The deepslate ores
+// are painted over it, and one variant of the gold stands 9.96 from its target, where 10 is allowed: move these colours
+// and that tile is the first to fail.
 const deepslate = DRAWN(
   [[37, 35, 56], [52, 53, 72], [66, 69, 86], [81, 85, 97], [98, 102, 108], [82, 77, 83], [93, 89, 91], [110, 106, 103]],
   (s) => {

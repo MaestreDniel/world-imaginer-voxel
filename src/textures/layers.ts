@@ -129,7 +129,7 @@ const ROWS: Readonly<Record<TileName, Row>> = {
   dandelion: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
   poppy: { family: 'plants', variants: 3, cutout: true, edges: 'none', maxColours: 16 },
 
-  // In stone, not the blocks' flat colours, which name the mineral: the approved sketches' means, mostly rock.
+  // The targets are the approved sketches' means, mostly rock; the blocks' flat colours name the mineral.
   coal_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [102, 102, 104] },
   iron_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [130, 125, 122] },
   copper_ore: { family: 'ore', variants: 3, turns: true, maxColours: 16, target: [134, 119, 111] },

@@ -8813,6 +8813,7 @@ export const SP8A_LINK_SET: LinkShotSet<Sp8aPoseId> = {
   nightVision: SP8A_NIGHT_VISION, file: sp8aShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
+/** SP8b1's review links as `linkShots` runs them (SP8b1 spec §10), with their readings; some look through the X-ray. */
 export const SP8B1_LINK_SET: LinkShotSet<Sp8b1PoseId> = {
   label: 'SP8b1 links', ids: SP8B1_POSE_IDS, query: sp8b1ShotQuery, actions: SP8B1_ACTIONS, sequences: SP8B1_SEQUENCES, readings: SP8B1_READINGS,
   nightVision: SP8B1_NIGHT_VISION, xray: SP8B1_XRAY, file: sp8b1ShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,

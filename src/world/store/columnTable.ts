@@ -5,7 +5,7 @@
  * and written with Atomics.
  *
  * Record layout: 0-3 cx, cz, status, epoch; 4-5 blockVersion, lightVersion (never reset by a claim: monotone over
- * the record's life, SP4b spec §2.3); 6 protoFlags (bit 0 `PROTO_ALIVE`, bit 1 pinnedByTuning reserved for SP8b);
+ * the record's life, SP4b spec §2.3); 6 protoFlags (bit 0 `PROTO_ALIVE`, bit 1 pinnedByTuning reserved for SP8b2);
  * 7-8 aux A and aux B slots (−1 when not allocated); 9-10 unsettledCount, diffFlag; 11 claimed; 12 the claim
  * generation (`REC_GEN`, SP4b spec §2.2); 13 the generated-fluid mask (`REC_GEN_FLUID_MASK`, bit sy set when the
  * layer holds section sy); 14 the reveal table (`REC_REVEAL`, a byte-pool slot or −1; SP7b D19); 15 the
@@ -70,7 +70,7 @@ export const STATUS_PROTO = 1;
 export const STATUS_DECORATED = 2;
 export const STATUS_PUBLISHED = 3;
 
-/** protoFlags bit 0 (SP4b spec §2.4): the proto set is alive; `proto()` is null when clear. Bit 1 (pinnedByTuning) is SP8b's. */
+/** protoFlags bit 0 (SP4b spec §2.4): the proto set is alive; `proto()` is null when clear. Bit 1 (pinnedByTuning) is SP8b2's. */
 export const PROTO_ALIVE = 1;
 
 /** cx and cz of a free record: outside every coordinate range, so a stale record never matches a lookup. */

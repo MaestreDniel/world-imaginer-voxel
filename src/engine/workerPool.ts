@@ -268,7 +268,7 @@ export interface WorkerPool {
   /**
    * Adds 1 to the epoch cells from `from` onward (terrain, decorate, light, mesh; SP4b spec §2.7) and rejects the queued
    * jobs of those phases with JobCancelled; their in-flight jobs stop (ABORTED). Without cells it only rejects the queued
-   * jobs. Nothing calls it in SP4c (Apply is one `configure`, SP4c spec §4.9); it is kept, unit-tested, for SP8b's
+   * jobs. Nothing calls it in SP4c (Apply is one `configure`, SP4c spec §4.9); it is kept, unit-tested, for SP8b2's
    * decorate-scope Apply, which orders `configure` before `bumpScope('decorate')`.
    */
   bumpScope(from: ScopePhase): void;

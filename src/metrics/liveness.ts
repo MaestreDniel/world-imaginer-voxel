@@ -450,10 +450,10 @@ const WATER_KIND = 0;
 const ISLAND_KIND = 1;
 const LAVA_KIND = 2;
 /**
- * SP8b1 spec §4.9, §9 (Task 22b): the bounded witness of the leaves of the ores and the lava lakes (`featureWitness`):
- * up to `FEATURE_DRAWS` draws of `samplePoints('sp8b1.liveness.features', …)`, every column examined (for
- * `lavaLakes.amount`, those whose draw a chance could reach) and those where `featureSite` finds a place for the leaf,
- * without running T, up to `FEATURE_CHECKS`, hashed; the witness is the first whose T column a step changes.
+ * SP8b1 spec §4.9, §9 (Task 22b): the bounded witness of the leaves of the ores and the lava lakes (`featureWitness`).
+ * It takes up to `FEATURE_DRAWS` draws of `samplePoints('sp8b1.liveness.features', …)` and examines every column, or for
+ * `lavaLakes.amount` those whose draw a chance could reach. It hashes up to `FEATURE_CHECKS` of those where `featureSite`,
+ * without running T, finds a place for the leaf. The witness is the first whose T column a step changes.
  */
 const FEATURE_STREAM = 'sp8b1.liveness.features';
 const FEATURE_DRAWS = 4096;
@@ -1834,7 +1834,7 @@ function featureSite(base: GenContext, path: string, lo: number, hi: number, cx:
 }
 
 /** The figures of a feature leaf's witness search: the deciding column, the draws taken, the columns examined and hashed. */
-export interface FeatureWitnessScan { readonly via: string | null; readonly draws: number; readonly examined: number; readonly checks: number }
+export type FeatureWitnessScan = SpringWitnessScan;
 
 function featureWitnessOf(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): FeatureWitnessScan {
   const stage = stageOf(info);

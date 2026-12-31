@@ -299,7 +299,6 @@ function kernelAgainstReference(radius: number): { compared: number; differ: num
   return c;
 }
 
-
 describe('windowedReference: one column settled from its own window (SP7f)', () => {
   const ALL = { x0: X0, z0: X0, x1: X1, z1: X1 };
 
@@ -550,7 +549,8 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
           const reader = {
             passable: (tx: number, ty: number, tz: number) => { read(tx, ty, tz); return isPassable(v.block(tx, ty, tz)); },
             protoFluid: (tx: number, ty: number, tz: number) => { read(tx, ty, tz); return v.fluid(tx, ty, tz); },
-            nibble: () => 0,
+            // No rule reads one; one that did would read it at a reach of its own.
+            nibble: () => { throw new Error('a nibble read'); },
           };
           if (Math.min(x - X0, X1 - 1 - x, z - X0, X1 - 1 - z) < RULE_REACH + 1) continue;
           for (let value = 0; value < FLUID_VALUE_DRY; value++) {

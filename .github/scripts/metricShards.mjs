@@ -90,7 +90,7 @@ export const SHARDS = {
   // test/harness/caveSites.ts): part 0/2, the four costliest by their measured cost, here, part 1/2 above; each part
   // gates nothing, `MERGES` below reads both and gates (SP7d Tasks 11c, 11d). The job then runs caveSavedWorld.test.ts, an
   // integration file of `check`, as a step of its own (SP7f §10, Task 26b): 2:59 read on a 7763, projected 4:04 with it,
-  // the budget 4:40.
+  // the budget 4:40; its version 11 world (SP8b1) adds about 20 s there.
   caves: { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
   // The three preset regions (their C7-C9 groups and `carverReference`, `islandCapAir`) and the pure parts
   // (`reachOverflow`, `endTaper`), with U2's leaf range 1/3 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in

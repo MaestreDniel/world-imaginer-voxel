@@ -437,7 +437,7 @@ export const ROOT = group('Parameters', 'World generation parameters.', {
   // (`gen/fluids/lavaLakes.ts`) in T's feature steps. The defaults, and the sizes, heights and chances that have no leaf,
   // are in `featureTables.ts`.
   ores: group('Ores', 'Ore veins placed by T in stone and deepslate (SP8b1 spec §4.1, §4.2). The veins\' sizes and heights are fixed; these leaves set how many there are.', {
-    amount: num(ORE_AMOUNTS.amount, { ...TERRAIN, label: 'Amount', doc: 'Multiplies the tries of every ore: 1 the tries below, 0 no ores.', min: 0, max: 3, step: 0.05 }),
+    amount: num(ORE_AMOUNTS.amount, { ...TERRAIN, label: 'Amount', doc: 'Multiplies `ores.tries` for every ore: 1 as they stand, 0 no ores.', min: 0, max: 3, step: 0.05 }),
     tries: group('Tries', 'Veins per chunk of each ore. A fraction is the chance of one more vein in a chunk.', {
       coal: oreTries('coal', 'Coal', 'Coal veins per chunk (y 0 to 160).'),
       iron: oreTries('iron', 'Iron', 'Iron veins per chunk in the lower band (y −40 to 56).'),
@@ -451,7 +451,7 @@ export const ROOT = group('Parameters', 'World generation parameters.', {
     }),
   }),
   lavaLakes: group('Lava lakes', 'Small lakes of lava placed by T on the surface of dry and rocky land (SP8b1 spec §4.7): desert, savanna, badlands, windswept hills and stony peaks, at most one a chunk.', {
-    amount: num(LAVA_LAKES_AMOUNT, { ...TERRAIN, label: 'Amount', doc: 'Multiplies the chance of a lake in every chunk of those biomes: 0 no lakes.', min: 0, max: 10, step: 0.1 }),
+    amount: num(LAVA_LAKES_AMOUNT, { ...TERRAIN, label: 'Amount', doc: 'Multiplies the chance of a lake in every chunk of desert, savanna, badlands, windswept hills and stony peaks: 0 no lakes.', min: 0, max: 10, step: 0.1 }),
   }),
 });
 

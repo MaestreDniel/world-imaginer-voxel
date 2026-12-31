@@ -212,6 +212,7 @@ import { createSectionRendererCounts, selectSectionRenderer, type SectionRendere
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
 import { createTintListener } from '../../render/tintTexture';
 import { generatedAt } from '../../sim/edits';
+import { LAYER_COUNT } from '../../textures/layers';
 import type { PaintedTiles } from '../../textures/paint';
 import type { CopiedMsg, Edit, FlushedMsg, LoadedMsg, LoadMsg, TickedMsg } from '../../workers/protocol';
 import { SIM_THREAD } from '../../world/store/reclaim';
@@ -4914,7 +4915,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // 2. Capabilities (§8.5).
     const caps = await probeCapabilities();
     report = caps;
-    const evaluation = evaluateWorldCapabilities(caps);
+    const evaluation = evaluateWorldCapabilities(caps, LAYER_COUNT);
     if (!evaluation.ok || caps.reservation === null) {
       state = 'failed';
       longTasks?.disconnect();

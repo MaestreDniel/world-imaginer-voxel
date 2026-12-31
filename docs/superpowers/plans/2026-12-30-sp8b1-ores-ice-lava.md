@@ -410,7 +410,7 @@ describe.each([['stone', '']] as const)('the ores in %s (SP8b1 §4.3)', (host, p
 
 - [ ] **Step 1: The test.** The describe of 3a runs over `[['stone', ''], ['deepslate', 'deepslate_']]`. Add `expect(TILE_NAMES.filter((t) => TILE_INFO[t].family === 'ore' && isStandIn(t))).toEqual([])`. Run → FAIL on seven.
 - [ ] **Step 2: Targets:** coal 62, 62, 68; iron 97, 91, 92; copper 99, 82, 78; gold 109, 98, 77; lapis 73, 77, 101; diamond 89, 97, 106; ruby 101, 69, 81.
-- [ ] **Step 3: Paint** as 3a's Step 4. Colours: the sketch's `IN_SLATE` for coal and lapis, `COLOURS` for the rest. Four layouts each; the fourth lies on the first drawing of the rock again. **Gold covers about 15 % less than in the sketch** (one leaf fewer in one group), or its linear mean passes the limit of 12.
+- [ ] **Step 3: Paint** as 3a's Step 4. Colours: the sketch's `IN_SLATE` for coal and lapis, `COLOURS` for the rest. Four layouts each; the fourth lies on the first drawing of the rock again. **Gold covers about 7 % less than in the sketch** (one leaf fewer in one group), or its linear mean passes the limit of 12.
 - [ ] **Step 4: Look**, as 3a's Step 5, one stone and one deepslate wall side by side. Coal must show on deepslate by its gloss.
 - [ ] **Step 5: Record and commit** as 3a: `feat(textures): the seven ores in deepslate (SP8b1 §4.3)`. If it runs over: `variants: 3` for deepslate hosts (251 layers), and say so.
 

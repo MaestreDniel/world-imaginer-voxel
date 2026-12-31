@@ -1729,8 +1729,8 @@ export const DT1_SIM_REGION = { seed: '42', profile: 'default', cx0: 110, cz0: -
 
 /**
  * The region of SP7e's lava cases on real terrain (its spec §15; the plan's Tasks 44, 45): the engine's disc, simulation
- * distance 4 round column (8, 2), which holds the window's 36 columns 6 … 11 × 0 … 5 (x 96-191, z 0-95, 71 generated lava
- * voxels that touch water), and the 4 rings around it that its columns' classifier reads.
+ * distance 4 round column (8, 2), which holds the window's 36 columns 6 … 11 × 0 … 5 (x 96-191, z 0-95, where 71 lava
+ * voxels touched water until SP8b1 turned such pairs to rock), and the 4 rings around it that its columns' classifier reads.
  */
 export const DT1_LAVA_REGION = { seed: '42', profile: 'default', cx0: 0, cz0: -6, w: 17, h: 17 } as const;
 

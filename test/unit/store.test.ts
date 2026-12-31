@@ -784,7 +784,7 @@ describe.each([true, false])('shared %s', (shared) => {
       expect(flags(cx, 0) & PROTO_ALIVE).toBe(PROTO_ALIVE);
       expect(s.proto(cx, 0)).not.toBeNull();
     }
-    // freeProto clears bit 0 only (bit 1, pinnedByTuning, is SP8b's).
+    // freeProto clears bit 0 only (bit 1, pinnedByTuning, is SP8b2's).
     Atomics.or(s.table.ints, s.table.find(1, 0) + REC_PROTO_FLAGS, 2);
     s.freeProto(1, 0);
     expect(flags(1, 0)).toBe(2);

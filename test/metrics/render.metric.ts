@@ -72,7 +72,8 @@ import { nearestRank } from '../harness/zMetrics';
  *   column of what no generated region holds (`glassFixture`, SP8a spec §8: plants, leaves, glass and ice beside a spring's
  *   flow; a frozen patch), meshed revealing and static; the recorded counts leave it out. `xray` (SP6a spec §10.4):
  *   the X-ray rows' face keys (`meshFaceCounts`' `xray`, pass 3) against `bruteXrayFaces` (hollow voxels' walls and the
- *   surface film, with their kinds and cave biomes), that column's film too, missing + extra (repeats counted) summed over both meshings;
+ *   surface film, with their kinds and cave biomes), the fixture's own film too, missing + extra (repeats counted)
+ *   summed over both meshings;
  *   `xrayFaces` records the brute count. `xrayBiome` (SP6b spec §12.5, §7.1): each X-ray unit face of the mesh whose
  *   `biome` bits differ from the cave biome (bits 4-7 of the store's `cave` byte) at its hollow voxel, or a film face's
  *   from 0, summed over both meshings; `quadsXray` records the X-ray quads of the Medium meshing. `xrayFluid` (SP7a spec
@@ -259,7 +260,7 @@ const FIXTURE_FLOWS = [9, 2] as const;
  * - ice beside glass, inside K and over the border both ways, and one over the other;
  * - the four crossed plants, one in K's corner;
  * - a frozen patch of 4 × 3, x 2 … 5 and z 4 … 6, for the X-ray's film (SP8b1 spec §4.10), glass on one of its voxels: 11
- *   film faces.
+ *   of the patch's 12 take a film face.
  * `tabled` holds the listed voxels (`x,y,z`), all of K's own spring offset.
  */
 function glassFixture(): { readonly view: RegionView; readonly tabled: ReadonlySet<string> } {

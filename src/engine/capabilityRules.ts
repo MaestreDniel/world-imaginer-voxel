@@ -33,7 +33,8 @@ export interface StoreReservation {
 
 export type CauseCode =
   | 'insecure-context' | 'page-not-isolated' | 'worker-not-isolated' | 'worker-load-error' | 'worker-timeout'
-  | 'sab-not-shared' | 'no-webgl2' | 'no-growable-sab' | 'no-reservation' | 'no-multi-draw' | 'no-timer-query';
+  | 'sab-not-shared' | 'no-webgl2' | 'no-growable-sab' | 'no-reservation' | 'too-few-texture-layers'
+  | 'no-multi-draw' | 'no-timer-query';
 
 export interface Cause {
   code: CauseCode;
@@ -56,6 +57,7 @@ const MESSAGES: Record<CauseCode, string> = {
   'no-webgl2': 'WebGL2 is not available in this browser.',
   'no-growable-sab': 'SharedArrayBuffer cannot grow (new SharedArrayBuffer(0, {maxByteLength}) failed): the 3D world needs a growable shared store.',
   'no-reservation': 'The browser refused even the smallest store reservation (192 MiB of blocks, 128 MiB of bytes): the 3D world cannot create its store.',
+  'too-few-texture-layers': 'The graphics card holds too few layers in one texture for the pictures of the 3D world\'s blocks.',
   'no-multi-draw': 'WEBGL_multi_draw is missing: the world renders through the per-region path (RegionMesh)',
   'no-timer-query': 'GPU time unavailable; frame timing is CPU-side only',
 };
@@ -76,13 +78,16 @@ export function evaluateCapabilities(report: CapabilityReport): Evaluation {
 
 /**
  * The 3D page's rules (SP4a spec §8.5, D23): today's blocking causes, then a SharedArrayBuffer that cannot grow and a
- * refused store reservation (even at 192/128 MiB). A reduced reservation does not block; it caps the render distance
- * (`renderDistance.ts`). The warnings are today's.
+ * refused store reservation (even at 192/128 MiB), then a card whose texture arrays hold fewer than `tileLayers`, the
+ * layers that the blocks' tiles take (`LAYER_COUNT`; SP8b1 spec §4.3: WebGL2 promises 256), where every block would draw
+ * black with no error. A reduced reservation does not block; it caps the render distance (`renderDistance.ts`). The
+ * warnings are today's.
  */
-export function evaluateWorldCapabilities(report: CapabilityReport): Evaluation {
+export function evaluateWorldCapabilities(report: CapabilityReport, tileLayers: number): Evaluation {
   const { blocking, warnings } = causesOf(report);
   if (!report.growableSab) blocking.push('no-growable-sab');
   if (report.reservation === null) blocking.push('no-reservation');
+  if (report.maxArrayTextureLayers !== null && report.maxArrayTextureLayers < tileLayers) blocking.push('too-few-texture-layers');
   return { ok: blocking.length === 0, blocking: blocking.map(cause), warnings: warnings.map(cause) };
 }
 

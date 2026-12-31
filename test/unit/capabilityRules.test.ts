@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { probeGrowableSab, probeStoreReservation } from '../../src/engine/capabilities';
+import { LAYER_COUNT } from '../../src/textures/layers';
 import { evaluateCapabilities, evaluateWorldCapabilities, type CapabilityReport, type CauseCode } from '../../src/engine/capabilityRules';
 
 const OK: CapabilityReport = {
@@ -52,7 +53,7 @@ describe('evaluateCapabilities', () => {
 });
 
 const worldCodes = (r: Partial<CapabilityReport>) => {
-  const e = evaluateWorldCapabilities({ ...OK, ...r });
+  const e = evaluateWorldCapabilities({ ...OK, ...r }, LAYER_COUNT);
   return { ok: e.ok, blocking: e.blocking.map((c) => c.code), warnings: e.warnings.map((c) => c.code) };
 };
 
@@ -65,7 +66,7 @@ describe('evaluateWorldCapabilities (SP4a spec §8.5)', () => {
     expect(worldCodes({ growableSab: false })).toEqual({ ok: false, blocking: ['no-growable-sab'], warnings: [] });
     expect(worldCodes({ reservation: null })).toEqual({ ok: false, blocking: ['no-reservation'], warnings: [] });
     expect(worldCodes({ growableSab: false, reservation: null }).blocking).toEqual(['no-growable-sab', 'no-reservation']);
-    const e = evaluateWorldCapabilities({ ...OK, growableSab: false, reservation: null });
+    const e = evaluateWorldCapabilities({ ...OK, growableSab: false, reservation: null }, LAYER_COUNT);
     expect(e.blocking[0]!.message).toMatch(/grow/i);
     expect(e.blocking[1]!.message).toMatch(/192 MiB/);
   });
@@ -75,19 +76,32 @@ describe('evaluateWorldCapabilities (SP4a spec §8.5)', () => {
       .toEqual(['page-not-isolated', 'sab-not-shared', 'no-webgl2', 'no-growable-sab', 'no-reservation']);
   });
 
+  test('a card whose texture arrays hold fewer layers than the tiles take blocks the world page: 256, all WebGL2 promises, is too few', () => {
+    expect(LAYER_COUNT).toBeGreaterThan(256);
+    const e = evaluateWorldCapabilities({ ...OK, maxArrayTextureLayers: 256 }, LAYER_COUNT);
+    expect([e.ok, e.blocking.map((c) => c.code)]).toEqual([false, ['too-few-texture-layers']]);
+    expect(e.blocking[0]!.message).toContain('too few layers');
+    expect(worldCodes({ maxArrayTextureLayers: LAYER_COUNT - 1 }).blocking).toEqual(['too-few-texture-layers']);
+    expect(worldCodes({ maxArrayTextureLayers: LAYER_COUNT })).toEqual({ ok: true, blocking: [], warnings: [] });
+    expect(worldCodes({ maxArrayTextureLayers: 2048 })).toEqual({ ok: true, blocking: [], warnings: [] });
+    // Without WebGL2 the limit was never read, and only WebGL2 is named; the map draws no tiles.
+    expect(worldCodes({ webgl2: false, maxArrayTextureLayers: null }).blocking).toEqual(['no-webgl2']);
+    expect(codes({ maxArrayTextureLayers: 256 }).ok).toBe(true);
+  });
+
   test('a reduced reservation does not block', () => {
     expect(worldCodes({ reservation: { blockBytes: 192 << 20, byteBytes: 128 << 20 } }).ok).toBe(true);
   });
 
   test('no-multi-draw is a warning whose text names RegionMesh', () => {
-    const e = evaluateWorldCapabilities({ ...OK, multiDraw: false });
+    const e = evaluateWorldCapabilities({ ...OK, multiDraw: false }, LAYER_COUNT);
     expect(e.ok).toBe(true);
     expect(e.warnings.map((c) => c.code)).toEqual(['no-multi-draw']);
     expect(e.warnings[0]!.message).toBe('WEBGL_multi_draw is missing: the world renders through the per-region path (RegionMesh)');
   });
 
   test('no-timer-query is a warning: frame timing is CPU-side only', () => {
-    const e = evaluateWorldCapabilities({ ...OK, timerQuery: false });
+    const e = evaluateWorldCapabilities({ ...OK, timerQuery: false }, LAYER_COUNT);
     expect(e.ok).toBe(true);
     expect(e.warnings.map((c) => c.code)).toEqual(['no-timer-query']);
     expect(e.warnings[0]!.message).toBe('GPU time unavailable; frame timing is CPU-side only');

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { LAYER_COUNT } from '../../src/textures/layers';
 import { evaluateWorldCapabilities, type CapabilityReport } from '../../src/engine/capabilityRules';
 import { RD_MAX, reservationRdCap } from '../../src/engine/renderDistance';
 import { bindingLabel, DEFAULT_KEYMAP } from '../../src/player/keymap';
@@ -25,7 +26,7 @@ describe('mountHelp (SP4a spec §7.4, D31)', () => {
       report,
       // The page's rdMax (SP4b spec §5): min(16, the reservation's cap).
       rdMax: over.rdMax ?? Math.min(RD_MAX, reservationRdCap(report.reservation)),
-      evaluation: evaluateWorldCapabilities(report),
+      evaluation: evaluateWorldCapabilities(report, LAYER_COUNT),
       openMap: vi.fn(),
       openSettings: vi.fn(),
       worldsMenu: vi.fn(),

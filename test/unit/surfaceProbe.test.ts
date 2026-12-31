@@ -10,6 +10,7 @@ import { aquiferColumn, aquiferOf, createAquiferScratch } from '../../src/gen/fl
 import { lavaLakeDraw } from '../../src/gen/fluids/lavaLakes';
 import { terrainStage, terrainSurfaceDebug } from '../../src/gen/pipeline/terrainStage';
 import { createSurfaceContext, surfaceContextOf, surfaceNoiseSource, type SurfaceContext } from '../../src/gen/surface/context';
+import { probeField } from '../../src/gen/inspect/fieldSlice';
 import { surfaceProbe, surfaceProbeColumn } from '../../src/gen/surface/probe';
 import { RuleValidationError } from '../../src/gen/surface/rules';
 import { newSurfaceScan, surfaceScanSettings, type SurfaceScan } from '../../src/gen/surface/scan';
@@ -408,7 +409,7 @@ describe('surfaceProbe (spec §3.6)', () => {
     // Another column first: the features must follow the cache's column.
     for (const sc of [on, off]) surfaceProbe(sc, 16 * SEA[0], 0, 16 * SEA[1]);
     const rows = new Set<string>();
-    let ores = 0;
+    let ores = 0, masked = 0;
     const bad: string[] = [];
     for (let y = -63; y <= 319; y++) {
       for (let p = 0; p < 256; p++) {
@@ -423,6 +424,12 @@ describe('surfaceProbe (spec §3.6)', () => {
           const row = ORE_ROWS.find((r) => got.path.length === 1 && got.path[0] === `ores.${r.name}`);
           if (row?.ore !== ORE_NAMES[ore]) bad.push(`(${x}, ${y}, ${z}): path ${got.path.join(' ')} at ${REGISTRY.stateKey(block)}`);
           else rows.add(row!.name);
+          // The rule mask shows surface rules, and an ore is none: it keeps the rule of the rock the vein lies in (rulings R17).
+          const under = surfaceProbe(off, x, y, z).path.at(-1);
+          if (under !== undefined) {
+            masked++;
+            expect(probeField(onCtx, 'rule', under, x, y, z, () => false), `the mask of ${under} at the ore (${x}, ${y}, ${z})`).toBe(1);
+          }
         } else {
           const plain = surfaceProbe(off, x, y, z);
           if (got.state !== plain.state || got.path.join('|') !== plain.path.join('|')) bad.push(`(${x}, ${y}, ${z}): ${got.path.join(' ')}, without ores ${plain.path.join(' ')}`);
@@ -432,12 +439,23 @@ describe('surfaceProbe (spec §3.6)', () => {
     expect(bad.slice(0, 10)).toEqual([]);
     expect(ores).toBeGreaterThan(50);
     expect(rows.size).toBeGreaterThan(2);
+    expect(masked, 'ores in rock that a rule names').toBeGreaterThan(0);
     const a = surfaceProbeColumn(on, cx, cz), b = surfaceProbeColumn(off, cx, cz);
     expect([a.cx, a.cz]).toEqual([cx, cz]);
     expect(a.solid).toEqual(b.solid);
     expect(a.tags).toEqual(b.tags);
     expect(a.water).toEqual(b.water);
     expect({ ...a.scan, cavePicker: null }).toEqual({ ...b.scan, cavePicker: null });
+  });
+
+  test('the ores: rock that a spring opened answers air, with no rule and no ore', () => {
+    // The column of seed 42 that springs.test.ts names (`SPRING_COLUMN`): its spring lies at `SPRING_AT`.
+    const [cx, cz] = [1250, -30453] as const;
+    const [lx, y, lz] = [4, 127, 3] as const;
+    const on = createSurfaceContext(ctxFor('42', { lavaLakes: { amount: 0 } }));
+    const c = surfaceProbeColumn(on, cx, cz);
+    expect(c.solid[((y + 64) << 8) | (lz << 4) | lx], 'rock before the spring').toBe(1);
+    expect(surfaceProbe(on, 16 * cx + lx, y, 16 * cz + lz)).toEqual({ state: AIR, path: [] });
   });
 
   test('the lava lakes: `lavaLake` at the lava, the rim and the bed of a site, T\'s blocks; elsewhere the answer without them (SP8b1 §4.10)', () => {

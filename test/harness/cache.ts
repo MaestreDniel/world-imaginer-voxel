@@ -63,7 +63,10 @@ import {
 } from '../../src/world/store/section';
 import type { VoxelStore } from '../../src/world/store/store';
 
-/** Bumped whenever the dump layout changes. */
+/**
+ * Bumped whenever the dump layout changes. SP8b1 made format 7's header 4 bytes shorter with no bump: `srcKey` hashes
+ * this file, so no older dump is read as the new layout.
+ */
 export const REGION_CACHE_FORMAT = 7;
 /** A dump that cannot hit for the current code is deleted once it has not been modified for this long (15 min). */
 export const REGION_CACHE_PRUNE_MS = 15 * 60 * 1000;

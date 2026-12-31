@@ -104,6 +104,7 @@ describe('ore veins (SP8b1 §4.1, §4.2)', () => {
     ['coal', 'coal', 14, 0, 160], ['iron', 'iron', 8, -40, 56], ['iron_upper', 'iron', 8, 64, 288], ['copper', 'copper', 10, -8, 88],
     ['gold', 'gold', 7, -64, 0], ['lapis', 'lapis', 6, -32, 0], ['diamond', 'diamond', 5, -112, 0], ['ruby', 'ruby', 4, 4, 36]]));
 
+  // A box that reaches only 0.7 of a vein's long half-axis on any one of its six sides changes voxels in both columns.
   test.each([[0, 0], [-7, 1200]])('column (%i, %i) equals the reference without a bounding box, below y 96', (cx, cz) => {
     const limit = 256 * 160;
     expect(run(cx, cz, rock(STONE)).subarray(0, limit)).toEqual(referenceOres('42', cx, cz, STONE, limit));
@@ -219,7 +220,9 @@ describe('ore veins (SP8b1 §4.1, §4.2)', () => {
     expect(DEFAULTS.ores).toEqual(ORE_AMOUNTS);
     const at = (ores: object): Uint16Array => blocksOfT(ctxFor('42', { ores }));
     const isOre = (b: number): boolean => STONE_ORES.includes(b) || DEEPSLATE_ORES.includes(b);
-    expect(at({ amount: 0 }).some(isOre)).toBe(false);
+    const none = at({ amount: 0 });
+    expect(none.some(isOre)).toBe(false);
+    expect(none, 'amount 0 against every number of tries at 0').toEqual(at({ tries: Object.fromEntries(Object.keys(ORE_AMOUNTS.tries).map((k) => [k, 0])) }));
     expect(at({}).some(isOre)).toBe(true);
     const placed = (ores: object): number => {
       const plan = orePlanOf(ctxFor('42', { ores })), state = rock(STONE);

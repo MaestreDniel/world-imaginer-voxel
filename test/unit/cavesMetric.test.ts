@@ -13,7 +13,7 @@ import { caveBiomeAtPoint, caveJitter, cavePickerOf } from '../../src/gen/biomes
 import { newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
 import { createGenContext } from '../../src/gen/context';
 import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, BEDROCK, COBBLESTONE, DEEPSLATE, ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { AIR, BEDROCK, COBBLESTONE, DEEPSLATE, ICE, OBSIDIAN, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import type { CarverPath } from '../../src/gen/caves/carvers';
 import type { SpringList } from '../../src/gen/fluids/springs';
@@ -50,7 +50,7 @@ import { coverageErrors, evaluateMetric, findMetricCalls } from '../harness/metr
 import { genRegion } from '../harness/region';
 import { referenceCarve, referenceSettle, referenceSettleKey, rockedView } from '../harness/refs';
 import { regionView, type RegionView } from '../harness/regionView';
-import { poolSeams, seamCount, sparseSettle, wholeDecorate, wholeSettle, type SeamCounts, type WholeSettle } from '../harness/seams';
+import { poolSeams, rockSeams, seamCount, sparseSettle, wholeDecorate, wholeSettle, type SeamCounts, type WholeSettle } from '../harness/seams';
 import { ORIGIN_AQUIFER, ORIGIN_SPRING, protoRuleReader, regionSpringList, regionVoxelOf, springsOfRegion, type WaterBox } from '../harness/water';
 import type { ThresholdTable } from '../thresholds';
 
@@ -1932,7 +1932,7 @@ describe('the seam measure on hand-built ledges (SP7f spec §8.2, Task 3)', () =
     return edits.get(k) ?? whole.bytes.get(k) ?? cells.get(k) ?? NO_FLUID;
   };
   const ZERO: SeamCounts = {
-    columns: 9, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0,
+    columns: 9, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0, rockOnlyD: 0, rockOnlyRegion: 0, rockOther: 0,
     waterFronts: 0, waterFrontVoxels: 0, lavaFronts: 0, lavaFrontVoxels: 0, examples: [],
   };
   const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
@@ -2031,6 +2031,17 @@ describe('the seam measure on hand-built ledges (SP7f spec §8.2, Task 3)', () =
     expect(count(rocked, new Map([[rock!, packFluid(FLUID_LAVA, 1)]]))).toMatchObject({ wrongColumns: 1, extra: 1 });
   });
 
+  test('rockSeams: the contact rock that only D has, only the region has, or both have of another kind, in the box alone', () => {
+    const view = ledgeView(ledge());
+    const box: WaterBox = { x0: 0, z0: 16, x1: 16, z1: 32 };
+    const both = [[at(1, 5, 20), STONE], [at(20, 5, 20), STONE]] as const;
+    // Dry on both sides of the comparison of bytes, so `seamCount` sees none of these.
+    const got = new Map<number, number>([...both, [at(2, 5, 20), COBBLESTONE], [at(3, 5, 20), STONE], [at(21, 5, 20), STONE]]);
+    const want = new Map<number, number>([...both, [at(2, 5, 20), OBSIDIAN], [at(4, 5, 20), STONE], [at(5, 5, 20), STONE], [at(22, 5, 20), STONE]]);
+    expect(rockSeams(view, box, got, want)).toEqual({ rockOnlyD: 1, rockOnlyRegion: 2, rockOther: 1 });
+    expect(rockSeams(view, ALL, got, want)).toEqual({ rockOnlyD: 2, rockOnlyRegion: 3, rockOther: 1 });
+  });
+
   test('poolSeams sums the counts and keeps the first 12 examples', () => {
     const r = (n: number): SeamCounts => ({ ...ZERO, missing: n, waterFronts: 2 * n, examples: Array.from({ length: n }, (_, i) => [n, i, 0, 0, 16] as const) });
     const p = poolSeams([r(5), r(9)]);
@@ -2043,7 +2054,7 @@ describe('the seam measure on hand-built ledges (SP7f spec §8.2, Task 3)', () =
 describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', () => {
   const PARAMS = resolveProfile('default');
   const NO_SEAMS: SeamCounts = {
-    columns: 0, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0,
+    columns: 0, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0, rockOnlyD: 0, rockOnlyRegion: 0, rockOther: 0,
     waterFronts: 0, waterFrontVoxels: 0, lavaFronts: 0, lavaFrontVoxels: 0, examples: [],
   };
   /**
@@ -2077,6 +2088,9 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
     const seams = measureRegionSeams(view, SITE, PARAMS)!;
     expect(seams.missing).toBeGreaterThan(0);
     expect(seams.extra).toBeGreaterThan(0);
+    // The rock too, where D has none and where the region has none.
+    expect(seams.rockOnlyRegion).toBeGreaterThan(0);
+    expect(seams.rockOnlyD).toBeGreaterThan(0);
   });
 
   test('contact rock: the permanence counts read the flows that D left, fewer than the settle\'s, and every class agrees', () => {
@@ -2200,13 +2214,13 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
     const run = new Map([[37, water(0)], ...air(38, 41)]);
     const onlyD = finished(tunnel(run), tunnel(new Map([[37, water(0)], [38, water(1)], [39, water(2)], [40, [COBBLESTONE, NO_FLUID]], [41, dry]])));
     expect(rocksOf(onlyD)).toEqual([]);
-    expect(measured(onlyD)).toMatchObject({ wrongColumns: 1, missing: 2, extra: 0, waterFronts: 0, lavaFronts: 0 });
+    expect(measured(onlyD)).toMatchObject({ wrongColumns: 1, missing: 2, extra: 0, waterFronts: 0, lavaFronts: 0, rockOnlyD: 1, rockOnlyRegion: 0 });
 
     // The reference alone has a rock, at x 38, where the lava from 41 meets the water: D's water stops at 37 beside open air.
     const meeting = new Map([[34, water(0)], ...air(35, 40), [41, lava(0)]]);
     const onlyWhole = finished(tunnel(meeting), tunnel(new Map([...meeting, [35, water(1)], [36, water(2)], [37, water(3)]])));
     expect(rocksOf(onlyWhole)).toEqual([[38, 4, 37]]);
-    expect(measured(onlyWhole)).toMatchObject({ wrongColumns: 1, missing: 2, extra: 0, waterFronts: 1, waterFrontVoxels: 1, lavaFronts: 0 });
+    expect(measured(onlyWhole)).toMatchObject({ wrongColumns: 1, missing: 2, extra: 0, waterFronts: 1, waterFrontVoxels: 1, lavaFronts: 0, rockOnlyD: 0, rockOnlyRegion: 1 });
 
     // The same meeting across the box's far edge, x 64: the reference's rock there closes the run, and nothing differs.
     const across = new Map([[60, water(0)], ...air(61, 66), [67, lava(0)]]);
