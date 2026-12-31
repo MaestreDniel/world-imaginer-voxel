@@ -271,21 +271,21 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 | New unit files | `heavy-b` (208 s), each named in `unitShards.mjs`; not `liveness` (274) nor `rest` (270) |
 | `painters` grows by 14 tiles | stays in `heavy-c` (250 s); if that passes 4:40, `gallery` moves to `heavy-b` |
 | `O1` (the trial's windows on six seeds: 2,688 columns of T, about 27 s of one core here [e]), `S3` ice, `A2.contacts`, `A6` | a new `features.metric.ts`, quick and full, in `caves-biomes-edit` (200 s; no merge reads it) |
-| `DT1.blocks` | `regionSettle.metric.ts`, split off `region.metric.ts` with DT1's settle parts, on the settle windows, already generated, with one more run a window in shuffled order (`region-params`) |
+| `DT1.blocks` | `regionSettle.metric.ts`, split off `region.metric.ts` with DT1's settle parts, on the settle windows, already generated, with one more run a window in shuffled order (`region-params`, 5:00 at most; DT2 left `region.metric.ts` too, for `dt2.metric.ts` in the same job) |
 | U2's eleven leaves | the three `params` parts; each search tests the draw and the biome before it runs T |
 | Nothing new | `persist-render` (288 s), `terrain-surface-large-slice-0` (257 s of 280) |
 
-**As placed (Task ci).** The slow reference keeps what stands between its rounds, `regionSettle` is a file of its own, and three files changed places: `persist` from `persist-render` to `terrain-surface-default`, `clipboard` from there to `rest`, `dt1Sim` from `rest` to `persist-render`. Worst reading on a slow machine (EPYC 7763) in 28 green runs, options off, and the time projected there with the options on, good to about 15 s:
+**As placed (Task ci).** The slow reference keeps what stands between its rounds, `regionSettle` and `dt2` are files of their own, and three files changed places: `persist` from `persist-render` to `terrain-surface-default`, `clipboard` from there to `rest`, `dt1Sim` from `rest` to `persist-render`. Worst reading on a slow machine (EPYC 7763) in 28 green runs, options off, and the time projected there with the options on, good to about 15 s:
 
 | Job | Read | Projected |
 |---|---|---|
-| `region-params` | 5:28 | 5:08 (6:25 before Task ci) |
+| `region-params` | 5:28 | 4:53 (6:25 before Task ci) |
 | `persist-render` | 5:04 | 4:50 |
 | `terrain-surface-default` | 4:54 | 4:42 |
 | `rest` | 4:24 | 4:57 |
 | `caves-biomes-edit` | 4:53 | 4:58 |
 
-`region-params` stays over 5:00, and no other job has room for a file of it.
+Every job in the table is projected under 5:00. `region-params` was held by its longest file until DT2 left it; its three workers now end nearly together, so it has no room left.
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 

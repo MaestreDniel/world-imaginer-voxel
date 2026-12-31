@@ -22,11 +22,12 @@ import type { ColumnView } from '../../src/world/store/api';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 
 /**
- * DT2's per-column checks (SP3e spec §5.1 "Extractions", D18), moved out of `test/metrics/region.metric.ts`:
+ * DT2's per-column checks (SP3e spec §5.1 "Extractions", D18), moved out of DT2's metric file
+ * (`test/metrics/dt2.metric.ts`; `region.metric.ts` until SP8b1):
  * `dt2Column(ctx, cx, cz, r, acc)` generates one column and runs `probeBulk`, `compiledReference` (incl. the cell
  * corners of every `interpolated` node), `surfaceProbeBulk` and `surfaceReference` on its 16 voxels drawn from `r`,
- * plus the 8 skin voxels of its own `DT2.surface` stream, adding into `acc`. Definitions: region.metric.ts' DT2
- * comment (SP3b spec §8.2, SP3c spec §5.2). region.metric.ts keeps its profiles, its shared `fnv1a32('DT2')` stream,
+ * plus the 8 skin voxels of its own `DT2.surface` stream, adding into `acc`. Definitions: dt2.metric.ts' DT2
+ * comment (SP3b spec §8.2, SP3c spec §5.2). dt2.metric.ts keeps its profiles, its shared `fnv1a32('DT2')` stream,
  * `DT2_RANGE` and the edited parts, and calls this per column, so its draws and outputs are unchanged (spec §5.7).
  * SP3e's `DT2.presets` (spec §5.2, `test/metrics/presets.metric.ts`) passes the optional trailing `Dt2Extension`:
  * extra voxels in a y range (amplified's slide and ceiling) and observers for its non-finite, heightmap and population
