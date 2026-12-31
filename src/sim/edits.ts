@@ -108,8 +108,9 @@ import type { EditedVoxels } from './wake';
 
 /**
  * One voxel edit (§2.1): world block coordinates (y −64 … 319), `value` the voxel's new `state << 8 | fluid` (ignored
- * by `revert`, which writes the generated value, with `still` without its fluid: SP7e spec §6.4, and with `still` the
- * water under generated ice: SP8b1 spec §4.6), `expect` the voxel's value the main thread saw when it decided.
+ * by `revert`, which writes the generated value, with `still` without its fluid: SP7e spec §6.4, and with `still` over
+ * generated ice the water under it where the ice is still there, else dry air: SP8b1 spec §4.6), `expect` the voxel's
+ * value the main thread saw when it decided.
  * SP7c (spec §6.1-§6.4, D6, D8, D12): `looseFluid` marks a click's `set` (break, place, the buckets): validated on the
  * block state alone and written by the loose rule (`editedValue`); `still` marks a paste's, cut's or move's edit, which
  * writes the water or lava it sets as finite and wakes as any other (SP7e spec §6.1, §9.5), a `still` `revert` being a
@@ -479,15 +480,17 @@ export function returnRules(e: Edit, written: number, generated: number): number
 
 /**
  * What the accepted edit `e` leaves in a voxel generated as `generated`, given `editedValue`'s `w` for it over `current`
- * (SP8b1 spec §4.6): the water that generated ice froze, `under` (`underIce`), where a click's break or a `still` `set`
- * empties ice as generated, and where a `still` `revert` (a move's source cell) empties a voxel generated as ice,
- * whatever it holds; else `w`. Undo, redo and a plain revert carry neither mark and stay exact.
+ * (SP8b1 spec §4.6): the water that generated ice froze, `under` (`underIce`), where a click's break, a `still` `set` or
+ * a `still` `revert` (a move's source cell) takes the ice as generated. Once that ice is gone, such a `revert` leaves dry
+ * air, as over water that never froze (SP7e spec §6.4): the water again would be made from nothing. Else `w`. Undo, redo
+ * and a plain revert carry neither mark and stay exact.
  */
 function meltedValue(e: Edit, w: number, current: number, generated: number, under: number): number {
   if (under === generated) return w;
-  if (e.op === 'revert') return e.still === true ? under : w;
+  const dry = (AIR << 8) | NO_FLUID;
+  if (e.op === 'revert') return e.still !== true ? w : current === generated ? under : dry;
   const empties = e.still === true || (e.looseFluid === true && e.bucket === undefined);
-  return empties && current === generated && w === ((AIR << 8) | NO_FLUID) ? under : w;
+  return empties && current === generated && w === dry ? under : w;
 }
 
 /**

@@ -209,15 +209,23 @@ describe('the frozen sea (seed 42, column (170, −185))', () => {
     expect(did(v, revert(store, v))).toEqual({ value: FROZEN, prev: W, next: NO_ENTRY });
   });
 
-  test('a move leaves water where its source was ice, or stone the player put there; its undo gives back what was there', () => {
-    const ice: Voxel = [X - 2, y, Z + 4];
-    expect(did(ice, tool(revert(store, ice)))).toEqual({ value: W, prev: NO_ENTRY, next: W });
-    expect(did(ice, { ...revert(store, ice), tool: true })).toEqual({ value: FROZEN, prev: W, next: NO_ENTRY });
-    const stone: Voxel = [X - 4, y, Z + 4];
-    did(stone, click(store, stone, AIR));
-    did(stone, click(store, stone, STONE));
-    expect(did(stone, tool(revert(store, stone)))).toEqual({ value: W, prev: STONE << 8, next: W });
-    expect(did(stone, { ...exact(store, stone, STONE << 8), tool: true })).toEqual({ value: STONE << 8, prev: W, next: STONE << 8 });
+  test('a move leaves water where its source was ice; its undo gives the ice back', () => {
+    const v: Voxel = [X - 2, y, Z + 4];
+    expect(did(v, tool(revert(store, v)))).toEqual({ value: W, prev: NO_ENTRY, next: W });
+    expect(did(v, { ...revert(store, v), tool: true })).toEqual({ value: FROZEN, prev: W, next: NO_ENTRY });
+  });
+
+  test('a move of stone put where ice was broken leaves a dry voxel, as over a sea that never froze: the ticks fill it from the water beside it', () => {
+    const v: Voxel = [X - 4, y, Z + 6];
+    did(v, click(store, v, AIR));
+    did(v, click(store, v, STONE));
+    const move = { value: DRY, prev: STONE << 8, next: DRY };
+    expect(did(v, tool(revert(store, v)))).toEqual(move);
+    expect(did(v, { ...exact(store, v, STONE << 8), tool: true })).toEqual({ value: STONE << 8, prev: DRY, next: STONE << 8 });
+    for (const x of [X - 5, X - 3]) did([x, y, Z + 6], click(store, [x, y, Z + 6], AIR));
+    expect(did(v, tool(revert(store, v)))).toEqual(move);
+    rest();
+    expect([valueAt(store, ...v), entryOf(run, ...v)]).toEqual([W, W]);
   });
 
   test('stone put where ice was broken, then broken: the sea comes back in the edit itself', () => {
@@ -352,6 +360,19 @@ describe('the small pond (seed 7, column (111, −301), 7 × 7 columns)', () => 
     digHole(run, pond);
     restWithin(run, 4000);
     expect(pond.filter((v) => wet(run.view.store, v)).length).toBeLessThan(13);
+  }, 60_000);
+
+  test('a move makes no water: melted water moved away, and a dry hole in a moved box, leave the pond dry', async () => {
+    const { run, pond } = await brokenPond();
+    const { store } = run.view;
+    const read = (): number[][] => pond.map((v) => [valueAt(store, ...v), entryOf(run, ...v)]);
+    const dry = pond.map(() => [DRY, DRY]);
+    applied(run, pond.map((v) => tool(revert(store, v))));
+    expect(read(), 'melted water moved away').toEqual(dry);
+    applied(run, pond.map((v) => tool(revert(store, v))));
+    expect(read(), 'dry holes in a moved box').toEqual(dry);
+    restWithin(run, 4000);
+    expect(read(), 'at rest').toEqual(dry);
   }, 60_000);
 
   test('endless water let in keeps it: at rest, and every voxel holds water', async () => {
