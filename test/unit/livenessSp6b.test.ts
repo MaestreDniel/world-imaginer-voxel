@@ -14,7 +14,7 @@ import { createStore } from '../../src/world/store/store';
 import { checkRegistry, prefixCovers, STAGES } from '../../src/core/stage/registry';
 import type { GenContext } from '../../src/gen/context';
 import {
-  CAVERNS_VIA, U2_LEAVES, BIOME_LEAVES, FLOOR_LEAVES, FLOOR_VIA, leaf, CTX, moved, RULE4_NOISES, columns, pinnedCaves,
+  CAVERNS_VIA, U2_LEAVES, BIOME_LEAVES, FEATURE_LEAVES, FLOOR_LEAVES, FLOOR_VIA, leaf, CTX, moved, RULE4_NOISES, columns, pinnedCaves,
 } from './fixtures/liveness';
 
 describe('the rock floor\'s leaves (SP6b Task 19; spec §5.2, §12.7, Spec correction 5)', () => {
@@ -122,16 +122,16 @@ describe('SP6b\'s leaves in U2 and U4 (SP6b spec §12.7, D15; Task 29)', () => {
     const covered = new Set(u2Leaves().map((l) => l.path));
     for (const p of SP6B_LEAVES) expect([p, covered.has(p)]).toEqual([p, true]);
     expect([SP6B_LEAVES.length, covered.size]).toEqual([21, U2_LEAVES]);
-    // SP6b's count: 172 + 21 = 193; SP7a adds the 15 aquifer leaves (Task 13) and the springs' (Tasks 19-21).
+    // SP6b's count: 172 + 21 = 193; SP7a adds the 15 aquifer leaves (Task 13) and the springs' (Tasks 19-21), SP8b1 its 11.
     const sp7a = [...covered].filter((p) => p.startsWith('aquifer.') || p.startsWith('springs.')).length;
-    expect([193 - SP6B_LEAVES.length, U2_LEAVES - sp7a]).toEqual([172, 193]);
+    expect([193 - SP6B_LEAVES.length, U2_LEAVES - sp7a - FEATURE_LEAVES.length]).toEqual([172, 193]);
   });
 
   test('U4\'s registry check accepts the unchanged stage list: every SP6b leaf is homed in, and first hashed by, the terrain stage (D15)', () => {
     // D15: the leaves live under caves.* and surface.*, which the terrain stage already hashes; no stage is added.
     expect(STAGES.map((s) => s.id)).toEqual(['climate', 'shape', 'surfaceEst', 'biome2d', 'terrain', 'decorate', 'light', 'mesh', 'lod', 'map']);
-    // SP7a appends 'aquifer' (its spec §15.3, Task 13), which no SP6b leaf is under.
-    expect(STAGES.find((s) => s.id === 'terrain')?.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs']);
+    // SP7a appends 'aquifer' and 'springs' (its spec §15.3), SP8b1 'ores' and 'lavaLakes'; no SP6b leaf is under them.
+    expect(STAGES.find((s) => s.id === 'terrain')?.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']);
     for (const p of SP6B_LEAVES) {
       const first = STAGES.find((s) => s.params.some((q) => prefixCovers(q, p)));
       expect([p, leaf(p).meta.scope, leaf(p).meta.stage, first?.id]).toEqual([p, 'terrain', 'terrain', 'terrain']);

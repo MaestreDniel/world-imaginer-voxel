@@ -1,7 +1,8 @@
 /**
  * The lava-lake step (SP8b1 spec §4.7) on columns made by hand: what a lake holds, that it is sealed, opens no air and
  * leaves the tops right, where none is laid, and the draws that `lavaLakeDraw` and `lavaLakeCentres` share with it.
- * Then the lakes of stage T on generated ground, at sites that `test/tools/lavaLakeRoom.ts` prints.
+ * Then the lakes of stage T on generated ground, at sites that `test/tools/lavaLakeRoom.ts` prints, and U2's verdict on
+ * `lavaLakes.amount`.
  */
 import { describe, expect, test } from 'vitest';
 import { ISLAND_RUN_MIN_BOTTOM } from '../../src/core/constants';
@@ -9,13 +10,14 @@ import { hash3 } from '../../src/core/hash';
 import { LAVA_LAKE_CHANCE, MARK_LAVA_LAKE } from '../../src/core/params/featureTables';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
-import { biomeId, type SurfaceBiome } from '../../src/gen/biomes/registry';
-import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
+import { biomeId, biomeName, type SurfaceBiome } from '../../src/gen/biomes/registry';
+import { buildColumnSample, newColumnSample, readBiome, readField } from '../../src/gen/column/columnStage';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import type { FeatureColumn } from '../../src/gen/features/column';
 import { lavaLakeCentres, lavaLakeColumn, lavaLakeDraw } from '../../src/gen/fluids/lavaLakes';
 import { tEff } from '../../src/gen/surface/scan';
+import { featureWitness, leafLiveness } from '../../src/metrics/liveness';
 import { fillColumnD, fillColumnT, genRegionInProcess } from '../../src/metrics/region';
 import { FLUID_LAVA, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, SAND, STONE } from '../../src/world/blocks/index';
@@ -248,6 +250,22 @@ describe('lava lakes (SP8b1 §4.7)', () => {
     expect(lay(flat({ level, temperature: snowline + drop + 0.01 }))).toBe(true);
   });
 
+  test('lavaLakes.amount multiplies the chance (§4.9): 0 lays none, and a draw between the chance and twice it has a lake only at 2', () => {
+    const by = (amount: number, cx: number, biome: SurfaceBiome = 'desert'): boolean =>
+      lavaLakeColumn(ctxFor('42', { lavaLakes: { amount } }), { ...flat({ biome }), sample: { cx, cz: 0 } as never }, null);
+    for (const cx of FORTY) expect([cx, by(0, cx), by(1, cx)]).toEqual([cx, false, true]);
+    // The stony peaks have the greatest chance of the five.
+    for (const biome of ['desert', 'stony_peaks'] as const) {
+      const chance = LAVA_LAKE_CHANCE[biome];
+      for (let cx = 0, n = 0; n < 10; cx++) {
+        const draw = lavaLakeDraw(CTX.seed, cx, 0);
+        if (draw < chance || draw >= 2 * chance) continue;
+        n++;
+        expect([biome, cx, by(1, cx, biome), by(2, cx, biome)]).toEqual([biome, cx, false, true]);
+      }
+    }
+  });
+
   test('the draw is even and the centres lie in [4, 12)', () => {
     let under = 0;
     for (let i = 0; i < 40_000; i++) if (lavaLakeDraw(CTX.seed, i % 200, Math.floor(i / 200)) < 1 / 51) under++;
@@ -362,5 +380,25 @@ describe('lava lakes in stage T (SP8b1 §4.7)', () => {
       const { x, z } = findSpawn(ctxFor(String(seed)));
       expect([seed, x & 15, z & 15]).toEqual([seed, 0, 0]);
     }
+  });
+});
+
+describe('lavaLakes.amount in U2 (SP8b1 §4.9, §9)', () => {
+  test('is live on its pinned column, in 24 checks or fewer: the chunk\'s draw lies between the chances at 0.85 and 1.15 of the biome at a centre', () => {
+    const path = 'lavaLakes.amount', off = ctxFor('42', {}, {});
+    const [cx, cz] = [-11760, -5883];
+    const via = `feature witness column (${cx}, ${cz})`;
+    const w = featureWitness(off, path);
+    expect([w.via, w.draws <= 4096, w.checks >= 1 && w.checks <= 24]).toEqual([via, true, true]);
+    // The class columns are passed by, the witness itself among them.
+    expect(leafLiveness(off, path, [{ cx, cz, cls: 'land' }])).toEqual({ path, live: true, via, cls: null });
+    const draw = lavaLakeDraw(off.seed, cx, cz), centres = lavaLakeCentres(off.seed, cx, cz, new Float64Array(16));
+    const s = buildColumnSample(off, cx, cz, newColumnSample());
+    const near = Array.from({ length: 8 }, (_, k) => {
+      const biome = biomeName(readBiome(s, off, 16 * cx + Math.floor(centres[2 * k]!), 16 * cz + Math.floor(centres[2 * k + 1]!)));
+      const chance = (LAVA_LAKE_CHANCE as Readonly<Record<string, number>>)[biome] ?? 0;
+      return draw >= 0.85 * chance && draw < 1.15 * chance;
+    });
+    expect(near).toContain(true);
   });
 });

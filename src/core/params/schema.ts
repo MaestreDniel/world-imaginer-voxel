@@ -1,5 +1,6 @@
 import { BIOME_TABLE_DEFAULT, BOX_BIOMES } from './biomeDefaults';
 import { DEFAULT_DENSITY_TREE, DEFAULT_SURFACE_RULES } from './defaultTrees';
+import { LAVA_LAKES_AMOUNT, ORE_AMOUNTS, type OreRowName } from './featureTables';
 import { bool, boxTable, buildSchema, group, int, jsonLeaf, noise, num, spline, type Patch, type Value } from './kit';
 import { JAG_DEFAULT, OFFSET_DEFAULT, SIGMA_DEFAULT } from './shapeDefaults';
 
@@ -50,6 +51,9 @@ const scale = (def: number, label: string, doc: string) =>
   num(def, { ...TERRAIN, label, doc, min: 0.0625, max: 16, step: 0.0625 });
 const amp = (def: number, label: string, doc: string) =>
   num(def, { ...TERRAIN, label, doc, unit: 'blocks', min: 0, max: 8, step: 0.05 });
+/** An ore row's veins per chunk (SP8b1 spec §4.9), by default the table's. */
+const oreTries = (row: OreRowName | 'ruby_hot', label: string, doc: string) =>
+  num(ORE_AMOUNTS.tries[row], { ...TERRAIN, label, doc, min: 0, max: 64, step: 0.1 });
 /**
  * A cave family's depth band end (SP6a spec §1.4, §4): an int y in −64 … 320. Outside [minY, maxY] the family narrows
  * over `caves.limits.bandSpan` blocks (the gentle part of its cap), then closes over the next 8 (the steep part).
@@ -427,6 +431,27 @@ export const ROOT = group('Parameters', 'World generation parameters.', {
       tries: int(16, { ...TERRAIN, label: 'Tries', doc: 'Tries per chunk: each picks a position, a direction and a height, and becomes a lava spring where the rule holds (more tries → more lava falls in the abyss).', min: 0, max: 64 }),
       minFall: int(4, { ...TERRAIN, label: 'Least fall', doc: 'The outlet and this many voxels below it must be open abyss air, and the spring sits at least this many blocks above y −55.', unit: 'blocks', min: 2, max: 32 }),
     }),
+  }),
+  // SP8b1 spec §4.9: the ores' and the lava lakes' leaves, appended after `springs`, so randomParams and randomPatch draw
+  // every earlier leaf as before. Read by `orePlanOf` (`gen/features/ores.ts`) and `lavaLakeColumn`
+  // (`gen/fluids/lavaLakes.ts`) in T's feature steps. The defaults, and the sizes, heights and chances that have no leaf,
+  // are in `featureTables.ts`.
+  ores: group('Ores', 'Ore veins placed by T in stone and deepslate (SP8b1 spec §4.1, §4.2). The veins\' sizes and heights are fixed; these leaves set how many there are.', {
+    amount: num(ORE_AMOUNTS.amount, { ...TERRAIN, label: 'Amount', doc: 'Multiplies the tries of every ore: 1 the tries below, 0 no ores.', min: 0, max: 3, step: 0.05 }),
+    tries: group('Tries', 'Veins per chunk of each ore. A fraction is the chance of one more vein in a chunk.', {
+      coal: oreTries('coal', 'Coal', 'Coal veins per chunk (y 0 to 160).'),
+      iron: oreTries('iron', 'Iron', 'Iron veins per chunk in the lower band (y −40 to 56).'),
+      iron_upper: oreTries('iron_upper', 'Mountain iron', 'Iron veins per chunk in the upper band (y 64 to 288, so mostly in mountains).'),
+      copper: oreTries('copper', 'Copper', 'Copper veins per chunk (y −8 to 88).'),
+      gold: oreTries('gold', 'Gold', 'Gold veins per chunk (y −64 to 0).'),
+      lapis: oreTries('lapis', 'Lapis', 'Lapis veins per chunk (y −32 to 0).'),
+      diamond: oreTries('diamond', 'Diamond', 'Diamond veins per chunk (y −112 to 0: many fall below the world, and the rest grow denser with depth).'),
+      ruby: oreTries('ruby', 'Ruby', 'Ruby veins per chunk under any land (y 4 to 36).'),
+      ruby_hot: oreTries('ruby_hot', 'Ruby, hot land', 'Further ruby veins per chunk, placed only under desert, savanna, badlands and volcano.'),
+    }),
+  }),
+  lavaLakes: group('Lava lakes', 'Small lakes of lava placed by T on the surface of dry and rocky land (SP8b1 spec §4.7): desert, savanna, badlands, windswept hills and stony peaks, at most one a chunk.', {
+    amount: num(LAVA_LAKES_AMOUNT, { ...TERRAIN, label: 'Amount', doc: 'Multiplies the chance of a lake in every chunk of those biomes: 0 no lakes.', min: 0, max: 10, step: 0.1 }),
   }),
 });
 

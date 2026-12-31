@@ -17,7 +17,7 @@ import { aquiferWitness, CAVE_SLOTS, caveSlotLeaves, intendedClass, leafLiveness
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { createGenContext } from '../../src/gen/context';
-import { AQUIFER_LEAVES, CTX, ISLAND_SPRING_LEAVES, LAVA_SPRING_LEAVES, SPRING_LEAVES, U2_LEAVES, columns, leaf, pinnedCaves } from './fixtures/liveness';
+import { AQUIFER_LEAVES, CTX, FEATURE_LEAVES, ISLAND_SPRING_LEAVES, LAVA_SPRING_LEAVES, SPRING_LEAVES, U2_LEAVES, columns, leaf, pinnedCaves } from './fixtures/liveness';
 import { caveAirFacts, ISLAND_SPRING_VERDICT, LAVA_SPRING_VERDICT, SPRING_VERDICT, springsAccepted, VERDICT } from './fixtures/livenessSp7a';
 
 /** Each leaf's own witness, searched past the class columns (`aquiferWitness(CTX, path, all)`). */
@@ -44,7 +44,8 @@ describe('the aquifer\'s leaves in U2 (SP7a spec §1.9, §13.7; Task 13, Spec co
     expect(SCHEMA.leaves.filter((l) => l.path.startsWith('aquifer.')).map((l) => l.path)).toEqual([...AQUIFER_LEAVES]);
     const covered = new Set(u2Leaves().map((l) => l.path));
     const springs = SPRING_LEAVES.length + ISLAND_SPRING_LEAVES.length + LAVA_SPRING_LEAVES.length;
-    expect([covered.size, U2_LEAVES, U2_LEAVES - springs, U2_LEAVES - springs - AQUIFER_LEAVES.length]).toEqual([213, 213, 208, 193]);
+    const sp7a = U2_LEAVES - FEATURE_LEAVES.length; // SP8b1's ores and lava lakes came after
+    expect([covered.size, U2_LEAVES, sp7a, sp7a - springs, sp7a - springs - AQUIFER_LEAVES.length]).toEqual([224, 224, 213, 208, 193]);
     const slotted = new Set(CAVE_SLOTS.flatMap((slot) => caveSlotLeaves(slot).map((l) => l.path)));
     for (const p of AQUIFER_LEAVES) {
       expect([p, covered.has(p), leaf(p).meta.scope, leaf(p).meta.stage, intendedClass(p), slotted.has(p)]).toEqual([p, true, 'terrain', 'terrain', 'cave', false]);
@@ -122,7 +123,7 @@ describe('U2\'s full-tier audit over SP7a\'s leaves (SP7a spec §13.7; Task 30)'
   test('every new leaf\'s deciding column is the witness the plan\'s leaf table names: cave air under land and sea, a deep cell, a gully, an abyss margin; a mountain, an island and an abyss', () => {
     const leaves = [...AQUIFER_LEAVES, ...SPRING_LEAVES, ...ISLAND_SPRING_LEAVES, ...LAVA_SPRING_LEAVES];
     expect(Object.keys(LEAF_TABLE)).toEqual(leaves);
-    expect(leaves.length).toBe(U2_LEAVES - 193);
+    expect(leaves.length).toBe(U2_LEAVES - FEATURE_LEAVES.length - 193);
     // The status leaves' columns lie both under land and under the sea.
     expect(new Set(Object.values(LEAF_TABLE).map(([, k]) => k))).toEqual(new Set(['land', 'sea', 'deep', 'gully', 'margin', 'mountain', 'island', 'abyss']));
     const fi = createGenContext(seedFromInput('42'), resolveProfile('floating_islands'));

@@ -210,7 +210,7 @@ export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/harness/surfaceAnalysis.ts': ['test/harness/surfaceScatterWorker.ts'],
   'test/harness/terrainScatter.ts': ['test/harness/regionWorker.ts'],
   'test/integration/abort.test.ts': [TASK_HANDLER],
-  'test/integration/apply.test.ts': [TASK_HANDLER],
+  'test/integration/apply.test.ts': ['src/workers/simHandler.ts', TASK_HANDLER],
   'test/integration/columnTableFuzz.test.ts': ['test/harness/tableFuzzWorker.ts'],
   'test/integration/edit.test.ts': ['src/workers/simHandler.ts', TASK_HANDLER],
   'test/integration/fieldSlice.test.ts': [TASK_HANDLER],

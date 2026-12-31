@@ -28,7 +28,11 @@
  * the 7 × 7 window centred on `SPRING_AT` (the spawn's window holds no water spring at any `tries`), where the spring
  * Apply (`springs.water.tries`, the default + 2) adds a spring, asserted on `genRegion`; the Apply undone after
  * ⌈69 / 4⌉ = 18 swaps, with `SPRING_AT`'s column swapped to it, compared on the params before it, with the same epoch
- * check on the undo's generation; and after unloading everything and draining the limbo, every pool slot is free.
+ * check on the undo's generation; the Apply of an ore slider over a player's edits (SP8b1's Review Focus 5): stone in
+ * air, air where an ore is and a torch, made through the page's edit path and a sim in a third worker, whose entries D
+ * reads through, then `ores.amount` 0, after which the ore left alone is stone, the edits read as before, the sim holds
+ * the same entries and the window equals `genRegion` with them; and after unloading everything and draining the limbo,
+ * every pool slot is free. The workers and the compared regions run with the SP8b1 options on (`GEN_OPTIONS_ON`).
  */
 import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -41,13 +45,21 @@ import {
 } from '../../src/engine/coordinator';
 import { appliedDraftOf, type WorldStage } from '../../src/engine/invalidation';
 import { stageOffsets, type Stage } from '../../src/engine/rings';
+import { createSimClient, type SimClient, type SimWorkerLike } from '../../src/engine/simClient';
 import { createThrottle } from '../../src/engine/throttle';
 import { createWorkerPool, type WorkerLike, type WorkerPool } from '../../src/engine/workerPool';
+import { GEN_OPTIONS_ON } from '../../src/gen/context';
 import { payloadProblem } from '../../src/mesh/column';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import { createPreviewDriver, createReplayingCanvas, draftOf, type DriverClock, type PreviewDriver } from '../../src/ui/map/previewDriver';
 import { createApplyControl, createEpochs, updateAuxPolicy, type ApplyControl } from '../../src/ui/world/applyControl';
-import { RECLAIM_THREADS } from '../../src/world/store/reclaim';
+import { createEditLatency } from '../../src/ui/world/editLatency';
+import { createEditPath, type EditPath } from '../../src/ui/world/editPath';
+import type { Edit } from '../../src/workers/protocol';
+import { SIM_DRAIN_MS } from '../../src/workers/simHandler';
+import { AIR, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
+import type { ColumnDiff } from '../../src/world/store/api';
+import { RECLAIM_THREADS, SIM_THREAD } from '../../src/world/store/reclaim';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { buildNodeTaskWorker } from '../harness/nodeWorker';
@@ -73,6 +85,7 @@ const SETTLE_MS = 60_000;
 
 const workers: Worker[] = [];
 let script = '';
+let simScript = '';
 
 /** A reply of a worker that the hold may keep back, with its delivery. */
 interface Held {
@@ -89,11 +102,11 @@ interface Held {
  */
 const hold: { armed: ((cx: number, cz: number) => boolean) | null; held: Held | null } = { armed: null, held: null };
 
-/** A worker_threads Worker behind the browser Worker's surface that the pool uses, its replies through the hold. */
-function spawnNode(): WorkerLike {
-  const w = new Worker(script);
+/** A worker_threads Worker behind the browser Worker's surface that the pool and the sim's client use, its replies through the hold. */
+function spawnNode(path: string): WorkerLike & SimWorkerLike {
+  const w = new Worker(path);
   workers.push(w);
-  const like: WorkerLike = {
+  const like: WorkerLike & SimWorkerLike = {
     postMessage: (msg, transfer) => { w.postMessage(msg, transfer as never); },
     onmessage: null,
     onerror: null,
@@ -157,6 +170,13 @@ const SPRING_TRIES_APPLIED = Math.min(DEFAULTS.springs.water.tries + 2, 32);
  */
 const SPRING_AT = [-27, -10] as const;
 
+/**
+ * SP8b1's Review Focus 5, in `SPRING_AT`'s window: two coal ores of the default profile with rock on their six sides, one
+ * left alone and one the player digs out.
+ */
+const ORE_KEPT = [-427, 60, -159] as const;
+const ORE_DUG = [-403, 60, -159] as const;
+
 /** Where the world is looked at: the camera, the compared 7 × 7 window and the MESH set around the camera's column. */
 interface View {
   readonly cam: StreamCamera;
@@ -186,7 +206,9 @@ interface Issued {
 interface World {
   readonly store: VoxelStore;
   readonly pool: WorkerPool;
+  readonly sim: SimClient;
   readonly coordinator: Coordinator;
+  readonly editPath: EditPath;
   readonly session: ReturnType<typeof openMapSession>;
   readonly clock: ReturnType<typeof realClock>;
   readonly firstReady: Awaited<ReturnType<WorkerPool['configure']>>;
@@ -202,6 +224,9 @@ const tGeneration = new Map<number, number>();
 const dReads: Array<{ readonly cx: number; readonly cz: number; readonly generation: number; readonly sources: number[] }> = [];
 const events: StreamEvent[] = [];
 const problems: string[] = [];
+/** The notices the edit path showed. */
+const notices: string[] = [];
+let simFailure: Error | null = null;
 const issued: Issued[] = [];
 let inFlight = 0;
 /** Per live column (colKey), the applied epoch its last payload was staged at. */
@@ -210,6 +235,8 @@ const live = new Map<number, number>();
 let swapsSinceApply = 0;
 /** The columns staged since the last Apply. */
 const stagedSinceApply = new Set<number>();
+/** The columns the player's edits marked since the last Apply: meshed again at the same epoch. */
+const editedSinceApply = new Set<number>();
 /** The columns the coordinator freed since the last Apply. */
 const freedSinceApply = new Set<number>();
 /** The coordinator's Applies and adopts, in order, through the apply control. */
@@ -226,6 +253,7 @@ const W = (): World => {
 };
 
 const fatal = (): string | null => {
+  if (simFailure !== null) return `the sim failed: ${simFailure.message}`;
   const e = events[0];
   if (e === undefined) return null;
   return e.kind === 'fatal' ? `fatal: ${e.message}` : e.kind === 'skipped' ? `skipped (${e.cx}, ${e.cz})` : `storeFull (lower to ${e.lowerRd})`;
@@ -280,6 +308,17 @@ function windowHash(): string {
   }
 }
 
+/** The block and fluid at world voxel (x, y, z), as `state << 8 | fluid`. */
+function valueAt([x, y, z]: readonly [number, number, number]): number {
+  const { store } = W();
+  store.enterRead();
+  try {
+    return (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z);
+  } finally {
+    store.exitRead();
+  }
+}
+
 /** `genRegion`'s lit hash of the view's window on `params`, by the window's and the params' JSON. */
 const expectedByParams = new Map<string, string>();
 async function expected(params: Params): Promise<string> {
@@ -287,7 +326,7 @@ async function expected(params: Params): Promise<string> {
   const key = JSON.stringify(win) + JSON.stringify(params);
   const hit = expectedByParams.get(key);
   if (hit !== undefined) return hit;
-  const ref = await genRegion({ seed: '42', params, ...win, upTo: 'L', order: 'spiral', threads: 1 });
+  const ref = await genRegion({ seed: '42', params, ...win, upTo: 'L', order: 'spiral', threads: 1, options: GEN_OPTIONS_ON });
   const h = ref.view.litHash();
   expectedByParams.set(key, h);
   return h;
@@ -304,18 +343,25 @@ function clean(what: string): void {
   W().coordinator.counts(counts);
   expect(events, `${what}: coordinator events`).toEqual([]);
   expect(problems, `${what}: sink problems`).toEqual([]);
+  expect(simFailure, `${what}: the sim's failure`).toBeNull();
   expect([counts.failed, counts.storeFull], `${what}: failed columns, StoreFull errors`).toEqual([0, 0]);
 }
 
 beforeAll(async () => {
-  script = await buildNodeTaskWorker('apply');
+  [script, simScript] = await Promise.all([
+    buildNodeTaskWorker('apply', { options: GEN_OPTIONS_ON }),
+    buildNodeTaskWorker('apply-sim', { entry: 'src/workers/simHandler.ts', factory: 'createMemorySimHandler', retryMs: SIM_DRAIN_MS, options: GEN_OPTIONS_ON }),
+  ]);
   const store = createStore({ shared: true, maxBlockBytes: 256 * MiB, maxByteBytes: 256 * MiB });
-  const pool = createWorkerPool(2, spawnNode, { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
+  const pool = createWorkerPool(2, () => spawnNode(script), { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
   await pool.attachStore(store.handles());
   // The page's session (seed 42, the default profile) and its first configure (spec §4.2).
   const session = openMapSession(DEFAULT_MAP_STATE, () => [1, 2]);
   const firstReady = await pool.configure(session.state.seedText, session.state.params);
-  const inner = worldJobsOf(pool);
+  // The sim on its own thread, with no entry until the ores' case; D reads its entries through, as the page's.
+  const sim = createSimClient(() => spawnNode(simScript), { onFailure(e) { simFailure = e; } });
+  await sim.attach(store.handles());
+  const inner = worldJobsOf(pool, sim);
   const jobs: CoordinatorJobs = {
     run(stage, cx, cz, protoOnly, edit) {
       const rec: Issued = { stage, cx, cz, settled: null, generation: -1 };
@@ -361,7 +407,7 @@ beforeAll(async () => {
         const problem = payloadProblem(p);
         if (problem !== null) problems.push(`(${p.cx}, ${p.cz}): ${problem}`);
         const was = live.get(k);
-        if (was === epoch) problems.push(`(${p.cx}, ${p.cz}) staged twice at epoch ${epoch}`);
+        if (was === epoch && !editedSinceApply.has(k)) problems.push(`(${p.cx}, ${p.cz}) staged twice at epoch ${epoch}`);
         if (was !== undefined) swapsSinceApply++;
         stagedSinceApply.add(k);
         live.set(k, epoch);
@@ -382,12 +428,28 @@ beforeAll(async () => {
     epoch: 1,
     onEvent: (e) => { events.push(e); },
   });
-  world = { store, pool, coordinator, session, clock: realClock(), firstReady, driver: null, control: null, offSession: null };
+  const editPath = createEditPath({
+    sim,
+    coordinator: {
+      editState: (cx, cz) => coordinator.editState(cx, cz),
+      simPin: (cx, cz) => coordinator.simPin(cx, cz),
+      simUnpin: (cx, cz) => coordinator.simUnpin(cx, cz),
+      markEdited(keys) {
+        for (let i = 0; i < keys.length; i++) editedSinceApply.add(keys[i]!);
+        coordinator.markEdited(keys);
+      },
+    },
+    latency: createEditLatency(),
+    now: () => performance.now(),
+    notices: { show: (text) => { notices.push(text); }, hide() {} },
+  });
+  world = { store, pool, sim, coordinator, editPath, session, clock: realClock(), firstReady, driver: null, control: null, offSession: null };
 }, 120_000);
 
 afterAll(async () => {
   const w = world;
   if (w !== null) {
+    w.sim.dispose();
     w.control?.dispose();
     w.offSession?.();
     w.driver?.dispose();
@@ -423,6 +485,7 @@ describe('Apply v1 on the real store (SP4c spec §8.5)', () => {
           onApply?.();
           swapsSinceApply = 0;
           stagedSinceApply.clear();
+          editedSinceApply.clear();
           freedSinceApply.clear();
           w.coordinator.apply(a);
         },
@@ -638,8 +701,76 @@ describe('Apply v1 on the real store (SP4c spec §8.5)', () => {
     clean('the spring Apply');
   });
 
+  test('Review Focus 5 (SP8b1): an ore slider (ores.amount 0) applied over three edits: the ore left alone is stone, every edit reads as before, the entries are the same', async () => {
+    const w = W();
+    const COAL = REGISTRY.parseStateKey('coal_ore');
+    expect(w.session.state.params.ores.amount).toBe(1);
+    expect([valueAt(ORE_KEPT), valueAt(ORE_DUG)], 'the two known ores').toEqual([COAL << 8, COAL << 8]);
+
+    /** The first air over the ground at (x, z). */
+    const over = (x: number, z: number): readonly [number, number, number] => {
+      w.store.enterRead();
+      try {
+        return [x, w.store.heightAt('worldSurface', x, z)!, z];
+      } finally {
+        w.store.exitRead();
+      }
+    };
+    const edits = [[over(-440, -152), STONE], [ORE_DUG, AIR], [over(-424, -168), TORCH]] as const;
+    expect([valueAt(edits[0][0]), valueAt(edits[2][0])], 'air over the ground').toEqual([AIR << 8, AIR << 8]);
+    let replied = 0;
+    const posts = edits.map(([at, state]) => {
+      const [x, y, z] = at;
+      const e: Edit = { x, y, z, op: 'set', value: state << 8, expect: valueAt(at) };
+      return w.editPath.post([e]).finally(() => { replied++; });
+    });
+    w.coordinator.counts(counts);
+    const atEpoch = counts.epoch;
+    await until(() => replied === 3 && !w.editPath.pending() && inFlight === 0 && settledAt(atEpoch), SETTLE_MS, 'the three edits');
+    expect((await Promise.all(posts)).map((o) => o.ok)).toEqual([true, true, true]);
+
+    /** The sim's entries over the columns D writes for the window, by colKey, and their number. */
+    const entries = async (): Promise<{ readonly diff: Map<number, ColumnDiff>; readonly n: number }> => {
+      const diff = new Map<number, ColumnDiff>();
+      let n = 0;
+      const { cx0, cz0, w: cw, h: ch } = view.win;
+      for (let cz = cz0 - 1; cz <= cz0 + ch; cz++) {
+        for (let cx = cx0 - 1; cx <= cx0 + cw; cx++) {
+          const d = await w.sim.diff(cx, cz);
+          if (d === null) continue;
+          diff.set(colKey(cx, cz), d);
+          n += d.sy.length;
+        }
+      }
+      return { diff, n };
+    };
+    const read = (): number[] => edits.map(([at]) => valueAt(at));
+    const want = edits.map(([, state]) => state << 8);
+    const before = await entries();
+    expect([read(), before.n]).toEqual([want, 3]);
+
+    const epoch = await applyEdit(() => { expect(w.session.set('ores.amount', 0).ok).toBe(true); }, 'the ores\' Apply');
+    const applied = applies.at(-1)!;
+    expect([epoch, applied.from]).toEqual([applied.epoch, 'T']);
+    regenerated('the ores\' Apply');
+    expect(valueAt(ORE_KEPT), 'the ore left alone').toBe(STONE << 8);
+    expect(read(), 'the edits after the Apply').toEqual(want);
+    const after = await entries();
+    expect(after).toEqual(before);
+    // The whole window: the world without ores, with the three edits on it.
+    const ref = await genRegion({
+      seed: '42', params: w.session.state.params, ...view.win, upTo: 'L', order: 'spiral', threads: 1, options: GEN_OPTIONS_ON, diff: after.diff,
+    });
+    expect(windowHash()).toBe(ref.view.litHash());
+    expect(notices, 'notices').toEqual([]);
+    clean('the ores\' Apply');
+  });
+
   test('after unloading everything and draining the limbo, every pool slot is free', async () => {
     const w = W();
+    // The sim stops first, its limbo drained by its own retries.
+    await until(() => w.store.limboCount(SIM_THREAD) === 0, 5000, 'the sim\'s limbo');
+    w.sim.dispose();
     w.control?.dispose();
     w.offSession?.();
     w.driver?.dispose();

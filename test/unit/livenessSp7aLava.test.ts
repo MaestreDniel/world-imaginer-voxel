@@ -13,10 +13,10 @@ import { CTX, ISLAND_SPRING_LEAVES, LAVA_SPRING_LEAVES, SPRING_LEAVES, U2_LEAVES
 import { LAVA_SPRING_VERDICT, springsAccepted } from './fixtures/livenessSp7a';
 
 describe('the lava springs\' leaves in U2 (SP7a spec §3.4, §3.5, §13.7; Task 21, Spec correction 5)', () => {
-  test('U2_LEAVES is 213: SP6b\'s 193, the 15 aquifer leaves, the 2 water, 1 island and 2 lava springs leaves, each lava leaf a U2 leaf of the T stage (Terrain scope, D21) meant for the cave class, in no cave slot\'s acceptance', () => {
+  test('U2_LEAVES is 224: SP6b\'s 193, the 15 aquifer leaves, the 2 water, 1 island and 2 lava springs leaves, SP8b1\'s 11, each lava leaf a U2 leaf of the T stage (Terrain scope, D21) meant for the cave class, in no cave slot\'s acceptance', () => {
     expect(SCHEMA.leaves.filter((l) => l.path.startsWith('springs.')).map((l) => l.path)).toEqual([...SPRING_LEAVES, ...ISLAND_SPRING_LEAVES, ...LAVA_SPRING_LEAVES]);
     const covered = new Set(u2Leaves().map((l) => l.path));
-    expect([covered.size, U2_LEAVES]).toEqual([213, 213]);
+    expect([covered.size, U2_LEAVES]).toEqual([224, 224]);
     const slotted = new Set(CAVE_SLOTS.flatMap((slot) => caveSlotLeaves(slot).map((l) => l.path)));
     for (const p of LAVA_SPRING_LEAVES) {
       expect([p, covered.has(p), leaf(p).meta.scope, leaf(p).meta.stage, intendedClass(p), slotted.has(p)]).toEqual([p, true, 'terrain', 'terrain', 'cave', false]);

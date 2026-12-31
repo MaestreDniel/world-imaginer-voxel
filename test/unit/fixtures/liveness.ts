@@ -45,9 +45,15 @@ export const TUNNELS_VIA = 'cave column (-1986, -30779)';
  * 19's rock floor (`caves.noises.floor`, `caves.floor.y`, `.amp`, `.span`): 191; SP6b Task 22's rule-4 noises
  * (`surface.noises.cavePatch`, `strataOffset`): 193; SP7a Task 13's 15 `aquifer.*` leaves (the plan's Spec correction
  * 5): 208; SP7a Task 19's 2 `springs.water.*` leaves (no `minY`, Task 19's Spec correction): 210; SP7a Task 20's
- * `springs.island.tries` (no `minFall`, Task 20's Spec correction): 211; SP7a Task 21's 2 `springs.lava.*` leaves: 213.
+ * `springs.island.tries` (no `minFall`, Task 20's Spec correction): 211; SP7a Task 21's 2 `springs.lava.*` leaves: 213;
+ * SP8b1's 11 leaves of the ores and the lava lakes (Tasks 22a, 22b): 224.
  */
-export const U2_LEAVES = 213;
+export const U2_LEAVES = 224;
+/** The leaves of the ores and the lava lakes (SP8b1 spec §4.9), in schema order, decided on a base with both steps on. */
+export const FEATURE_LEAVES = [
+  'ores.amount', 'ores.tries.coal', 'ores.tries.iron', 'ores.tries.iron_upper', 'ores.tries.copper', 'ores.tries.gold',
+  'ores.tries.lapis', 'ores.tries.diamond', 'ores.tries.ruby', 'ores.tries.ruby_hot', 'lavaLakes.amount',
+] as const;
 /** The aquifer's leaves (SP7a spec §1.9, Task 13), in schema order; each noise counts as one leaf. */
 export const AQUIFER_LEAVES = [
   'aquifer.enabled', 'aquifer.surfaceBand',

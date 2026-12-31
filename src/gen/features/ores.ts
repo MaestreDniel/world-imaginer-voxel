@@ -13,7 +13,7 @@
  * Follows the gen determinism rules; allocates one generator a row and source chunk, nothing a voxel.
  */
 import { deriveSeed, hash2, hash3, type Seed64 } from '../../core/hash';
-import { HOT_BIOMES, ORE_AMOUNTS, ORE_NAMES, ORE_ROWS, type OreAmounts } from '../../core/params/featureTables';
+import { HOT_BIOMES, ORE_NAMES, ORE_ROWS, type OreAmounts } from '../../core/params/featureTables';
 import { Xoshiro128 } from '../../core/rng';
 import { DEEPSLATE, REGISTRY, STONE } from '../../world/blocks/index';
 import { biomeId } from '../biomes/registry';
@@ -25,7 +25,6 @@ const HASH3 = hash3;
 const Rng = Xoshiro128;
 const ROWS = ORE_ROWS;
 const NAMES = ORE_NAMES;
-const AMOUNTS = ORE_AMOUNTS;
 const HOT_NAMES = HOT_BIOMES;
 const BLOCKS = REGISTRY;
 const ID = biomeId;
@@ -105,11 +104,11 @@ export function orePlan(seed: Seed64, amounts: OreAmounts): OrePlan {
 
 const PLANS = new WeakMap<GenContext, OrePlan>();
 
-/** A context's plan, kept by context. */
+/** The plan of a context's `params.ores`, kept by context. */
 export function orePlanOf(ctx: GenContext): OrePlan {
   let plan = PLANS.get(ctx);
   if (plan === undefined) {
-    plan = orePlan(ctx.seed, AMOUNTS);
+    plan = orePlan(ctx.seed, ctx.params.ores);
     PLANS.set(ctx, plan);
   }
   return plan;

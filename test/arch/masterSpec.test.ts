@@ -4042,7 +4042,8 @@ describe('master spec amendments (SP7a §16)', () => {
     // (the bottom-lava gully below `aquifer.lavaLevel`, −50 since Task 27n, rulings R23).
     const u2 = text.split('\n').find((l) => l.startsWith('| U2 |'));
     expect(u2, 'no U2 row in §6.4').toBeDefined();
-    const n = SCHEMA.leaves.filter((l) => l.meta.stage !== undefined && ['climate', 'shape', 'biome2d', 'terrain'].includes(l.meta.stage)).length;
+    // SP8b1's ores.* and lavaLakes.* leaves are not SP7a's: its clause keeps the count without them.
+    const n = SCHEMA.leaves.filter((l) => l.meta.stage !== undefined && ['climate', 'shape', 'biome2d', 'terrain'].includes(l.meta.stage) && !/^(ores|lavaLakes)\./.test(l.path)).length;
     expect(n).toBe(213);
     expect(u2).toContain(`; U2 covers 193 leaves (amended by SP6b); SP7a: the aquifer.* leaves are decided on the class columns, the cave columns first, else on bounded aquifer witnesses (stream columns with cave air under land and sea, a deep cell, a gully below \`aquifer.lavaLevel\`, an abyss margin), the springs.* leaves on mountain, island and abyss witnesses; U2 covers ${n} leaves (amended by SP7a) |`);
     // The leaf groups' interim counts are gone from the row.
@@ -4055,7 +4056,7 @@ describe('master spec amendments (SP7a §16)', () => {
     // (§16 item 8) adds the "As built by SP7a" paragraph and pins its text beside it (the next test). SP7a's terrain 6
     // and `GENERATOR_VERSION` 10 became 7 and 11 in SP7f's one push (the SP7f spec §6.7, §16 item 5).
     expect(STAGES.find((st) => st.id === 'terrain')!.version).toBe(7);
-    expect(STAGES.find((st) => st.id === 'terrain')!.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs']);
+    expect(STAGES.find((st) => st.id === 'terrain')!.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']);
     expect(GENERATOR_VERSION).toBe(11);
   });
 
@@ -4074,9 +4075,9 @@ describe('master spec amendments (SP7a §16)', () => {
     const to = lines.findIndex((l, i) => i > from && l.startsWith('### 3.12 '));
     expect(from, 'no **As built by SP7a** paragraph').toBeGreaterThan(lines.findIndex((l) => l.startsWith('**As built by SP6b** (amended by SP6b')));
     const asBuilt = lines.slice(from, to).join('\n');
-    expect(asBuilt).toContain(`The \`terrain\` stage is version ${STAGES.find((st) => st.id === 'terrain')!.version} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}.`);
+    expect(asBuilt).toContain(`The \`terrain\` stage is version ${STAGES.find((st) => st.id === 'terrain')!.version} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}.`);
     // SP7a's terrain 6 and `GENERATOR_VERSION` 10 became 7 and 11, rewritten in place by SP7f (its spec §16 item 5).
-    expect(asBuilt).toContain('The `terrain` stage is version 7 with `params: [\'density\', \'surface\', \'caves\', \'aquifer\', \'springs\']`; `GENERATOR_VERSION` 11. SP7a built terrain 6 and `GENERATOR_VERSION` 10;');
+    expect(asBuilt).toContain('The `terrain` stage is version 7 with `params: [\'density\', \'surface\', \'caves\', \'aquifer\', \'springs\', \'ores\', \'lavaLakes\']`; `GENERATOR_VERSION` 11. SP7a built terrain 6 and `GENERATOR_VERSION` 10;');
     expect(asBuilt).toContain('- **Fast path.** A water-gated class: a floor-bounded leaf whose path holds a `water` under an odd number of `not`s');
     expect(asBuilt).toContain('so a dry cave run takes its band state without evaluation as before (SP6b\'s biome-gated skip kept)');
     expect(asBuilt).toContain('(the default tree 223 nodes, 3,733,504); `RULES_COLUMN_COST_MAX` unchanged.');
@@ -6394,7 +6395,7 @@ describe('master spec amendments (SP7f §16)', () => {
     const terrain = STAGES.find((st) => st.id === 'terrain')!.version;
     const decorate = STAGES.find((st) => st.id === 'decorate')!.version;
     expect([GENERATOR_VERSION, terrain, decorate]).toEqual([11, 7, 3]);
-    expect(text).toContain(`The \`terrain\` stage is version ${terrain} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}. SP7a built terrain 6 and \`GENERATOR_VERSION\` 10; SP7f's one push raised them, with the \`decorate\` stage 2 → ${decorate} (its spec §6.7; amended by SP7f).`);
+    expect(text).toContain(`The \`terrain\` stage is version ${terrain} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}. SP7a built terrain 6 and \`GENERATOR_VERSION\` 10; SP7f's one push raised them, with the \`decorate\` stage 2 → ${decorate} (its spec §6.7; amended by SP7f). The last two groups are SP8b1's (its spec §4.9; amended by SP8b1).`);
     expect(text).not.toContain('The `terrain` stage is version 6 with');
   });
 
