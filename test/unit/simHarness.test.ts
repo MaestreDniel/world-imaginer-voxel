@@ -7,7 +7,6 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
-import type { GenOptions } from '../../src/gen/context';
 import { CLASS_MISSING } from '../../src/sim/permanence';
 import { FLUID_FINITE, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
@@ -48,22 +47,18 @@ test('storeSimRunOf reads a column with a proto and no final as missing (SP7f sp
   expect(run.undecoratedReads()).toBe(1);
 });
 
-test('contact rock: storeSimRunOf generates with the options it is given, a missing one off', async () => {
+test('contact rock: storeSimRunOf generates it', async () => {
   // Column (151, 28) of seed '1' (the design's site C1).
-  const rocks = async (options: Partial<GenOptions>): Promise<number> => {
-    const { view: { store } } = await storeSimRunOf({
-      seed: '1', profile: 'default', cx0: 151, cz0: 28, w: 1, h: 1, workerDir: 'simHarnessWorker', disc: null, threads: 1, cache: false, options,
-    });
-    const [proto, generated] = [store.proto(151, 28)!, store.generated(151, 28)!];
-    let n = 0;
-    for (let i = 0; i < 98_304; i++) {
-      const [lx, y, lz] = [i & 15, (i >> 8) - 64, (i >> 4) & 15] as const;
-      if (generated.block(lx, y, lz) !== proto.block(lx, y, lz)) n++;
-    }
-    return n;
-  };
-  expect(await rocks({ contacts: true })).toBeGreaterThan(0);
-  expect(await rocks({})).toBe(0);
+  const { view: { store } } = await storeSimRunOf({
+    seed: '1', profile: 'default', cx0: 151, cz0: 28, w: 1, h: 1, workerDir: 'simHarnessWorker', disc: null, threads: 1, cache: false,
+  });
+  const [proto, generated] = [store.proto(151, 28)!, store.generated(151, 28)!];
+  let rocks = 0;
+  for (let i = 0; i < 98_304; i++) {
+    const [lx, y, lz] = [i & 15, (i >> 8) - 64, (i >> 4) & 15] as const;
+    if (generated.block(lx, y, lz) !== proto.block(lx, y, lz)) rocks++;
+  }
+  expect(rocks).toBeGreaterThan(0);
 });
 
 describe('contact rock: naturalContactRock (SP8b1 spec §6)', () => {

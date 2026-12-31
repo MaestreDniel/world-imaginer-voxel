@@ -21,17 +21,13 @@
  * handler, so no retired slot is left behind in the old handler's limbo (the caller retries after `retryMs`). Module
  * state of the entry survives (`createMemorySimHandler`'s `MemoryKV` per database), so the new handler finds the world
  * the old one flushed. A caller renews only with no request outstanding.
- * SP8b1 (spec §4.11): the wrapper sets `options`, or all on under `SP8B1=1`, as its thread's ambient generator options
- * before it makes the handler, so the page's own handlers, whose messages carry none, generate with them.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Worker } from 'node:worker_threads';
 import { build } from 'vite';
-import type { GenOptions } from '../../src/gen/context';
 import { LIMBO_RETRY_MS } from '../../src/workers/workerLimits';
-import { SP8B1_AMBIENT } from './genOptions';
 
 /**
  * Posts one message to `w` and waits for its single reply (the one shared helper of every worker-thread test, SP3b
@@ -65,8 +61,6 @@ export interface NodeWorkerOptions {
   readonly stamp?: boolean;
   /** Adds the `__renew` message, answered `renewed` (see the module comment). */
   readonly renew?: boolean;
-  /** The worker's ambient generator options (SP8b1 spec §4.11; default all on under `SP8B1=1`, else none set). */
-  readonly options?: GenOptions;
 }
 
 /**
@@ -83,7 +77,6 @@ export async function buildNodeTaskWorker(dir: string, opts: NodeWorkerOptions =
   if (!/^[A-Za-z_$][\w$]*$/.test(factory)) throw new Error(`buildNodeTaskWorker: factory '${factory}' is not an identifier`);
   const retryMs = opts.retryMs ?? LIMBO_RETRY_MS;
   if (!Number.isInteger(retryMs) || retryMs < 1) throw new RangeError(`buildNodeTaskWorker: retryMs ${retryMs} (an integer ≥ 1)`);
-  const options = opts.options ?? SP8B1_AMBIENT;
   const bundle = `${basename(entry).replace(/\.ts$/, '')}.mjs`;
   mkdirSync(out, { recursive: true });
   await build({
@@ -93,7 +86,6 @@ export async function buildNodeTaskWorker(dir: string, opts: NodeWorkerOptions =
   writeFileSync(`${out}node-worker.mjs`, [
     "import { parentPort } from 'node:worker_threads';",
     `import { ${factory} } from './${bundle}';`,
-    ...(options === null ? [] : [`globalThis.wiGenOptions = ${JSON.stringify(options)};`]),
     `${opts.renew === true ? 'let' : 'const'} h = ${factory}();`,
     // drainAfterReply (src/workers/taskHandler.ts): drain now, then every retryMs while entries are left, one timer at a time.
     'let retrying = false;',

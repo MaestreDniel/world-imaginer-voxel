@@ -143,7 +143,7 @@ async function work(): Promise<void> {
   };
 
   const room = (job: RoomJob): RoomReply => {
-    const ctx = createGenContext(seedFromInput(job.seed), DEFAULTS, { lavaLakes: true });
+    const ctx = createGenContext(seedFromInput(job.seed), DEFAULTS);
     const id = registry.biomeId(job.biome), chance = CHANCES[job.biome];
     const rng = new Xoshiro128(1 + id);
     const sites: Site[] = [];
@@ -160,7 +160,7 @@ async function work(): Promise<void> {
   };
 
   const islands = (job: IslandJob): IslandReply => {
-    const ctx = createGenContext(seedFromInput('42'), resolveProfile('floating_islands'), { lavaLakes: true });
+    const ctx = createGenContext(seedFromInput('42'), resolveProfile('floating_islands'));
     const chances = new Map(BIOMES.map((b) => [registry.biomeId(b), CHANCES[b]]));
     const rng = new Xoshiro128(99);
     const sites: IslandReply['sites'][number][] = [];

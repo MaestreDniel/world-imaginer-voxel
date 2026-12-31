@@ -178,7 +178,7 @@ describe('evaluateFieldSlice: blocks and rule (SP3d spec §4.1)', () => {
 
   test('a rule mask: 1 where the voxel\'s rule path passes through the rule, n/a on air and water', () => {
     // Without SP8b1's ores: the probe names an ore's row there, the mask the rule of the rock it lies in.
-    const ctx = ctxFor('42', {}, {});
+    const ctx = ctxFor('42', { ores: { amount: 0 }, lavaLakes: { amount: 0 } });
     const sc = surfaceContextOf(ctx);
     const g = vertical(COAST);
     let ones = 0, zeros = 0, naAir = 0, naWater = 0;

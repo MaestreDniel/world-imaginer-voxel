@@ -17,7 +17,7 @@ import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DENSITY3D_DEF, JAG, OFFSET, SIGMA } from '../../src/metrics/sp1Fixtures';
 import { seedFromInput } from '../../src/core/seed';
-import { createGenContext, GEN_OPTIONS_ON, type GenOptions } from '../../src/gen/context';
+import { createGenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { cavePickerOf, newCaveColumnPass } from '../../src/gen/biomes/cavePicker';
 import { surfaceContextOf } from '../../src/gen/surface/context';
@@ -910,14 +910,14 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }, LIGHT_RUN, () => { llc = 0; });
   if (runs('light.column.lava')) expect(llc, 'light.column.lava: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
   // SP8b1 §7: light.column.lake — the same job on 48 columns with a lava lake of T (`LAKE_COLUMNS`), each timed five
-  // times (LIGHT_LAKE_RUN, cyclic). Each column's 7 × 7 at T and 3 × 3 at D are generated outside the timing with every
-  // SP8b1 option on, on a store of its own (the table wraps, so columns this far apart can share a record); its lake is
+  // times (LIGHT_LAKE_RUN, cyclic). Each column's 7 × 7 at T and 3 × 3 at D are generated outside the timing,
+  // on a store of its own (the table wraps, so columns this far apart can share a record); its lake is
   // checked here as lava at the top of a position.
   const lakeCols: (readonly [store: VoxelStore, cx: number, cz: number])[] = [];
   const lakeCounts: number[] = [];
   if (runs('light.column.lake')) {
     for (const [seed, columns] of LAKE_COLUMNS) {
-      const gen = createGenContext(seedFromInput(seed), DEFAULTS, GEN_OPTIONS_ON);
+      const gen = createGenContext(seedFromInput(seed), DEFAULTS);
       for (const [cx, cz] of columns) {
         const lakeStore = createStore({ shared: true, maxBlockBytes: 32 << 20, maxByteBytes: 32 << 20 });
         for (let z = cz - 3; z <= cz + 3; z++) for (let x = cx - 3; x <= cx + 3; x++) fillColumnT(lakeStore, gen, x, z, never);
@@ -1005,14 +1005,14 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   if (runs('decorate.column')) expect(dc2, 'decorate.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + decCols.length);
   // SP7d §6.1: reveal.table without decorate.column (a filter) still reads each column's stats: one untimed call each.
   else if (runs('reveal.table')) for (let k = 0; k < decCols.length; k++) decorateCall();
-  // SP8b1 §4.8, §7: decorate.column.contacts — D with the contacts on, timed as decorate.column times it, on the 64 columns
-  // (−40, −8) … (−33, −1) of the amplified world (seed '42'), full of lava and water, their 5 × 5s generated to T on a store
-  // of their own; each column timed once, the seed memo warm as there; its p99 gated (`DECORATE_CONTACTS_P99_MAX_MS`). Its
-  // line is printed here, so that a filtered run shows it too: the rounds, K's contact rocks and how many columns read what
-  // lies outside.
+  // SP8b1 §4.8, §7: decorate.column.contacts — D where water meets lava, timed as decorate.column times it, on the 64
+  // columns (−40, −8) … (−33, −1) of the amplified world (seed '42'), full of lava and water, their 5 × 5s generated to
+  // T on a store of their own; each column timed once, the seed memo warm as there; its p99 gated
+  // (`DECORATE_CONTACTS_P99_MAX_MS`). Its line is printed here, so that a filtered run shows it too: the rounds, K's
+  // contact rocks and how many columns read what lies outside.
   let contactsRun: Awaited<ReturnType<typeof measure>> | null = null;
   if (runs('decorate.column.contacts')) {
-    const rockGen = createGenContext(seedFromInput('42'), resolveProfile('amplified'), { contacts: true });
+    const rockGen = createGenContext(seedFromInput('42'), resolveProfile('amplified'));
     const rockStore = createStore({ shared: true });
     const rockCols: (readonly [number, number])[] = [];
     for (let z = -8; z < 0; z++) for (let x = -40; x < -32; x++) rockCols.push([x, z]);
@@ -2411,15 +2411,14 @@ function darkRoom(run: StoreSimRun, cls: number): { readonly wall: Pos; readonly
  * SP7e spec §9.6: what a tick with its relight costs while lava runs, on `DT1_LAVA_REGION`; recorded in
  * `test/metrics/.out/lava.bench.json` and gated by nothing. Only with `LAVA_BENCH=1`, so a full bench run does not grow.
  * - `front`: a dark room dug beside small lava and one beside endless lava (`darkRoom`), at rest; then both walls broken.
- * - `contact`: the rock between generated water and lava broken (`naturalContactRock`), in the world with every step of
- *   SP8b1 on, so that both run in and react. Since SP8b1; not comparable with older readings, which broke a block beside
+ * - `contact`: the rock between generated water and lava broken (`naturalContactRock`), so that both run in and
+ *   react. Since SP8b1; not comparable with older readings, which broke a block beside
  *   lava that already touched water.
  * - `pool`: the bank of a small lava pool broken (`LAVA_POOL`), read while it drains.
  * Three fresh runs of each, their busy ticks pooled (ten for the contact where three give fewer than 50).
  */
 test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront, sim.lavaContact and sim.lavaPool: a tick with its relight (recorded, SP7e S §9.6)', async () => {
-  const fresh = (options?: GenOptions): Promise<StoreSimRun> =>
-    storeSimRunOf({ ...DT1_LAVA_REGION, workerDir: 'lavaBenchWorker', disc: 4, ...(options === undefined ? {} : { options }) });
+  const fresh = (): Promise<StoreSimRun> => storeSimRunOf({ ...DT1_LAVA_REGION, workerDir: 'lavaBenchWorker', disc: 4 });
   const ticksOf = (): LavaTicks => ({ ms: [], relightMs: [], groups: [], writes: [], lava: [], held: [] });
   const [front, contact, pool] = [ticksOf(), ticksOf(), ticksOf()];
   for (let k = 0; k < 3; k++) {
@@ -2439,7 +2438,7 @@ test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront, sim.lavaContact and 
   expect(front.ms.length, 'sim.lavaFront: busy ticks').toBeGreaterThanOrEqual(50);
   let runs = 0;
   for (; runs < 3 || (runs < 10 && contact.ms.length < 50); runs++) {
-    const run = await fresh(GEN_OPTIONS_ON);
+    const run = await fresh();
     const { store } = run.view;
     const watch = lavaWatch(run);
     watch.edit([breakEdit(store, naturalContactRock(run))]);

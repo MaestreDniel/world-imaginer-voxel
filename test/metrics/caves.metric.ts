@@ -11,7 +11,7 @@ import { carverPath, type CarverKind, type CarverParams, type CarverPath } from 
 import { buildColumnSample, newColumnSample, readLevel } from '../../src/gen/column/columnStage';
 import { lakeCell, type LakeCell } from '../../src/gen/column/lakes';
 import { findSpawn } from '../../src/gen/column/spawn';
-import { ambientGenOptions, createGenContext, type GenContext } from '../../src/gen/context';
+import { createGenContext, type GenContext } from '../../src/gen/context';
 import {
   abyssRockStraight, aperiodicRatios, BIOME_EXAMPLE_IDS, poolAbyssRockCounts, poolBorderCounts, borderSampleProblems, bandDetail, borderPlaneRatio, BORDER_PAIR_NAMES, C1_C6_PARTS, caveBorderParts, c1c6Parts, C7_C9_PARTS, c7c9Groups, c7c9Parts, caveBottomGroups, caveBottomParts, emptyBandCounts,
   emptyLayerCounts, emptyWallResidues, EXAMPLE_IDS, floorFaceResidues, GRID_H, GRID_Y0, SP6B_EXAMPLE_IDS, verticalStepDetail, worstToBound,
@@ -110,15 +110,14 @@ import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
  *
  * Contact rock at the chunk borders (SP8b1 spec §4.8, §6; the user, 2026-12-31): D settles a column from its own 5 × 5
  * columns, so rock that the whole region makes from fluid farther away is not there, and what that rock would have
- * stopped runs on. So the parts that compare D with the whole region's rock leave 0 with the contacts on:
+ * stopped runs on. So the parts that compare D with the whole region's rock leave 0:
  * - `F4.arrivalMismatch` 18 and `F4.standingAnimated` 14, all in the biome region, on every tier. The rows hold these;
- *   `contactSeamsMax` lets that group alone read them, so the other groups stay at 0, and so does every group with the
- *   contacts off;
+ *   `contactSeamsMax` lets that group alone read them, so the other groups stay at 0;
  * - `C7.seamFronts`: the presets group on quick reads 7 fronts, its pin; the other pins are SP7f's;
  * - `C7.extraVoxels` (default / presets / biomes): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326.
  *   The user's answer (2026-12-31, "Vamos con a"): one bound per tier, at its worst group, fast 152, quick 189, full 326;
  *   `SEAM_PINS` holds each group at its own reading (`extra`). Full is higher because the biomes group sums nine regions
- *   there; the worst single region is still 152. With the contacts off every group stays at 0.
+ *   there; the worst single region is still 152.
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -977,10 +976,10 @@ metricTest('A3', ['aquiferLavaAbove10'], async () => {
 
 /**
  * The most that F4's `part` may read in group `g` (header, "Contact rock at the chunk borders"): the row's bound in the
- * biomes group, the only one with accepted seams, 0 in the others and with the contacts off.
+ * biomes group, the only one with accepted seams, 0 in the others.
  */
 const contactSeamsMax = (g: CaveGroup, part: 'arrivalMismatch' | 'standingAnimated'): number =>
-  (ambientGenOptions().contacts && g === 'biomes' ? THRESHOLDS.F4![part]!.max! : 0);
+  (g === 'biomes' ? THRESHOLDS.F4![part]!.max! : 0);
 
 // ---------------------------------------------------------------- F4, the natural reveal (SP7b §13.1, D23; Task 13)
 
@@ -1341,8 +1340,8 @@ if (RUN_GROUPS.some((g) => BORDER_RATIO_GATED[g])) {
  * C7's seam parts (SP7f spec §8.2; Task 18), D's own output against the settle of the whole region, per group, the worst:
  * - `extraVoxels` (every tier): the voxels that hold water they should not, hold more than they should or the wrong fluid,
  *   bit 6 aside, above the group's pin (`SEAM_PINS`' `extra`; `extraOverPin`), max 0. The settle never guesses past its
- *   window, so without contact rock it may miss water and never adds any (§6.3), and the pins count as 0. With it, fluid
- *   runs on where only the whole region has the rock that stops it (header);
+ *   window, so it may miss water and never adds any (§6.3), but for the fluid that runs on where only the whole region
+ *   has the contact rock that stops it (header);
  * - `seamColumns`, `seamVoxels` (missing or weaker) and `seamFronts` (the cut fronts of both fluids): each count over the
  *   one `SEAM_PINS` pins for the tier and group, max 1 on quick and full; fast has no such pin and reads NaN.
  * Beside them each group's counts: `extra.<group>`, `columns.<group>`, `voxels.<group>`, `fronts.<group>`.
@@ -1351,7 +1350,6 @@ metricTest('C7', ['extraVoxels', 'seamColumns', 'seamVoxels', 'seamFronts'], asy
   const rec: Record<string, number> = {};
   const gs = (await regionsByGroup((m) => m.seams)).map(([g, rs]) => [g, poolSeams(rs)] as const);
   const pins: Readonly<Partial<Record<CaveGroup, Partial<SeamPin>>>> = SEAM_PINS[TIER] ?? {};
-  const { contacts } = ambientGenOptions();
   const overPin = (part: string, count: keyof SeamPin, of: (s: SeamCounts) => number): number =>
     worstOfGroups(part, gs.map(([g, s]) => {
       rec[`${count}.${g}`] = of(s);
@@ -1361,7 +1359,7 @@ metricTest('C7', ['extraVoxels', 'seamColumns', 'seamVoxels', 'seamFronts'], asy
     extraVoxels: worstOfGroups('extraVoxels', gs.map(([g, s]) => {
       const extra = s.extra + s.stronger + s.wrongType;
       rec[`extra.${g}`] = extra;
-      return [g, extraOverPin(extra, pins[g]?.extra, contacts)] as const;
+      return [g, extraOverPin(extra, pins[g]?.extra)] as const;
     }), 'max', rec),
     seamColumns: overPin('seamColumns', 'columns', (s) => s.wrongColumns),
     seamVoxels: overPin('seamVoxels', 'voxels', (s) => s.missing + s.weaker),

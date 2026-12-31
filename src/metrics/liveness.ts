@@ -74,9 +74,9 @@
  * (`lavaSpringWitness`, the biome witness's pattern): stream columns whose cave-biome pass gives the abyss on its grid,
  * examined by their springs step, the first whose springs step accepts a lava spring and whose T column a step changes.
  * SP8b1 (its spec §4.9, §9, Task 22b): the 11 leaves of the ores and the lava lakes (`ores.*`, `lavaLakes.amount`) are
- * decided on a base of their own, the default params with both steps on (`featuresOf`): the ore rows that lie under any
- * land on its class columns, then on a bounded feature witness (`featureWitness`); `lavaLakes.amount`, ruby's two and the
- * mountain iron on that witness alone, among the chunks that a look at the draw, the biome or the offset lattice leaves.
+ * decided so: the ore rows that lie under any land on the class columns, then on a bounded feature witness
+ * (`featureWitness`); `lavaLakes.amount`, ruby's two and the mountain iron on that witness alone, among the chunks that
+ * a look at the draw, the biome or the offset lattice leaves.
  */
 import { CAVE_BIOME, SEA_LEVEL, SPAGHETTI_BANDS } from '../core/constants';
 import { fnv1a32, hash4, hashF64, hex64 } from '../core/hash';
@@ -450,11 +450,10 @@ const WATER_KIND = 0;
 const ISLAND_KIND = 1;
 const LAVA_KIND = 2;
 /**
- * SP8b1 spec §4.9, §9 (Task 22b): the leaves of the ores and the lava lakes act only where the context's options run
- * their steps, so they are decided on a base with both on (`featuresOf`). Their bounded witness (`featureWitness`): up to
- * `FEATURE_DRAWS` draws of `samplePoints('sp8b1.liveness.features', …)`, every column examined (for `lavaLakes.amount`,
- * those whose draw a chance could reach) and those where `featureSite` finds a place for the leaf, without running T, up
- * to `FEATURE_CHECKS`, hashed; the witness is the first whose T column a step changes.
+ * SP8b1 spec §4.9, §9 (Task 22b): the bounded witness of the leaves of the ores and the lava lakes (`featureWitness`):
+ * up to `FEATURE_DRAWS` draws of `samplePoints('sp8b1.liveness.features', …)`, every column examined (for
+ * `lavaLakes.amount`, those whose draw a chance could reach) and those where `featureSite` finds a place for the leaf,
+ * without running T, up to `FEATURE_CHECKS`, hashed; the witness is the first whose T column a step changes.
  */
 const FEATURE_STREAM = 'sp8b1.liveness.features';
 const FEATURE_DRAWS = 4096;
@@ -627,7 +626,7 @@ function withLeaf(params: Params, path: string, value: unknown): Params {
 }
 
 function variantContexts(base: GenContext, info: LeafInfo): GenContext[] {
-  return perturbations(info, GET(base.params, info.path)).map((v) => CREATE(base.seed, withLeaf(base.params, info.path, v), base.options));
+  return perturbations(info, GET(base.params, info.path)).map((v) => CREATE(base.seed, withLeaf(base.params, info.path, v)));
 }
 
 // ---------------------------------------------------------------- stage output hashes
@@ -1809,18 +1808,6 @@ export function lavaSpringWitness(base: GenContext, path: string, skip: readonly
 
 // ---------------------------------------------------------------- the ores' and the lava lakes' leaves (SP8b1 Task 22b)
 
-const FEATURES_MEMO = new WeakMap<GenContext, { readonly on: GenContext; readonly hash: BaseHash }>();
-/** The base the ores' and the lava lakes' leaves are decided on: `base`'s seed, the default params and both steps on; and its hasher. */
-function featuresOf(base: GenContext): { readonly on: GenContext; readonly hash: BaseHash } {
-  let m = FEATURES_MEMO.get(base);
-  if (m === undefined) {
-    const on = CREATE(base.seed, RESOLVE('default'), { ores: true, lavaLakes: true });
-    m = { on, hash: baseHasher(on) };
-    FEATURES_MEMO.set(base, m);
-  }
-  return m;
-}
-
 /** By surface biome id: the chance of a lava lake per chunk at `lavaLakes.amount` 1. */
 const LAKE_CHANCE_OF: ReadonlyMap<number, number> = new Map(Object.entries(LAKE_CHANCES).map(([name, c]) => [BIOME_ID(name as SurfaceBiome), c]));
 const GREATEST_LAKE_CHANCE = Math.max(...LAKE_CHANCE_OF.values());
@@ -1828,19 +1815,19 @@ const CENTRES = new Float64Array(16);
 
 /**
  * Whether column (cx, cz) has a place for a feature leaf to act, told without running T: for `lavaLakes.amount`, the
- * chunk's draw lies between `lo` and `hi` (the least and the greatest amount of `on` and the steps) times the chance of
- * the biome at one of its outlines' centres; for ruby's leaves, the biome at the chunk's centre is badlands; for the
+ * chunk's draw lies between `lo` and `hi` (the least and the greatest amount of `base` and the steps) times the chance
+ * of the biome at one of its outlines' centres; for ruby's leaves, the biome at the chunk's centre is badlands; for the
  * mountain iron, the offset lattice reaches `UPPER_IRON_Y`; any column for the other ores.
  */
-function featureSite(on: GenContext, path: string, lo: number, hi: number, cx: number, cz: number): boolean {
+function featureSite(base: GenContext, path: string, lo: number, hi: number, cx: number, cz: number): boolean {
   if (!isSitedLeaf(path)) return true;
-  const s = BUILD(on, cx, cz, SAMPLE);
+  const s = BUILD(base, cx, cz, SAMPLE);
   if (path === UPPER_IRON_PATH) return s.f.offset.some((y) => y >= UPPER_IRON_Y);
-  if (RUBY_PATHS.has(path)) return READ_BIOME(s, on, 16 * cx + 8, 16 * cz + 8) === BADLANDS_ID;
-  const draw = LAKE_DRAW(on.seed, cx, cz);
-  LAKE_CENTRES(on.seed, cx, cz, CENTRES);
+  if (RUBY_PATHS.has(path)) return READ_BIOME(s, base, 16 * cx + 8, 16 * cz + 8) === BADLANDS_ID;
+  const draw = LAKE_DRAW(base.seed, cx, cz);
+  LAKE_CENTRES(base.seed, cx, cz, CENTRES);
   for (let k = 0; k < 16; k += 2) {
-    const chance = LAKE_CHANCE_OF.get(READ_BIOME(s, on, 16 * cx + Math.floor(CENTRES[k]!), 16 * cz + Math.floor(CENTRES[k + 1]!))) ?? 0;
+    const chance = LAKE_CHANCE_OF.get(READ_BIOME(s, base, 16 * cx + Math.floor(CENTRES[k]!), 16 * cz + Math.floor(CENTRES[k + 1]!))) ?? 0;
     if (draw >= lo * chance && draw < hi * chance) return true;
   }
   return false;
@@ -1849,9 +1836,9 @@ function featureSite(on: GenContext, path: string, lo: number, hi: number, cx: n
 /** The figures of a feature leaf's witness search: the deciding column, the draws taken, the columns examined and hashed. */
 export interface FeatureWitnessScan { readonly via: string | null; readonly draws: number; readonly examined: number; readonly checks: number }
 
-function featureWitnessOf(on: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): FeatureWitnessScan {
+function featureWitnessOf(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): FeatureWitnessScan {
   const stage = stageOf(info);
-  const amounts = [on, ...variants].map((c) => c.params.lavaLakes.amount);
+  const amounts = [base, ...variants].map((c) => c.params.lavaLakes.amount);
   const lo = Math.min(...amounts), hi = Math.max(...amounts);
   const pts = POINTS(FEATURE_STREAM, FEATURE_DRAWS);
   const seen = new Set<number>(skip.map((c) => (c.cx + 32768) * 65536 + (c.cz + 32768)));
@@ -1863,9 +1850,9 @@ function featureWitnessOf(on: GenContext, info: LeafInfo, variants: readonly Gen
     if (seen.has(key)) continue;
     seen.add(key);
     // Most chunks have no lake at any amount tried: told by the draw alone, no ColumnSample built.
-    if (info.path === LAKES_AMOUNT_PATH && LAKE_DRAW(on.seed, cx, cz) >= hi * GREATEST_LAKE_CHANCE) continue;
+    if (info.path === LAKES_AMOUNT_PATH && LAKE_DRAW(base.seed, cx, cz) >= hi * GREATEST_LAKE_CHANCE) continue;
     examined++;
-    if (!featureSite(on, info.path, lo, hi, cx, cz)) continue;
+    if (!featureSite(base, info.path, lo, hi, cx, cz)) continue;
     checks++;
     const h = baseHash(stage, cx, cz);
     if (variants.some((v) => stageOutputHash(v, stage, cx, cz) !== h)) return { via: `feature witness column (${cx}, ${cz})`, draws: n + 1, examined, checks };
@@ -1874,29 +1861,27 @@ function featureWitnessOf(on: GenContext, info: LeafInfo, variants: readonly Gen
 }
 
 /**
- * The bounded witness search of a leaf of the ores or the lava lakes (SP8b1 Task 22b) on `base`'s base with both steps on
- * (`featuresOf`), over the columns not in `skip`: the deciding column (`feature witness column (cx, cz)`) or null, with
- * the draws taken and the columns examined and hashed (see `FEATURE_STREAM`).
+ * The bounded witness search of a leaf of the ores or the lava lakes (SP8b1 Task 22b), over the columns not in `skip`:
+ * the deciding column (`feature witness column (cx, cz)`) or null, with the draws taken and the columns examined and
+ * hashed (see `FEATURE_STREAM`).
  */
 export function featureWitness(base: GenContext, path: string, skip: readonly LivenessColumn[] = []): FeatureWitnessScan {
   const info = leafInfo(path);
   if (!isFeatureLeaf(path)) throw new Error(`${path} is not a leaf of the ores or the lava lakes`);
-  const { on, hash } = featuresOf(base);
-  return featureWitnessOf(on, info, variantContexts(on, info), skip, hash);
+  return featureWitnessOf(base, info, variantContexts(base, info), skip, baseHasher(base));
 }
 
 /**
- * The verdict of a leaf of the ores or the lava lakes, on `base`'s base with both steps on: the class columns a `terrain`
- * leaf is tried on, but for a leaf with a place of its own to look for (`isSitedLeaf`), then `featureWitness`'s search.
+ * The verdict of a leaf of the ores or the lava lakes: the class columns a `terrain` leaf is tried on, but for a leaf
+ * with a place of its own to look for (`isSitedLeaf`), then `featureWitness`'s search.
  */
-function decideFeature(base: GenContext, info: LeafInfo, columns: readonly LivenessColumn[]): LivenessResult {
-  const { on, hash } = featuresOf(base);
+function decideFeature(base: GenContext, info: LeafInfo, columns: readonly LivenessColumn[], baseHash: BaseHash): LivenessResult {
   const stage = stageOf(info);
-  const variants = variantContexts(on, info);
+  const variants = variantContexts(base, info);
   const tried = isSitedLeaf(info.path) ? [] : columns.filter((c) => TERRAIN_CLASSES.includes(c.cls));
-  const hit = tried.find((c) => variants.some((v) => stageOutputHash(v, stage, c.cx, c.cz) !== hash(stage, c.cx, c.cz)));
+  const hit = tried.find((c) => variants.some((v) => stageOutputHash(v, stage, c.cx, c.cz) !== baseHash(stage, c.cx, c.cz)));
   if (hit !== undefined) return { path: info.path, live: true, via: `${hit.cls} column (${hit.cx}, ${hit.cz})`, cls: hit.cls };
-  const { via } = featureWitnessOf(on, info, variants, tried, hash);
+  const { via } = featureWitnessOf(base, info, variants, tried, baseHash);
   return { path: info.path, live: via !== null, via, cls: via !== null ? null : intendedClass(info.path) };
 }
 
@@ -2310,7 +2295,7 @@ export function findWitness(base: GenContext, path: string, skip: readonly Liven
 }
 
 function decide(base: GenContext, info: LeafInfo, columns: readonly LivenessColumn[], baseHash: BaseHash): LivenessResult {
-  if (isFeatureLeaf(info.path)) return decideFeature(base, info, columns);
+  if (isFeatureLeaf(info.path)) return decideFeature(base, info, columns, baseHash);
   const stage = stageOf(info);
   const intended = intendedClass(info.path);
   const variants = variantContexts(base, info);
@@ -2355,8 +2340,8 @@ function bandVia(base: GenContext, info: LeafInfo, variants: readonly GenContext
  * have their own (ruling P5; Task 8's `bandWitness`; Task 27's `carverWitness`; SP6b Task 17's `biomeWitness`; SP6b
  * Task 22's `caveRuleWitness`; SP7a Task 13's `aquiferWitness`; SP7a Task 19's `springWitness`, Task 20's
  * `islandSpringWitness` on the floating_islands base, Task 21's `lavaSpringWitness`; Task 9's
- * `capTopWitness`; SP7a Task 15's `lakeRoofWitness`). The leaves of the ores and the lava lakes are decided on a base
- * with their steps on (SP8b1 Task 22b's `featureWitness`).
+ * `capTopWitness`; SP7a Task 15's `lakeRoofWitness`). The leaves of the ores and the lava lakes have theirs too
+ * (SP8b1 Task 22b's `featureWitness`).
  * `caves.limits.waterDepth` is also tried on the basin class columns (ruling P13).
  */
 export function leafLiveness(base: GenContext, path: string, columns: readonly LivenessColumn[]): LivenessResult {
@@ -2471,7 +2456,7 @@ export function u2PartLeaves(n: number, cost: Readonly<Record<string, number>> =
  * SP7a Task 19), the island springs' leaf on its island witness on the floating_islands base
  * (`islandSpringWitness`, SP7a Task 20), the lava springs' leaves on their abyss witness (`lavaSpringWitness`, SP7a
  * Task 21) and `caves.limits.capTop` on its floating_islands witness (`capTopWitness`,
- * Task 9). The leaves of the ores and the lava lakes are decided on a base with both steps on (`featureWitness`, SP8b1
+ * Task 9). The leaves of the ores and the lava lakes are decided on their witness (`featureWitness`, SP8b1
  * Task 22b).
  * SP7c (its spec §1, lever 1): `part` k/n decides only the k-th of `u2PartLeaves(n)`, value = live / that part's leaves
  * (null: every leaf, as before). The class and cave class columns are built in every part, from every leaf, so each

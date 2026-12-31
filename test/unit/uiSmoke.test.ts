@@ -124,7 +124,7 @@ import { mountSettingsPanel } from '../../src/ui/settingsPanel';
 import { cavesLegend } from '../../src/ui/inspector/sliceModel';
 import { FLUID_LAVA } from '../../src/world/blocks/fluid';
 import { caveSliceY } from '../../src/ui/map/cavesTab';
-import { ambientGenOptions, createGenContext, GEN_OPTIONS_ON, type GenOptions } from '../../src/gen/context';
+import { createGenContext } from '../../src/gen/context';
 import { seedFromInput } from '../../src/core/seed';
 import {
   FALL_COLUMN, FALL_DELTA_MIN, FALL_DRY_MAX, FALL_HALF_PX, FALL_REVEAL_MS, FALL_STRIP_PX, FALL_WATER_MIN, fallPageQuery, fallPixels, fallStripPixels, pixelChanged, projectPoint,
@@ -3703,11 +3703,9 @@ describe('SP7f\'s review links (SP7f spec §12)', () => {
   });
 });
 
-/** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T; `options`: the ambient ones. */
-const generatedAt = (
-  profile: Sp7aProfile, voxels: ReadonlyArray<readonly [number, number, number]>, options: GenOptions = ambientGenOptions(),
-): Array<{ state: number; fluid: number }> => {
-  const ctx = createGenContext(seedFromInput('42'), resolveProfile(profile), options);
+/** The final block and fluid of each world voxel on `profile`'s generator at seed '42': its column decorated from its 5 × 5 at T. */
+const generatedAt = (profile: Sp7aProfile, voxels: ReadonlyArray<readonly [number, number, number]>): Array<{ state: number; fluid: number }> => {
+  const ctx = createGenContext(seedFromInput('42'), resolveProfile(profile));
   const store = createStore({ shared: false });
   const never = (): boolean => false;
   const done = new Set<string>();
@@ -3845,7 +3843,7 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     if (rock?.kind !== 'count' || contacts?.kind !== 'count') throw new Error('two counts');
     // The columns of the lava's window up to the first rock's and its group's, and one more round them: it reads no other.
     const { view } = await genRegion({
-      seed: '42', params: resolveProfile('default'), cx0: 5, cz0: -1, w: 6, h: 4, upTo: 'D', order: 'spiral', threads: 1, options: GEN_OPTIONS_ON,
+      seed: '42', params: resolveProfile('default'), cx0: 5, cz0: -1, w: 6, h: 4, upTo: 'D', order: 'spiral', threads: 1,
     });
     const { store } = view;
     const value = generatedOf({ view });
@@ -4370,7 +4368,7 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
       const actions = (SP8B1_ACTIONS[id] ?? []).map((a) => a.at);
       const eye = [-1, 0].flatMap((dx) => [-1, 0].map((dz): P3 => [x + dx, Math.floor(y), z + dz]));
       const boxes = SP8B1_READINGS[id].map(readingVoxels);
-      const all = generatedAt('default', [...actions, ...eye, ...boxes.flat()], GEN_OPTIONS_ON);
+      const all = generatedAt('default', [...actions, ...eye, ...boxes.flat()]);
       let i = actions.length + eye.length;
       const readings = boxes.map((b) => all.slice(i, i += b.length).map((v) => (v.state << 8) | v.fluid));
       worlds.set(id, w = { seen: all.slice(0, actions.length), eye: all.slice(actions.length, actions.length + eye.length), readings });
@@ -4448,7 +4446,6 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
     const [ax, ay, az] = actions[0]!.at;
     const run = await storeSimRunOf({
       seed: '42', profile: 'default', cx0: (ax >> 4) - 2, cz0: (az >> 4) - 2, w: 5, h: 5, workerDir: 'reviewLinkWorker', disc: null, threads: 1, cache: false,
-      options: GEN_OPTIONS_ON,
     });
     const { store } = run.view;
     const valueAt = (x: number, y: number, z: number): number => (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z);
@@ -4495,7 +4492,7 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
   });
 
   test('the places are in their biomes; each lava lake is in a chunk whose draw passes; the contact\'s chunk is in C42', () => {
-    const ctx = createGenContext(seedFromInput('42'), resolveProfile('default'), GEN_OPTIONS_ON);
+    const ctx = createGenContext(seedFromInput('42'), resolveProfile('default'));
     const p = newPointRecord();
     const biomeAt = (x: number, z: number) => { samplePoint(ctx, x, z, false, p); return SURFACE_BIOMES[p.biome]!; };
     const { rubies, oreHeat, oreCliff, iceRiver, iceLake, contactRock } = SP8B1_POSES;

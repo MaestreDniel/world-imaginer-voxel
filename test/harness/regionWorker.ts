@@ -3,9 +3,8 @@
  * 'test/harness/regionWorker.ts'})` and driven by `genRegion` (`test/harness/region.ts`) with `threads: 4`. Its
  * messages are the harness's own test-only protocol, never part of `src/workers/protocol.ts`.
  *
- * Messages: `{type: 'attach', handles, seedText, params, options, carverCacheCapacity?}` once (`attachStore` and
- * `genContextWith`: the GenContext with those generator options (SP8b1 spec §4.11) and its carver path cache built at that
- * capacity, SP6a spec §10.3), answered
+ * Messages: `{type: 'attach', handles, seedText, params, carverCacheCapacity?}` once (`attachStore` and
+ * `genContextWith`: the GenContext with its carver path cache built at that capacity, SP6a spec §10.3), answered
  * `{type: 'ready'}`; then one job per message on the shared store, never stopped:
  * - `{type: 'column', cx, cz}`: `fillColumnT` (epoch 0);
  * - `{type: 'decorate', cx, cz}`: `fillColumnD` (`src/metrics/region.ts`);
@@ -22,14 +21,13 @@
  *   `Scattered` for all its columns (`seconds` 0), its Float64Arrays' buffers transferred.
  * Anything that throws is answered `{type: 'error', message}`.
  */
-import './genOptionsSetup';
 import { CARVER_CACHE_PATHS } from '../../src/core/constants';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { cavePickerOf, newCaveColumnPass, type CaveColumnPass } from '../../src/gen/biomes/cavePicker';
 import { carverCacheOf, setCarverCacheCapacity } from '../../src/gen/caves/carverCache';
 import { surfaceEst3 } from '../../src/gen/column/surfaceEstimate';
-import { createGenContext, type GenContext, type GenOptions } from '../../src/gen/context';
+import { createGenContext, type GenContext } from '../../src/gen/context';
 import { createDensityContext, type DensityContext } from '../../src/gen/density/context';
 import { createLightScratch, type LightScratch } from '../../src/light/initial';
 import { fillColumnD, fillColumnT } from '../../src/metrics/region';
@@ -44,7 +42,6 @@ export interface RegionAttachMsg {
   readonly handles: StoreHandles;
   readonly seedText: string;
   readonly params: Params;
-  readonly options: GenOptions;
   /** The capacity of its context's carver path cache (default `CARVER_CACHE_PATHS`; `GenRegionOptions`). */
   readonly carverCacheCapacity?: number;
 }
@@ -86,14 +83,11 @@ const NEVER = (): boolean => false;
 /**
  * A GenContext over `seedText` and `params` whose carver path cache (`carverCacheOf`) is built now at `capacity` (an
  * integer ≥ 1, default `CARVER_CACHE_PATHS`; SP6a spec §10.3); the module's capacity is the default again after.
- * `options` as `createGenContext` takes them.
  */
-export function genContextWith(
-  seedText: string, params: Params, capacity: number = CARVER_CACHE_PATHS, options?: Partial<GenOptions>,
-): GenContext {
+export function genContextWith(seedText: string, params: Params, capacity: number = CARVER_CACHE_PATHS): GenContext {
   setCarverCacheCapacity(capacity);
   try {
-    const ctx = createGenContext(seedFromInput(seedText), params, options);
+    const ctx = createGenContext(seedFromInput(seedText), params);
     carverCacheOf(ctx);
     return ctx;
   } finally {
@@ -117,7 +111,7 @@ export function createTaskHandler(): { handle(raw: unknown): Reply } {
         if (m.type === 'attach') {
           const a = raw as RegionAttachMsg;
           store = attachStore(a.handles);
-          ctx = genContextWith(a.seedText, a.params, a.carverCacheCapacity, a.options);
+          ctx = genContextWith(a.seedText, a.params, a.carverCacheCapacity);
           dc = null;
           return reply({ type: 'ready' });
         }

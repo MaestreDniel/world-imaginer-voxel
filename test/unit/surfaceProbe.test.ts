@@ -47,7 +47,8 @@ const CTX = ctxFor('42');
 const RULES = withRegisteredBlocks(legacyDefaultSurfaceRules(CTX.params.surface));
 const SC = createSurfaceContext(CTX, RULES);
 /** The same without SP8b1's ores and lakes: the probe's answers are the rules' alone. */
-const PLAIN = createSurfaceContext(ctxFor('42', {}, {}), RULES);
+const PLAIN_CTX = ctxFor('42', { ores: { amount: 0 }, lavaLakes: { amount: 0 } });
+const PLAIN = createSurfaceContext(PLAIN_CTX, RULES);
 const DEEPSLATE = REGISTRY.parseStateKey(registeredKey('deepslate'));
 
 function generate(c: GenContext, cx: number, cz: number): ColumnView {
@@ -399,10 +400,10 @@ describe('surfaceProbe (spec §3.6)', () => {
     expect(found).toBeGreaterThan(0);
   });
 
-  test('with ores on: T\'s block at every solid voxel, `ores.<row>` at an ore, and the ores-off answer elsewhere; the rebuilt column is the ores-off one (SP8b1 §4.10)', () => {
+  test('the ores: T\'s block at every solid voxel, `ores.<row>` at an ore, and the answer without them elsewhere; the rebuilt column is the one without (SP8b1 §4.10)', () => {
     const [cx, cz] = LAND;
-    const onCtx = ctxFor('42', {}, { ores: true });
-    const on = createSurfaceContext(onCtx), off = createSurfaceContext(ctxFor('42', {}, {}));
+    const onCtx = ctxFor('42', { lavaLakes: { amount: 0 } });
+    const on = createSurfaceContext(onCtx), off = createSurfaceContext(PLAIN_CTX);
     const view = generate(onCtx, cx, cz);
     // Another column first: the features must follow the cache's column.
     for (const sc of [on, off]) surfaceProbe(sc, 16 * SEA[0], 0, 16 * SEA[1]);
@@ -424,7 +425,7 @@ describe('surfaceProbe (spec §3.6)', () => {
           else rows.add(row!.name);
         } else {
           const plain = surfaceProbe(off, x, y, z);
-          if (got.state !== plain.state || got.path.join('|') !== plain.path.join('|')) bad.push(`(${x}, ${y}, ${z}): ${got.path.join(' ')}, with ores off ${plain.path.join(' ')}`);
+          if (got.state !== plain.state || got.path.join('|') !== plain.path.join('|')) bad.push(`(${x}, ${y}, ${z}): ${got.path.join(' ')}, without ores ${plain.path.join(' ')}`);
         }
       }
     }
@@ -439,14 +440,14 @@ describe('surfaceProbe (spec §3.6)', () => {
     expect({ ...a.scan, cavePicker: null }).toEqual({ ...b.scan, cavePicker: null });
   });
 
-  test('with lava lakes on: `lavaLake` at the lava, the rim and the bed of a site, T\'s blocks; elsewhere the answer without them (SP8b1 §4.10)', () => {
+  test('the lava lakes: `lavaLake` at the lava, the rim and the bed of a site, T\'s blocks; elsewhere the answer without them (SP8b1 §4.10)', () => {
     // The desert site of seed 42 that lavaLakes.test.ts names first.
     const [cx, cz] = [-20405, -7174] as const;
-    const onCtx = ctxFor('42', {}, { lavaLakes: true });
-    const on = createSurfaceContext(onCtx), off = createSurfaceContext(ctxFor('42', {}, {}));
-    const view = generate(onCtx, cx, cz), plain = generate(ctxFor('42', {}, {}), cx, cz);
+    const onCtx = ctxFor('42', { ores: { amount: 0 } });
+    const on = createSurfaceContext(onCtx), off = createSurfaceContext(PLAIN_CTX);
+    const view = generate(onCtx, cx, cz), plain = generate(PLAIN_CTX, cx, cz);
     const at = (x: number, y: number, z: number) => surfaceProbe(on, 16 * cx + x, y, 16 * cz + z);
-    /** Lava of the lake: a source that is not there with lakes off. */
+    /** Lava of the lake: a source that is not there without lakes. */
     const lava = (x: number, y: number, z: number): boolean => view.fluid(x, y, z) === LAVA_SOURCE && plain.fluid(x, y, z) !== LAVA_SOURCE;
     const seen = { lava: 0, bed: 0, rim: 0 };
     const bad: string[] = [];
@@ -473,13 +474,13 @@ describe('surfaceProbe (spec §3.6)', () => {
     expect(seen.rim).toBeGreaterThan(10);
   });
 
-  test('lakes on change nothing in a column whose draw is over the greatest chance (SP8b1 §4.7)', () => {
+  test('the lava lakes change nothing in a column whose draw is over the greatest chance (SP8b1 §4.7)', () => {
     const greatest = Math.max(...Object.values(LAVA_LAKE_CHANCE));
     const none = FIXTURES.filter(([, col]) => lavaLakeDraw(CTX.seed, col[0], col[1]) >= greatest);
     expect(none.length).toBeGreaterThan(3);
-    const onCtx = ctxFor('42', {}, { lavaLakes: true }), offCtx = ctxFor('42', {}, {});
+    const offCtx = ctxFor('42', { lavaLakes: { amount: 0 } });
     for (const [name, col] of none) {
-      const [a, b] = [onCtx, offCtx].map((c) => generate(c, col[0], col[1])) as [ColumnView, ColumnView];
+      const [a, b] = [CTX, offCtx].map((c) => generate(c, col[0], col[1])) as [ColumnView, ColumnView];
       for (let sy = 0; sy < 24; sy++) {
         expect([name, sy, a.sectionBlocks(sy), a.sectionFluid(sy), a.sectionCave(sy)]).toEqual([name, sy, b.sectionBlocks(sy), b.sectionFluid(sy), b.sectionCave(sy)]);
       }

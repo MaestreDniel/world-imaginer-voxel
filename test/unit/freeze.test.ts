@@ -1,13 +1,13 @@
 /**
  * Ice in D (SP8b1 spec §4.4): the rule `freezes` at its limits; `writeTint`'s temperatures; the `freeze` step on generated
  * columns of seed 42 (a sea, a river, two lakes, and a sea column that the snow line crosses) and on hand-built ones,
- * against the rule read voxel by voxel here and against the slow reference (`referenceDecorate`); the option off; and a
- * column made again under a player's build (Review Focus 2). The cases that need the contact rock are tests of their own,
- * named "contact …".
+ * against the rule read voxel by voxel here and against the slow reference (`referenceDecorate`); and a column made
+ * again under a player's build (Review Focus 2). The cases that need the contact rock are tests of their own, named
+ * "contact …".
  */
 import { describe, expect, test } from 'vitest';
 import { MIN_Y, SETTLE_RADIUS } from '../../src/core/constants';
-import { deriveSeed, fnv1a64Bytes, hash2, hex64 } from '../../src/core/hash';
+import { deriveSeed, hash2 } from '../../src/core/hash';
 import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
 import { writeTint } from '../../src/gen/column/tintSampler';
 import type { GenContext } from '../../src/gen/context';
@@ -35,9 +35,7 @@ const R = SETTLE_RADIUS;
 const VOXELS = 98304;
 const SNOWLINE = -0.6;
 
-const ctxOff = ctxFor('42', {}, {});
-const ctxIce = ctxFor('42', {}, { ice: true });
-const ctxBoth = ctxFor('42', {}, { ice: true, contacts: true });
+const CTX = ctxFor('42');
 
 const SITES = {
   sea: [170, -185], river: [68, -441], 'lake A': [144, 422], 'lake B': [145, 456], edge: [185, -190],
@@ -45,8 +43,6 @@ const SITES = {
 type Site = keyof typeof SITES;
 const NAMES = Object.keys(SITES) as Site[];
 const LAKES: readonly Site[] = ['lake A', 'lake B'];
-/** The plan's four; `edge` is the column that the snow line crosses. */
-const FOUR: readonly Site[] = ['sea', 'river', ...LAKES];
 
 const indexOf = (lx: number, y: number, lz: number): number => (((y - MIN_Y) << 8) | (lz << 4) | lx);
 const yOf = (i: number): number => (i >> 8) + MIN_Y;
@@ -111,7 +107,7 @@ function decorate(s: VoxelStore, ctx: GenContext, cx: number, cz: number, diff: 
   };
 }
 
-/** T of the settle window round (cx, cz), `east` more columns to +x. No option of this file changes T. */
+/** T of the settle window round (cx, cz), `east` more columns to +x. */
 function terrain(ctx: GenContext, cx: number, cz: number, east = 0): VoxelStore {
   const s = createStore({ shared: false, maxBlockBytes: 32 * MiB, maxByteBytes: 32 * MiB });
   for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R + east; dx++) expect(fillColumnT(s, ctx, cx + dx, cz + dz, NEVER)).toBe(true);
@@ -119,16 +115,16 @@ function terrain(ctx: GenContext, cx: number, cz: number, east = 0): VoxelStore 
 }
 
 const stores = new Map<Site, VoxelStore>();
-/** D of a site's column under `ctx`, on the site's one store: a column already decorated is freed and made again first. */
-function atSite(site: Site, ctx: GenContext, diff: ColumnDiff | null = null): Decorated {
+/** D of a site's column, on the site's one store: a column already decorated is freed and made again first. */
+function atSite(site: Site, diff: ColumnDiff | null = null): Decorated {
   const [cx, cz] = SITES[site];
   let s = stores.get(site);
-  if (s === undefined) stores.set(site, s = terrain(ctxOff, cx, cz));
+  if (s === undefined) stores.set(site, s = terrain(CTX, cx, cz));
   if (s.table.status(s.table.find(cx, cz)) !== STATUS_PROTO) {
     s.freeColumn(cx, cz);
-    expect(fillColumnT(s, ctx, cx, cz, NEVER)).toBe(true);
+    expect(fillColumnT(s, CTX, cx, cz, NEVER)).toBe(true);
   }
-  return decorate(s, ctx, cx, cz, diff);
+  return decorate(s, CTX, cx, cz, diff);
 }
 
 /** T_eff, the patch noise and the hash of position p of column (cx, cz) at height y, read apart from D. */
@@ -158,7 +154,7 @@ function openInProtos(s: VoxelStore, cx: number, cz: number, i: number): boolean
 function againstReference(s: VoxelStore, d: Decorated, ctx: GenContext, cx: number, cz: number): string[] {
   const view = regionView(s, cx - R, cz - R, 2 * R + 1, 2 * R + 1);
   const box = { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 };
-  const ref = referenceDecorate(view, box, ctx.options, null, settleFarOf(ctx), ctx);
+  const ref = referenceDecorate(view, box, null, settleFarOf(ctx), ctx);
   const want = d.proto.map((v, i) => {
     const k = referenceSettleKey(view, box.x0 + (i & 15), yOf(i), box.z0 + ((i >> 4) & 15));
     return ((ref.blocks.get(k) ?? v >> 8) << 8) | (ref.bytes.get(k) ?? v & 255);
@@ -183,16 +179,16 @@ test("writeTint's temperatures are the column sample's, as doubles, and the tint
   const [cx, cz] = SITES.edge;
   const [plain, withT] = [new Uint8Array(768), new Uint8Array(768)];
   const temperature = new Float64Array(256);
-  writeTint(ctxIce, cx, cz, plain);
-  writeTint(ctxIce, cx, cz, withT, temperature);
+  writeTint(CTX, cx, cz, plain);
+  writeTint(CTX, cx, cz, withT, temperature);
   expect(withT).toEqual(plain);
-  const sample = buildColumnSample(ctxIce, cx, cz, newColumnSample());
+  const sample = buildColumnSample(CTX, cx, cz, newColumnSample());
   expect([...temperature]).toEqual(Array.from({ length: 256 }, (_, p) => readField(sample, 'T', 16 * cx + (p & 15), 16 * cz + (p >> 4))));
 });
 
 describe("D's ice on generated columns", () => {
   test('the sea: the whole column is ice at y 63 and nowhere else, dry, and the generated layers say the same', () => {
-    const d = atSite('sea', ctxIce);
+    const d = atSite('sea');
     const ice: number[] = [];
     for (let i = 0; i < VOXELS; i++) if (d.final[i]! >> 8 === ICE) ice.push(i);
     expect(ice).toEqual(Array.from({ length: 256 }, (_, p) => indexOf(0, 63, 0) + p));
@@ -203,9 +199,9 @@ describe("D's ice on generated columns", () => {
 
   test.each(NAMES)('%s: ice is a source of T under dry air, colder than the snow line; a cold source left open feeds a dry side', (site) => {
     const [cx, cz] = SITES[site];
-    const d = atSite(site, ctxIce);
+    const d = atSite(site);
     const s = stores.get(site)!;
-    const inputs = rulesInputs(ctxIce, cx, cz);
+    const inputs = rulesInputs(CTX, cx, cz);
     let ice = 0;
     let open = 0;
     for (let i = 0; i < VOXELS; i++) if (d.final[i]! >> 8 === ICE) ice++;
@@ -231,12 +227,12 @@ describe("D's ice on generated columns", () => {
   });
 
   test('over the two lakes some sources are left open to feed their streams', () => {
-    expect(LAKES.reduce((n, site) => n + atSite(site, ctxIce).open, 0)).toBeGreaterThan(0);
+    expect(LAKES.reduce((n, site) => n + atSite(site).open, 0)).toBeGreaterThan(0);
   });
 
   test('the edge: the snow line crosses the column, and on its cold side ice and open water both stand', () => {
-    const d = atSite('edge', ctxIce);
-    const inputs = rulesInputs(ctxIce, ...SITES.edge);
+    const d = atSite('edge');
+    const inputs = rulesInputs(CTX, ...SITES.edge);
     const seen = { warm: 0, coldOpen: 0, ice: 0 };
     for (let p = 0; p < 256; p++) {
       const i = topOf(d.final, p);
@@ -250,42 +246,21 @@ describe("D's ice on generated columns", () => {
 
   test.each(NAMES)('%s: D is the reference, block and fluid at every voxel', (site) => {
     const [cx, cz] = SITES[site];
-    const d = atSite(site, ctxIce);
-    expect(againstReference(stores.get(site)!, d, ctxIce, cx, cz)).toEqual([]);
+    const d = atSite(site);
+    expect(againstReference(stores.get(site)!, d, CTX, cx, cz)).toEqual([]);
   });
 
   test('two neighbours decorated in either order hold the same final values', () => {
     const [cx, cz] = SITES['lake A'];
     const run = (order: readonly number[]): Uint32Array[] => {
-      const s = terrain(ctxIce, cx, cz, 1);
+      const s = terrain(CTX, cx, cz, 1);
       let ice = 0;
-      for (const dx of order) ice += decorate(s, ctxIce, cx + dx, cz).ice;
+      for (const dx of order) ice += decorate(s, CTX, cx + dx, cz).ice;
       expect(ice).toBeGreaterThan(0);
       return [valuesOf(s, 'final', cx, cz), valuesOf(s, 'final', cx + 1, cz)];
     };
     const [forth, back] = [run([0, 1]), run([1, 0])];
     for (const k of [0, 1]) expect(differing(back[k]!, forth[k]!), `column ${k}`).toEqual([]);
-  });
-
-  test.each([
-    { site: 'sea', values: 'b202be26d7005d25', aux: 'd169cfe38392fe60' },
-    { site: 'river', values: 'fce1253350e2356d', aux: '7d62e3ddf0c83110' },
-    { site: 'lake A', values: '7b5753e0ea68b745', aux: '1df672375b6ea97d' },
-    { site: 'lake B', values: '71085069ee1abe45', aux: 'a8a508f512035d7f' },
-  ] as const)('the option off, $site: the final and the generated values and aux A are the ones from before the ice', ({ site, values, aux }) => {
-    const d = atSite(site, ctxOff);
-    const both = new Uint32Array(2 * VOXELS);
-    both.set(d.final);
-    both.set(d.generated, VOXELS);
-    expect([hex64(fnv1a64Bytes(new Uint8Array(both.buffer))), hex64(fnv1a64Bytes(d.aux))]).toEqual([values, aux]);
-    expect([d.ice, d.open]).toEqual([0, 0]);
-  });
-
-  test('the reference asks for the context that holds the temperature', () => {
-    const [cx, cz] = SITES.sea;
-    atSite('sea', ctxOff);
-    const view = regionView(stores.get('sea')!, cx, cz, 1, 1);
-    expect(() => referenceDecorate(view, { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 }, ctxIce.options)).toThrow(/ctx/);
   });
 });
 
@@ -298,9 +273,9 @@ const roofAt = (y: number): Array<readonly [number, number, number, number]> => 
 
 describe("Review Focus 2: a column made again under a player's build", () => {
   test('the sea under a stone roof, one ice as stone: the generated values stay, and untouched ice is no edit', () => {
-    const once = atSite('sea', ctxIce);
+    const once = atSite('sea');
     const [ex, ey, ez] = [5, 63, 9];
-    const again = atSite('sea', ctxIce, diffOf([...roofAt(73), [ex, ey, ez, STONE]]));
+    const again = atSite('sea', diffOf([...roofAt(73), [ex, ey, ez, STONE]]));
     expect(differing(again.generated, once.generated)).toEqual([]);
     expect(again.final[indexOf(3, 73, 3)]).toBe(STONE << 8);
     const edited = indexOf(ex, ey, ez);
@@ -315,7 +290,7 @@ describe("Review Focus 2: a column made again under a player's build", () => {
   });
 
   test('contact: C1 (seed 1) under a stone roof, one contact rock as air: the generated values stay', () => {
-    const ctx = ctxFor('1', {}, { ice: true, contacts: true });
+    const ctx = ctxFor('1');
     const [cx, cz] = [151, 28];
     const s = terrain(ctx, cx, cz);
     const once = decorate(s, ctx, cx, cz);
@@ -373,46 +348,37 @@ describe('open tops, by hand', () => {
       [8, 63, 8, SOURCE], [8, 80, 8, STONE << 8],
     ]);
     const [cx, cz] = SITES.sea;
-    const d = decorate(s, ctxIce, cx, cz);
+    const d = decorate(s, CTX, cx, cz);
     const at = (lx: number, y: number, lz: number): number => d.final[indexOf(lx, y, lz)]!;
     expect(at(12, 63, 12)).toBe(FROZEN);
     for (const [lx, lz] of [[3, 3], [4, 3], [5, 3], [3, 12], [0, 8], [8, 8]] as const) expect(at(lx, 63, lz), `(${lx}, ${lz})`).toBe(SOURCE);
     // The third source is none of T's, so it is not counted among those left open.
     expect([d.ice, d.open]).toEqual([1, 4]);
-    expect(againstReference(s, d, ctxIce, cx, cz)).toEqual([]);
+    expect(againstReference(s, d, CTX, cx, cz)).toEqual([]);
   });
 
-  /** Water, a dry voxel and lava in a row: the lava runs into the gap, beside the water. */
-  const row = [[8, 63, 8, SOURCE], [9, 63, 8, DRY_AIR], [10, 63, 8, LAVA]] as const;
-
   test('a cold source beside one dry voxel stays open', () => {
-    const s = byHand(row);
-    const d = decorate(s, ctxIce, ...SITES.sea);
+    const s = byHand([[8, 63, 8, SOURCE], [9, 63, 8, DRY_AIR]]);
+    const d = decorate(s, CTX, ...SITES.sea);
     expect(d.final[indexOf(8, 63, 8)]).toBe(SOURCE);
     expect([d.ice, d.open]).toEqual([0, 1]);
-    expect(againstReference(s, d, ctxIce, ...SITES.sea)).toEqual([]);
+    expect(againstReference(s, d, CTX, ...SITES.sea)).toEqual([]);
   });
 
   test('contact: a cold source whose only dry neighbour becomes contact rock freezes', () => {
-    const s = byHand(row);
-    const d = decorate(s, ctxBoth, ...SITES.sea);
+    // The lava runs into the gap, beside the water.
+    const s = byHand([[8, 63, 8, SOURCE], [9, 63, 8, DRY_AIR], [10, 63, 8, LAVA]]);
+    const d = decorate(s, CTX, ...SITES.sea);
     expect([8, 9, 10].map((lx) => d.final[indexOf(lx, 63, 8)])).toEqual([FROZEN, COBBLESTONE << 8, LAVA]);
     expect(differing(d.generated, d.final)).toEqual([]);
     expect([d.rocks, d.ice, d.open]).toEqual([1, 1, 0]);
-    expect(againstReference(s, d, ctxBoth, ...SITES.sea)).toEqual([]);
+    expect(againstReference(s, d, CTX, ...SITES.sea)).toEqual([]);
   });
 
   test('contact: a source of lava right beside the water is rock, and the water freezes', () => {
     const s = byHand([[8, 63, 8, SOURCE], [9, 63, 8, LAVA]]);
-    const d = decorate(s, ctxBoth, ...SITES.sea);
+    const d = decorate(s, CTX, ...SITES.sea);
     expect([8, 9].map((lx) => d.final[indexOf(lx, 63, 8)])).toEqual([FROZEN, OBSIDIAN << 8]);
-    expect(againstReference(s, d, ctxBoth, ...SITES.sea)).toEqual([]);
+    expect(againstReference(s, d, CTX, ...SITES.sea)).toEqual([]);
   });
-});
-
-test.each(FOUR)('contact: %s, ice and contacts together: D is the reference, block and fluid at every voxel', (site) => {
-  const [cx, cz] = SITES[site];
-  const d = atSite(site, ctxBoth);
-  expect(d.ice).toBeGreaterThan(0);
-  expect(againstReference(stores.get(site)!, d, ctxBoth, cx, cz)).toEqual([]);
 });

@@ -14,7 +14,6 @@
  * the view reads the store's cave channel (`tag`) and the pre-cave top (`preCaveTop`), and with `debugTags` the pillar
  * bit and the `terrain` tap per voxel (`caveDebugColumn`). SP6b (spec §13 L6): the view, the debug readings and
  * `litRegionHash` live in `regionView.ts`, re-exported here, so a worker entry can read a region through the view.
- * SP8b1 (spec §4.11): `options` are the generator options of every context of the run, and the dump's features word.
  */
 import { performance } from 'node:perf_hooks';
 import { Worker } from 'node:worker_threads';
@@ -26,7 +25,7 @@ import { Xoshiro128 } from '../../src/core/rng';
 import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { carverCacheOf } from '../../src/gen/caves/carverCache';
-import { ambientGenOptions, GEN_OPTIONS_OFF, type GenContext, type GenOptions } from '../../src/gen/context';
+import type { GenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { createLightScratch, type LightScratch } from '../../src/light/initial';
 import { fillColumnD, fillColumnT, finalBlocksHash, finalFluidHash as windowFluidHash, regionHash } from '../../src/metrics/region';
@@ -36,7 +35,6 @@ import type { ColumnDiff } from '../../src/world/store/api';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { fillColumnL, meshColumnJob } from '../../src/workers/worldJobs';
 import { readRegionDump, regionCachePath, srcKey, writeRegionDump, type RegionCacheHeader, type RegionUpTo } from './cache';
-import { featuresOf } from './genOptions';
 import { ask, buildNodeTaskWorker } from './nodeWorker';
 import { genContextWith, type RegionAttachMsg, type RegionColumnMsg, type RegionMeshMsg, type RegionWorkerReply } from './regionWorker';
 import { checkSize, HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
@@ -51,8 +49,6 @@ export interface GenRegionOptions {
   /** World seed text, as typed in the UI ('42'). */
   readonly seed: string;
   readonly params: Params;
-  /** The generator options (SP8b1 spec §4.11), a missing field off; default the ambient ones (`ambientGenOptions`). */
-  readonly options?: Partial<GenOptions>;
   readonly cx0: number;
   readonly cz0: number;
   /**
@@ -279,13 +275,13 @@ export function regionWorkersSpawned(): number {
 const askRegion = (w: Worker, msg: RegionAttachMsg | RegionColumnMsg | RegionMeshMsg): Promise<RegionWorkerReply> => ask<RegionWorkerReply>(w, msg);
 
 /** Four region workers attached to `store` (shared). Terminated by the caller. */
-async function openWorkers(store: VoxelStore, o: GenRegionOptions, options: GenOptions): Promise<Worker[]> {
+async function openWorkers(store: VoxelStore, o: GenRegionOptions): Promise<Worker[]> {
   const script = await regionWorkerScript(o.workerDir ?? 'regionWorker');
   const workers = Array.from({ length: 4 }, () => new Worker(script));
   spawned += workers.length;
   try {
     const attach: RegionAttachMsg = {
-      type: 'attach', handles: store.handles(), seedText: o.seed, params: o.params, options,
+      type: 'attach', handles: store.handles(), seedText: o.seed, params: o.params,
       ...(o.carverCacheCapacity === undefined ? {} : { carverCacheCapacity: o.carverCacheCapacity }),
     };
     const ready = await Promise.all(workers.map((w) => askRegion(w, attach)));
@@ -369,13 +365,12 @@ export async function genRegion(o: GenRegionOptions): Promise<RegionResult> {
   }
   const shuffleSeed = o.shuffleSeed ?? 1;
   const regionOrder = regionColumns(o.order, region.cx0, region.cz0, region.w, region.h, shuffleSeed);
-  const options: GenOptions = o.options === undefined ? ambientGenOptions() : { ...GEN_OPTIONS_OFF, ...o.options };
   const t0 = performance.now();
   const store = createStore({ shared: o.shared ?? o.threads === 4 });
   const header: RegionCacheHeader | null = o.cache === true
     ? {
         genKey: genKey(seedFromInput(o.seed), stageHashes(o.params)), srcKey: o.srcKey ?? srcKey(),
-        cx0: gen.cx0, cz0: gen.cz0, w: gen.w, h: gen.h, upTo: top, features: featuresOf(options),
+        cx0: gen.cx0, cz0: gen.cz0, w: gen.w, h: gen.h, upTo: top,
       }
     : null;
   const path = header === null ? '' : regionCachePath(header, o.cacheDir);
@@ -392,8 +387,8 @@ export async function genRegion(o: GenRegionOptions): Promise<RegionResult> {
       const perThread = o.threads === 4 ? [0, 0, 0, 0] : [0];
       const cacheSizes = o.threads === 4 ? [0, 0, 0, 0] : [0];
       genMs = new Float64Array(gen.w * gen.h);
-      if (o.threads === 4) workers = await openWorkers(store, o, options);
-      const ctx = o.threads === 1 ? genContextWith(o.seed, o.params, o.carverCacheCapacity, options) : null;
+      if (o.threads === 4) workers = await openWorkers(store, o);
+      const ctx = o.threads === 1 ? genContextWith(o.seed, o.params, o.carverCacheCapacity) : null;
       let lightScratch: LightScratch | null = null;
       const light = (): LightScratch => (lightScratch ??= createLightScratch());
       for (let i = 0; i <= k; i++) {
@@ -445,7 +440,7 @@ export async function genRegion(o: GenRegionOptions): Promise<RegionResult> {
   } finally {
     if (workers !== null) await Promise.all(workers.map((w) => w.terminate()));
   }
-  const debug = o.debugTags === true ? { debug: createDensityContext(genContextWith(o.seed, o.params, undefined, options)) } : {};
+  const debug = o.debugTags === true ? { debug: createDensityContext(genContextWith(o.seed, o.params)) } : {};
   return {
     view: regionView(store, o.cx0, o.cz0, o.w, o.h, { upTo: o.upTo, meshes, ...debug }), timings: { perColumnMs: ms, totalMs: performance.now() - t0 },
     cacheHit: hitMs !== null, columnsPerThread, carverCacheSizes,
@@ -470,15 +465,14 @@ export function finalFluidHash(store: VoxelStore, cx: number, cz: number): Hash6
  * default `HARNESS_SETTLE_RADIUS`, its 5 × 5), then D on the column alone, and returns `finalFluidHash` of the column,
  * equal to its final fluid in any region that decorated it. SP8b1 (spec §6, `DT1.blocks`): with `hash` 'blocks' it returns
  * `finalBlocksHash` of the column instead, its final blocks and fluid, which T alone does not make: it throws without
- * `upTo` 'D'. `options` are the context's generator options, a
- * missing field off; default the ambient ones, as `genRegion`'s.
+ * `upTo` 'D'.
  */
 export async function isolatedColumn(o: {
   seed: string; params: Params; cx: number; cz: number; carverCacheCapacity?: number; upTo?: 'T' | 'D'; settleRadius?: number;
-  hash?: 'fluid' | 'blocks'; options?: Partial<GenOptions>;
+  hash?: 'fluid' | 'blocks';
 }): Promise<Hash64> {
   if (o.hash === 'blocks' && o.upTo !== 'D') throw new Error("isolatedColumn: hash 'blocks' needs upTo 'D'");
-  const ctx = genContextWith(o.seed, o.params, o.carverCacheCapacity, o.options);
+  const ctx = genContextWith(o.seed, o.params, o.carverCacheCapacity);
   const store = createStore({ shared: false });
   if ((o.upTo ?? 'T') === 'D') {
     const R = o.settleRadius ?? HARNESS_SETTLE_RADIUS;

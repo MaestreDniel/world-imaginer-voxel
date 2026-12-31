@@ -32,7 +32,7 @@
  * air, air where an ore is and a torch, made through the page's edit path and a sim in a third worker, whose entries D
  * reads through, then `ores.amount` 0, after which the ore left alone is stone, the edits read as before, the sim holds
  * the same entries and the window equals `genRegion` with them; and after unloading everything and draining the limbo,
- * every pool slot is free. The workers and the compared regions run with the SP8b1 options on (`GEN_OPTIONS_ON`).
+ * every pool slot is free.
  */
 import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -48,7 +48,6 @@ import { stageOffsets, type Stage } from '../../src/engine/rings';
 import { createSimClient, type SimClient, type SimWorkerLike } from '../../src/engine/simClient';
 import { createThrottle } from '../../src/engine/throttle';
 import { createWorkerPool, type WorkerLike, type WorkerPool } from '../../src/engine/workerPool';
-import { GEN_OPTIONS_ON } from '../../src/gen/context';
 import { payloadProblem } from '../../src/mesh/column';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import { createPreviewDriver, createReplayingCanvas, draftOf, type DriverClock, type PreviewDriver } from '../../src/ui/map/previewDriver';
@@ -326,7 +325,7 @@ async function expected(params: Params): Promise<string> {
   const key = JSON.stringify(win) + JSON.stringify(params);
   const hit = expectedByParams.get(key);
   if (hit !== undefined) return hit;
-  const ref = await genRegion({ seed: '42', params, ...win, upTo: 'L', order: 'spiral', threads: 1, options: GEN_OPTIONS_ON });
+  const ref = await genRegion({ seed: '42', params, ...win, upTo: 'L', order: 'spiral', threads: 1 });
   const h = ref.view.litHash();
   expectedByParams.set(key, h);
   return h;
@@ -349,8 +348,8 @@ function clean(what: string): void {
 
 beforeAll(async () => {
   [script, simScript] = await Promise.all([
-    buildNodeTaskWorker('apply', { options: GEN_OPTIONS_ON }),
-    buildNodeTaskWorker('apply-sim', { entry: 'src/workers/simHandler.ts', factory: 'createMemorySimHandler', retryMs: SIM_DRAIN_MS, options: GEN_OPTIONS_ON }),
+    buildNodeTaskWorker('apply'),
+    buildNodeTaskWorker('apply-sim', { entry: 'src/workers/simHandler.ts', factory: 'createMemorySimHandler', retryMs: SIM_DRAIN_MS }),
   ]);
   const store = createStore({ shared: true, maxBlockBytes: 256 * MiB, maxByteBytes: 256 * MiB });
   const pool = createWorkerPool(2, () => spawnNode(script), { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
@@ -759,7 +758,7 @@ describe('Apply v1 on the real store (SP4c spec §8.5)', () => {
     expect(after).toEqual(before);
     // The whole window: the world without ores, with the three edits on it.
     const ref = await genRegion({
-      seed: '42', params: w.session.state.params, ...view.win, upTo: 'L', order: 'spiral', threads: 1, options: GEN_OPTIONS_ON, diff: after.diff,
+      seed: '42', params: w.session.state.params, ...view.win, upTo: 'L', order: 'spiral', threads: 1, diff: after.diff,
     });
     expect(windowHash()).toBe(ref.view.litHash());
     expect(notices, 'notices').toEqual([]);

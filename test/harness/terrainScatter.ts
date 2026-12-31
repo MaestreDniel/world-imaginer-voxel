@@ -8,7 +8,7 @@ import { Xoshiro128 } from '../../src/core/rng';
 import { seedFromInput } from '../../src/core/seed';
 import { biomeFamily, type BiomeFamily } from '../../src/gen/biomes/registry';
 import { columnPoint } from '../../src/gen/column/columnPoint';
-import { ambientGenOptions, createGenContext } from '../../src/gen/context';
+import { createGenContext } from '../../src/gen/context';
 import type { ColumnView } from '../../src/world/store/api';
 import { createStore } from '../../src/world/store/store';
 import { ask, buildNodeTaskWorker } from './nodeWorker';
@@ -169,7 +169,7 @@ export async function forEachColumnThreaded(
   const stores = Array.from({ length: 4 }, () => createStore({ shared: true, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 }));
   const workers = stores.map(() => new Worker(script));
   try {
-    const ready = await Promise.all(workers.map((w, t) => askRegion(w, { type: 'attach', handles: stores[t]!.handles(), seedText: seed, params, options: ambientGenOptions() })));
+    const ready = await Promise.all(workers.map((w, t) => askRegion(w, { type: 'attach', handles: stores[t]!.handles(), seedText: seed, params })));
     for (const r of ready) if (r.type !== 'ready') throw new Error(`region worker: ${r.type === 'error' ? r.message : r.type}`);
     let next = 0;
     const drain = async (t: number): Promise<void> => {
@@ -250,7 +250,7 @@ export async function scatterColumnsThreaded(
   const stores = Array.from({ length: n }, () => createStore({ shared: true, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 }));
   const workers = stores.map(() => new Worker(script));
   try {
-    const ready = await Promise.all(workers.map((w, t) => askRegion(w, { type: 'attach', handles: stores[t]!.handles(), seedText: seed, params, options: ambientGenOptions() })));
+    const ready = await Promise.all(workers.map((w, t) => askRegion(w, { type: 'attach', handles: stores[t]!.handles(), seedText: seed, params })));
     for (const r of ready) if (r.type !== 'ready') throw new Error(`region worker: ${r.type === 'error' ? r.message : r.type}`);
     const parts = await Promise.all(workers.map(async (w, t) => {
       const r = await askRegion(w, { type: 'scatter', cols: cols.filter((_, i) => i % n === t) });

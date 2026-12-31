@@ -21,10 +21,10 @@
  * Task 21 (the lava springs; rulings P42): `contact` must also hold flowing lava (`SettleFeatures.flowingLava`); S(1, 0)
  * holds 4 flowing lava voxels beside its 6 contacts, so no window moves.
  * SP8b1 (its spec §6) freezes the sea of the first coast, which stays as the cold one, held to ice, and adds a warm coast
- * whose water stays open: `scanSettleWindow` with `warm`, the other three taken, `GENERATOR_VERSION` 11, option off:
+ * whose water stays open: `scanSettleWindow` with `warm`, the other three taken, `GENERATOR_VERSION` 11, without SP8b1's steps:
  * S(−19, −8) at ring 19, the second coast candidate with no cold point and a water spring: 2,598 sea and 6,327 land
  * positions, 365 settled voxels, 1 spill (the least it may hold), 229 settle-made voxels in caves, 34 falls over a
- * settle-made stream, 2 water springs, 48 water/lava contacts and 97 flowing lava voxels. With the option on: 403 settled,
+ * settle-made stream, 2 water springs, 48 water/lava contacts and 97 flowing lava voxels. With them: 403 settled,
  * 1 spill, 241 in caves, 57 contact rocks, 80 flowing lava voxels, no ice. The contact window then holds rock and no water
  * that touches lava (`settleWindowHolds`).
  */

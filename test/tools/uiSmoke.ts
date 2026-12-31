@@ -2690,7 +2690,7 @@ export const SP8A_SHOTS: readonly string[] = SP8A_POSE_IDS.flatMap((id) => (SP8A
 /**
  * SP8b1's review poses at seed '42', all on the default profile, committed as
  * `docs/superpowers/specs/assets/sp8b1/links.examples.json`, in SP8a's form (a unit test keeps them equal to it). Each
- * eye is at its own corner. The places are the ones of the world with SP8b1's steps on (`GEN_OPTIONS_ON`).
+ * eye is at its own corner.
  * - `oreCave`, `oreDeep`, `rubies`, `oreHeat`, `oreCliff`: ores in view 6 to 20 blocks away; `rubies` in a dark cave under
  *   a desert, `oreHeat` in one that daylight reaches;
  * - `seaEdge`, `seaBreak`, `seaBelow`: one place, where the nearest cold sea ends; `iceRiver` and `iceLake`: the frozen

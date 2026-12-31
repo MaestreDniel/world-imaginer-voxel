@@ -421,7 +421,7 @@ test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner a
   // right after light.column; then D with its settle (decorate.column) on light.column's region. SP7b §13.3: the
   // arrival BFS alone (reveal.table) right after decorate.column, the reveal manager's step (reveal.frame) right after
   // mesh.section, where each is measured. SP8a §4.5: D's tint sampler alone (decorate.tint) right after decorate.column.
-  // SP8b1 §7: the light job on columns with a lava lake (light.column.lake), right after light.column.lava; D with the contacts on (decorate.column.contacts), right after decorate.column.
+  // SP8b1 §7: the light job on columns with a lava lake (light.column.lake), right after light.column.lava; D where water meets lava (decorate.column.contacts), right after decorate.column.
   expect(BENCH_ROWS.slice(-23, -12)).toEqual([
     'light.column', 'light.column.lava', 'light.column.lake', 'decorate.column', 'decorate.column.contacts', 'decorate.tint', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush',
   ]);

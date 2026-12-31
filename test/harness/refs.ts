@@ -35,7 +35,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { carveTest, densityTopOf, floorYAt, wetAt } from '../../src/gen/caves/carve';
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
 import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
-import { createGenContext, noiseFor, type GenContext, type GenOptions } from '../../src/gen/context';
+import { createGenContext, noiseFor, type GenContext } from '../../src/gen/context';
 import { createSettleScratch, type SettleFar } from '../../src/gen/fluids/settle';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
@@ -1403,21 +1403,15 @@ function referenceIce(
  *   settles from nothing, as `referenceSettle`; each later one keeps what stands of the last (`settleOn`'s doc says why the
  *   result is the same as from nothing).
  * `springs` and `far` are `referenceSettle`'s. Contacts read what lies outside the view as dry, `far` or not: fluid that
- * stands out there turns nothing (§4.8 step 4). With `options.contacts` off it is one `referenceSettle` and no rock. With
- * `options.ice` the ice comes last (`referenceIce`), and `ctx` holds its temperature: without one it throws.
+ * stands out there turns nothing (§4.8 step 4). With `ctx`, which holds the temperature, the ice comes last
+ * (`referenceIce`); without one, for a view made by hand, there is none.
  * The slot `referenceReveal` and `referenceSettleOrigins` read holds `view`'s fixed points when no rock was laid, else none: a
  * reader settles `rockedView(view, blocks)` itself.
  */
 export function referenceDecorate(
-  view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, options: GenOptions, springs: SpringList | null = null,
+  view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList | null = null,
   far: SettleFar | null = null, ctx: GenContext | null = null,
 ): ReferenceDecorated {
-  if (options.ice && ctx === null) throw new Error('referenceDecorate: the ice needs ctx');
-  if (!options.contacts) {
-    const settled: ReferenceDecorated = { bytes: referenceSettle(view, box, springs, null, far), blocks: new Map() };
-    if (options.ice) referenceIce(view, box, settled, far, ctx!);
-    return settled;
-  }
   const region = referenceRegion(view, far);
   const { W, D, blocks, fluid } = region;
   /** The protos' fluid: `region`'s loses it where rock is laid. */
@@ -1457,7 +1451,7 @@ export function referenceDecorate(
   const bytes = settledBytes(points, proto, box);
   for (const k of rocks.keys()) if (inBox(k) && hasFluid(proto[k]!)) bytes.set(k, NO_FLUID);
   const decorated: ReferenceDecorated = { bytes, blocks: new Map([...rocks].filter(([k]) => inBox(k))) };
-  if (options.ice) referenceIce(rocks.size === 0 ? view : rockedView(view, rocks), box, decorated, far, ctx!);
+  if (ctx !== null) referenceIce(rocks.size === 0 ? view : rockedView(view, rocks), box, decorated, far, ctx);
   return decorated;
 }
 
@@ -1468,13 +1462,13 @@ export function referenceDecorate(
  * points stay in their slot.
  */
 export function windowedDecorate(
-  view: RegionView, cx: number, cz: number, radius: number, far: SettleFar | null, options: GenOptions, ctx: GenContext | null = null,
+  view: RegionView, cx: number, cz: number, radius: number, far: SettleFar | null, ctx: GenContext | null = null,
 ): (x: number, y: number, z: number) => number {
   const cut: RegionView = { ...view, cx0: cx - radius, cz0: cz - radius, w: 2 * radius + 1, h: 2 * radius + 1 };
   const kept = lastFixedPoints;
   let decorated: ReferenceDecorated;
   try {
-    decorated = referenceDecorate(cut, { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 }, options, null, far, ctx);
+    decorated = referenceDecorate(cut, { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 }, null, far, ctx);
   } finally {
     lastFixedPoints = kept;
   }

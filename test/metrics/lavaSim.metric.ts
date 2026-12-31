@@ -27,7 +27,7 @@
  * - **Lava's wait beside a flood** (Task 47; SP7e spec §9.7), only recorded (`.out/F1.lavaWait.json`): the ticks from the
  *   first of the step a voxel of lava first asked for to its evaluation in one of lava's steps, while a paste's water
  *   fills every place (`floodBesideLava`). It decides whether places of lava's steps are kept for lava.
- * - **The real place** (`realPlace`): one engine on `DT1_LAVA_REGION`, generated with SP8b1's options on, idle first, then
+ * - **The real place** (`realPlace`): one engine on `DT1_LAVA_REGION`, idle first, then
  *   the box round the first contact rock (`naturalContactRock`) cut, undone, pasted in the air, undone and redone, and that
  *   rock broken, so that the lava and the water behind it meet. No generated lava touches water there (`population`). The
  *   rock may have no endless lava in reach, so an endless pool's bank is broken too, for `lavaRestState`.
@@ -38,7 +38,6 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
-import { GEN_OPTIONS_ON } from '../../src/gen/context';
 import { TICK_INDEX_MASK, tickAge } from '../../src/persist/diffCodec';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
@@ -686,7 +685,7 @@ async function readRealPlace() {
   };
   const tier = currentTier();
   const workerDir = `lavaSimWorker-${tier}`;
-  const run = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC, options: GEN_OPTIONS_ON });
+  const run = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC });
   lap('region');
   const generated = generatedOf(run);
   const population = { standing: 0, touching: 0, rock: 0 };
@@ -738,7 +737,7 @@ async function readRealPlace() {
     es.sort((a, b) => a.sy - b.sy || a.idx - b.idx);
     return [key, { sy: Uint8Array.from(es, (e) => e.sy), idx: Uint16Array.from(es, (e) => e.idx), value: Uint32Array.from(es, (e) => e.value) }];
   }));
-  const saved = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC, threads: 1, cache: false, diff, options: GEN_OPTIONS_ON });
+  const saved = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC, threads: 1, cache: false, diff });
   lap('older save, region');
   const olderSave = { loaded: saved.diffs.size, ...idle(saved) };
   lap('older save, idle');

@@ -52,6 +52,8 @@ import { paramsWith } from '../harness/gen';
 type Rec = Record<string, unknown>;
 const DIRT = REGISTRY.parseStateKey('dirt');
 const FLOATING = resolveProfile('floating_islands');
+/** `p` without SP8b1's ores and lava lakes. */
+const withoutFeatures = (p: Params): Params => ({ ...p, ores: { ...p.ores, amount: 0 }, lavaLakes: { ...p.lavaLakes, amount: 0 } });
 const ctx: GenContext = createGenContext(seedFromInput('42'), FLOATING);
 /** The same params with the default rules: what the islands branch changes is measured against it. */
 const ctxDefault: GenContext = createGenContext(seedFromInput('42'), paramsWith({ islands: { enabled: true }, density: { defs: FLOATING_DENSITY_TREE } }));
@@ -349,9 +351,9 @@ describe('compiled == reference and probe == bulk on real floating_islands colum
   const COLUMNS: ReadonlyArray<readonly [number, number]> = [[19358, -22222], [2012, -10108], [504, -28536]];
   const store = createStore({ shared: false, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
   /** Both worlds without SP8b1's ores and lakes, which the surface rules do not place. */
-  const plain = createGenContext(seedFromInput('42'), FLOATING, {});
+  const plain = createGenContext(seedFromInput('42'), withoutFeatures(FLOATING));
   const probeSc = createSurfaceContext(plain);
-  const ctxWorld = createGenContext(seedFromInput('42'), DEFAULTS, {});
+  const ctxWorld = createGenContext(seedFromInput('42'), withoutFeatures(DEFAULTS));
 
   test.each(COLUMNS.map((c) => [`${c[0]}, ${c[1]}`, c] as const))('(%s): every solid voxel; every island run grass-topped; the ground as the default world\'s', (_name, [cx, cz]) => {
     expect(fillColumnT(store, plain, cx, cz, () => false)).toBe(true);
@@ -414,7 +416,7 @@ describe('islands.enabled on trees that do not match it (amplified\'s window, se
   const store = createStore({ shared: false, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
   const seed = seedFromInput('42');
   /** Without SP8b1's ores and lakes: the counts below are of the surface rules' states. */
-  const withFlag = (params: Params, enabled: boolean): GenContext => createGenContext(seed, { ...params, islands: { ...params.islands, enabled } }, {});
+  const withFlag = (params: Params, enabled: boolean): GenContext => createGenContext(seed, withoutFeatures({ ...params, islands: { ...params.islands, enabled } }));
   /** The stage's blocks and fluid of chunk column (cx, cz), indexed `at(p, y)`. */
   const generate = (c: GenContext, cx: number, cz: number): { blocks: Uint16Array; fluid: Uint8Array; cave: Uint8Array } => {
     expect(fillColumnT(store, c, cx, cz, () => false)).toBe(true);
@@ -441,7 +443,7 @@ describe('islands.enabled on trees that do not match it (amplified\'s window, se
     const off = withFlag(FLOATING, false);
     // SP6a Task 9: floating_islands' overlay also sets caves.limits.capTop 180 (the island cap, §1.4, D8), which the flag
     // does not switch: the reference world is the default one with that cap.
-    const world = createGenContext(seed, paramsWith({ caves: { limits: { capTop: 180 } } }), {});
+    const world = createGenContext(seed, withoutFeatures(paramsWith({ caves: { limits: { capTop: 180 } } })));
     const probeSc = createSurfaceContext(off);
     let solidity = 0, fluid = 0, changed = 0, columns = 0, outside = 0;
     for (const [cx, cz] of WINDOW) {

@@ -1,10 +1,9 @@
 /**
  * The features' metrics (SP8b1 spec §6): the ores (`O1`) and the surface lava lakes (`A6`), read on stage T's columns, the
- * ice (`S3.ice`) and the contacts (`A2.contacts`), read on D's with every option on; the default profile, on quick and full
- * only (fast registers skipped tests). The contexts take their options by argument, so no reading follows the run's
- * ambient ones.
+ * ice (`S3.ice`) and the contacts (`A2.contacts`), read on D's; the default profile, on quick and full only (fast
+ * registers skipped tests).
  *
- * **`O1`** (`.out/O1.json`), over seven windows of 8 × 8 columns for each of six seeds, pooled, with ores and lava lakes:
+ * **`O1`** (`.out/O1.json`), over seven windows of 8 × 8 columns for each of six seeds, pooled:
  * - `present`: of the 4 × 4-column blocks where the bands of an ore's rows hold `ROCK_MIN` voxels a column of stone,
  *   deepslate or ores (rock before the veins), the share with at least one voxel of it; the lowest of the seven ores.
  * - `iron`: iron voxels a column, both rows; the lowest seed's mean.
@@ -53,7 +52,7 @@ import { zoomQuart } from '../../src/gen/biomes/zoom';
 import { newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
 import { buildColumnSample, newColumnSample } from '../../src/gen/column/columnStage';
 import { findSpawn } from '../../src/gen/column/spawn';
-import { GEN_OPTIONS_ON, type GenContext } from '../../src/gen/context';
+import type { GenContext } from '../../src/gen/context';
 import { DEEPSLATE_ORES, orePlan, STONE_ORES } from '../../src/gen/features/ores';
 import { lavaLakeCentres, lavaLakeDraw } from '../../src/gen/fluids/lavaLakes';
 import { surfaceContextOf } from '../../src/gen/surface/context';
@@ -276,7 +275,7 @@ function o1(): Record<string, number> {
   const IRON = ORE_NAMES.indexOf('iron');
   const iron: number[] = [];
   for (const seed of O1_SEEDS) {
-    const ctx = ctxFor(seed, {}, { ores: true, lavaLakes: true });
+    const ctx = ctxFor(seed);
     const before = n.voxels[IRON]!;
     for (const [cx0, cz0] of windowsOf(ctx)) {
       const cells: Uint8Array[] = [], tops: number[] = [];
@@ -379,7 +378,7 @@ function readLake(on: Column, off: Column, n: LakeFaults): boolean {
 function a6(): Record<string, number> {
   const t0 = performance.now();
   const store = newStore(), on = newColumn(), off = newColumn();
-  const worlds = A6_SEEDS.map((seed) => ({ laked: ctxFor(seed, {}, { lavaLakes: true }), bare: ctxFor(seed, {}, {}) }));
+  const worlds = A6_SEEDS.map((seed) => ({ laked: ctxFor(seed), bare: ctxFor(seed, { lavaLakes: { amount: 0 } }) }));
   const n: LakeFaults = { lava: 0, misplaced: 0, unsealed: 0, covered: 0, wet: 0, offBiome: 0 };
   let chunks = 0, listed = 0, candidates = 0, lakes = 0, rings = 0;
   const expected = (): number => listed * KM2_PER_CHUNK * LAKES_PER_KM2;
@@ -467,9 +466,9 @@ async function s3Ice(): Promise<Record<string, number>> {
   const scan = newSurfaceScan(), sample = newColumnSample();
   const record: Record<string, number> = {};
   for (const { name, seed, cx, cz } of ICE_WINDOWS) {
-    const ctx = ctxFor(seed, {}, GEN_OPTIONS_ON);
+    const ctx = ctxFor(seed);
     const { view } = await genRegion({
-      seed, params: ctx.params, options: GEN_OPTIONS_ON, cx0: cx - 3, cz0: cz - 3, w: ICE_SIDE, h: ICE_SIDE, upTo: 'D', order: 'spiral', threads: 1,
+      seed, params: ctx.params, cx0: cx - 3, cz0: cz - 3, w: ICE_SIDE, h: ICE_SIDE, upTo: 'D', order: 'spiral', threads: 1,
     });
     const { settings } = surfaceContextOf(ctx);
     const n = fresh();
@@ -511,9 +510,9 @@ async function a2Contacts(): Promise<Record<string, number>> {
   let contacts = 0, contactMarks = 0, leastRocks = Infinity;
   const proto = newColumn();
   for (const { name, seed, cx0, cz0 } of CONTACT_WINDOWS) {
-    const { params } = ctxFor(seed, {}, GEN_OPTIONS_ON);
+    const { params } = ctxFor(seed);
     const { view } = await genRegion({
-      seed, params, options: GEN_OPTIONS_ON, cx0, cz0, w: CONTACT_SIDE, h: CONTACT_SIDE, upTo: 'D', order: 'spiral', threads: 1,
+      seed, params, cx0, cz0, w: CONTACT_SIDE, h: CONTACT_SIDE, upTo: 'D', order: 'spiral', threads: 1,
     });
     const cells: Column[] = [];
     let lava = 0, touching = 0, rocks = 0;

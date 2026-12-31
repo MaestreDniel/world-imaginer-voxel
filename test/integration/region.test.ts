@@ -3,8 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { DEEPSLATE, DIRT, GRASS_BLOCK } from '../../src/world/blocks/index';
-import { pick } from '../harness/genOptions';
-import { GOLDENS_PATH, type GoldensFile } from '../harness/goldens';
 import { genRegion, regionDiff, regionWorkersSpawned, type GenRegionOptions, type RegionResult } from '../harness/region';
 
 /**
@@ -16,7 +14,6 @@ import { genRegion, regionDiff, regionWorkersSpawned, type GenRegionOptions, typ
  * windows are hashed. DT1 (`test/metrics/region.metric.ts`) compares whole-region hashes.
  */
 const DIR = fileURLToPath(new URL('../.cache/regionIntegration/', import.meta.url));
-const GOLDENS = (JSON.parse(readFileSync(GOLDENS_PATH, 'utf8')) as GoldensFile).entries;
 
 /** Live slots of both pools, and the dense entries plus aux slots the region's records hold. */
 function accounting(r: RegionResult) {
@@ -41,7 +38,7 @@ function accounting(r: RegionResult) {
   };
 }
 
-/** The two windows' hashes with SP8b1's ores and lava lakes in T (`SP8B1=1`), until the goldens are recorded with them. */
+/** The two windows' hashes with SP8b1's ores and lava lakes in T, until `sp3a.region.T.<profile>` is recorded with them. */
 const WITH_FEATURES = { default: '743f66e4878af08c', large_biomes: '73e73aeab01e66c8' } as const;
 
 describe.each(['default', 'large_biomes'] as const)('genRegion, profile %s', (profile) => {
@@ -56,7 +53,7 @@ describe.each(['default', 'large_biomes'] as const)('genRegion, profile %s', (pr
       runs.push([`${order}/${threads}`, r]);
     }
     const [, ref] = runs[0]!;
-    const golden = pick<string | undefined>(GOLDENS[`sp3a.region.T.${profile}`], WITH_FEATURES[profile]);
+    const golden = WITH_FEATURES[profile];
     expect(ref.view.hash(-4, -4, 8, 8)).toBe(golden);
     expect(runs[1]![1].view.hash(-4, -4, 8, 8), 'shuffled/4').toBe(golden);
     // The T is surfaced (SP3c §1): this region is grassland, grass_block over dirt, with deepslate at y −30.
