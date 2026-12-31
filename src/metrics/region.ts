@@ -5,7 +5,8 @@
  * (in `DET_FILES`, arch-tested).
  * SP7a (spec §13.4, §15.3; ruling P36): `fillColumnD`, the D job's core, lives here beside `fillColumnT` (the workers
  * import both), so `genRegionDInProcess` decorates a window's interior in process as the workers do, and
- * `finalFluidHash` digests the settled fluid (`sp7a.region.D.water`).
+ * `finalFluidHash` digests the settled fluid (`sp7a.region.D.water`). SP8b1 (its spec §6): `finalBlocksHash` digests D's
+ * blocks with it, for D writes rock and ice too (`sp8b1.region.D`, `DT1.blocks`).
  */
 import { SETTLE_RADIUS } from '../core/constants';
 import { createFnv64, type Fnv64 as Fnv64T, type Hash64 } from '../core/hash';
@@ -149,6 +150,32 @@ export function finalFluidHash(store: VoxelStore, cx0: number, cz0: number, w: n
       const v = store.final(cx, cz);
       if (v === null) throw new Error(`finalFluidHash: column (${cx}, ${cz}) has no final set in the store`);
       for (let sy = 0; sy < 24; sy++) {
+        const f = v.sectionFluid(sy);
+        if (typeof f === 'number') fnv.updateRepeatU8(f, 4096);
+        else fnv.update(f);
+      }
+    }
+  }
+  return fnv.digest();
+}
+
+/**
+ * FNV-1a 64 of the final blocks and fluid of the w × h window at (cx0, cz0) (SP8b1 spec §6): cz outer, cx inner; per
+ * column, for sy 0 … 23 the 4096 final block states (u16 little-endian, voxel-index order), then the 4096 final fluid
+ * bytes, uniform sections expanded (as `regionHash` hashes the proto's), so it covers all that D changes in the voxels.
+ * Throws when a column of the window has no final set (status below Decorated).
+ */
+export function finalBlocksHash(store: VoxelStore, cx0: number, cz0: number, w: number, h: number): Hash64 {
+  checkRegion('finalBlocksHash', w, h);
+  const fnv = CREATE_FNV();
+  for (let cz = cz0; cz < cz0 + h; cz++) {
+    for (let cx = cx0; cx < cx0 + w; cx++) {
+      const v = store.final(cx, cz);
+      if (v === null) throw new Error(`finalBlocksHash: column (${cx}, ${cz}) has no final set in the store`);
+      for (let sy = 0; sy < 24; sy++) {
+        const b = v.sectionBlocks(sy);
+        if (typeof b === 'number') fnv.updateRepeatU16LE(b, 4096);
+        else hashWords(fnv, b);
         const f = v.sectionFluid(sy);
         if (typeof f === 'number') fnv.updateRepeatU8(f, 4096);
         else fnv.update(f);

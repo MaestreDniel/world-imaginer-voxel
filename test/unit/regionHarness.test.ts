@@ -6,7 +6,7 @@ import { colKey } from '../../src/core/coords';
 import { hex64 } from '../../src/core/hash';
 import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
-import { fillColumnD, fillColumnT, genRegionInProcess, regionHash } from '../../src/metrics/region';
+import { fillColumnD, fillColumnT, finalBlocksHash, finalFluidHash, genRegionInProcess, regionHash } from '../../src/metrics/region';
 import { CARVER_CACHE_PATHS, CAVE_FILM_KIND, caveKindOf } from '../../src/core/constants';
 import { carverCacheOf, setCarverCacheCapacity } from '../../src/gen/caves/carverCache';
 import { caveTagAt } from '../../src/gen/caves/tags';
@@ -367,6 +367,17 @@ describe('the generator options of a region and of a worker (SP8b1 spec §4.11)'
     expect(regionDiff(four.view, one.view)).toBeNull();
     expect(off.view.hash()).not.toBe(one.view.hash());
     expect((await genRegion({ ...base, options: {}, threads: 4 })).view.hash()).toBe(off.view.hash());
+  });
+
+  test('isolatedColumn: `options` are its context\'s; up to D, `hash` picks the final fluid or the final blocks and fluid', async () => {
+    // Column (170, −185) of seed 42 is frozen sea (`freeze.test.ts`).
+    const at = { seed: '42', params: base.params, cx: 170, cz: -185 };
+    const { view } = await genRegion({ ...base, cx0: at.cx, cz0: at.cz, w: 1, h: 1, upTo: 'D', options: { ice: true } });
+    const alone = async (o: Partial<Parameters<typeof isolatedColumn>[0]>): Promise<string> => hex64(await isolatedColumn({ ...at, upTo: 'D', ...o }));
+    const blocks = hex64(finalBlocksHash(view.store, at.cx, at.cz, 1, 1));
+    expect(await alone({ options: { ice: true }, hash: 'blocks' })).toBe(blocks);
+    expect(await alone({ options: {}, hash: 'blocks' })).not.toBe(blocks);
+    expect(await alone({ options: { ice: true } })).toBe(hex64(finalFluidHash(view.store, at.cx, at.cz, 1, 1)));
   });
 
   test('a region with other options is another dump', async () => {

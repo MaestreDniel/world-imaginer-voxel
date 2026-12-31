@@ -29,7 +29,7 @@ import { carverCacheOf } from '../../src/gen/caves/carverCache';
 import { ambientGenOptions, GEN_OPTIONS_OFF, type GenContext, type GenOptions } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { createLightScratch, type LightScratch } from '../../src/light/initial';
-import { fillColumnD, fillColumnT, finalFluidHash as windowFluidHash, regionHash } from '../../src/metrics/region';
+import { fillColumnD, fillColumnT, finalBlocksHash, finalFluidHash as windowFluidHash, regionHash } from '../../src/metrics/region';
 import { createMeshScratch, type ColumnMeshPayload } from '../../src/mesh/column';
 import type { MeshOptions } from '../../src/mesh/greedy';
 import type { ColumnDiff } from '../../src/world/store/api';
@@ -460,12 +460,15 @@ export function finalFluidHash(store: VoxelStore, cx: number, cz: number): Hash6
  * `regionHash` (the 1 × 1 window). Equal to the column's window of any region that holds it. SP7a (spec §13.4,
  * `DT1.settleIsolated`): `upTo` 'D' fills the (2·`settleRadius` + 1)² columns round it to T on that store (row by row;
  * default `HARNESS_SETTLE_RADIUS`, its 5 × 5), then D on the column alone, and returns `finalFluidHash` of the column,
- * equal to its final fluid in any region that decorated it.
+ * equal to its final fluid in any region that decorated it. SP8b1 (spec §6, `DT1.blocks`): with `hash` 'blocks' it returns
+ * `finalBlocksHash` of the column instead, its final blocks and fluid. `options` are the context's generator options, a
+ * missing field off; default the ambient ones, as `genRegion`'s.
  */
 export async function isolatedColumn(o: {
   seed: string; params: Params; cx: number; cz: number; carverCacheCapacity?: number; upTo?: 'T' | 'D'; settleRadius?: number;
+  hash?: 'fluid' | 'blocks'; options?: Partial<GenOptions>;
 }): Promise<Hash64> {
-  const ctx = genContextWith(o.seed, o.params, o.carverCacheCapacity);
+  const ctx = genContextWith(o.seed, o.params, o.carverCacheCapacity, o.options);
   const store = createStore({ shared: false });
   if ((o.upTo ?? 'T') === 'D') {
     const R = o.settleRadius ?? HARNESS_SETTLE_RADIUS;
@@ -475,7 +478,7 @@ export async function isolatedColumn(o: {
       }
     }
     if (!fillColumnD(store, ctx, o.cx, o.cz, NEVER, null)) throw new Error(`isolatedColumn: D of (${o.cx}, ${o.cz}) stopped`);
-    return finalFluidHash(store, o.cx, o.cz);
+    return o.hash === 'blocks' ? finalBlocksHash(store, o.cx, o.cz, 1, 1) : finalFluidHash(store, o.cx, o.cz);
   }
   if (!fillColumnT(store, ctx, o.cx, o.cz, NEVER)) throw new Error(`isolatedColumn: T of (${o.cx}, ${o.cz}) stopped`);
   return regionHash(store, o.cx, o.cz, 1, 1);
