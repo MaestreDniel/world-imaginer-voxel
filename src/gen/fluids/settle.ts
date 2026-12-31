@@ -389,7 +389,11 @@ class FarMemo implements SettleFar {
  * answers `rocks` first, and the caller lays the rock, with fluid 0: the sinks never name it.
  */
 export interface SettleContacts {
-  /** The caller's: rock laid before the first settle, as key, state, key, state, … (the pairs that touch in the protos). */
+  /**
+   * The caller's: rock laid before the first settle, as key, state, key, state, …: what turns where water and lava touch in
+   * the protos. It must hold every such pair with no seed in it: the rounds look at a pair only from a voxel the settle
+   * went to (`findRocks`), so one left out here may stay water against lava. Stage D gives every pair of its window.
+   */
   readonly preset: number[];
   /** The rock at the end, key → block state, the preset included; cleared by each call, and not to be read after a stop. */
   readonly rocks: Map<number, number>;
@@ -1202,7 +1206,11 @@ function touches(sc: Scratch, e: number): boolean {
   if (lava && sc.water.v[e]! < VALUE_DRY) return true;
   const other = lava ? WATER : LAVA;
   besideOf(sc, sc.ekey[e]!);
-  return BESIDE.some((key) => key >= 0 && (mergedAt(sc, key) & MERGED_TYPE) === other);
+  for (let i = BELOW; i < 6; i++) {
+    const key = BESIDE[i]!;
+    if (key >= 0 && (mergedAt(sc, key) & MERGED_TYPE) === other) return true;
+  }
+  return false;
 }
 
 /**
@@ -1331,7 +1339,8 @@ function runAllowed(sc: Scratch, box: Int32Array, stop: () => boolean, visits: n
  * either phase returns −1 and neither sink receives anything. With `springs` null, one phase (`flow` unused).
  *
  * With `far`, what lies outside the window, the edge is never guessed (the file's doc: the sure offers, then a look at
- * whether the others could reach the box or, with `contacts`, make rock, then `far` read); null reads rock there. The scratch tells how the call ended (`endedOn`, `farReads`).
+ * whether the others could reach the box or, with `contacts`, make rock, then `far` read); null reads rock there. The
+ * scratch tells how the call ended (`endedOn`, `farReads`).
  *
  * With `contacts` (SP8b1 spec §4.8), the water and lava that touch turn to rock, in rounds, over the whole window: the rock
  * comes in `contacts.rocks`, both sinks get the last round's fluids and never a voxel of rock, and `src.block` must answer
