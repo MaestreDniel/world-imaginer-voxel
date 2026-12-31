@@ -59,22 +59,24 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 // join, by the slowest CI readings scaled by Task 35e's local cuts. SP7d (its spec §7.1, lever C): terrainScatter and
 // riverMouth leave for liveness; SP7d's new impactMap and select joined it, the shard with the least summed FILE_COST,
 // and leave for liveness by Task 11's re-read of FILE_COST (the least summed over the other files there). SP8a Task 8a:
-// its new climateColors joins, Task 16's tintTexture, Task 23's tileIcons and Task 20's meshCross.
+// its new climateColors joins, Task 16's tintTexture, Task 23's tileIcons and Task 20's meshCross. SP8b1 Task 25b
+// (rulings R42): localFlow joins from heavy-b.
 const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
   'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
   'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'climateColors', 'tintTexture',
-  'tileIcons', 'meshCross');
+  'tileIcons', 'meshCross', 'localFlow');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
 // SP7f Task 13's localFlow takes permanentFlow's place.
 // Task 35e: surfaceFuzz joins from heavy-a; sliceJob and terrainHeap leave for liveness. SP7d Task 27e: workerPool and
 // livenessSp7aWater leave for heavy-c. SP8b1's new unit files join: Task 8's generatedBlocks, Task 2b's goldens.sp8b1,
-// Task 4's ores, Task 6's lavaLakes, Task 15's freeze, Task 16a's brokenIce, Task 25a's v11World.
+// Task 4's ores, Task 6's lavaLakes, Task 15's freeze, Task 16a's brokenIce. Task 25b (rulings R42), the job at 5:12 and
+// 5:21 on an EPYC 7763: localFlow leaves for heavy-a and Task 25a's v11World for rest.
 const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
-  'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'localFlow',
+  'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
   'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
-  'lavaLakes', 'freeze', 'brokenIce', 'v11World');
+  'lavaLakes', 'freeze', 'brokenIce');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -132,14 +134,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // Task 7a's textureClient: 22. Task 8a's gallery: 23, and its climateColors joins heavy-a: 40 in heavy-a and heavy-b.
     // Task 16's tintTexture: 41. Task 23's tileIcons: 42. Task 20's meshCross: 43.
     // SP8b1 Task 8's generatedBlocks joins heavy-b: 44. Task 2b's goldens.sp8b1: 45. Task 10a: 46. Task 4: 47. Task 6: 48.
-    // Task 15's freeze: 49. Task 16a's brokenIce: 50. Task 25a's v11World: 51.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(51);
+    // Task 15's freeze: 49. Task 16a's brokenIce: 50. Task 25a's v11World: 51; Task 25b moves it to rest: 50.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(50);
     expect(HEAVY_C).toHaveLength(23);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(96);
+    expect(new Set(named).size).toBe(95);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 96);
+    expect(rest).toHaveLength(2 * 95);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
