@@ -49,10 +49,11 @@ import { nearestRank } from '../harness/zMetrics';
  *   ring 0 (30 entrance pairs, 129 ravine pairs; 34 and 129 after Task 38's tuning), fixed here (`CAVE_REGION`); the
  *   metric re-checks the predicate on the region it meshes (`.out/R1.json`: `caveEntrancePairs`, `caveRavinePairs`)
  *   and fails R1 if it no longer holds (an output-changing commit re-pins it by running the scan, ruling P37).
- * - every tier (SP7a spec §13.3, Task 33; rulings P42): the interiors of DT1's first two settle windows
- *   (`settleWindows.ts`: the coast with its spills, a flooded cave border and a spring's stream and fall; the water/lava
- *   contact with flowing lava's steps), each the 8 × 8 region at chunk origin (6a − 1, 6b − 1), whose interior is the
- *   window's 6 × 6, for R1 with flowing water and lava (and R5 on quick and full);
+ * - every tier (SP7a spec §13.3, Task 33; rulings P42): the interiors of three of DT1's settle windows
+ *   (`settleWindows.ts`: the cold coast with its spills, a flooded cave border and a spring's stream and fall, whose sea
+ *   SP8b1 freezes; the water/lava contact with flowing lava's steps; SP8b1's warm coast, the same with open water), each
+ *   the 8 × 8 region at chunk origin (6a − 1, 6b − 1), whose interior is the window's 6 × 6, for R1 with flowing water and
+ *   lava (and R5 on quick and full);
  * - R5's water windows (SP7a spec §6.5, D27; Task 33): fast one coast window of 4 × 4 chunks (`R5_COAST_FAST`), quick
  *   and full a coast window and a lake window of 8 × 8 chunks (`R5_COAST`, `R5_LAKE`), each candidate V(a, b) the
  *   (n + 2) × (n + 2) region at chunk origin (na − 1, nb − 1) of interior n × n, found by `windowScans.ts`'
@@ -104,8 +105,8 @@ import { nearestRank } from '../harness/zMetrics';
  *   quads (`splitOccQuads`: every covered voxel under an occluder) and those tops' sources and flowing voxels
  *   (`splitOccSources`, `splitOccFlowing`; ceiling-full leaves no source there). Per region in `.out/R5split.json`.
  * The four tests share one measurement (the first to run takes it).
- * F4's render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15), every tier, on R1's first settle window (the coast with
- * its water spring), each interior column meshed revealing (`revealDone` 0, nothing done) and static (all done):
+ * F4's render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15), every tier, on the warm coast (R1's last settle window, with
+ * its water springs), each interior column meshed revealing (`revealDone` 0, nothing done) and static (all done):
  * - `endFaces` (gated, max 0): R1's `hiddenEmitted` + `visibleMissing` of the revealing mesh in its final state
  *   (`refs.ts`' `revealFinalFaces`: every listed show quad on, every cap off) against `bruteFaces`, both categories; a
  *   CUTOUT face toward a fluid voxel the window's tables list (D30's kept faces) is left out of both sides and counted
@@ -170,8 +171,8 @@ const R5_LAKE: WaterWindow = { kind: 'lake', a: -2, b: 0, side: 8 };
 const WATER_WINDOWS: readonly WaterWindow[] = pick([R5_COAST_FAST], [R5_COAST, R5_LAKE], [R5_COAST, R5_LAKE]);
 /** Whether R5 reads R1's regions too (quick and full; fast's hold no water). */
 const R5_ON_R1_SITES = TIER !== 'fast';
-/** The settle windows whose interiors are R1's (header; rulings P42: the coast and the water/lava contact). */
-const R1_SETTLE_WINDOWS = SETTLE_WINDOWS.slice(0, 2);
+/** The settle windows whose interiors are R1's (header): the cold coast, the water/lava contact and the warm coast. */
+const R1_SETTLE_WINDOWS = [0, 1, 3].map((i) => ({ i, ...SETTLE_WINDOWS[i]! }));
 
 function sites(): Site[] {
   const out: Site[] = [];
@@ -187,9 +188,9 @@ function sites(): Site[] {
   }
   const [a, b] = CAVE_REGION;
   out.push({ label: `cave region C(${a}, ${b})`, seed: '42', profile: 'default', ...caveRegionAt(a, b), ...mesher });
-  for (const [i, w] of R1_SETTLE_WINDOWS.entries()) {
+  for (const w of R1_SETTLE_WINDOWS) {
     out.push({
-      label: `settle window ${i} (${w.feature}) S(${w.a}, ${w.b}) interior`, seed: '42', profile: 'default', cx0: 6 * w.a - 1, cz0: 6 * w.b - 1, size: 8,
+      label: `settle window ${w.i} (${w.feature}) S(${w.a}, ${w.b}) interior`, seed: '42', profile: 'default', cx0: 6 * w.a - 1, cz0: 6 * w.b - 1, size: 8,
       r2: false, r5: R5_ON_R1_SITES,
     });
   }
@@ -546,8 +547,8 @@ test('R5 split recorded: open and occluded tops per region', async () => {
 
 // ---------------------------------------------------------------- F4's render parts (SP7b §13.1, D9, D30; Task 15)
 
-/** F4's render window (header): R1's first settle window, the coast with its water spring. */
-const F4_WINDOW = R1_SETTLE_WINDOWS[0]!;
+/** F4's render window (header): the warm coast with its water springs. */
+const F4_WINDOW = R1_SETTLE_WINDOWS[2]!;
 /** Every offset not done, and all done (SP7b spec §4.1). */
 const NONE_DONE = 0;
 const ALL_DONE = 0x1FF;
@@ -834,7 +835,7 @@ async function measureF4(): Promise<F4Render> {
     }
   }
   const seconds = Math.round(performance.now() - t0) / 1000;
-  const label = `settle window 0 (${w.feature}) S(${w.a}, ${w.b}) interior`;
+  const label = `settle window ${w.i} (${w.feature}) S(${w.a}, ${w.b}) interior`;
   return {
     parts: {
       endFaces: endHidden + endMissing, capOverlap: pairs.size, endHiddenEmitted: endHidden, endVisibleMissing: endMissing,

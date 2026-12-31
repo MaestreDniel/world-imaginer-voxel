@@ -1,5 +1,5 @@
 /**
- * DT1's three settle windows (SP7a spec §13.4, D30; Task 17), pinned as literals with their scans (rulings P18, P28):
+ * DT1's settle windows (SP7a spec §13.4, D30; Task 17), pinned as literals with their scans (rulings P18, P28):
  * candidate S(a, b) is `windowScans.ts`' `settleWindowAt` (the 10 × 10 region at chunk origin (6a − 2, 6b − 2), whose
  * 6 × 6 interior is at (6a, 6b)), seed '42', profile default, generated up to 'D', each holding its feature over the
  * interior (`settleFeatures`, `settleWindowHolds`). Kept apart from the metric files so that `region.metric.ts`,
@@ -20,6 +20,13 @@
  * `contact` and `streamOverPool` keep their windows (each still holds its feature).
  * Task 21 (the lava springs; rulings P42): `contact` must also hold flowing lava (`SettleFeatures.flowingLava`); S(1, 0)
  * holds 4 flowing lava voxels beside its 6 contacts, so no window moves.
+ * SP8b1 (its spec §6) freezes the sea of the first coast, which stays as the cold one, held to ice, and adds a warm coast
+ * whose water stays open: `scanSettleWindow` with `warm`, the other three taken, `GENERATOR_VERSION` 11, option off:
+ * S(−19, −8) at ring 19, the second coast candidate with no cold point and a water spring: 2,598 sea and 6,327 land
+ * positions, 365 settled voxels, 1 spill (the least it may hold), 229 settle-made voxels in caves, 34 falls over a
+ * settle-made stream, 2 water springs, 48 water/lava contacts and 97 flowing lava voxels. With the option on: 403 settled,
+ * 1 spill, 241 in caves, 57 contact rocks, 80 flowing lava voxels, no ice. The contact window then holds rock and no water
+ * that touches lava (`settleWindowHolds`).
  */
 import type { SettleFeature } from './windowScans';
 
@@ -30,15 +37,16 @@ export interface SettleWindow {
   readonly b: number;
 }
 
-/** DT1's settle windows, in `SETTLE_FEATURES` order (header). */
+/** DT1's settle windows (header): one per feature in `SETTLE_FEATURES` order, the first coast cold, then the warm coast. */
 export const SETTLE_WINDOWS: readonly SettleWindow[] = [
   { feature: 'coast', a: 19, b: -30 },
   { feature: 'contact', a: 1, b: 0 },
   { feature: 'streamOverPool', a: 0, b: 0 },
+  { feature: 'coast', a: -19, b: -8 },
 ];
 
 /**
- * DT1's fourth window (SP7f spec §8.2): S(−2, −2) of the large_biomes profile, seed '42', whose interior column (−11, −9)
+ * DT1's last window (SP7f spec §8.2): S(−2, −2) of the large_biomes profile, seed '42', whose interior column (−11, −9)
  * gets another settle when the voxels outside its 5 × 5 read as rock (§6.3's edge rule). Not one of `SETTLE_WINDOWS`,
  * whose readers index them and take the default profile.
  */

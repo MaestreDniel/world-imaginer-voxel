@@ -461,13 +461,15 @@ export function finalFluidHash(store: VoxelStore, cx: number, cz: number): Hash6
  * `DT1.settleIsolated`): `upTo` 'D' fills the (2·`settleRadius` + 1)² columns round it to T on that store (row by row;
  * default `HARNESS_SETTLE_RADIUS`, its 5 × 5), then D on the column alone, and returns `finalFluidHash` of the column,
  * equal to its final fluid in any region that decorated it. SP8b1 (spec §6, `DT1.blocks`): with `hash` 'blocks' it returns
- * `finalBlocksHash` of the column instead, its final blocks and fluid. `options` are the context's generator options, a
+ * `finalBlocksHash` of the column instead, its final blocks and fluid, which T alone does not make: it throws without
+ * `upTo` 'D'. `options` are the context's generator options, a
  * missing field off; default the ambient ones, as `genRegion`'s.
  */
 export async function isolatedColumn(o: {
   seed: string; params: Params; cx: number; cz: number; carverCacheCapacity?: number; upTo?: 'T' | 'D'; settleRadius?: number;
   hash?: 'fluid' | 'blocks'; options?: Partial<GenOptions>;
 }): Promise<Hash64> {
+  if (o.hash === 'blocks' && o.upTo !== 'D') throw new Error("isolatedColumn: hash 'blocks' needs upTo 'D'");
   const ctx = genContextWith(o.seed, o.params, o.carverCacheCapacity, o.options);
   const store = createStore({ shared: false });
   if ((o.upTo ?? 'T') === 'D') {

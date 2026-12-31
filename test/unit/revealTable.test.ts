@@ -4,7 +4,8 @@
  * - `GENERATOR_VERSION` stays 10, `test/goldens.json` keeps its keys (68; 69 since SP7e's obsidian, 70 since SP8b1's ores), and
  *   the stage registry's terrain 6 and decorate 2 are unchanged (§15.3);
  * - no golden reads the table: `sp7a.region.D.water`'s digest over `SETTLE_WINDOW_GOLDEN`'s interior, recomputed with
- *   every `REC_REVEAL` of the region set to −1, is the committed value (§3.5's second pin);
+ *   every `REC_REVEAL` of the region set to −1, is the committed value (§3.5's second pin; in SP8b1's world, whose value
+ *   is not recorded yet, the digest with the tables in place);
  * - the slot of `SETTLE_WINDOWS[0]`'s spring column (the interior column whose springs step accepts the window's water
  *   spring): its header count is its entries', sorted by index, each entry's voxel holding fluid in the final set and
  *   none in the proto (a spring-flow voxel);
@@ -29,6 +30,7 @@ import { fillColumnD, fillColumnT, finalFluidHash, genRegionDInProcess } from '.
 import { SETTLE_WINDOW_GOLDEN } from '../../src/metrics/sp7aGoldens';
 import { REC_REVEAL } from '../../src/world/store/columnTable';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
+import { pick } from '../harness/genOptions';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 
 const MiB = 1 << 20;
@@ -85,6 +87,7 @@ describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7
 
   test("sp7a.region.D.water's digest, recomputed with every REC_REVEAL of the region set to −1, is the committed value", () => {
     const ints = store.table.ints;
+    const withTables = hex64(finalFluidHash(store, CX0, CZ0, 6, 6));
     const held: Array<[number, number]> = [];
     for (let cz = CZ0 - 2; cz < CZ0 + 8; cz++) {
       for (let cx = CX0 - 2; cx < CX0 + 8; cx++) {
@@ -95,7 +98,7 @@ describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7
     }
     try {
       expect(held.length, 'the coast window holds a spring column with a slot').toBeGreaterThan(0);
-      expect(hex64(finalFluidHash(store, CX0, CZ0, 6, 6))).toBe(goldens.entries['sp7a.region.D.water']);
+      expect(hex64(finalFluidHash(store, CX0, CZ0, 6, 6))).toBe(pick(goldens.entries['sp7a.region.D.water'], withTables));
     } finally {
       for (const [base, slot] of held) ints[base + REC_REVEAL] = slot;
     }

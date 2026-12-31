@@ -2,12 +2,12 @@ import { CAVE_KIND, caveKindOf, ISLAND_RUN_MIN_BOTTOM, SEA_LEVEL } from '../../s
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { columnPoint, newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
-import { createGenContext } from '../../src/gen/context';
+import { ambientGenOptions, createGenContext } from '../../src/gen/context';
 import { newSpringList } from '../../src/gen/fluids/springs';
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 import { ringCandidates } from '../../src/metrics/sp3eGoldens';
 import { FLUID_LAVA, FLUID_WATER, NO_FLUID, WATER_SOURCE, fluidFalling, fluidLevel, fluidType, hasFluid } from '../../src/world/blocks/fluid';
-import { AIR, GRASS_BLOCK } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, GRASS_BLOCK, ICE, OBSIDIAN } from '../../src/world/blocks/index';
 import { genRegion, type RegionView } from './region';
 
 /**
@@ -38,7 +38,9 @@ import { genRegion, type RegionView } from './region';
  *   spills; the coast's scan then also skips a candidate whose interior's springs step accepts no water spring
  *   (`interiorSprings`, no region generated). Since the lava springs (SP7a Task 21, rulings P42) the contact window also
  *   holds flowing lava (`SettleFeatures.flowingLava`: lava steps or falls), the lava half of R1's and `mesh.section`'s
- *   flowing-fluid sites.
+ *   flowing-fluid sites. SP8b1 (its spec §6): with the contacts on, D turns each contact to rock, so the contact window
+ *   holds that rock instead (`SettleFeatures.contactRock`); and with `warm` the coast's scan also skips a candidate where
+ *   a point of the lattice is cold enough to freeze (`coastPoints`' `cold`), which gives the second coast, of open water.
  * - R5's water windows (`render.metric.ts`; SP7a spec §6.5, D27, Task 33): candidate V(a, b) of interior side n is the
  *   (n + 2) × (n + 2) region at chunk origin (na − 1, nb − 1), whose interior is the n × n chunks at (na, nb) (n 4: fast's
  *   coast; n 8: quick's and full's coast and lake), in the same rings, seed '42', profile default, generated up to 'D'.
@@ -205,7 +207,7 @@ export async function scanIslandWindow(seed: string, maxRing = 8): Promise<{ a: 
 
 // ---------------------------------------------------------------- DT1's settle windows
 
-/** The features DT1's three settle windows hold, in `SETTLE_WINDOWS` order (SP7a spec §13.4). */
+/** The features DT1's settle windows hold, in the order of `SETTLE_WINDOWS`' first three (SP7a spec §13.4). */
 export const SETTLE_FEATURES = ['coast', 'contact', 'streamOverPool'] as const;
 export type SettleFeature = (typeof SETTLE_FEATURES)[number];
 
@@ -215,21 +217,27 @@ export const MIN_COAST_POSITIONS = 256;
 /** The coast's prefilter: sea points and land points of the 144-point lattice, each at least. */
 export const MIN_COAST_POINTS = 16;
 
+/** How far above the snow line a warm coast's points stay, in temperature (SP8b1 spec §6). */
+const WARM_MARGIN = 0.1;
+
 /** Candidate S(a, b) of DT1's settle windows. */
 export const settleWindowAt = (a: number, b: number): WindowRegion => ({ cx0: 6 * a - 2, cz0: 6 * b - 2, size: 10 });
 
-/** A settle window's region, read whole: final and proto fluid, block states and cave bytes, `settleBoxOf`'s index. */
+/** A settle window's region, read whole: final and proto fluid, T's and D's block states and cave bytes, `settleBoxOf`'s index. */
 export interface SettleBox {
   readonly r: WindowRegion;
   readonly final: Uint8Array;
   readonly proto: Uint8Array;
+  /** T's. */
   readonly blocks: Uint16Array;
+  /** D's: T's but for contact rock and ice (SP8b1). */
+  readonly finalBlocks: Uint16Array;
   readonly cave: Uint8Array;
 }
 
 /**
  * The region of `view` (a settle window generated up to 'D') read whole: per voxel, index `((y + 64)·S + (z − z0))·S +
- * (x − x0)` with S = 16·size, its final fluid (the settle's), its proto fluid, its block and its cave byte.
+ * (x − x0)` with S = 16·size, its final fluid (the settle's), its proto fluid, its two blocks and its cave byte.
  */
 export function settleBoxOf(view: RegionView): SettleBox {
   if (view.w !== view.h) throw new Error('settleBoxOf: square regions only');
@@ -237,7 +245,7 @@ export function settleBoxOf(view: RegionView): SettleBox {
   const n = side * side * 384;
   const box: SettleBox = {
     r: { cx0: view.cx0, cz0: view.cz0, size: view.w },
-    final: new Uint8Array(n), proto: new Uint8Array(n), blocks: new Uint16Array(n), cave: new Uint8Array(n),
+    final: new Uint8Array(n), proto: new Uint8Array(n), blocks: new Uint16Array(n), finalBlocks: new Uint16Array(n), cave: new Uint8Array(n),
   };
   for (let cz = view.cz0; cz < view.cz0 + view.h; cz++) {
     for (let cx = view.cx0; cx < view.cx0 + view.w; cx++) {
@@ -247,7 +255,10 @@ export function settleBoxOf(view: RegionView): SettleBox {
       const bx = 16 * (cx - view.cx0);
       const bz = 16 * (cz - view.cz0);
       for (let sy = 0; sy < 24; sy++) {
-        const channels = [[f.sectionFluid(sy), box.final], [p.sectionFluid(sy), box.proto], [p.sectionBlocks(sy), box.blocks], [p.sectionCave(sy), box.cave]] as const;
+        const channels = [
+          [f.sectionFluid(sy), box.final], [p.sectionFluid(sy), box.proto], [p.sectionBlocks(sy), box.blocks], [f.sectionBlocks(sy), box.finalBlocks],
+          [p.sectionCave(sy), box.cave],
+        ] as const;
         for (const [src, dst] of channels) {
           for (let ly = 0; ly < 16; ly++) {
             for (let lz = 0; lz < 16; lz++) {
@@ -280,6 +291,8 @@ export interface SettleFeatures {
   readonly caveBorder: number;
   /** Final lava voxels with a face neighbour holding final water (a water/lava contact). */
   readonly contacts: number;
+  /** Contact rock (SP8b1 spec §4.8): D's obsidian or cobblestone where T has air; the stone below lava is not counted. */
+  readonly contactRock: number;
   /**
    * Flowing final lava voxels (level > 0 or falling): lava steps and falls, which the contact window must hold from
    * Task 21 on (rulings P42: R1's sites and `mesh.section`'s sample take its interior sections for lava steps).
@@ -295,6 +308,8 @@ export interface SettleFeatures {
    * with a block above and below it and on three sides, the fourth side air with no proto fluid (the spring's outlet).
    */
   readonly springs: number;
+  /** D's ice (SP8b1 spec §4.4): ice where T has none. */
+  readonly ice: number;
 }
 
 /**
@@ -302,7 +317,7 @@ export interface SettleFeatures {
  * over `settleBoxOf`'s arrays. "Settle-made": proto dry, final wet.
  */
 export function settleFeatures(box: SettleBox): SettleFeatures {
-  const { r, final, proto, blocks, cave } = box;
+  const { r, final, proto, blocks, finalBlocks, cave } = box;
   const side = 16 * r.size;
   const layer = side * side;
   const lo = 32;
@@ -310,7 +325,7 @@ export function settleFeatures(box: SettleBox): SettleFeatures {
   const made = (i: number): boolean => proto[i] === NO_FLUID && final[i] !== NO_FLUID;
   const madeWater = (i: number): boolean => made(i) && fluidType(final[i]!) === FLUID_WATER;
   const madeFlowing = (i: number): boolean => madeWater(i) && !fluidFalling(final[i]!);
-  let settled = 0, sea = 0, land = 0, spills = 0, caveBorder = 0, contacts = 0, flowingLava = 0, streamOverPool = 0, springs = 0;
+  let settled = 0, sea = 0, land = 0, spills = 0, caveBorder = 0, contacts = 0, contactRock = 0, flowingLava = 0, streamOverPool = 0, springs = 0, ice = 0;
   const sides = [1, -1, side, -side];
   /** Whether voxel i (y > −64, y < 319) is a water spring (`SettleFeatures.springs`). */
   const spring = (i: number): boolean => {
@@ -332,6 +347,10 @@ export function settleFeatures(box: SettleBox): SettleFeatures {
       for (let y = -64; y < 320; y++) {
         const i = (y + 64) * layer + z * side + x;
         if (final[i] !== proto[i]) settled++;
+        if (finalBlocks[i] !== blocks[i]) {
+          if (finalBlocks[i] === ICE) ice++;
+          else if (blocks[i] === AIR && (finalBlocks[i] === OBSIDIAN || finalBlocks[i] === COBBLESTONE)) contactRock++;
+        }
         if (y > SEA_LEVEL && y < 319 && spring(i)) springs++;
         if (fluidType(final[i]!) === FLUID_LAVA) {
           if (fluidLevel(final[i]!) > 0 || fluidFalling(final[i]!)) flowingLava++;
@@ -346,22 +365,27 @@ export function settleFeatures(box: SettleBox): SettleFeatures {
       }
     }
   }
-  return { settled, sea, land, spills, caveBorder, contacts, flowingLava, streamOverPool, springs };
+  return { settled, sea, land, spills, caveBorder, contacts, contactRock, flowingLava, streamOverPool, springs, ice };
 }
 
-/** The coast's prefilter counts at S(a, b) of the default profile at `seed` (header). */
-export function coastPoints(seed: string, a: number, b: number): { sea: number; land: number } {
+/**
+ * The coast's prefilter counts at S(a, b) of the default profile at `seed` (header); `cold`: the points where water at sea
+ * level would freeze or nearly (temperature under the snow line + `WARM_MARGIN`; the sea lies below the lapse's base).
+ */
+export function coastPoints(seed: string, a: number, b: number): { sea: number; land: number; cold: number } {
   const ctx = createGenContext(seedFromInput(seed), resolveProfile('default'));
   const p = newPointRecord();
-  let sea = 0, land = 0;
+  const coldBelow = ctx.params.surface.snowline + WARM_MARGIN;
+  let sea = 0, land = 0, cold = 0;
   for (let j = 0; j < 12; j++) {
     for (let i = 0; i < 12; i++) {
       samplePoint(ctx, 96 * a + 8 * i + 4, 96 * b + 8 * j + 4, false, p);
       if (p.offset < SEA_LEVEL && !p.riverWet && p.lakeMask === 0) sea++;
       else if (p.offset > SEA_LEVEL) land++;
+      if (p.T < coldBelow) cold++;
     }
   }
-  return { sea, land };
+  return { sea, land, cold };
 }
 
 /**
@@ -381,19 +405,22 @@ export function interiorSprings(seed: string, a: number, b: number): number {
   return n;
 }
 
-/** Whether a settle window's interior holds `feature` (`SETTLE_FEATURES`). */
-export function settleWindowHolds(feature: SettleFeature, f: SettleFeatures): boolean {
+/**
+ * Whether a settle window's interior holds `feature` (`SETTLE_FEATURES`) in a world with the `contacts` turned to rock or
+ * without (SP8b1 spec §4.8; default this run's): with them no water is left touching lava, so rock is asked for.
+ */
+export function settleWindowHolds(feature: SettleFeature, f: SettleFeatures, contacts = ambientGenOptions().contacts): boolean {
   if (feature === 'coast') return f.sea >= MIN_COAST_POSITIONS && f.land >= MIN_COAST_POSITIONS && f.spills >= 1 && f.caveBorder >= 1 && f.springs >= 1;
-  if (feature === 'contact') return f.contacts >= 1 && f.flowingLava >= 1;
+  if (feature === 'contact') return (contacts ? f.contactRock : f.contacts) >= 1 && f.flowingLava >= 1;
   return f.streamOverPool >= 1;
 }
 
 /**
  * The scan for the settle window holding `feature` at `seed` (header): the first candidate that holds it, skipping
- * the candidates in `taken` (the other features' windows), with its features and ring.
+ * the candidates in `taken` (the other windows) and, with `warm`, the coasts with a cold point, with its features and ring.
  */
 export async function scanSettleWindow(
-  seed: string, feature: SettleFeature, taken: ReadonlyArray<readonly [number, number]> = [], maxRing = 24,
+  seed: string, feature: SettleFeature, taken: ReadonlyArray<readonly [number, number]> = [], maxRing = 24, warm = false,
 ): Promise<{ a: number; b: number; ring: number } & SettleFeatures> {
   const params = resolveProfile('default');
   for (let ring = 0; ring <= maxRing; ring++) {
@@ -402,6 +429,7 @@ export async function scanSettleWindow(
       if (feature === 'coast') {
         const c = coastPoints(seed, a, b);
         if (c.sea < MIN_COAST_POINTS || c.land < MIN_COAST_POINTS) continue;
+        if (warm && c.cold > 0) continue;
         if (interiorSprings(seed, a, b) === 0) continue;
       }
       const r = settleWindowAt(a, b);

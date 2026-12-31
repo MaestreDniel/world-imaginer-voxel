@@ -378,6 +378,8 @@ describe('the generator options of a region and of a worker (SP8b1 spec §4.11)'
     expect(await alone({ options: { ice: true }, hash: 'blocks' })).toBe(blocks);
     expect(await alone({ options: {}, hash: 'blocks' })).not.toBe(blocks);
     expect(await alone({ options: { ice: true } })).toBe(hex64(finalFluidHash(view.store, at.cx, at.cz, 1, 1)));
+    // T alone has no final blocks to hash.
+    for (const upTo of [undefined, 'T'] as const) await expect(alone({ upTo, hash: 'blocks' })).rejects.toThrow("isolatedColumn: hash 'blocks' needs upTo 'D'");
   });
 
   test('a region with other options is another dump', async () => {

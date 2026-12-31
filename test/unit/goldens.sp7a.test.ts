@@ -22,11 +22,14 @@ import {
   aquiferPoints, aquiferPointsDigest, computeSp7aGolden, ISLAND_CHUNKS, LAVA_CHUNKS, SETTLE_WINDOW_GOLDEN, settleWindowWaterDigest,
   springsDigest, sp7aGoldenKeys, WATER_CHUNKS,
 } from '../../src/metrics/sp7aGoldens';
+import { LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, COBBLESTONE, ICE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
+import { pick } from '../harness/genOptions';
 import { expectGolden } from '../harness/goldens';
 import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
-import { settleWindowAt } from '../harness/windowScans';
+import { coastPoints, settleFeatures, settleWindowAt, settleWindowHolds, type SettleBox, type SettleFeatures } from '../harness/windowScans';
 
 test('3 SP7a keys, chained into allGoldenKeys after SP6b\'s (SP7e\'s 1 and SP8b1\'s 1 follow): 70 goldens', () => {
   const keys = ['sp7a.aquifer.points', 'sp7a.springs', 'sp7a.region.D.water'];
@@ -178,4 +181,58 @@ describe('SP7a goldens', () => {
   test.each(sp7aGoldenKeys())('%s', (key) => {
     expectGolden(key, computeSp7aGolden(key));
   }, 60_000);
+});
+
+describe("DT1's settle windows: what each must hold (SP8b1 spec §6)", () => {
+  /** A box of 10 × 10 chunks, all dry air but for the voxels set: [x, y, z in the box, T's block, D's block, T's fluid, D's fluid]. */
+  function boxWith(voxels: ReadonlyArray<readonly [number, number, number, number, number, number, number]>): SettleBox {
+    const side = 160;
+    const n = side * side * 384;
+    const box: SettleBox = {
+      r: { cx0: 0, cz0: 0, size: 10 }, final: new Uint8Array(n), proto: new Uint8Array(n), blocks: new Uint16Array(n), finalBlocks: new Uint16Array(n), cave: new Uint8Array(n),
+    };
+    for (const [x, y, z, block, finalBlock, proto, final] of voxels) {
+      const i = ((y + 64) * side + z) * side + x;
+      box.blocks[i] = block;
+      box.finalBlocks[i] = finalBlock;
+      box.proto[i] = proto;
+      box.final[i] = final;
+    }
+    return box;
+  }
+
+  test("settleFeatures counts D's ice and its contact rock where T has air, in the interior alone", () => {
+    const f = settleFeatures(boxWith([
+      [40, 63, 40, AIR, ICE, WATER_SOURCE, NO_FLUID], [41, 63, 40, ICE, ICE, NO_FLUID, NO_FLUID], [31, 63, 40, AIR, ICE, WATER_SOURCE, NO_FLUID],
+      [50, 10, 50, AIR, OBSIDIAN, LAVA_SOURCE, NO_FLUID], [52, 10, 50, AIR, COBBLESTONE, NO_FLUID, NO_FLUID], [54, 10, 50, STONE, COBBLESTONE, NO_FLUID, NO_FLUID],
+      [56, 10, 50, AIR, STONE, WATER_SOURCE, NO_FLUID], [50, 10, 128, AIR, OBSIDIAN, LAVA_SOURCE, NO_FLUID],
+    ]));
+    expect([f.ice, f.contactRock]).toEqual([1, 2]);
+  });
+
+  test('contact: rock with the contacts on, water touching lava with them off, flowing lava in both; the other features ask the same in both', () => {
+    const none: SettleFeatures = { settled: 0, sea: 0, land: 0, spills: 0, caveBorder: 0, contacts: 0, contactRock: 0, flowingLava: 0, streamOverPool: 0, springs: 0, ice: 0 };
+    const rows = [
+      [{ contacts: 1, flowingLava: 1 }, false, true], [{ contactRock: 1, flowingLava: 1 }, true, false],
+      [{ contacts: 1, contactRock: 1 }, false, false], [{ flowingLava: 1 }, false, false],
+    ] as const;
+    for (const [f, on, off] of rows) {
+      expect(settleWindowHolds('contact', { ...none, ...f }, true), `on ${JSON.stringify(f)}`).toBe(on);
+      expect(settleWindowHolds('contact', { ...none, ...f }, false), `off ${JSON.stringify(f)}`).toBe(off);
+    }
+    // With no argument it asks for this run's world.
+    expect(settleWindowHolds('contact', { ...none, contacts: 1, flowingLava: 1 })).toBe(pick(true, false));
+    const coast = { ...none, sea: 256, land: 256, spills: 1, caveBorder: 1, springs: 1 };
+    for (const contacts of [true, false]) {
+      expect(settleWindowHolds('coast', coast, contacts)).toBe(true);
+      expect(settleWindowHolds('streamOverPool', { ...none, streamOverPool: 1 }, contacts)).toBe(true);
+    }
+  });
+
+  test('entry 0 is the cold coast and entry 3 the warm one: points that would freeze in the first, none in the second', () => {
+    const [cold, warm] = [SETTLE_WINDOWS[0]!, SETTLE_WINDOWS[3]!];
+    expect([cold.feature, warm.feature]).toEqual(['coast', 'coast']);
+    expect(coastPoints('42', cold.a, cold.b).cold).toBeGreaterThan(0);
+    expect(coastPoints('42', warm.a, warm.b).cold).toBe(0);
+  });
 });
