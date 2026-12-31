@@ -29,13 +29,17 @@
  * saved beside cut water fronts: a stone where the lengthened stream will run, a dam with its water still receding (so
  * the save holds ticks) and a finite residue. It opens with its blocks, the receded water gone and the residue kept.
  * Task 16 runs it on, the sim ticking: every saved tick is there at each open, and a touch of the lengthened front rests.
+ * SP8b1 (its spec §4.11) asks the same of it under version 12, and that a third open holds what the run left.
+ *
+ * SP8b1's old world: a version 11 world (`test/fixtures/world-v11.json`, `test/harness/v11World.ts`), whose places
+ * version 12 generates otherwise (ice, contact rock, a lava lake, ore). Every entry stays through 200 ticks and a reload.
  *
  * SP7e's lava placed in older worlds (Task 42; its spec §12.3): a world with `fluidSim: 1` and no `lavaSim` holds a lava
  * bucket's source, bit 7 clear, and the step that placed it. Each open makes both small, still, until a flush stores it.
  */
 import { expect, test, vi } from 'vitest';
-import { CAVE_KIND, caveKindOf } from '../../src/core/constants';
-import { colKey } from '../../src/core/coords';
+import { CAVE_KIND, caveKindOf, GENERATOR_VERSION } from '../../src/core/constants';
+import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { parseHex64 } from '../../src/core/hash';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DEFAULT_DENSITY_TREE, DEFAULT_SURFACE_RULES } from '../../src/core/params/defaultTrees';
@@ -55,13 +59,14 @@ import { unpackXray } from '../../src/mesh/packing';
 import { meshXray } from '../../src/mesh/xray';
 import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
-import { createSaves, historyOps, loadParams, newState, NO_VALUE, wholeWrite, type WorldRecord } from '../../src/persist/saves';
+import { createSaves, historyOps, loadParams, newState, NO_VALUE, wholeWrite, type StateRecord, type WorldDump } from '../../src/persist/saves';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
+import { generatedAt } from '../../src/sim/edits';
 import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { newWorldRecord, OLDER_GENERATOR_NOTICE } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_NONE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, FULL_FACES, PASS, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, FULL_FACES, ICE, OBSIDIAN, PASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { ALL_FACES, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import type { NeighborhoodReader } from '../../src/world/store/api';
 import { REC_GEN_FLUID_MASK } from '../../src/world/store/columnTable';
@@ -73,7 +78,8 @@ import { gv9SurfaceTrees } from '../harness/gv9Trees';
 import { openPersistWorld, type PersistWorld } from '../harness/persistWorld';
 import { genRegion } from '../harness/region';
 import { sp5cTrees } from '../harness/sp5cTrees';
-import { readV10World, V10, type V10World } from '../harness/v10World';
+import { readV10World, V10 } from '../harness/v10World';
+import { readV11World, V11, v11Entries } from '../harness/v11World';
 import { quadsOf } from '../unit/fixtures/padded';
 
 // The tick engine, wrapped so that the version 10 world's case can read the one its open built (it runs the real one).
@@ -561,15 +567,44 @@ test('a GV9 world with edits in a cave that now floods opens with the water: tod
   }
 });
 
-/** A KV holding the version 10 world `v` under the record `world`, its player over `V10.centre`. */
-async function savedV10(v: V10World, world: WorldRecord): Promise<MemoryKV> {
+/** A KV holding the old world `dump`, its player over column `centre`. */
+async function savedDump(dump: WorldDump, [cx, cz]: readonly [cx: number, cz: number]): Promise<MemoryKV> {
   const kv = createMemoryKV();
-  const [cx, cz] = V10.centre;
-  const state = { ...v.dump.state, player: { x: 16 * cx + 8.5, y: 140.25, z: 16 * cz + 7.5, yaw: 0, pitch: -10, mode: 'fly' as const, speed: 12 } };
+  const { world } = dump;
+  const state = { ...dump.state, player: { x: 16 * cx + 8.5, y: 140.25, z: 16 * cz + 7.5, yaw: 0, pitch: -10, mode: 'fly' as const, speed: 12 } };
   expect((await createSaves(kv).create(world, state)).status).toBe('complete');
-  expect((await kv.write(v.dump.cols.map((c) => ({ op: 'put' as const, store: 'diffs' as const, key: [world.id, c.key], value: c.bytes })))).status).toBe('complete');
+  expect((await kv.write(dump.cols.map((c) => ({ op: 'put' as const, store: 'diffs' as const, key: [world.id, c.key], value: c.bytes })))).status).toBe('complete');
   return kv;
 }
+
+/** A saved entry: a voxel and its value (`block << 8 | fluid`). */
+type Entry = readonly [x: number, y: number, z: number, value: number];
+
+const entriesOf = (key: number, d: { readonly sy: ArrayLike<number>; readonly idx: ArrayLike<number>; readonly value: ArrayLike<number> }): Entry[] =>
+  Array.from(d.value, (value, i) => {
+    const idx = d.idx[i]!;
+    return [16 * colKeyCx(key) + (idx & 15), 16 * d.sy[i]! - 64 + (idx >> 8), 16 * colKeyCz(key) + ((idx >> 4) & 15), value];
+  });
+/** The entries of the diffs `kv` stores. */
+const storedEntries = (kv: MemoryKV, states: number): Entry[] =>
+  kv.dump('diffs').flatMap(([k, bytes]) => entriesOf((k as [string, number])[1], decodeColumnDiff(bytes as Uint8Array, states).diff));
+/** The entries the sim of `w` holds in the columns `keys`. */
+async function heldEntries(w: PersistWorld, keys: readonly number[]): Promise<Entry[]> {
+  const out: Entry[] = [];
+  for (const key of keys) out.push(...entriesOf(key, (await w.settle(w.simClient.diff(colKeyCx(key), colKeyCz(key)), 'a column\'s diff'))!));
+  return out;
+}
+const sorted = (entries: readonly Entry[]): string[] => entries.map((e) => e.join()).sort();
+/** 200 ticks by hand: at rest the loop sleeps with nothing due. A held tick does not count, so the turns are bounded. */
+function tick200(sim: FluidSim): void {
+  const end = sim.simTick + 200;
+  for (let turns = 0; sim.simTick < end; turns++) {
+    if (turns === 1_000) throw new Error(`200 ticks took over ${turns} turns`);
+    sim.tick();
+  }
+  expect(sim.failed).toBe(false);
+}
+const olderNotices = (w: PersistWorld): number => w.notices.filter((t) => t === OLDER_GENERATOR_NOTICE).length;
 
 test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, finite residue, ticks', async () => {
   const v = readV10World();
@@ -577,7 +612,7 @@ test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, fini
   const cols = v.dump.cols.map((c) => decodeColumnDiff(c.bytes, v.dump.world.stateTable.length));
   expect(cols.reduce((n, c) => n + c.ticks.length, 0)).toBeGreaterThan(0);
   expect(v.receded.length).toBeGreaterThanOrEqual(3);
-  const kv = await savedV10(v, v.dump.world);
+  const kv = await savedDump(v.dump, V10.centre);
 
   const w = await openPersistWorld({ kv, worldId: v.dump.world.id, rd: 4 });
   try {
@@ -601,7 +636,7 @@ test('the version 10 world runs on (SP7f §9)', async () => {
   const v = readV10World();
   // Its stored key is version 10's, so it opens as an older world's.
   const world = v.dump.world;
-  const kv = await savedV10(v, world);
+  const kv = await savedDump(v.dump, V10.centre);
   const ticks = v.dump.cols.reduce((n, c) => n + decodeColumnDiff(c.bytes, world.stateTable.length).ticks.length, 0);
   type Pos = readonly [number, number, number];
   const open = async () => {
@@ -647,6 +682,10 @@ test('the version 10 world runs on (SP7f §9)', async () => {
   const first = await open();
   try {
     atOpen(first.w, first.sim);
+    expect([first.w.kept().generatorVersion, olderNotices(first.w)]).toEqual([GENERATOR_VERSION, 1]);
+    const saved = storedEntries(kv, world.stateTable.length);
+    expect(first.w.opened.loaded.entries).toBe(saved.length);
+    expect(saved.map(([x, y, z]): Entry => [x, y, z, at(first.w, [x, y, z])]), 'every saved entry').toEqual(saved);
   } finally {
     first.w.dispose();
   }
@@ -680,9 +719,100 @@ test('the version 10 world runs on (SP7f §9)', async () => {
     }
     expect(eighths(w) + sim.absorbed + sim.evaporated, 'the residue, absorbed, dried or not').toBe(finite);
     expect(at(w, V10.stone)).toBe(STONE << 8);
+    expect(await w.flushNow()).toMatchObject({ ok: true });
   } finally {
     w.dispose();
   }
+
+  // The saved ticks move water, so the run adds entries to the ten; at rest, 200 ticks and a reload change none.
+  const left = storedEntries(kv, world.stateTable.length);
+  expect(left.length).toBeGreaterThan(0);
+  const last = await open();
+  try {
+    expect([last.w.opened.older, olderNotices(last.w), last.w.opened.loaded.entries]).toEqual([false, 0, left.length]);
+    tick200(last.sim);
+    expect(await last.w.flushNow()).toMatchObject({ ok: true });
+    expect(sorted(storedEntries(kv, world.stateTable.length))).toEqual(sorted(left));
+    expect(left.map(([x, y, z]): Entry => [x, y, z, at(last.w, [x, y, z])])).toEqual(left);
+    expect([at(last.w, V10.stone), at(last.w, v.dam)]).toEqual([STONE << 8, STONE << 8]);
+  } finally {
+    last.w.dispose();
+  }
+});
+
+test('the version 11 world opens under version 12\'s ice, contact rock, lava lake and ore: every entry stays, through 200 ticks and a reload; the notice shows once (SP8b1 §4.11)', async () => {
+  const { dump } = readV11World();
+  const { world } = dump;
+  const entries = v11Entries();
+  const keys = dump.cols.map((c) => c.key);
+  const kv = await savedDump(dump, V11.centre);
+  const open = async () => {
+    const w = await openPersistWorld({ kv, worldId: world.id, rd: 4, simResume: true });
+    return { w, sim: vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim };
+  };
+  /** The saved entries near the player as the store reads them, and what is generated at `places`. */
+  const read = (w: PersistWorld, places: readonly (readonly [number, number, number])[]) => {
+    const near = entries.filter(([x, , z]) => Math.abs((x >> 4) - w.centre.cx) <= 4 && Math.abs((z >> 4) - w.centre.cz) <= 4);
+    w.store.enterRead();
+    try {
+      return {
+        near,
+        stored: near.map(([x, y, z]): Entry => [x, y, z, ((w.store.blockAt(x, y, z) << 8) | w.store.fluidAt(x, y, z)) >>> 0]),
+        generated: places.map(([x, y, z]) => generatedAt(w.store.generated(x >> 4, z >> 4)!, x, y, z)),
+      };
+    } finally {
+      w.store.exitRead();
+    }
+  };
+  const { x0, z, ground } = V11.wall;
+  const wallFoot = (x: number) => [x, ground[x - x0]!, z] as const;
+
+  // On land. The generated values are what makes the fixture prove something: none of them was there at version 11.
+  const land = await open();
+  try {
+    const { w, sim } = land;
+    expect([w.centre.cx, w.centre.cz]).toEqual(V11.centre);
+    expect([w.opened.older, w.kept().generatorVersion, olderNotices(w), w.opened.loaded.entries]).toEqual([true, GENERATOR_VERSION, 1, entries.length]);
+    const check = (): void => {
+      const { near, stored, generated } = read(w, [V11.contact, wallFoot(-3014), V11.broken, wallFoot(-3010)]);
+      expect(near).toHaveLength(64);
+      expect(stored).toEqual(near);
+      // The last: the lake's rim under the wall's own cobblestone, an entry equal to what is generated.
+      expect(generated).toEqual([OBSIDIAN << 8, (AIR << 8) | LAVA_SOURCE, REGISTRY.parseStateKey('deepslate_diamond_ore') << 8, COBBLESTONE << 8]);
+    };
+    check();
+    tick200(sim);
+    check();
+    expect(sorted(await heldEntries(w, keys))).toEqual(sorted(entries));
+    expect(await w.flushNow()).toMatchObject({ ok: true });
+  } finally {
+    land.w.dispose();
+  }
+
+  // The reload, at the hut on the sea that freezes round it: the land's entries are in the sim, the hut's in the world too.
+  const [cx, cz] = V11.hutCentre;
+  const stored = kv.dump('state')[0]![1] as StateRecord;
+  expect((await kv.write([{ op: 'put', store: 'state', key: world.id, value: { ...stored, player: { ...stored.player!, x: 16 * cx + 8.5, z: 16 * cz + 7.5 } } }])).status).toBe('complete');
+  const hut = await open();
+  try {
+    const { w, sim } = hut;
+    expect([w.centre.cx, w.centre.cz]).toEqual(V11.hutCentre);
+    expect([w.opened.older, olderNotices(w), w.opened.loaded.entries]).toEqual([false, 0, entries.length]);
+    const check = (): void => {
+      const { near, stored: now, generated } = read(w, [[V11.hut.x0, V11.hut.y0, V11.hut.z0]]);
+      expect(near).toHaveLength(96);
+      expect(now).toEqual(near);
+      expect(generated).toEqual([ICE << 8]);
+    };
+    check();
+    expect(sorted(await heldEntries(w, keys))).toEqual(sorted(entries));
+    tick200(sim);
+    check();
+    expect(await w.flushNow()).toMatchObject({ ok: true });
+  } finally {
+    hut.w.dispose();
+  }
+  expect(sorted(storedEntries(kv, world.stateTable.length))).toEqual(sorted(entries));
 });
 
 /** Open ground of seed 42 (default) near (0, 0): dry air on a solid voxel, its 4 sides the same, nothing over it. */
