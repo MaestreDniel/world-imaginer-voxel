@@ -3,13 +3,13 @@
  * `dt1Sim.metric.ts`, which keeps SP7c's run with water alone.
  *
  * **`DT1.simLavaDiffs`** (`.out/DT1.simLava.json`, max 0): the runs of `runDt1Sim` over `DT1_LAVA` (`simScenarios.ts`:
- * lava let out of a pool, rock made where a click lets generated water in to lava, films that dry at short waits, a paste of water too big for
- * its step) whose `simStateHash` differs from the first's. Three runs, all cold, as the old file proves the cache: spiral
- * on 1 thread, shuffled on 4, and the first saved and reloaded at tick 109. That tick is the last of a water step and lies
- * between two of lava's (90-94 and 120-124), so the reload carries lava that waits for its turn, running timers and ticks
- * a full step put off; each of the three, and the rock, must be there, or the run proves nothing. The reloaded run and the
- * first share their generation and their ticks up to the reload (`runDt1SimReloaded`). A nonzero reading is a determinism
- * bug, mended in its module, never a tuning.
+ * lava let out of a pool, rock made where a click lets generated water in to lava, films that dry at short waits, a
+ * paste of water too big for its step) whose `simStateHash` differs from the first's. Three runs, all cold, as the old
+ * file proves the cache: spiral on 1 thread, shuffled on 4, and the first saved and reloaded at tick 109. That tick is
+ * the last of a water step and lies between two of lava's (90-94 and 120-124), so the reload carries lava that waits
+ * for its turn, running timers and ticks a full step put off; each of the three, and the rock, must be there, or the
+ * run proves nothing. The reloaded run and the first share their generation and their ticks up to the reload
+ * (`runDt1SimReloaded`). A nonzero reading is a determinism bug, mended in its module, never a tuning.
  *
  * It does not see lava's turn (`TICK_LAVA_TURN`, bit 31 of a saved tick) lost at the load: the few ticks of lava's that
  * wait at the reload are due in lava's next step with it or without it. `lavaClock.test.ts` guards it.
