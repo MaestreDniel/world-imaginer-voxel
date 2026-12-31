@@ -42,7 +42,8 @@
  * (`water.ts`' `pondCounts`) with the A parts.
  * SP8b1 (its spec §4.8, §6): with the contacts on, F4 and the seam measure compare D with the references that turn them to
  * rock (`windowedDecorate`, `wholeDecorate`), F4's replay runs again over the region with the rock laid
- * (`rockedReplay`), and every other part reads the settle alone, as before.
+ * (`rockedReplay`), and the permanence counts read the flows after the contacts; every other part reads the settle alone, as
+ * before.
  */
 import './genOptionsSetup';
 import type { Params } from '../../src/core/params/schema';
@@ -72,7 +73,7 @@ import {
   referenceCarve, referenceReplayMs, referenceReveal, referenceRevealColumn, referenceSettle, referenceSettleKey, referenceSettleOrigins,
   rockedView, windowedDecorate, type ReferenceReveal,
 } from './refs';
-import { permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceRegionCounts } from './permanenceRef';
+import { generatedInto, permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceRegionCounts } from './permanenceRef';
 import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
 import { seamCount, wholeFinal, wholeSettle, type SeamCounts, type WholeFinal, type WholeSettle } from './seams';
 import { settledView } from './settledView';
@@ -754,7 +755,7 @@ function measureF4(
 
 /**
  * The permanence counts on the region's interior (SP7c spec §2.3 "Checked by permanenceMismatch", §12.1; Task 23), run
- * after F4 (it reads only the protos, which D leaves in place, and the settled bytes). The reference
+ * after F4 (with the contacts off it reads only the protos, which D leaves in place, and the settled bytes). The reference
  * (`permanenceReference`, over the region's protos, `springs` and the samples of the site's generator context) names
  * the reference-finite proto sources, and `permanentFlowCodes` the flows the others feed (SP7f spec §7.2). The runtime
  * side is the sim's classifier (`createPermanence`) over the store's protos (`hasProto` the store's presence test,
@@ -762,13 +763,37 @@ function measureF4(
  * `settledBytes`' `fl`; null outside the region) and `createSimSampler` of the same context, asked for every interior
  * voxel holding settled water, then for every one holding lava (`permanenceRegionCounts`; SP7e spec §15). The lava is
  * counted on every tier and group (0.3-0.5 s a region on the laptop), though only some runs gate it (`permanenceLavaGated`).
+ *
+ * With the contacts on (SP8b1 spec §6) the flows are the ones after them, on both sides: the bytes and the rock of the
+ * interior are D's (`generatedInto`, once its columns are decorated), those round it `whole`'s, as D has no window there;
+ * they are written over `bytes.fl`, whose interior `measureSeams` writes again and whose rim nothing reads after this. The
+ * sources' classes stay the raw protos'.
  */
 function measurePermanence(
-  view: RegionView, site: Site, params: Params, interior: WaterBox, springs: SpringList, bytes: Uint8Array,
+  view: RegionView, site: Site, params: Params, options: GenOptions, interior: WaterBox, springs: SpringList, settled: SettledBytes,
+  whole: WholeFinal,
 ): PermanenceRegionCounts {
-  const ctx = genContextWith(site.seed, params);
+  const ctx = genContextWith(site.seed, params, undefined, options);
   const ref = permanenceReference(view, interior, springs, ctx);
   const store = view.store;
+  const bytes = settled.fl;
+  let laid = view;
+  if (options.contacts) {
+    for (const [k, b] of settled.orig) bytes[k] = b;
+    for (const [k, b] of whole.bytes) bytes[k] = b;
+    const rocks = new Map<number, number>();
+    for (const [k, state] of whole.rocks) {
+      const [x, , z] = regionVoxelOf(view, k);
+      if (x < interior.x0 || x >= interior.x1 || z < interior.z0 || z >= interior.z1) rocks.set(k, state);
+    }
+    for (let cz = interior.z0 >> 4; cz < interior.z1 >> 4; cz++) {
+      for (let cx = interior.x0 >> 4; cx < interior.x1 >> 4; cx++) {
+        if (store.final(cx, cz) === null && !fillColumnD(store, ctx, cx, cz, NEVER)) throw new Error(`measurePermanence: D of (${cx}, ${cz}) stopped`);
+      }
+    }
+    generatedInto(view, interior, bytes, rocks);
+    laid = rockedView(view, rocks);
+  }
   const generated = new Map<number, ColumnView>();
   const perm = createPermanence({
     proto: (cx, cz) => store.proto(cx, cz),
@@ -780,7 +805,7 @@ function measurePermanence(
       const key = (cz - view.cz0) * view.w + (cx - view.cx0);
       let v = generated.get(key);
       if (v === undefined) {
-        v = settledView(view, cx, cz, bytes);
+        v = settledView(laid, cx, cz, bytes);
         generated.set(key, v);
       }
       return v;
@@ -788,8 +813,8 @@ function measurePermanence(
     sample: createSimSampler(ctx),
   });
   return permanenceRegionCounts(
-    view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentFlowCodes(view, ref, bytes), perm.stats,
-    permanentFlowCodes(view, ref, bytes, FLUID_LAVA),
+    view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentFlowCodes(laid, ref, bytes), perm.stats,
+    permanentFlowCodes(laid, ref, bytes, FLUID_LAVA),
   );
 }
 
@@ -855,6 +880,17 @@ export function measureRegionF4(view: RegionView, site: Site, params: Params, op
   };
   settleRegion(view, SETTLE_TILE_CHUNKS, withOrigins, reveal);
   return measureF4(view, site, params, o, interior, springs, reveal, withOrigins.origins, wholeFinal(view, o));
+}
+
+/** The permanence counts alone on the region's interior, as `measureRegionSeams` is the seam measure alone. */
+export function measureRegionPermanence(view: RegionView, site: Site, params: Params, options?: Partial<GenOptions>): PermanenceRegionCounts | null {
+  const interior = interiorOf(view);
+  if (interior === null) return null;
+  const o = optionsOf(options);
+  const springs = regionSpringList(view, params);
+  springsOfRegion(view, seedFromInput(site.seed), params, springs);
+  const whole = wholeSettle(view);
+  return measurePermanence(view, site, params, o, interior, springs, settledBytes(view, whole.bytes), wholeFinal(view, o, whole));
 }
 
 /** `measureCaveRegion`'s options. */
@@ -933,7 +969,7 @@ export function measureCaveRegion(
   // The permanence counts (SP7c, Task 23); skipped when not asked (Task 29b).
   const permanence = interior === null || o.permanence === false
     ? null
-    : measurePermanence(view, site, params, interior, springs, bytes.fl);
+    : measurePermanence(view, site, params, options, interior, springs, bytes, final!);
   const t5 = performance.now();
   // The seam measure (SP7f, Task 3), last: it writes D's output over the settled bytes.
   const seams = interior === null ? null : measureSeams(view, site, params, options, interior, bytes.fl, final!);

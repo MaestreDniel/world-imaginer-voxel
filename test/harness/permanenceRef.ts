@@ -39,6 +39,10 @@
  *   endless, as it does water's, so a mismatch of one it took for an orphan reads endless there and small here. A body
  *   the region's edge cuts is judged by what is inside, as water's: one that reaches the interior from there is longer
  *   than the 3 × 3, so endless either way.
+ * - **Contact rock** (SP8b1 spec §4.5, §6): the sources' classes are read in the protos as T left them, as the runtime reads
+ *   them. The flows are the ones that D left: `permanentFlowCodes` takes D's bytes and the view with its rock laid
+ *   (`generatedInto`, `rockedView`), so a source under rock feeds nothing. Where two columns' windows disagree (C7's seams),
+ *   D's bytes can hold a lava flow that nothing feeds: endless to the runtime, small here (above), so a mismatch.
  * `permanenceRegionCounts` compares the runtime's classes against it over every interior voxel holding settled water or
  * lava.
  */
@@ -48,6 +52,7 @@ import type { SpringList } from '../../src/gen/fluids/springs';
 import { PERMANENT_BODY_VOXELS } from '../../src/sim/simLimits';
 import { FLUID_LAVA, FLUID_WATER, fluidType, fluidUnsettled, hasFluid } from '../../src/world/blocks/fluid';
 import { OFFER_STRIDE, ruleOffers } from '../../src/world/blocks/fluidRules';
+import { ICE } from '../../src/world/blocks/index';
 import { referenceSettleKey } from './refs';
 import type { RegionView } from './regionView';
 import { codeOf, openSources, sparseSettle } from './seams';
@@ -437,13 +442,39 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
 }
 
 /**
+ * Writes the generated fluid (`store.generated`) of `box`, whole decorated columns of the view, into `fl` (`settledBytes`'
+ * array) and adds the contact rock D laid there to `rocks`, state by `referenceSettleKey(view, …)` as `rockedView` takes
+ * it. Ice is no rock: its byte is the proto's, the water that froze.
+ */
+export function generatedInto(view: RegionView, box: WaterBox, fl: Uint8Array, rocks: Map<number, number>): void {
+  for (let cz = box.z0 >> 4; 16 * cz < box.z1; cz++) {
+    for (let cx = box.x0 >> 4; 16 * cx < box.x1; cx++) {
+      const proto = view.store.proto(cx, cz);
+      const gen = view.store.hasFinal(cx, cz) ? view.store.generated(cx, cz) : null;
+      if (proto === null || gen === null) throw new Error(`generatedInto: column (${cx}, ${cz}) is not decorated`);
+      for (let sy = 0; sy < 24; sy++) {
+        const [f, b, pf, pb] = [gen.sectionFluid(sy), gen.sectionBlocks(sy), proto.sectionFluid(sy), proto.sectionBlocks(sy)];
+        for (let i = 0; i < 4096; i++) {
+          const k = referenceSettleKey(view, 16 * cx + (i & 15), 16 * sy + Y0 + (i >> 8), 16 * cz + ((i >> 4) & 15));
+          const block = typeof b === 'number' ? b : b[i]!;
+          const from = block === ICE ? pf : f;
+          fl[k] = typeof from === 'number' ? from : from[i]!;
+          if (block !== ICE && block !== (typeof pb === 'number' ? pb : pb[i]!)) rocks.set(k, block);
+        }
+      }
+    }
+  }
+}
+
+/**
  * The value code permanent water (`type` lava: endless lava) gives each voxel of the region's generated water (lava;
  * `fl`, `settledBytes`' array), by `referenceSettleKey(view, …)`; a voxel it does not reach has none. It is the settle
  * (`sparseSettle`) from the proto sources `ref.withheld` leaves standing, and from each orphan at its own code, through
  * water voxels only and never through a withheld source. Orphans are found over the whole region: every water voxel's
  * offers (a proto source's only where it feeds out) mark the neighbours whose own value they are, and a flow left
  * unmarked is one, unless it lies beside a water/lava contact (a lava byte with bit 6: the water that fed it is gone
- * from the bytes). Lava has no orphans (the module comment): its settle starts from the endless sources alone.
+ * from the bytes). With contact rock `view` is the rocked one and `fl` holds D's bytes. Lava has no orphans (the module
+ * comment): its settle starts from the endless sources alone.
  */
 export function permanentFlowCodes(view: RegionView, ref: PermanenceReference, fl: Uint8Array, type: number = FLUID_WATER): Map<number, number> {
   const r = protoRuleReader(view);

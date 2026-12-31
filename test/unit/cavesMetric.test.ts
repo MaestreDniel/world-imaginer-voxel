@@ -34,7 +34,7 @@ import {
 } from '../harness/caveMetrics';
 import { NIBBLE_REGION, nibbleRegion } from '../harness/caveNibbles';
 import {
-  interiorOf, measureCaveRegion, measureRegionF4, measureRegionSeams, rockedReplay, settleRegion, type CaveRegionResult, type SettleOrigins,
+  interiorOf, measureCaveRegion, measureRegionF4, measureRegionPermanence, measureRegionSeams, rockedReplay, settleRegion, type CaveRegionResult, type SettleOrigins,
 } from '../harness/caveRegionWorker';
 import {
   BIOME_REGION, biomeTiles, CAVE_PART_SHARES, CAVE_REGION_COST, caveGroupOf, cavePartOf, cavePartSites, caveSites, measureCaveRegions, readCaveParts,
@@ -2063,6 +2063,19 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
     const seams = measureRegionSeams(view, SITE, PARAMS, CONTACTS)!;
     expect(seams.missing).toBeGreaterThan(0);
     expect(seams.extra).toBeGreaterThan(0);
+  });
+
+  test('contact rock: the permanence counts read the flows that D left, fewer than the settle\'s, and every class agrees', () => {
+    const on = measureRegionPermanence(view, SITE, PARAMS, CONTACTS)!;
+    // This small region ends inside some streams, whose flows then have no class (`flowMissing`): no mismatch.
+    const mismatches = [on.spring, on.sea, on.river, on.tagged, on.flowPermanent, on.flowFinite, on.lava].map(([, m]) => m);
+    expect([...mismatches, on.lavaMissing]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(on.flowPermanent[0]).toBeGreaterThan(500);
+    const off = measureRegionPermanence(view, SITE, PARAMS, {})!;
+    expect(on.flowPermanent[0]).toBeLessThan(off.flowPermanent[0]);
+    expect(on.lava[0]).toBeLessThan(off.lava[0]);
+    // The sources are the protos' in both.
+    expect(on.tagged).toEqual(off.tagged);
   });
 
   test('rockedReplay: the rock changes the run; a spring that turned to rock is left out, and one beside it stays out of the replay, as in D', () => {
