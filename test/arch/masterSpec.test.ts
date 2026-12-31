@@ -7015,7 +7015,7 @@ describe('SP8a: complete and published (its spec §15)', () => {
     }
   });
 
-  test('§15.5 and §15.7 say what production-check.json holds, and the two lines left to the user stay open', () => {
+  test('§15.5 and §15.7 say what production-check.json holds, and the line left to the user stays open', () => {
     const check = JSON.parse(read('docs/superpowers/specs/assets/sp8a/production-check.json')) as {
       result: { stepsFailed: string[]; stepsNotRun: string[] };
       merge: { approval: { words: string } };
@@ -7027,7 +7027,7 @@ describe('SP8a: complete and published (its spec §15)', () => {
     const exit = spec.slice(spec.indexOf('### 15.5 '), spec.indexOf('### 15.6 ')).split('\n');
     expect(exit.find((l) => l.startsWith('- [x] **The user\'s word for the merge'))).toContain(`"${check.merge.approval.words}"`);
     const open = exit.filter((l) => l.startsWith('- [ ] '));
-    expect(open).toHaveLength(2);
+    expect(open).toHaveLength(1);
     for (const l of open) expect(l).toContain('not done yet, not blocking');
     const published = spec.slice(spec.indexOf('### 15.7 '));
     expect(check.bundleCompare.assetsEqual).toBe(check.bundleCompare.assetsCompared);
