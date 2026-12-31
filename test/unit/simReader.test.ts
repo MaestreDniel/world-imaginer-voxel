@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { createSettleWindowReader } from '../../src/gen/fluids/settle';
-import { createSimReader, standingProto } from '../../src/sim/simReader';
+import { createSimReader, standingProto, type SimAccess } from '../../src/sim/simReader';
 import { FLUID_VALUE_SOURCE, OFFER_STRIDE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
+import { AIR, FLUID_MODE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 
 /**
@@ -169,5 +169,21 @@ describe('the runtime reader: protoFluid is the generated proto as it still stan
     expect(standingProto(w, (AIR << 8) | LAVA_SOURCE, -10, 1, -10)).toBe(LAVA_SOURCE);
     expect(standingProto(w, -1, 0, 4, 0)).toBe(NO_FLUID);
     expect(standingProto(w, (AIR << 8) | WATER_SOURCE, 40, 4, 0)).toBe(NO_FLUID);
+  });
+
+  test('contact rock: the source under it stands no longer, dug or not (SP8b1 §4.5)', () => {
+    const w = fixture();
+    /** The fixture, with the pool's middle source turned to obsidian as D's rounds leave it. */
+    const a: SimAccess = {
+      published: () => true,
+      value: (x, y, z) => a.generated(x, y, z),
+      protoFluid: (x, y, z) => w.protoFluid(x, y, z),
+      generated: (x, y, z) => (x === 0 && y === 4 && z === 0 ? OBSIDIAN << 8 : w.generated(x, y, z)),
+    };
+    expect(a.protoFluid(0, 4, 0)).toBe(WATER_SOURCE);
+    expect(standingProto(a, AIR << 8, 0, 4, 0)).toBe(NO_FLUID);
+    expect(standingProto(a, OBSIDIAN << 8, 0, 4, 0)).toBe(NO_FLUID);
+    // The source beside it stands.
+    expect(standingProto(a, (AIR << 8) | WATER_SOURCE, 1, 4, 0)).toBe(WATER_SOURCE);
   });
 });

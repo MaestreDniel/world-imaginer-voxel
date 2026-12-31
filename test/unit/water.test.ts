@@ -24,17 +24,19 @@ import { newSpringList, springTries, type SpringList } from '../../src/gen/fluid
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 import { LAVA_CHUNKS, WATER_CHUNKS } from '../../src/metrics/sp7aGoldens';
 import { createMeshScratch, meshColumnPayload } from '../../src/mesh/column';
-import { FLUID_LAVA, FLUID_WATER, fluidLevel, fluidUnsettled, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler } from '../../src/sim/permanence';
+import { FLUID_LAVA, FLUID_WATER, fluidLevel, fluidType, fluidUnsettled, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FACE_UP } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
-import { AIR, STONE } from '../../src/world/blocks/index';
+import { AIR, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { emptyCaveGrid, spreadSides } from '../harness/caveMetrics';
-import { meshFaceCounts, referenceSettle, referenceSettleKey, referenceSettleOrigins } from '../harness/refs';
+import { meshFaceCounts, referenceSettle, referenceSettleKey, referenceSettleOrigins, rockedView } from '../harness/refs';
 import {
-  GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceParts, permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceReference, type PermanenceRegionCounts,
+  generatedInto, GROUP_LAKE, GROUP_NONE, GROUP_RIVER, GROUP_SEA, permanenceParts, permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceReference, type PermanenceRegionCounts,
 } from '../harness/permanenceRef';
 import { genRegion, regionView, type RegionView } from '../harness/region';
+import { codeOf } from '../harness/seams';
 import {
   a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, noLevelMaskOf, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
   ORIGIN_SPRING, pondCounts, pooledClarkEvans, protoRuleReader, regionSpringList, regionVoxelOf, SPILL_SLOPE_MIN, SPRING_FRONT_R, springFacts, springFront, springsOfRegion,
@@ -751,6 +753,70 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
     expect(new Map([...codes].sort((a, b) => a[0] - b[0]))).toEqual(new Map([...want].sort((a, b) => a[0] - b[0])));
   });
 
+  test('contact rock (SP8b1 §4.5): a source under it gives its flow to no one, though the protos still class it permanent', () => {
+    // A shaft at x 0 (y 40 … 41) between two springs at y 41, the west one under rock, the east one withheld. Each alone
+    // gives (0, 41, 0) level 1.
+    const h: Hand = { block: () => STONE, cells: new Map() };
+    fill(h, 0, NO_FLUID, 0, 0, 40, 41, 0, 0);
+    fill(h, 0, WATER_SOURCE, -1, -1, 41, 41, 0, 0);
+    fill(h, 0, WATER_SOURCE, 1, 1, 41, 41, 0, 0);
+    const view = viewOf(h);
+    const at = (x: number): number => referenceSettleKey(view, x, 41, 0);
+    const rocked = rockedView(view, new Map([[at(-1), OBSIDIAN]]));
+    const { fl } = settledBytes(rocked, referenceSettle(rocked, ALL));
+    expect([-1, 0, 1].map((x) => fl[at(x)])).toEqual([NO_FLUID, packFluid(FLUID_WATER, 1), WATER_SOURCE]);
+    const ref = { withheld: (k: number) => k === at(1) } as PermanenceReference;
+    expect(permanentFlowCodes(rocked, ref, fl)).toEqual(new Map());
+    expect(permanentFlowCodes(view, ref, fl).get(at(0)), 'over the protos the rock would feed it').toBe(2);
+  });
+
+  test('contact rock (SP8b1 §4.8): round C1 (seed 1) the water beside it has the class of the reference, with no rule for the rock', async () => {
+    const params = resolveProfile('default');
+    const options = { contacts: true };
+    const { view } = await genRegion({ seed: '1', params, options, cx0: 147, cz0: 24, w: 9, h: 9, upTo: 'D', order: 'spiral', threads: 1 });
+    const { store } = view;
+    const ctx = createGenContext(seedFromInput('1'), params, options);
+    const box: WaterBox = { x0: 16 * view.cx0, z0: 16 * view.cz0, x1: 16 * (view.cx0 + view.w), z1: 16 * (view.cz0 + view.h) };
+    const fl = new Uint8Array(256 * view.w * view.h * 384);
+    const rocks = new Map<number, number>();
+    generatedInto(view, box, fl, rocks);
+    const springs = regionSpringList(view, params);
+    springsOfRegion(view, ctx.seed, params, springs);
+    const ref = permanenceReference(view, box, springs, ctx);
+    const codes = permanentFlowCodes(rockedView(view, rocks), ref, fl);
+    // The runtime's classifier, as `storeSimRunOf` wires it.
+    const perm = createPermanence({
+      proto: (cx, cz) => store.proto(cx, cz), hasProto: (cx, cz) => store.hasProto(cx, cz), generated: (cx, cz) => store.generated(cx, cz),
+      decorated: (cx, cz) => store.hasFinal(cx, cz), sample: createSimSampler(ctx),
+    });
+    const beside = new Set<number>();
+    for (const k of rocks.keys()) {
+      const [x, y, z] = regionVoxelOf(view, k);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let nz = Math.max(box.z0, z - 1); nz <= Math.min(box.z1 - 1, z + 1); nz++) {
+          for (let nx = Math.max(box.x0, x - 1); nx <= Math.min(box.x1 - 1, x + 1); nx++) {
+            const n = referenceSettleKey(view, nx, y + dy, nz);
+            if (fluidType(fl[n]!) === FLUID_WATER) beside.add(n);
+          }
+        }
+      }
+    }
+    const got: string[] = [];
+    const want: string[] = [];
+    let flows = 0;
+    for (const k of beside) {
+      const at = regionVoxelOf(view, k);
+      const flow = ref.group(k) === GROUP_NONE;
+      if (flow) flows++;
+      const permanent = flow ? codes.get(k) === codeOf(fl[k]!) : ref.protoPermanent(k);
+      got.push(`${at} ${perm.classOf(...at)}`);
+      want.push(`${at} ${permanent ? CLASS_PERMANENT : CLASS_FINITE}`);
+    }
+    expect(got).toEqual(want);
+    expect(got.length).toBeGreaterThanOrEqual(20);
+    expect(flows).toBeGreaterThan(0);
+  });
+
   describe('the reference\'s lava (SP7e §9.1, §15; Task 33)', () => {
     const params = resolveProfile('default');
     const ctx = createGenContext(seedFromInput('42'), params);
@@ -839,6 +905,26 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
       expect([1, 2, 3].map((x) => codes.get(at(x, 41, 0)))).toEqual([7, 5, 3]);
       const counts = permanenceRegionCounts(view, ALL, ref, fl, (x) => (x >= 2 ? 1 : 0), new Map(), { searches: 0, searchVisitsMax: 0 }, codes);
       expect(counts).toMatchObject({ lava: [5, 0], lavaMissing: 0, examples: [] });
+    });
+
+    test('a flow of lava that nothing generated feeds is endless at its own level with what it feeds, beside a contact too (SP7f §7.2); a small pool\'s flow stays small', () => {
+      // Three 1-wide corridors in rock at y 41. z 0: the flow of a tagged source at x 0. z 9: levels 4 and 6 with no source,
+      // as D leaves them where the next column's window lacks the feeder. z 5: two level 4 side by side, the first a
+      // contact, so neither feeds the other.
+      const h = inRock();
+      h.cells.set(key(0, 41, 0), { cave: CHEESE, fluid: LAVA_SOURCE });
+      for (const z of [0, 5, 9]) fill(h, CHEESE, NO_FLUID, 1, 2, 41, 41, z, z);
+      const { view, ref, at } = lavaOf(h);
+      const { fl } = settledBytes(view, referenceSettle(view, ALL));
+      fl[at(1, 41, 9)] = packFluid(FLUID_LAVA, 4);
+      fl[at(2, 41, 9)] = packFluid(FLUID_LAVA, 6);
+      fl[at(1, 41, 5)] = packFluid(FLUID_LAVA, 4, false, true);
+      fl[at(2, 41, 5)] = packFluid(FLUID_LAVA, 4);
+      const codes = permanentFlowCodes(view, ref, fl, FLUID_LAVA);
+      const sorted = (m: Iterable<readonly [number, number]>) => [...m].sort((a, b) => a[0] - b[0]);
+      expect(sorted(codes)).toEqual(sorted([[at(1, 41, 9), 5], [at(2, 41, 9), 7], [at(1, 41, 5), 5], [at(2, 41, 5), 5]]));
+      const counts = permanenceRegionCounts(view, ALL, ref, fl, (_x, _y, z) => (z === 0 ? 0 : 1), new Map(), { searches: 0, searchVisitsMax: 0 }, codes);
+      expect(counts).toMatchObject({ lava: [7, 0], lavaMissing: 0, examples: [] });
     });
 
     test('permanenceRegionCounts: every lava voxel once, a wrong class a mismatch, no class missing; the water\'s counts and the searches are the water\'s alone', () => {

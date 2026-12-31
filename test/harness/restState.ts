@@ -152,16 +152,23 @@ interface StandingWorld {
   readonly rules: FluidRuleReader;
 }
 
-/** Section `sy` of the proto fluid `proto` where the fluid now, bit 7 aside, is still the generated one (`standingProto`). */
+/**
+ * Section `sy` of the proto fluid `proto` where the fluid now, bit 7 aside, is still the generated one and the generated
+ * block lets fluid through (`standingProto`: under contact rock no source stands).
+ */
 function standingSection(proto: ColumnView, generated: ColumnView, final: ColumnView, sy: number): Uint8Array | number {
   const p = proto.sectionFluid(sy);
   if (p === NO_FLUID) return NO_FLUID;
   const g = generated.sectionFluid(sy);
   const f = final.sectionFluid(sy);
+  const b = generated.sectionBlocks(sy);
   const stands = (now: number, then: number): boolean => (now & ~FLUID_FINITE) === then;
-  if (typeof p === 'number' && typeof g === 'number' && typeof f === 'number') return stands(f, g) ? p : NO_FLUID;
+  if (typeof p === 'number' && typeof g === 'number' && typeof f === 'number' && typeof b === 'number' && isPassable(b)) {
+    return stands(f, g) ? p : NO_FLUID;
+  }
   const out = new Uint8Array(4096);
   for (let i = 0; i < 4096; i++) {
+    if (!isPassable(typeof b === 'number' ? b : b[i]!)) continue;
     if (stands(typeof f === 'number' ? f : f[i]!, typeof g === 'number' ? g : g[i]!)) out[i] = typeof p === 'number' ? p : p[i]!;
   }
   return out;
@@ -432,6 +439,8 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work, editsSeed:
     const [fx, fy, fz] = regionVoxelOf(run.view, flows[draw(flows.length)]!);
     const p: Pos = [fx + draw(5) - 2, fy + draw(3) - 1, fz + draw(5) - 2];
     if (p[1] < EDITS_Y_MIN) continue;
+    // A step still open could change the block after it is read (lava turning to rock), and the click would be refused.
+    sum.changed += run.sim.closeStep();
     const v = reading(run, (w) => w.value(...p));
     run.edit([click(p, isPassable(v >> 8) ? STONE : AIR, v)]);
     done++;

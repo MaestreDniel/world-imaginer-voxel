@@ -7,6 +7,7 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
+import type { GenOptions } from '../../src/gen/context';
 import { CLASS_MISSING } from '../../src/sim/permanence';
 import { FLUID_FINITE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -41,6 +42,24 @@ test('storeSimRunOf reads a column with a proto and no final as missing (SP7f sp
   expect(() => assertDecoratedReads(run, 'here')).toThrow('here: the ticks asked 1 times for a column not decorated');
   run.perm.classOf(-1828, -50, 464);
   expect(run.undecoratedReads()).toBe(1);
+});
+
+test('contact rock: storeSimRunOf generates with the options it is given, a missing one off', async () => {
+  // Column (151, 28) of seed '1' (the design's site C1).
+  const rocks = async (options: Partial<GenOptions>): Promise<number> => {
+    const { view: { store } } = await storeSimRunOf({
+      seed: '1', profile: 'default', cx0: 151, cz0: 28, w: 1, h: 1, workerDir: 'simHarnessWorker', disc: null, threads: 1, cache: false, options,
+    });
+    const [proto, generated] = [store.proto(151, 28)!, store.generated(151, 28)!];
+    let n = 0;
+    for (let i = 0; i < 98_304; i++) {
+      const [lx, y, lz] = [i & 15, (i >> 8) - 64, (i >> 4) & 15] as const;
+      if (generated.block(lx, y, lz) !== proto.block(lx, y, lz)) n++;
+    }
+    return n;
+  };
+  expect(await rocks({ contacts: true })).toBeGreaterThan(0);
+  expect(await rocks({})).toBe(0);
 });
 
 describe("the array world's section arrays (SP7f spec §10)", () => {

@@ -9,7 +9,8 @@
  *   lake voxel refilled to 8/8 holds 144 with its entry removed, D16, and reads 16 after a reload, so both read as the
  *   lake's own source; a waterlogging block placed in the sea keeps its source standing). Every other voxel answers
  *   `NO_FLUID`: flows, falls, sources the settle or the sim formed, user water, proto water that drained or changed,
- *   lava flows, and every voxel that is not passable (the settle's window reader's rule). So an untouched world reads
+ *   lava flows, every voxel that is not passable (the settle's window reader's rule), and one that generation turned to
+ *   rock where water met lava (SP8b1 spec §4.5), so digging that rock brings no source back. So an untouched world reads
  *   exactly as the settle read it, and no water the sim or a user makes is ever a source for the rules; standing proto
  *   lava answers its byte, which water's rules read as `block` (D11).
  * - **`nibble`** is 0: no rule reads it since the abyss stop was withdrawn (rulings R23).
@@ -20,6 +21,7 @@ import { FLUID_MODE } from '../world/blocks/index';
 
 // Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
 const PASSABLE = isPassable;
+const MODES = FLUID_MODE;
 const FINITE = FLUID_FINITE;
 const DRY = NO_FLUID;
 
@@ -60,14 +62,16 @@ export interface StartView {
 /**
  * The proto byte of (x, y, z) when it still stands in value `v` (§3.1, Spec correction 7): the proto fluid byte p when
  * p > 0 and v's fluid byte with bit 7 masked equals the generated fluid byte; else `NO_FLUID` (v −1, no proto, a
- * voxel without proto fluid, or a fluid byte that changed).
+ * voxel without proto fluid, or a fluid byte that changed). Under generated contact rock it never stands, dug or not
+ * (SP8b1 spec §4.5): the dry byte of the dug voxel is the generated one.
  */
 export function standingProto(a: SimAccess, v: number, x: number, y: number, z: number): number {
   if (v < 0) return DRY;
   const p = a.protoFluid(x, y, z);
   if (p <= 0) return DRY;
   const g = a.generated(x, y, z);
-  return g >= 0 && ((v & 0xFF) & ~FINITE) === (g & 0xFF) ? p : DRY;
+  if (g < 0 || !PASSABLE(g >>> 8, MODES)) return DRY;
+  return ((v & 0xFF) & ~FINITE) === (g & 0xFF) ? p : DRY;
 }
 
 /** The runtime reader: a `FluidRuleReader` over `SimAccess`. */

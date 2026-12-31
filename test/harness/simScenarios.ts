@@ -27,7 +27,7 @@ import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { createSimRing, SIM_MESH_IN_FLIGHT } from '../../src/engine/simRing';
-import { createGenContext } from '../../src/gen/context';
+import { createGenContext, type GenOptions } from '../../src/gen/context';
 import { decodeColumnDiff, encodeColumnSections, TICK_INDEX_MASK, TICK_TIMER, tickAge, type DecodedColumn, type FluidTick } from '../../src/persist/diffCodec';
 import { worldRange } from '../../src/persist/kv';
 import { createMemoryKV } from '../../src/persist/memory';
@@ -952,6 +952,8 @@ export interface StoreSimOptions {
   readonly diff?: ReadonlyMap<number, ColumnDiff>;
   /** The engine's drying (`FluidSimOptions.drying`); absent: its default, on; null: off. */
   readonly drying?: Drying | null;
+  /** The generator options of the region and of the classifier's samples (`GenRegionOptions.options`; default the ambient ones). */
+  readonly options?: Partial<GenOptions>;
 }
 
 /**
@@ -970,12 +972,13 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const { view, cacheHit } = await genRegion({
     seed: o.seed, params, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'L', order: o.order ?? 'spiral', threads: o.threads ?? 4,
     cache: o.cache ?? true, workerDir: o.workerDir, ...(o.diff === undefined ? {} : { diff: o.diff }),
+    ...(o.options === undefined ? {} : { options: o.options }),
   });
   const store = view.store;
   const diffs = createDiffStore();
   if (o.diff !== undefined) for (const [key, d] of o.diff) diffs.setColumn(colKeyCx(key), colKeyCz(key), d);
   const scratch = createEditScratch();
-  const sampler = createSimSampler(createGenContext(seedFromInput(o.seed), params));
+  const sampler = createSimSampler(createGenContext(seedFromInput(o.seed), params, o.options));
   let ticking = false;
   let undecoratedReads = 0;
   // As `buildEngine` wires it (SP7f Task 23a): below Decorated the store's `generated` is the proto's fluid.
