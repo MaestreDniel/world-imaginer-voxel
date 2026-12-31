@@ -175,6 +175,16 @@ describe('coverageErrors', () => {
     expect(coverageErrors([call], row(['full', 'full']), ['SP3b'])).toEqual(['T3.value: tiers [full, full] (a non-empty subset of fast, quick, full)']);
   });
 
+  test('a tier\'s own maximum on a tier that does not gate the part is an error', () => {
+    const call = { file: 'a.metric.ts', id: 'R4', parts: ['p95'] };
+    const row = (maxOn: object, tiers?: readonly string[]): ThresholdTable =>
+      ({ R4: { p95: { max: 4000, maxOn, activeFrom: 'SP3b', ...(tiers === undefined ? {} : { tiers: tiers as never }) } } });
+    expect(coverageErrors([call], row({ quick: 4229 }), ['SP3b'])).toEqual([]);
+    expect(coverageErrors([call], row({ quick: 4229 }, ['quick', 'full']), ['SP3b'])).toEqual([]);
+    expect(coverageErrors([call], row({ quick: 4229 }, ['full']), ['SP3b'])).toEqual(['R4.p95: maxOn [quick] on a tier that does not gate it']);
+    expect(coverageErrors([call], row({ nightly: 1 }), ['SP3b'])).toEqual(['R4.p95: maxOn [nightly] on a tier that does not gate it']);
+  });
+
   test('calls naming unknown ids or parts are errors', () => {
     expect(coverageErrors([{ file: 'a.metric.ts', id: 'C9', parts: ['x'] }], table, [])).toEqual([
       'a.metric.ts: C9 is not in THRESHOLDS',

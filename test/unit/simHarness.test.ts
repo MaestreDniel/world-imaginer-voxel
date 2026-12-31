@@ -56,7 +56,9 @@ test('contact rock: storeSimRunOf generates it', async () => {
   let rocks = 0;
   for (let i = 0; i < 98_304; i++) {
     const [lx, y, lz] = [i & 15, (i >> 8) - 64, (i >> 4) & 15] as const;
-    if (generated.block(lx, y, lz) !== proto.block(lx, y, lz)) rocks++;
+    const laid = generated.block(lx, y, lz);
+    // D lays ice too: only the three rocks are a contact's.
+    if (laid !== proto.block(lx, y, lz) && [OBSIDIAN, COBBLESTONE, STONE].includes(laid)) rocks++;
   }
   expect(rocks).toBeGreaterThan(0);
 });

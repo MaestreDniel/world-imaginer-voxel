@@ -927,7 +927,7 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
     });
 
     test('permanenceRegionCounts: every lava voxel once, a wrong class a mismatch, no class missing; the water\'s counts and the searches are the water\'s alone', () => {
-      const { view, ref, fl, codes } = corridors();
+      const { view, ref, at, fl, codes } = corridors();
       const stats = { searches: 0, searchVisitsMax: 0 };
       const count = (runtime: (x: number, y: number, z: number) => number): PermanenceRegionCounts => {
         stats.searches = 0;
@@ -939,6 +939,13 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
       const wrong = count((x, _y, z) => (z === 0 ? (x === 0 ? 1 : 0) : x === 1 ? 0 : x === 2 ? -1 : 1));
       expect(wrong).toMatchObject({ lava: [8, 2], lavaMissing: 1 });
       expect(wrong.examples).toEqual([[0, 41, 0, 'lava', 1, 0], [1, 41, 9, 'lavaFlow', 0, 1], [2, 41, 9, 'lavaFlow', -1, 1]]);
+      // A flow the endless sources feed more than D's byte says is theirs too (D's window lacks the source); one they feed less is not.
+      const flow = at(1, 41, 9);
+      const withCode = (by: number): PermanenceRegionCounts => permanenceRegionCounts(
+        view, ALL, ref, fl, (_x, _y, z) => (z === 9 ? 1 : 0), new Map(), stats, new Map(codes).set(flow, codes.get(flow)! + by),
+      );
+      expect(withCode(-1)).toMatchObject({ lava: [8, 0], lavaMissing: 0, examples: [] });
+      expect(withCode(1).examples).toEqual([[1, 41, 9, 'lavaFlow', 1, 0]]);
       const zero = right;
       // permanenceParts, on two made-up regions
       expect(permanenceParts([{ ...zero, lava: [10, 0], lavaMissing: 0 }, { ...zero, lava: [5, 2], lavaMissing: 1 }]).permanenceLava).toBe(3);

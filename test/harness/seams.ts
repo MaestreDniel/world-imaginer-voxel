@@ -14,6 +14,8 @@
  *   `missing` want wet and got dry, `weaker` the same fluid at a higher code, `extra` and `stronger` the reverse two,
  *   `wrongType` both wet with another fluid; a column holding one of the five is wrong. Bit 6 alone is `contactBit`,
  *   and makes no column wrong.
+ * - `rockSeams` (SP8b1 spec §6) compares the contact rock itself: a voxel that is rock on one side and open and dry on the
+ *   other holds no fluid on either, so none of the counts above sees it. Recorded, not gated; no column is wrong by it.
  * - A **cut front** is read on `got` alone, bit 6 aside: a wet voxel that is not its proto's byte and no water/lava
  *   contact, with a passable dry voxel below; or, when it falls or lies below its fluid's last level (water 7, lava 6),
  *   a passable dry voxel on a side the rule spreads to (`caveMetrics.ts`' `spreadSides`). Fronts are their
@@ -280,6 +282,10 @@ export interface SeamCounts {
   wrongType: number;
   /** The voxels that differ in bit 6 alone. */
   contactBit: number;
+  /** The contact rock that only the caller's world (D) has, that only the whole region has, and of another kind (`rockSeams`). */
+  rockOnlyD: number;
+  rockOnlyRegion: number;
+  rockOther: number;
   /** The cut fronts and their voxels, per fluid. */
   waterFronts: number;
   waterFrontVoxels: number;
@@ -294,6 +300,7 @@ const EXAMPLES = 12;
 
 const emptySeams = (): SeamCounts => ({
   columns: 0, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0,
+  rockOnlyD: 0, rockOnlyRegion: 0, rockOther: 0,
   waterFronts: 0, waterFrontVoxels: 0, lavaFronts: 0, lavaFrontVoxels: 0, examples: [],
 });
 
@@ -332,7 +339,8 @@ function groupsOf(view: RegionView, front: ReadonlySet<number>): number {
  * The counts over `box` (clipped to the view) of `got`, the settled fluid byte the caller reads at a world voxel,
  * against `whole` (`wholeSettle` or `wholeDecorate` over the same view). `got` is asked inside the box only: a front's
  * neighbour beyond it is the whole settle's. `ground` is the view the cut fronts are read over, `view` with the contact rock
- * of `got`'s world laid in the box and of `whole`'s beyond it; the bytes compared never depend on it.
+ * of `got`'s world laid in the box and of `whole`'s beyond it; the bytes compared never depend on it. The rock counts stay
+ * 0: they are `rockSeams`'.
  */
 export function seamCount(
   view: RegionView, box: WaterBox, got: (x: number, y: number, z: number) => number, whole: WholeSettle, ground: RegionView = view,
@@ -406,6 +414,25 @@ export function seamCount(
   s.lavaFrontVoxels = lavaFront.size;
   s.lavaFronts = groupsOf(view, lavaFront);
   return s;
+}
+
+/** The contact rock of `got` (D's) against `want` (`wholeDecorate`'s `rocks`), key → state, over `box`. */
+export function rockSeams(
+  view: RegionView, box: WaterBox, got: ReadonlyMap<number, number>, want: ReadonlyMap<number, number>,
+): Pick<SeamCounts, 'rockOnlyD' | 'rockOnlyRegion' | 'rockOther'> {
+  const inBox = (k: number): boolean => {
+    const [x, , z] = regionVoxelOf(view, k);
+    return x >= box.x0 && x < box.x1 && z >= box.z0 && z < box.z1;
+  };
+  const out = { rockOnlyD: 0, rockOnlyRegion: 0, rockOther: 0 };
+  for (const [k, state] of got) {
+    if (!inBox(k)) continue;
+    const other = want.get(k);
+    if (other === undefined) out.rockOnlyD++;
+    else if (other !== state) out.rockOther++;
+  }
+  for (const k of want.keys()) if (!got.has(k) && inBox(k)) out.rockOnlyRegion++;
+  return out;
 }
 
 /** The counts of several regions: each summed, the examples the first 12 in the regions' order. */

@@ -355,11 +355,11 @@ describe('the small pond (seed 7, column (111, −301), 7 × 7 columns)', () => 
     run.edit(dig.map((v) => click(store, v, AIR)));
   };
 
-  test('a hole at the shore drains it: at rest, and fewer of the 13 hold water', async () => {
+  test('a hole at the shore drains it: at rest, and 7 of the 13 hold water', async () => {
     const { run, pond } = await brokenPond();
     digHole(run, pond);
     restWithin(run, 4000);
-    expect(pond.filter((v) => wet(run.view.store, v)).length).toBeLessThan(13);
+    expect(pond.filter((v) => wet(run.view.store, v)).length).toBe(7);
   }, 60_000);
 
   test('a move makes no water: melted water moved away, and a dry hole in a moved box, leave the pond dry', async () => {
@@ -378,6 +378,7 @@ describe('the small pond (seed 7, column (111, −301), 7 × 7 columns)', () => 
   test('endless water let in keeps it: at rest, and every voxel holds water', async () => {
     const { run, pond } = await brokenPond();
     const { store } = run.view;
+    // Wet, not `W` each: what fills the pond may stand over stone as a full flow, not as a source.
     // One voxel of the big lake's ice, broken, and the rock between it and the pond, dug.
     const lake: Voxel = [1775, 92, -4812];
     const rock: Voxel = [1775, 92, -4811];

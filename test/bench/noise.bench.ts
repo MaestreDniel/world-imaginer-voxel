@@ -910,9 +910,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }, LIGHT_RUN, () => { llc = 0; });
   if (runs('light.column.lava')) expect(llc, 'light.column.lava: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
   // SP8b1 §7: light.column.lake — the same job on 48 columns with a lava lake of T (`LAKE_COLUMNS`), each timed five
-  // times (LIGHT_LAKE_RUN, cyclic). Each column's 7 × 7 at T and 3 × 3 at D are generated outside the timing,
-  // on a store of its own (the table wraps, so columns this far apart can share a record); its lake is
-  // checked here as lava at the top of a position.
+  // times (LIGHT_LAKE_RUN, cyclic). Each column's 7 × 7 at T and 3 × 3 at D are generated outside the timing, on a store
+  // of its own (the table wraps, so columns this far apart can share a record); its lake is checked here as lava at the
+  // top of a position.
   const lakeCols: (readonly [store: VoxelStore, cx: number, cz: number])[] = [];
   const lakeCounts: number[] = [];
   if (runs('light.column.lake')) {
@@ -951,7 +951,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // `settleWindowAt`), their 5 × 5s generated to T on a store of their own. Each call times the reopen and the stage;
   // the store's limbo is drained untimed after it. Each column's visits (`decorateStatsInto`: the settle's pops, the same
   // on every run of it) are logged at p50 / p99 against master's 20k; one probe, one warm-up and one timed call per
-  // column, cyclic. Recorded against master's D ≤ 3 / 8 ms (gated in SP8b), only the ratio gated. SP7b §13.3: re-measured
+  // column, cyclic. Recorded against master's D ≤ 3 / 8 ms (gated in SP8b1), only the ratio gated. SP7b §13.3: re-measured
   // with SP7b's D, whose settle runs in two phases where its window holds a spring and whose step 2b runs the arrival
   // BFS (`arrivalTable`) for a column holding spring flow; each column's springs and reveal entries are logged.
   // SP7f (rulings R32): the row reads a warm seed memo. `decorateStage`'s memo (`resetSeedMemo`) is never emptied here,

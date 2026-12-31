@@ -1,7 +1,7 @@
 /**
  * How often a lava lake finds room (SP8b1 spec §4.7; not in CI; about a minute): `node test/tools/lavaLakeRoom.ts
- * [--chunks 600] [--threads 6]`. `LAVA_LAKE_CHANCE` is the chance of the draw, which does not know the terrain, so the lakes that lie in
- * the world are chance × room, room = lakes laid ÷ chunks run.
+ * [--chunks 600] [--threads 6]`. `LAVA_LAKE_CHANCE` is the chance of the draw, which does not know the terrain, so the
+ * lakes that lie in the world are chance × room, room = lakes laid ÷ chunks run.
  * - The sample, for seeds 42, 1 and 7 and each of the five biomes: chunks drawn over the whole world window, those kept
  *   whose draw is under the biome's chance and whose eight outline centres all lie in the biome, until `--chunks` are
  *   kept; T runs on each with lava lakes on.

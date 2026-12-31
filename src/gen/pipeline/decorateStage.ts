@@ -17,9 +17,9 @@
  *   among the seeds (`findSprings`, SP7b spec §3.4) go to the settle as its spring seeds, so it runs in two phases (the
  *   springs withheld, then added; the same bytes, SP7b D17) and reports K's spring flow; a window with no spring runs
  *   the one phase (the same fixed point).
- * - Step 2, the contacts (SP8b1 spec §4.8): the settle runs in rounds that turn the voxels
- *   where water and lava touch to rock (`SettleContacts`), so no byte has bit 6. The pairs that touch in the protos are
- *   the caller's to find, since the settle never visits them: each column's are kept beside its seeds (`presetPairs`).
+ * - Step 2, the contacts (SP8b1 spec §4.8): the settle runs in rounds that turn the voxels where water and lava touch
+ *   to rock (`SettleContacts`), so no byte has bit 6. The pairs that touch in the protos are the caller's to find, since
+ *   the settle never visits them: each column's are kept beside its seeds (`presetPairs`).
  *   K's rock goes into the final blocks with fluid 0 (`place`).
  * - The writes: `w.clearGeneratedFluid()` (a stopped earlier D's layers released), then for each section
  *   `w.shareFinal(sy, ZERO_LIGHT)` (the final blocks, fluid and cave share the proto slots; the all-zero light is
@@ -45,9 +45,9 @@
  *   and MOTION_BLOCKING count the waterfalls. No proto is freed.
  * - The tint of aux A (`writeTint`, SP8a spec §4.5): `tintTH` holds temperature and humidity per block column, the third
  *   byte 0, with a diff or without. It moves no block and is saved nowhere, so `decorate` keeps its stage version.
- * - The ice (SP8b1 spec §4.4), after the tint, whose temperatures it reads, and before the sections
- *   are written: the open water of K that T placed and that is cold enough turns to ice, `freeze`. It reads the settled
- *   fluids with the contact rock laid and never the diff, so a player's build changes no generated value.
+ * - The ice (SP8b1 spec §4.4), after the tint, whose temperatures it reads, and before the sections are written: the
+ *   open water of K that T placed and that is cold enough turns to ice, `freeze`. It reads the settled fluids with the
+ *   contact rock laid and never the diff, so a player's build changes no generated value.
  * `resetSeedMemo` (it empties the far memo too) and `seedMemoStatsInto` are the seed memo's test hooks.
  * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries,
  * far reads, voxels no entry names, contact rounds and rocks, ice and the sources left open). Never commits: the caller
@@ -114,7 +114,7 @@ const SIDE = 2 * R + 1;
 const WIDTH = 16 * SIDE;
 const CENTRE = R * SIDE + R;
 
-/** Master §3.12's steps, in order; each places nothing until its features arrive (SP8b onwards). */
+/** Master §3.12's steps, in order; each places nothing until its features arrive (SP8b2 onwards). */
 const STEPS: readonly string[] = [
   'raw_generation', 'lakes', 'local_modifications', 'underground_structures', 'surface_structures',
   'underground_ores', 'underground_decoration', 'fluid_springs', 'vegetal_decoration', 'top_layer_modification',

@@ -36,10 +36,10 @@
  *   (`springProbesOf`) for the voxels outside the column; each accepted spring becomes air plus a source (water; lava
  *   for the lava kind) with cave byte 0 in the solidity and fluid scratches, so the voxels around it keep the skin of a
  *   solid run and the seed sections see it. `top` and the heightmaps are unchanged (a spring lies at or below `top` − 2).
- * - Ores (SP8b1 spec §4.2): right after the springs (`featureColumn` runs every
- *   step), the veins turn solid stone and deepslate of the state scratch into their ores; nothing else changes.
- * - The lava lake (SP8b1 spec §4.7): at most one, of sources with cave byte 0 in the
- *   ground's own top layers, its rim and bed rock; it moves `top` and the highest fluid voxel, so aux A sees it.
+ * - Ores (SP8b1 spec §4.2): right after the springs (`featureColumn` runs every step), the veins turn solid stone and
+ *   deepslate of the state scratch into their ores; nothing else changes.
+ * - The lava lake (SP8b1 spec §4.7): at most one, of sources with cave byte 0 in the ground's own top layers, its rim
+ *   and bed rock; it moves `top` and the highest fluid voxel, so aux A sees it.
  * - Seed sections (SP7a spec §1.7): after the feature steps (so springs seed too), `seedSectionsOf` over the solidity
  *   and the fluid scratch, the sections holding an in-column seed, for aux B (T writes no bit in the fluid byte: the
  *   proto carries no bit 6).

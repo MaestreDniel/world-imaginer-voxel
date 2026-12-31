@@ -19,6 +19,7 @@ import { easeNightVision } from '../../src/ui/world/frameStep';
 import { bandSet, createXrayStrip, XRAY_ALL } from '../../src/ui/world/xrayStrip';
 import { createCavesTab } from '../../src/ui/map/cavesTab';
 import { createToolbar } from '../../src/ui/map/toolbar';
+import { LAYER_COUNT } from '../../src/textures/layers';
 import { evaluateWorldCapabilities, type CapabilityReport } from '../../src/engine/capabilityRules';
 import type { StreamEvent } from '../../src/engine/coordinator';
 import { defaultRenderDistance, lowerRd } from '../../src/engine/renderDistance';
@@ -1931,7 +1932,7 @@ describe('G and the Settings screen in the world (SP5b spec §1.4, D9; ruling P3
       settings: SETTINGS_DEFAULTS, onSettings: () => {}, rdMax: 16, defaultRd: 12, onClose: () => {},
     });
     const help = mountHelp(dom.body as unknown as HTMLElement, {
-      map: DEFAULT_KEYMAP, report: REPORT, evaluation: evaluateWorldCapabilities(REPORT), rdMax: 16,
+      map: DEFAULT_KEYMAP, report: REPORT, evaluation: evaluateWorldCapabilities(REPORT, LAYER_COUNT), rdMax: 16,
       openMap: () => {}, openSettings: () => panel.open(), worldsMenu: () => {}, onFullscreen: () => {}, onClose: () => {},
     });
     const palette = mountPalette(dom.body as unknown as HTMLElement, { hotbar: createHotbar(null), requestLock: () => {}, onClose: () => {} });
@@ -4478,7 +4479,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
   test('Worlds menu saves, then navigates to `/`, after `flushed` or 1,000 ms (SP5b spec D31)', async () => {
     // The help as the page mounts it: "Worlds menu" leaves through the page's reloader (`leaveAfterSave`).
     const helpWith = (reloader: ReturnType<typeof createReloader>) => mountHelp(dom.body as unknown as HTMLElement, {
-      map: DEFAULT_KEYMAP, report: REPORT, evaluation: evaluateWorldCapabilities(REPORT), rdMax: 16,
+      map: DEFAULT_KEYMAP, report: REPORT, evaluation: evaluateWorldCapabilities(REPORT, LAYER_COUNT), rdMax: 16,
       openMap: () => {}, openSettings: () => {}, worldsMenu: () => reloader.reload('/'), onFullscreen: () => {}, onClose: () => {},
     });
     const s = saving();
@@ -4523,7 +4524,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
 
   test('Worlds menu after a flush that is not saved (the storage full): the page asks in its notice row and does not navigate; Cancel or Dismiss keeps the page, its Ctrl+W guard armed and the menu working; Leave navigates (final review MENU-1)', async () => {
     const helpWith = (reloader: ReturnType<typeof createReloader>) => mountHelp(dom.body as unknown as HTMLElement, {
-      map: DEFAULT_KEYMAP, report: REPORT, evaluation: evaluateWorldCapabilities(REPORT), rdMax: 16,
+      map: DEFAULT_KEYMAP, report: REPORT, evaluation: evaluateWorldCapabilities(REPORT, LAYER_COUNT), rdMax: 16,
       openMap: () => {}, openSettings: () => {}, worldsMenu: () => reloader.reload('/'), onFullscreen: () => {}, onClose: () => {},
     });
     const QUOTA = (id: number): FlushedMsg => ({ type: 'flushed', id, ok: false, status: 'abort', errorName: 'QuotaExceededError' });

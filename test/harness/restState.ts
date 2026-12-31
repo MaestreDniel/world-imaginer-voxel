@@ -433,7 +433,8 @@ function permanentFlows(run: StoreSimRun, box: WaterBox): number[] {
 /**
  * The first `n` edits that `editsSeed` (not 0) draws: each near a generated permanent flow `EDITS_INSET` blocks or more
  * inside the interior, moved by up to 2, 1 and 2 blocks, and the 0 to `EDITS_GAP` − 1 ticks after it. Every draw comes
- * from one xorshift, so two runs draw the same edits.
+ * from one xorshift, so two runs draw the same edits. Exported, with `n` its own, for the tool runs that wrote
+ * `restStateEdits.ts`: its list takes one draw more than `EDITS`, since it leaves one out.
  */
 export function drawEdits(run: StoreSimRun, interior: WaterBox, editsSeed: number, n = EDITS): RestEdit[] {
   // `eachFluid` walks whole columns: the inset, 24 blocks, is cut from the columns' voxels.

@@ -141,6 +141,9 @@ export function coverageErrors(
         const bad = t.tiers.filter((x, i) => !TIERS.includes(x) || t.tiers!.indexOf(x) !== i);
         if (t.tiers.length === 0 || bad.length > 0) errors.push(`${id}.${part}: tiers [${t.tiers.join(', ')}] (a non-empty subset of fast, quick, full)`);
       }
+      // A maximum of a tier's own on a tier that gates nothing would bound nothing.
+      const idle = Object.keys(t.maxOn ?? {}).filter((x) => !(t.tiers ?? TIERS).includes(x as MetricsTier));
+      if (idle.length > 0) errors.push(`${id}.${part}: maxOn [${idle.join(', ')}] on a tier that does not gate it`);
       if (!started.includes(t.activeFrom)) continue;
       const n = calls.filter((c) => c.id === id && c.parts.includes(part)).length;
       if (n === 0) errors.push(`${id}.${part} is active but no metricTest covers it`);

@@ -248,8 +248,9 @@ const SHAPES: Readonly<Record<Ore, (r: Chance, put: Put, host: Host) => void>> =
 
 /**
  * Each variant's layout, by the number that names its stream: picked once out of 2,000, so the game searches for nothing.
- * None marks the outer ring. An ore's variants lie within 1.8 of each other in mean colour, cover different places, and
- * together leave no bare band along the tile's edge, which would show as a grid.
+ * None puts mineral on the outer ring. An ore's variants lie within 1.8 of each other in mean colour, and were
+ * chosen to share as few places as they can and to leave little of a bare band along the tile's edge, which would show as
+ * a grid; some of both remains.
  */
 const LAYOUTS: Readonly<Record<Host, Readonly<Record<Ore, readonly number[]>>>> = {
   stone: {

@@ -40,10 +40,9 @@
  * SP7f (its spec §8.2; Task 3): last of all the seam measure (`measureSeams`, `seams.ts`): D on every interior column
  * still without its final set, its fluid against the whole region's settle (`wholeSettle`); the filled hollows
  * (`water.ts`' `pondCounts`) with the A parts.
- * SP8b1 (its spec §4.8, §6): F4 and the seam measure compare D with the references that turn contacts to
- * rock (`windowedDecorate`, `wholeDecorate`), F4's replay runs again over the region with the rock laid
- * (`rockedReplay`), and the permanence counts read the flows after the contacts; every other part reads the settle alone, as
- * before.
+ * SP8b1 (its spec §4.8, §6): F4 and the seam measure compare D with the references that turn contacts to rock
+ * (`windowedDecorate`, `wholeDecorate`), F4's replay runs again over the region with the rock laid (`rockedReplay`), and
+ * the permanence counts read the flows after the contacts; every other part reads the settle alone, as before.
  */
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
@@ -73,7 +72,7 @@ import {
 } from './refs';
 import { generatedInto, permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceRegionCounts } from './permanenceRef';
 import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
-import { seamCount, wholeDecorate, wholeSettle, type SeamCounts, type WholeFinal, type WholeSettle } from './seams';
+import { rockSeams, seamCount, wholeDecorate, wholeSettle, type SeamCounts, type WholeFinal, type WholeSettle } from './seams';
 import { settledView } from './settledView';
 import { genContextWith } from './regionWorker';
 import {
@@ -817,7 +816,7 @@ function measureSeams(
           if (typeof f === 'number') bytes.fill(f, at, at + 16);
           else bytes.set(f.subarray(16 * row, 16 * row + 16), at);
         }
-        // The blocks that D changed: ice, else contact rock.
+        // The blocks that D changed: ice, else contact rock. Once D places others (SP8b2's plants), rock is to be asked by name.
         const b = col.sectionBlocks(sy);
         const t = proto.sectionBlocks(sy);
         if (typeof b === 'number' && b === t) continue;
@@ -832,7 +831,10 @@ function measureSeams(
       }
     }
   }
-  return seamCount(view, interior, (x, y, z) => bytes[referenceSettleKey(view, x, y, z)]!, whole, rockedView(view, rocks));
+  return {
+    ...seamCount(view, interior, (x, y, z) => bytes[referenceSettleKey(view, x, y, z)]!, whole, rockedView(view, rocks)),
+    ...rockSeams(view, interior, rocks, whole.rocks),
+  };
 }
 
 /** The seam measure alone on the region's interior (no other part of `measureCaveRegion`); null for a region without one. */

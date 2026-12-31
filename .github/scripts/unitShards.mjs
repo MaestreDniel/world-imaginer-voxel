@@ -147,7 +147,8 @@ const DIR = 'test/unit';
  * SP7e Tasks 3, 48, 8, 13, 17, 29, 23, 34 and 36: laptopParts, current, wake, fluidReturn, evaporation, goldens.sp7e,
  * bucketSlot, lavaClock and lavaStep join `liveness`, where SP7e's new unit files go first (its spec §16.1: read at 155-159 s).
  * SP7e Task 67: on a push whose quick matrix lacks their shard, `heavy-a` also runs `caveSavedWorld.test.ts` (about 64 s
- * alone) and `heavy-b` `loadRun.test.ts` (about 54 s), each as a step of its own: leave them that room.
+ * alone) and `heavy-b` `loadRun.test.ts` (about 54 s), each as a step of its own (since SP8b1 both
+ * jobs stand near 4:45 on a 7763, so with that step they pass 5:00, the aim, but not the wall of 6:00).
  * SP8a Task 3: the new `textureTiles` joins `heavy-c`, where SP8a's new unit files go first (its spec §9).
  * SP8a Task 5a: `paintCore` and `painters` join it; Task 5b: `tilePaint`; Task 7a: `textureClient`;
  * Task 8a: `gallery`, and `climateColors` in `heavy-a`; Task 16: `tintTexture` there; Task 23: `tileIcons` too;

@@ -86,6 +86,9 @@ describe('the caves (SP8a task 10)', () => {
     const tiles = paintTile('deepslate'), texels = Array.from({ length: 1024 }, (_, i) => i);
     for (const [v, p] of tiles.entries()) expect(texels.filter((i) => warm(p, i)).length, `variant ${v}: its own chips`).toBeGreaterThan(0);
     expect(texels.filter((i) => tiles.every((p) => warm(p, i))).map((i) => `${i % 32},${i >> 5}`)).toEqual([]);
+    // Any two share some by chance: 96 before R48, 49 at the most now.
+    const shared = tiles.flatMap((p, v) => tiles.slice(v + 1).map((q) => texels.filter((i) => warm(p, i) && warm(q, i)).length));
+    expect(Math.max(...shared), `shared by two variants: ${shared.join(', ')}`).toBeLessThanOrEqual(49);
   });
   test('the vein meets every side at its middle, in every variant', () => {
     const violet = (p: Uint8Array, x: number, y: number) => { const i = 4 * (32 * y + x); return p[i + 2]! - p[i + 1]!; };

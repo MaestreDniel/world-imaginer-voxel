@@ -123,6 +123,7 @@ function filmCases(run: StoreSimRun): {
       store.exitRead();
     }
   };
+  // The raw generated value, not the sim's (`underIce`): no water freezes in this region.
   const currentClass = (x: number, y: number, z: number): number => voxelClass(value(x, y, z), generated(x, y, z), perm.classOf, x, y, z);
 
   /** A click as the sim's worker applies it: `StoreSimRun.edit` has no `currentClass`, without which a take gathers nothing. */
@@ -556,7 +557,7 @@ const around = ([x, y, z]: Pos): readonly Pos[] => [[x - 1, y, z], [x + 1, y, z]
  * (`fluidComponent`), at rest. The sea joins groups of contacts that nothing came near, and those stay as generated (SP7e
  * spec §10.3), so a contact is `left` unless its generated group, the contacts joined face to face with it, holds no voxel
  * that the run changed or edited, nor touches one; those are counted in `untouched`. `group` is the size of `first`'s
- * generated group.
+ * generated group, recorded only: since SP8b1 D leaves no contact, so it should read 1, `first` alone.
  */
 function groupsLeft(run: StoreSimRun, edited: ReadonlySet<number>, first: Pos): { left: Pos[]; untouched: number; group: number } {
   const value = valueOf(run);

@@ -24,7 +24,8 @@
  *   R-A′ (in the order joined, bound, size, footprint, as the runtime's stats count them): bound hits, size, footprint.
  * - **Non-proto water** (a generated flow; SP7f spec §7.2): permanent when `permanentFlowCodes`, the settle of the proto
  *   sources the window search leaves permanent (`withheld` names the others) and of the **orphans**, through generated
- *   water only, gives it the value of its settled byte; else finite. An orphan is a flow no generated water gives its
+ *   water only, gives it the value of its settled byte or a fuller one; else finite. Fuller is the window's doing: D sees
+ *   5 × 5 columns, and a source farther off, which the reference sees, can feed the flow more (C7's seams). An orphan is a flow no generated water gives its
  *   value, its feeder past the window it was settled in; one whose feeder a lava contact took is none.
  * - **The global flood** (`farSeaCaveShare`): one breadth-first search per body over the whole region, through tagged
  *   and lake water alike (the window searches' path, SP7d spec D12), joined when a voxel of it is a 6-neighbour of open
@@ -35,7 +36,7 @@
  *   column they occupy (a body at that square's outermost blocks may go on past it), else endless; open water beside them
  *   changes nothing. Untagged lava is a spring's, endless. A generated flow of lava is endless by the same rule as water's
  *   (SP7e spec §9.1: SP7f spec §7.2): when the settle of the endless sources and of the orphans gives it the value of its
- *   settled byte, else small. A contact takes no lava flow's feeder, since it stays lava, so an orphan of lava has no
+ *   settled byte or a fuller one, else small. A contact takes no lava flow's feeder, since it stays lava, so an orphan of lava has no
  *   exception. A region's whole settle feeds every lava flow; D's bytes can leave an orphan (below). A body the region's
  *   edge cuts is judged by what is inside, as water's: one that reaches the interior from there is longer than the 3 × 3,
  *   so endless either way.
@@ -72,7 +73,7 @@ export interface PermanenceRegionCounts {
   river: [number, number];
   /** Tagged proto water, against its column's window search. */
   tagged: [number, number];
-  /** Non-proto water whose value permanent water gives it (`permanentFlowCodes`; reference permanent), and the rest (finite). */
+  /** Non-proto water that permanent water gives its value or more (`permanentFlowCodes`; reference permanent), and the rest (finite). */
   flowPermanent: [number, number];
   flowFinite: [number, number];
   /**
@@ -528,7 +529,7 @@ const EXAMPLES_PER_CLASS = 20;
 /**
  * `PermanenceRegionCounts` over every interior voxel whose settled byte (`fl`, `settledBytes`' array) holds water: the
  * reference's class (`ref`; for non-proto water, permanent when `codes`, `permanentFlowCodes`' answer, holds its settled
- * byte's value) against `runtime(x, y, z)` (1 permanent, 0 finite, anything else missing: a mismatch, but for a flow,
+ * byte's value or a fuller one) against `runtime(x, y, z)` (1 permanent, 0 finite, anything else missing: a mismatch, but for a flow,
  * counted in `flowMissing`). Adjacent springs count as untagged water by their corner. `stats` are the runtime
  * classifier's (`Permanence.stats`). Then every interior voxel holding lava, in the same order, on the same runtime:
  * `lavaCodes` is `permanentFlowCodes`' answer for lava, and one with no class counts in `lavaMissing`. The water comes
@@ -544,6 +545,11 @@ export function permanenceRegionCounts(
   const counts: Record<'spring' | 'sea' | 'river' | 'tagged' | 'flowPermanent' | 'flowFinite', [number, number]> = {
     spring: [0, 0], sea: [0, 0], river: [0, 0], tagged: [0, 0], flowPermanent: [0, 0], flowFinite: [0, 0],
   };
+  /**
+   * Whether the endless sources and the orphans feed the flow of byte `b` as much as D's byte says, or more (a smaller
+   * code is fuller). One they feed less is held up by small water, so finite.
+   */
+  const fed = (code: number | undefined, b: number): boolean => code !== undefined && code <= codeOf(b);
   const examples: PermanenceRegionCounts['examples'] = [];
   const kept = new Map<string, number>();
   let flowMissing = 0;
@@ -573,7 +579,7 @@ export function permanenceRegionCounts(
         let cls: keyof typeof counts;
         let permanent: boolean;
         if (g === GROUP_NONE) {
-          permanent = codes.get(k) === codeOf(b);
+          permanent = fed(codes.get(k), b);
           cls = permanent ? 'flowPermanent' : 'flowFinite';
         } else {
           permanent = ref.protoPermanent(k);
@@ -602,7 +608,7 @@ export function permanenceRegionCounts(
     const z = 16 * view.cz0 + (Math.floor(k / W) % D);
     const y = Y0 + Math.floor(k / (W * D));
     const standing = ref.group(k) === GROUP_LAVA;
-    const permanent = standing ? ref.protoPermanent(k) : lavaCodes.get(k) === codeOf(fl[k]!);
+    const permanent = standing ? ref.protoPermanent(k) : fed(lavaCodes.get(k), fl[k]!);
     const rt = runtime(x, y, z);
     if (rt === (permanent ? 1 : 0)) continue;
     if (rt !== 0 && rt !== 1) lavaMissing++;

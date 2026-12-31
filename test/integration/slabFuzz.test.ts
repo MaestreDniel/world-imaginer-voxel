@@ -11,9 +11,9 @@ import { ask, buildNodeTaskWorker } from '../harness/nodeWorker';
 /**
  * Slab fuzz (SP3a spec §3.6, §9): 4 worker threads × 100k random ops on one shared store (64 MiB block pool,
  * 32 MiB byte pool): raw alloc/retain/free, uniform ↔ dense section rewrites, proto and final sets (shared or
- * not), the generated-block layer (SP8b1 spec §4.5), freeProto, freeColumn, aux slots, and claims with torus collisions. The pools start empty and grow while
- * the threads race. Between phases every thread is idle and this thread checks the whole store; the limits are
- * hard assertions (no threshold row, §9).
+ * not), the generated-block layer (SP8b1 spec §4.5), freeProto, freeColumn, aux slots, and claims with torus
+ * collisions. The pools start empty and grow while the threads race. Between phases every thread is idle and this
+ * thread checks the whole store; the limits are hard assertions (no threshold row, §9).
  */
 const THREADS = 4;
 const OPS = 100_000;
