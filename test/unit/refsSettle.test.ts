@@ -10,7 +10,8 @@
  *   are equal too, and either fluid alone is never fuller than over the whole view; a call leaves `referenceSettle`'s
  *   fixed points for `referenceReveal` and `referenceSettleOrigins`.
  * SP8b1 (spec §4.8, §6): `referenceDecorate`, the same settle in rounds with the contacts turned to rock, by hand and
- * against D on three generated regions (`windowedDecorate`), and `wholeDecorate` (`seams.ts`), the sparse one, against it.
+ * against D on three generated regions (`windowedDecorate`), and `wholeDecorate` (`seams.ts`), the sparse one, which settles
+ * each round from nothing, against it; and how far the rules read (`RULE_REACH`).
  */
 import { describe, expect, test } from 'vitest';
 import { CAVE_BIOME, MIN_Y } from '../../src/core/constants';
@@ -18,13 +19,14 @@ import { Xoshiro128 } from '../../src/core/rng';
 import { GEN_OPTIONS_OFF, type GenOptions } from '../../src/gen/context';
 import { createSettleScratch, settleWindow, type SettleFar, type SettleScratch, type SettleSource } from '../../src/gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, fluidFalling, fluidLevel, fluidType, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { isPassable } from '../../src/world/blocks/fluidRules';
+import { FLUID_VALUE_DRY, isPassable, OFFER_STRIDE, ruleOffers } from '../../src/world/blocks/fluidRules';
 import { AIR, COBBLESTONE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import { settleFarOf, type SpringList } from '../../src/gen/fluids/springs';
 import { ctxFor, paramsWith } from '../harness/gen';
 import {
-  referenceDecorate, referenceReveal, referenceSettle, referenceSettleKey, referenceSettleOrigins, rockedView, windowedDecorate, windowedReference,
+  referenceDecorate, referenceReveal, referenceSettle, referenceSettleKey, referenceSettleOrigins, rockedView, RULE_REACH, windowedDecorate,
+  windowedReference,
 } from '../harness/refs';
 import { genRegion, regionView, type RegionView } from '../harness/region';
 import { wholeDecorate, wholeSettle } from '../harness/seams';
@@ -514,6 +516,40 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
     expect([whole.rocks, whole.bytes, whole.rounds]).toEqual([r.blocks, r.bytes, 2]);
     const cut = referenceDecorate(view, { x0: 0, z0: 4, x1: 2, z1: 5 }, CONTACTS);
     expect(cut).toEqual({ bytes: new Map([[at(1, 2, 4), lava(2)]]), blocks: new Map() });
+  });
+
+  test('RULE_REACH: a rule reads its own layer and the one below, less than that far beside its voxel, and offers below or beside', () => {
+    const view = viewOf(randomHand(2));
+    const open = viewOf(plane());
+    let far = 0;
+    let elsewhere = 0;
+    const out = new Int32Array(9 * OFFER_STRIDE);
+    for (const v of [view, open]) {
+      for (const type of [FLUID_WATER, FLUID_LAVA]) {
+        for (let i = 0; i < 64 * 64 * 34; i += 7) {
+          const [x, y, z] = [X0 + (i % 64), 1 + Math.floor(i / 4096), X0 + (Math.floor(i / 64) % 64)];
+          const read = (tx: number, ty: number, tz: number): void => {
+            if (ty !== y && ty !== y - 1) throw new Error(`a read ${ty - y} layers up`);
+            far = Math.max(far, Math.abs(tx - x), Math.abs(tz - z));
+          };
+          const reader = {
+            passable: (tx: number, ty: number, tz: number) => { read(tx, ty, tz); return isPassable(v.block(tx, ty, tz)); },
+            protoFluid: (tx: number, ty: number, tz: number) => { read(tx, ty, tz); return v.fluid(tx, ty, tz); },
+            nibble: () => 0,
+          };
+          if (Math.min(x - X0, X1 - 1 - x, z - X0, X1 - 1 - z) < RULE_REACH + 1) continue;
+          for (let value = 0; value < FLUID_VALUE_DRY; value++) {
+            const count = ruleOffers(type, reader, x, y, z, value, out);
+            for (let o = 0; o < count * OFFER_STRIDE; o += OFFER_STRIDE) {
+              if (out[o + 1]! > 0 || Math.abs(out[o]!) + Math.abs(out[o + 1]!) + Math.abs(out[o + 2]!) !== 1) elsewhere++;
+            }
+          }
+        }
+      }
+    }
+    // The search for a drop goes 4 blocks out: the reach is as short as it may be, less the block to spare.
+    expect(far).toBe(RULE_REACH - 1);
+    expect(elsewhere, 'offers neither below nor beside').toBe(0);
   });
 
   test('windowedDecorate reads what lies outside its window in every round: a drop just beyond it keeps the water from the lava', () => {
