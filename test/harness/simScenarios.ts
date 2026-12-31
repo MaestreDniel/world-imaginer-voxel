@@ -1070,12 +1070,13 @@ export async function idleStoreWorld(tier: 'fast' | 'quick' | 'full'): Promise<S
 }
 
 /**
- * F3's extra idle run (§12.1; rulings R10 (6)): DT1's coast window (`SETTLE_WINDOWS[0]`, S(19, −30), the 10 × 10 region
- * at chunk (112, −182): the sea, 27 spills, a water spring and a flooded cave's border), as `storeSimRun` builds it.
+ * F3's extra idle run (§12.1; rulings R10 (6)): DT1's warm coast window (`SETTLE_WINDOWS[3]`, S(−19, −8), the 10 × 10
+ * region at chunk (−116, −50): the open sea, a spill, two water springs, a flooded cave's border and flowing lava), as
+ * `storeSimRun` builds it. The first coast's sea freezes (SP8b1 spec §6).
  */
 export async function idleCoastWorld(tier: 'fast' | 'quick' | 'full'): Promise<StoreSimRun> {
-  const win = SETTLE_WINDOWS[0]!;
-  if (win.feature !== 'coast') throw new Error(`idleCoastWorld: SETTLE_WINDOWS[0] is ${win.feature}`);
+  const win = SETTLE_WINDOWS[3]!;
+  if (win.feature !== 'coast') throw new Error(`idleCoastWorld: SETTLE_WINDOWS[3] is ${win.feature}`);
   const r = settleWindowAt(win.a, win.b);
   return storeSimRun(tier, r.cx0, r.cz0, r.size, r.size);
 }
@@ -1756,7 +1757,8 @@ const dt1Click = (x: number, y: number, z: number, value: number, seen: number):
  *   carries deferred ticks;
  * - tick 20: stone placed across the spring's fall, in its outlet (level-1 water), so the fall pulls back;
  * - tick 40: a bucket's 8/8 (`WATER_SOURCE | FLUID_FINITE`) placed in the air on land (snow below, no water within 4);
- * - tick 60: a sand block broken beside the sea (sea level, the sea at x − 1), so the sea flows into it;
+ * - tick 60: a sand block broken beside the sea (sea level, the sea at x − 1), so the sea flows into it. SP8b1's ice
+ *   covers a part of this sea and stops 6 blocks away, so the click does the same in both worlds;
  * - tick 120: the tick-20 stone broken, so the fall returns;
  * - tick 200: stone placed in a dry voxel at lx 15 of column (117, −179), whose east neighbour (118, −179) holds no
  *   entry, so at the save that neighbour holds the edit's ticks (due at the next water step, 205) and no entries: a
@@ -1807,9 +1809,10 @@ export const DT1_LAVA: Dt1Case = {
     // The deepslate between an endless pool's standing lava (source, at x + 1) and dry air (at x − 1 and below that) breaks:
     // the lava runs out.
     { atTick: 0, edits: [dt1Click(107, -32, 82, AIR << 8, DEEPSLATE << 8)] },
-    // The deepslate that touches the standing lava (114, −21, 92), beside the generated water (114, −21, 93), breaks: two
-    // voxels of lava turn to rock.
-    { atTick: 20, edits: [dt1Click(115, -21, 92, AIR << 8, DEEPSLATE << 8)] },
+    // The deepslate beside the generated water (111, −17, 93), with standing lava at z − 1 and below it, breaks: the water
+    // flows in and both voxels of lava turn to rock. The first with two, whether or not the contacts are rock already
+    // (SP8b1 spec §4.8).
+    { atTick: 20, edits: [dt1Click(111, -17, 92, AIR << 8, DEEPSLATE << 8)] },
     // A bucket of small water in dry air on flat stone (7 × 7 of it), no fluid within 8 blocks: at rest by tick 75 as 7
     // films, six of 1/8 and one of 2/8, whose first timers still run at tick 109; the last is dry by tick 200.
     { atTick: 60, edits: [dt1Click(116, 82, 4, (AIR << 8) | WATER_SOURCE | FLUID_FINITE, AIR << 8)] },
