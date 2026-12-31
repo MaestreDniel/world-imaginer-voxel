@@ -115,14 +115,12 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
     ]),
     ...under(SP7C, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'bench-iris-firefox', 'enter-iris-chrome']),
     // The gated cells re-measured on SP7d's code (SP7d §6.3, Task 26), on SP7f's (SP7f §10, Task 23), on SP7e's (SP7e
-    // §14, Task 55) and with SP8a's painted blocks (SP8a §9, Task 25; `gatedDir`).
+    // §14, Task 55), with SP8a's painted blocks (SP8a §9, Task 25) and in SP8b1's world (SP8b1 §7, Task 25; `gatedDir`).
     ...under(SP7D, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP7F, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP7E, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP8A, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
-    // SP8b1's folder comes first (`gatedDir`): the whole of it until its cells are committed (Task 25), since a declared
-    // file must exist; then those four.
-    SP8B1,
+    ...under(SP8B1, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
   ],
   'test/metrics/params.metric.ts': PRESET_FIXTURES,
   'test/metrics/persist.metric.ts': ['test/fixtures/columnDiffV1.json'],
