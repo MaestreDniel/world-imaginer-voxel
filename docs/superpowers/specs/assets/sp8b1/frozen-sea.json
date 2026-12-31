@@ -1,0 +1,102 @@
+{
+  "what": "The camera over the frozen sea at RD 12: seed 42, default, column (170, -185), eye at y 90.5, pitch -20, 1920 x 1080",
+  "how": "store and quads: the load harness (test/harness/loadRun.ts) centred on the column, its disc of 489 columns meshed; frames, GPU and draws: the built page in headless Chrome on the Iris Xe, 1,200 requestAnimationFrame intervals after the reveals. Headless has no display: it paces at 60 Hz. 'framesUncapped' lifts that limit (--disable-frame-rate-limit): the frames queue and wait for the GPU in one long interval about every 70 to 90, so its mean is the cost of a frame and its p99 is that wait.",
+  "arms": "noIce is SP8b1 with `freezes` answering false, from a copy that is not committed; main is the world before SP8b1",
+  "date": "2026-12-31",
+  "renderer": "GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
+  "path": "/?at=2728,-2952&y=90.5&yaw=0&pitch=-20&time=12&rd=12&renderer=batch&wiTest=1#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+  "sp8b1": {
+    "commit": "5c3a07758adea449cfded8f05413cd83b39ed117",
+    "storeMiB": 89.0,
+    "quads": {
+      "total": 648957,
+      "opaque": 463766,
+      "cutout": 587,
+      "translucent": 5231,
+      "xray": 179373
+    },
+    "gpuMB": 70.4,
+    "draw": "draw calls 18 · triangles 177.5 k",
+    "frames60Hz": {
+      "frames": 1200,
+      "meanMs": 16.666,
+      "p50Ms": 16.665,
+      "p95Ms": 16.67,
+      "p99Ms": 16.67,
+      "maxMs": 16.67,
+      "over33": 0
+    },
+    "framesUncapped": {
+      "frames": 1200,
+      "meanMs": 1.559,
+      "p50Ms": 0.56,
+      "p95Ms": 1.295,
+      "p99Ms": 52.29,
+      "maxMs": 53.335,
+      "over33": 17
+    }
+  },
+  "noIce": {
+    "commit": "5c3a07758adea449cfded8f05413cd83b39ed117",
+    "storeMiB": 81.3,
+    "quads": {
+      "total": 647531,
+      "opaque": 463766,
+      "cutout": 0,
+      "translucent": 4392,
+      "xray": 179373
+    },
+    "gpuMB": 69.3,
+    "draw": "draw calls 13 · triangles 176.0 k",
+    "frames60Hz": {
+      "frames": 1200,
+      "meanMs": 16.666,
+      "p50Ms": 16.665,
+      "p95Ms": 16.67,
+      "p99Ms": 16.67,
+      "maxMs": 16.67,
+      "over33": 0
+    },
+    "framesUncapped": {
+      "frames": 1200,
+      "meanMs": 1.646,
+      "p50Ms": 0.45,
+      "p95Ms": 0.91,
+      "p99Ms": 86.19,
+      "maxMs": 104.635,
+      "over33": 13
+    }
+  },
+  "main": {
+    "commit": "1a5fde88",
+    "storeMiB": 74.6,
+    "quads": {
+      "total": 647294,
+      "opaque": 463792,
+      "cutout": 0,
+      "translucent": 4304,
+      "xray": 179198
+    },
+    "gpuMB": 69.1,
+    "draw": "draw calls 13 · triangles 176.7 k",
+    "frames60Hz": {
+      "frames": 1200,
+      "meanMs": 16.666,
+      "p50Ms": 16.665,
+      "p95Ms": 16.67,
+      "p99Ms": 16.67,
+      "maxMs": 16.67,
+      "over33": 0
+    },
+    "framesUncapped": {
+      "frames": 1200,
+      "meanMs": 1.653,
+      "p50Ms": 0.455,
+      "p95Ms": 0.965,
+      "p99Ms": 86.46,
+      "maxMs": 104.65,
+      "over33": 13
+    }
+  },
+  "iceStoreMiB": 7.7
+}

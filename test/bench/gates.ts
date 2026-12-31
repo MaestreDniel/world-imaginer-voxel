@@ -252,12 +252,6 @@ export const BENCH_ROWS = [
 export type BenchRow = (typeof BENCH_ROWS)[number];
 
 /**
- * The rows that `test/baselines.json` does not hold yet (SP8b1): no ratio gates them. Empty, and deleted, once
- * `npm run bench:record` has run with the new world.
- */
-export const UNRECORDED_ROWS: readonly BenchRow[] = ['light.column.lake', 'decorate.column.contacts'];
-
-/**
  * SP7f §6.5, §15: D's target on the caves regions' heavy columns, p99 in ms. Printed by `decorate.heavy`, not a gate and
  * not a row of `BENCH_ROWS` (a row would need `test/baselines.json` recorded again): the exit reads the lines.
  */
