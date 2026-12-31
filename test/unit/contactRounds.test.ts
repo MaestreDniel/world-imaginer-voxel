@@ -20,13 +20,19 @@ const rocked = (w: ProtoWorld, c: Pick<SettleContacts, 'rocks'>): SettleSource =
 });
 const whole = (w: ProtoWorld): Int32Array => Int32Array.of(w.x0, w.z0, w.x1, w.z1);
 
-function run(w: ProtoWorld, o: { preset?: number[]; seeds?: Int32Array; popOrder?: number; stop?: () => boolean } = {}) {
+/** `run`'s and `byHand`'s scratches, kept between calls as a worker keeps its own. */
+const RUN_SCRATCH = createSettleScratch();
+const HAND_SCRATCH = createSettleScratch();
+
+function run(w: ProtoWorld, o: { preset?: number[]; seeds?: Int32Array; springs?: Int32Array | null; popOrder?: number; stop?: () => boolean } = {}) {
   const c = createSettleContacts(); c.preset.push(...(o.preset ?? []));
-  const s = createSettleScratch(); s.popOrder = o.popOrder ?? 0;
-  const set = new Map<number, number>(); const seeds = o.seeds ?? w.seeds();
+  const s = RUN_SCRATCH; s.popOrder = o.popOrder ?? 0;
+  const set = new Map<number, number>(); const flow = new Map<number, number>(); const seeds = o.seeds ?? w.seeds();
+  const springs = o.springs ?? null;
   const visits = settleWindow(rocked(w, c), seeds, seeds.length, whole(w),
-    { set: (x, y, z, b) => { set.set(w.key(x, y, z), b); } }, s, o.stop ?? (() => false), FLUID_MODE, null, 0, null, null, c);
-  return { c, set, visits };
+    { set: (x, y, z, b) => { set.set(w.key(x, y, z), b); } }, s, o.stop ?? (() => false), FLUID_MODE,
+    springs, springs?.length ?? 0, { flow: (x, y, z, type) => { flow.set(w.key(x, y, z), type); } }, null, c);
+  return { c, set, flow, visits };
 }
 
 /** A map's entries in key order. */
@@ -48,15 +54,11 @@ function touching(w: ProtoWorld, bytes: Uint8Array): Map<number, number> {
   const turns = (x: number, y: number, z: number): boolean => isLava(x, y, z)
     && (isWater(x, y + 1, z) || isWater(x - 1, y, z) || isWater(x + 1, y, z) || isWater(x, y, z - 1) || isWater(x, y, z + 1));
   const out = new Map<number, number>();
-  for (let y = w.yLo; y < w.yLo + w.H; y++) {
-    for (let z = w.z0; z < w.z1; z++) {
-      for (let x = w.x0; x < w.x1; x++) {
-        const key = w.key(x, y, z);
-        if (bytes[key - base] === NO_FLUID) continue;
-        if (turns(x, y, z)) out.set(key, bytes[key - base] === LAVA_SOURCE ? OBSIDIAN : COBBLESTONE);
-        else if (isWater(x, y, z) && isLava(x, y + 1, z) && !turns(x, y + 1, z)) out.set(key, STONE);
-      }
-    }
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] === NO_FLUID) continue;
+    const x = w.x0 + (i % w.W), y = w.yLo + Math.floor(i / (w.W * w.W)), z = w.z0 + (Math.floor(i / w.W) % w.W);
+    if (turns(x, y, z)) out.set(base + i, bytes[i] === LAVA_SOURCE ? OBSIDIAN : COBBLESTONE);
+    else if (isWater(x, y, z) && isLava(x, y + 1, z) && !turns(x, y + 1, z)) out.set(base + i, STONE);
   }
   return out;
 }
@@ -64,22 +66,25 @@ function touching(w: ProtoWorld, bytes: Uint8Array): Map<number, number> {
 /** The pairs that touch in the protos, as a preset: key, state, key, state, … (`fluids` is in key order from the band's base). */
 const presetOf = (w: ProtoWorld): number[] => [...touching(w, w.fluids)].flat();
 
-/** The rounds by hand: the settle alone, then the rule over the whole window, until no voxel turns. */
-function byHand(w: ProtoWorld, preset: readonly number[]): { rocks: Map<number, number>; bytes: Map<number, number>; rounds: number } {
+/** The rounds by hand: the settle alone, then the rule over the whole window, until no voxel turns; the last one's sinks. */
+function byHand(
+  w: ProtoWorld, preset: readonly number[], springs: Int32Array | null = null,
+): { rocks: Map<number, number>; bytes: Map<number, number>; flow: Map<number, number>; rounds: number } {
   const rocks = new Map<number, number>();
   for (let i = 0; i < preset.length; i += 2) rocks.set(preset[i]!, preset[i + 1]!);
   const seeds = w.seeds();
-  const s = createSettleScratch();
+  const s = HAND_SCRATCH;
   const base = baseOf(w);
   for (let rounds = 1; ; rounds++) {
     const bytes = new Map<number, number>();
+    const flow = new Map<number, number>();
     settleWindow(rocked(w, { rocks }), seeds, seeds.length, whole(w), { set: (x, y, z, b) => { bytes.set(w.key(x, y, z), b); } },
-      s, () => false, FLUID_MODE, null, 0, null, null, null);
+      s, () => false, FLUID_MODE, springs, springs?.length ?? 0, { flow: (x, y, z, type) => { flow.set(w.key(x, y, z), type); } }, null, null);
     const merged = w.fluids.slice();
     for (const [key, byte] of bytes) merged[key - base] = byte;
     for (const key of rocks.keys()) merged[key - base] = NO_FLUID;
     const found = touching(w, merged);
-    if (found.size === 0) return { rocks, bytes, rounds };
+    if (found.size === 0) return { rocks, bytes, flow, rounds };
     for (const [key, state] of found) rocks.set(key, state);
   }
 }
@@ -136,24 +141,33 @@ describe('settleWindow with contacts: by hand (SP8b1 §4.8)', () => {
 });
 
 describe('settleWindow with contacts against the rounds by hand', () => {
-  test('60 random windows, 3 pop orders each, the pairs of the protos as preset in every second one: the same rocks, rounds and sink, and no contact left', () => {
+  test('300 random windows, 3 pop orders each, the pairs of the protos as preset in half of them and one or two springs in half: the same rocks, rounds and sinks, and no contact left', () => {
     let rocks = 0;
-    for (let seed = 1; seed <= 60; seed++) {
+    let flows = 0;
+    for (let seed = 1; seed <= 300; seed++) {
       const w = randomProtoWorld(seed);
       const preset = seed % 2 === 0 ? presetOf(w) : [];
-      const hand = byHand(w, preset);
+      const rng = new Xoshiro128(seed + 5000);
+      const seeds = w.seeds();
+      const springs = seed % 4 < 2 ? null
+        : Int32Array.from(new Set(Array.from({ length: 1 + rng.nextInt(2) }, () => seeds[rng.nextInt(seeds.length)]!))).sort();
+      const hand = byHand(w, preset, springs);
       rocks += hand.rocks.size;
+      flows += hand.flow.size;
       const handRocks = sorted(hand.rocks).join(' ');
       const handBytes = sorted(hand.bytes).join(' ');
+      const handFlow = sorted(hand.flow).join(' ');
       for (const popOrder of [0, seed * 1000 + 1, seed * 1000 + 2]) {
-        const { c, set } = run(w, { preset, popOrder });
+        const { c, set, flow } = run(w, { preset, springs, popOrder });
         const at = `seed ${seed}, pop order ${popOrder}`;
         expect(sorted(c.rocks).join(' '), at).toBe(handRocks);
         expect(c.rounds, at).toBe(hand.rounds);
         expect(sorted(set).join(' '), at).toBe(handBytes);
+        expect(sorted(flow).join(' '), at).toBe(handFlow);
         for (const byte of set.values()) if (fluidUnsettled(byte)) throw new Error(`${at}: a byte with bit 6`);
       }
     }
+    expect(flows).toBeGreaterThan(1000);
     expect(rocks).toBeGreaterThan(100);
   });
 });
