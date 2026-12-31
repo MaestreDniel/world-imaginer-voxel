@@ -10,12 +10,14 @@
  *   one face is drawn, the one looking east, south or up; glass and ice draw none towards a leaf, which draws its own;
  *   towards water and lava, listed or not, a leaf keeps its whole face, so a shallow flow opens no hole above it (the
  *   cutout material's depth offset puts the leaf before the water on their one plane);
- * - **cutout against water, lava and ice** (SP5a spec §1.3, D12): any other cutout face (glass, ice) is not drawn against a
- *   voxel holding water or lava, whose own face is drawn there (both materials are double-sided, so two coplanar faces
- *   would flicker); a glass face is not drawn against ice, while ice's face against glass is; in a reveal mesh (SP7b
- *   spec §4.2, D30) a cutout face toward a fluid voxel the `listed` mask marks (fluid listed for a spring offset not yet
- *   done) is drawn as against air, so no hole shows in a tree or a pane beside a hidden flow (static meshes pass no
- *   mask and cull as before);
+ * - **glass against water, lava and ice** (SP5a spec §1.3, D12): a glass face is not drawn against a voxel holding water
+ *   or lava, whose own face is drawn there (both materials are double-sided, so two coplanar faces would flicker), nor
+ *   against ice, while ice's face against glass is; in a reveal mesh (SP7b spec §4.2, D30) a glass face toward a fluid
+ *   voxel the `listed` mask marks (fluid listed for a spring offset not yet done) is drawn as against air, so no hole
+ *   shows in a pane beside a hidden flow (static meshes pass no mask and cull as before);
+ * - **ice against water and lava** (SP8b1 spec §4.4): ice is drawn opaque, so it is solid towards fluids: it draws its face
+ *   there, listed or not, and the fluid leaves out its own on that plane (`iceCovers`, which `mesh/fluid.ts` reads too).
+ *   SP8d, which makes ice see-through, takes this back to glass's rule;
  * - **AO** per vertex from the two edge voxels s1, s2 and the corner c on the face's air side, "opaque" meaning PASS
  *   opaque with `fullFaces` 63: `ao2 = (s1 ∧ s2) ? 3 : s1 + s2 + c`, its factor `AO_FACTORS[ao2]`;
  * - **smooth light** per vertex and channel: `⌊(2·sum + n) / (2n)⌋` over the face voxel F and the non-opaque edge
@@ -98,6 +100,15 @@ export interface MeshOptions {
   readonly fluidKeyMask?: number;
 }
 
+/**
+ * Whether a block of state `s` draws the one face between it and a fluid held by a voxel of state `holder`, the fluid
+ * none (SP8b1 spec §4.4): ice, until SP8d makes it see-through. Not where a leaf holds the fluid: ice draws no face
+ * towards a leaf, so the fluid keeps its own behind the leaf's. The one rule for both `meshSolid` and `meshFluid`.
+ */
+export function iceCovers(s: number, holder: number, leaves: Uint8Array | undefined): boolean {
+  return s === ICE_STATE && (leaves === undefined || leaves[holder] === 0);
+}
+
 /** The brightness factor of each `ao2` (09's table, SP4a spec §5.3); the shaders apply it. */
 export const AO_FACTORS: readonly number[] = Object.freeze([1, 0.8, 0.6, 0.45]);
 /** `AO_FACTORS` in hundredths, so the diagonal rule compares exact integers (a tie such as 1 + 0.6 = 0.8 + 0.8 stays a tie). */
@@ -143,7 +154,7 @@ const WORDS = new Uint32Array(4);
  * (SP4a spec §5.2-§5.5; SP5a spec §1.3: box states are `meshBoxes`'; SP8a spec §4.6: crossed plants are skipped).
  * `listed` (SP7b spec §4.2, D30; the mesh job's `MeshScratch.revealListed`, 18³ by `padIndex`, or null): where it is 1, a
  * cutout face toward that voxel skips its fluid clause; the same-block rule and the glass/ice rule are unchanged, and a
- * leaf has no fluid clause.
+ * leaf and ice have no fluid clause.
  */
 export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = DEFAULT_MESH_TABLES, listed: Uint8Array | null = null): void {
   const { blocks, light, fluid } = p;
@@ -184,7 +195,7 @@ export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
               if (s === GLASS_STATE && ns === ICE_STATE) continue;
               // A fluid voxel listed for a not-done offset counts as air (D30).
               const ft = typeOf(fluid[q]!);
-              if ((ft === WATER || ft === LAVA) && (listed === null || listed[q] === 0)) continue;
+              if ((ft === WATER || ft === LAVA) && !iceCovers(s, ns, leaves) && (listed === null || listed[q] === 0)) continue;
             }
           }
           MASK_B[m] = CORNER_LIGHT(light, blocks, solid, o, q, su, sv, VERTS);

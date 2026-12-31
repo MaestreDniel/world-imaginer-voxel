@@ -864,7 +864,7 @@ describe('the face references (SP4a spec §9.2, ruling P32)', () => {
     expect(() => meshFaceCounts({ ...p, position: bent })).toThrow(/sheet/);
   });
 
-  test('glass beside water', () => {
+  test('glass and ice beside water', () => {
     const states = new Map<string, number>();
     const fluids = new Map<string, number>();
     // West to east: glass, ice and a leaf, each beside water (rows 2, 5, 8) and beside lava (rows 3, 6, 9 at y 110).
@@ -873,6 +873,11 @@ describe('the face references (SP4a spec §9.2, ruling P32)', () => {
       fluids.set(`6,100,${2 + 3 * i}`, WATER_SOURCE).set(`6,110,${3 + 3 * i}`, LAVA_SOURCE);
     });
     states.set('5,100,13', GLASS).set('6,100,13', ICE);
+    // Ice on still water, on falling water (whose top would lie on the ice's plane) and on lava.
+    [WATER_SOURCE, packFluid(FLUID_WATER, 0, true), LAVA_SOURCE].forEach((fluid, i) => {
+      states.set(`${9 + 2 * i},121,8`, ICE);
+      fluids.set(`${9 + 2 * i},120,8`, fluid);
+    });
     const s = smallStore(states, fluids);
     const view = regionView(s, 0, 0, 3, 3);
     const unlisted = bruteFaces(view, 1, 1);
@@ -881,10 +886,17 @@ describe('the face references (SP4a spec §9.2, ruling P32)', () => {
     const others = bruteFaces(view, 1, 1, undefined, (x, y, z) => !fluids.has(`${x - 16},${y},${z - 16}`));
     const east = (b: { opaque: Uint32Array }, y: number, z: number): boolean => cubeFaces(b.opaque, 5, y, z).includes(FACE_EAST);
     for (const [y, z0] of [[100, 2], [110, 3]] as const) {
-      expect([0, 1, 2].map((i) => east(unlisted, y, z0 + 3 * i)), `y ${y}, not listed`).toEqual([false, false, true]);
+      expect([0, 1, 2].map((i) => east(unlisted, y, z0 + 3 * i)), `y ${y}, not listed`).toEqual([false, true, true]);
       expect([0, 1, 2].map((i) => east(listed, y, z0 + 3 * i)), `y ${y}, listed`).toEqual([true, true, true]);
-      expect([0, 1, 2].map((i) => east(others, y, z0 + 3 * i)), `y ${y}, others listed`).toEqual([false, false, true]);
+      expect([0, 1, 2].map((i) => east(others, y, z0 + 3 * i)), `y ${y}, others listed`).toEqual([false, true, true]);
     }
+    // The fluid's face towards the ice is the one left out (SP8b1 spec §4.4), towards glass and leaves it is drawn.
+    const west = (keys: Uint32Array, y: number, z: number): boolean => cubeFaces(keys, 6, y, z).includes(FACE_WEST);
+    expect([2, 5, 8].map((z) => west(unlisted.water, 100, z))).toEqual([true, false, true]);
+    expect([3, 6, 9].map((z) => west(unlisted.opaque, 110, z))).toEqual([true, false, true]);
+    expect([9, 11, 13].map((x) => cubeFaces(unlisted.opaque, x, 121, 8).length)).toEqual([6, 6, 6]);
+    expect([cubeFaces(unlisted.water, 9, 120, 8), cubeFaces(unlisted.water, 11, 120, 8), cubeFaces(unlisted.opaque, 13, 120, 8)].map((f) => f.includes(FACE_UP)))
+      .toEqual([true, false, true]);
     // Glass shows nothing towards ice, listed or not; ice shows its face towards glass.
     for (const b of [unlisted, listed]) {
       expect(east(b, 100, 13)).toBe(false);

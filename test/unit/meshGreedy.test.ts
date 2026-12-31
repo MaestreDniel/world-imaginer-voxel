@@ -1,8 +1,8 @@
 /**
  * The padded greedy mesher (SP4a spec §5.2-§5.5; master §4.4): face visibility and passes, AO with 09's flip rule,
  * smooth light's integer rounding, the two-key greedy merge, the real padding below and above the world, and the
- * builder's growable buffers. SP5a (spec §1.3): box states are left to `meshBoxes`, and cutout cubes are culled
- * against water and lava and glass against ice. SP7b (spec §4.2, D30; Spec correction 7): with a reveal mesh's listed
+ * builder's growable buffers. SP5a (spec §1.3): box states are left to `meshBoxes`, and glass is culled
+ * against water, lava and ice. SP8b1 (spec §4.4): ice keeps its faces against water and lava. SP7b (spec §4.2, D30; Spec correction 7): with a reveal mesh's listed
  * mask, a cutout face (and a box face) toward a listed fluid voxel is kept. SP8a (spec §4.6): leaves draw one face
  * between two, all six towards a fluid, and glass and ice none towards them. Sections are hand-built with
  * `fixtures/padded.ts`; one test copies them from a store.
@@ -16,7 +16,7 @@ import { AO_FACTORS, DEFAULT_MESH_TABLES, flipDiagonal, LAVA_LAYER, meshSolid, t
 import { unpackFluid, unpackSolid, type SolidFields } from '../../src/mesh/packing';
 import { FACE_LAYER, LAYER_BITS } from '../../src/mesh/tiles';
 import { FIRST_LAYER, mayTurn, TILE_INFO } from '../../src/textures/layers';
-import { AIR, DIRT, FERN, GLASS, GRASS_BLOCK, ICE, LADDER, OAK_LEAVES, REGISTRY, SAND, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { AIR, DIRT, FERN, GLASS, GRASS_BLOCK, ICE, LADDER, OAK_LEAVES, PACKED_ICE, REGISTRY, SAND, SHAPE, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_WATER, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { PASS_CUTOUT, PASS_OPAQUE, SHAPE_BOX } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
@@ -470,14 +470,44 @@ describe('meshSolid', () => {
     expect(faces).not.toContain('8,8,8,1');
   });
 
-  test('ice beside lava: the same (and beside water)', () => {
-    for (const fluid of [LAVA_SOURCE, WATER_SOURCE]) {
-      const quads = mesh(pair(ICE, AIR, fluid)).passes[1];
-      const faces = allUnitFaces(quads);
-      expect(faces).toHaveLength(5);
-      expect(faces).not.toContain('8,8,8,1');
-      for (const q of quads) expect(fieldsOf(q.words[0]!).layer).toBe(layerOf(ICE, faceOf(q)));
+  test('ice keeps its face towards water and lava on every side, listed or not (SP8b1 spec §4.4)', () => {
+    for (const fluid of [WATER_SOURCE, packFluid(FLUID_WATER, 7), packFluid(FLUID_WATER, 0, true), LAVA_SOURCE]) {
+      for (let f = 0; f < 6; f++) {
+        const [nx, ny, nz] = NORMAL[f]!;
+        const at = padIndex(8 + nx, 8 + ny, 8 + nz);
+        const p = paddedFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? ICE : AIR), () => 0xF0, (x, y, z) => (padIndex(x, y, z) === at ? fluid : 0));
+        const mask = new Uint8Array(p.blocks.length);
+        mask[at] = 1;
+        for (const listed of [null, mask]) {
+          const b = createMeshBuilder();
+          meshSolid(p, ON, b, DEFAULT_MESH_TABLES, listed);
+          const quads = quadsOf(b.view(1));
+          expect(allUnitFaces(quads), `fluid ${fluid}, side ${f}`).toEqual([0, 1, 2, 3, 4, 5].map((k) => `8,8,8,${k}`));
+          for (const q of quads) expect(fieldsOf(q.words[0]!).layer).toBe(layerOf(ICE, faceOf(q)));
+        }
+      }
     }
+  });
+
+  test('a floe on the sea: its sides and its underside, each merged, lit by the voxel they look into', () => {
+    // Ice at y 8 for x 4-7 and z 4-7, on water; the sea round it at y 8 too.
+    const floe = (x: number, y: number, z: number): boolean => y === 8 && x >= 4 && x <= 7 && z >= 4 && z <= 7;
+    const p = paddedFrom((x, y, z) => (floe(x, y, z) ? ICE : AIR), (_x, y) => (y === 9 ? 0xF0 : y === 8 ? 0xE0 : 0xD0),
+      (x, y, z) => (y <= 8 && !floe(x, y, z) ? WATER_SOURCE : 0));
+    const quads = mesh(p, FLAT).passes[1];
+    expect(quads.map(faceOf).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(quads.map((q) => unitFaces(q).length)).toEqual([4, 4, 4, 4, 16, 16]);
+    for (const q of quads) for (const w of q.words) expect(fieldsOf(w).sky, `face ${faceOf(q)}`).toBe(faceOf(q) < 4 ? 14 : faceOf(q) === 4 ? 15 : 13);
+  });
+
+  test('ice beside ice: no face between; packed ice beside water: whole, in the opaque pass, as before', () => {
+    const faces = allUnitFaces(mesh(pair(ICE, ICE)).passes[1]);
+    expect(faces).toHaveLength(10);
+    expect(faces).not.toContain('8,8,8,1');
+    expect(faces).not.toContain('9,8,8,3');
+    const packed = mesh(pair(PACKED_ICE, AIR, WATER_SOURCE));
+    expect(allUnitFaces(packed.passes[0])).toHaveLength(6);
+    expect(packed.passes[1]).toHaveLength(0);
   });
 
   test('glass beside ice: the ice face drawn, the glass face not', () => {

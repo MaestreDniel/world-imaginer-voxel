@@ -165,7 +165,9 @@ export const plantKey = (lx: number, y: number, lz: number, face: number): numbe
  *   states `leaves` marks; SP8a spec §4.6): of the two faces where leaves touch leaves, only the one whose normal points
  *   up its axis, to +x, +y or +z; any other cutout block shows nothing where it touches a leaf, and a leaf shows its face
  *   to every other cutout block and to any fluid. A cutout block that is no leaf (SP5a spec §1.3, D12) shows no face to a
- *   voxel holding water or lava, nor glass one to ice, while ice shows its own to glass; a fluid voxel for which `listed`
+ *   voxel holding water or lava, nor glass one to ice, while ice shows its own to glass; but ice, solid towards fluids
+ *   until SP8d (SP8b1 spec §4.4), shows its face there, and the fluid (water below, lava here) none to ice unless a leaf
+ *   holds it, save a lowered top under the ice; a fluid voxel for which `listed`
  *   (world x, y, z) is true counts as dry there: a reveal mesh keeps the face toward a flow of an offset not yet done
  *   (SP7b spec §4.2, D30). Without `listed` no fluid is. Also in `opaque`: the faces of any other voxel holding lava
  *   against a neighbour that does not occlude them (SP5a spec §1.3: lava meshes in pass 0): one not holding lava; one
@@ -246,7 +248,7 @@ export function bruteFaces(
    * +z, `drowned` when the neighbour holds a fluid that is not `listed`.
    */
   const cutoutHidden = (s: number, ns: number, up: boolean, drowned: boolean): boolean =>
-    (isLeaf(ns) ? !(isLeaf(s) && up) : !isLeaf(s) && (ns === s || (s === GLASS && ns === ICE) || drowned));
+    (isLeaf(ns) ? !(isLeaf(s) && up) : !isLeaf(s) && (ns === s || (s === GLASS && ns === ICE) || (drowned && s !== ICE)));
   const opaque: number[] = [];
   const plants: number[] = [];
   const water: number[] = [];
@@ -274,6 +276,8 @@ export function bruteFaces(
           const nt = typeAt(x + dx, y + dy, z + dz);
           const drowned = nt !== FLUID_NONE && listed?.(x + dx, y + dy, z + dz) !== true;
           if (solid && !occluded && !(ps === PASS_CUTOUT && cutoutHidden(s, ns, dx + dy + dz > 0, drowned))) opaque.push(faceKey(lx, y, lz, f));
+          // Ice draws the face between it and a fluid (SP8b1 spec §4.4), so the fluid shows only a lowered top under it.
+          if (ns === ICE && !isLeaf(s) && (wet || lava) && !(dy > 0 && topBelow(x, y, z, ft))) continue;
           if (lava && (nt !== FLUID_LAVA || (dy === 0 && stripShows(x, y, z, dx, dz, FLUID_LAVA, FLUID_LAVA)))) opaque.push(faceKey(lx, y, lz, f));
           if (!wet) continue;
           const shows = nt === FLUID_NONE ? true

@@ -5,7 +5,7 @@
  * coplanar (L1, SP7b spec §9.3, D12), falls at full height, side strips between levels of one fluid and between water
  * and lava, the column's `depth` in every water word and key, water in the translucent pass; lava in the opaque pass
  * with its drops in the solid word's `flags`; a source under an occluder drawn full (ceiling-full, SP7b spec §9.2,
- * D11); R1's brute force in lockstep on a hand-built view; and `fluidDepths` on a hand-built store.
+ * D11); no face towards ice but a lowered top (SP8b1 spec §4.4); R1's brute force in lockstep on a hand-built view; and `fluidDepths` on a hand-built store.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
@@ -14,10 +14,10 @@ import { TILE_ID } from '../../src/core/tiles';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { createMeshScratch, meshColumnPayload, NO_REVEAL, type ColumnMeshPayload } from '../../src/mesh/column';
 import { FALLING_DEPTH, FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT, fluidDepths, meshFluid } from '../../src/mesh/fluid';
-import { LAVA_LAYER, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
+import { LAVA_LAYER, meshSolid, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { packFluid as packFluidWord, packSolid, unpackFluid, unpackSolid, type FluidFields } from '../../src/mesh/packing';
 import { FIRST_LAYER } from '../../src/textures/layers';
-import { AIR, FLUID_MODE, GLASS, ICE, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
+import { AIR, FLUID_MODE, GLASS, ICE, LADDER, OAK_LEAVES, PACKED_ICE, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, fluidFalling, fluidType, packFluid } from '../../src/world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, surfaceHeight } from '../../src/world/blocks/fluidRules';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, FLUID_MODE_DISPLACE, FLUID_MODE_HOLD, PASS_NONE, PASS_OPAQUE } from '../../src/world/blocks/kinds';
@@ -158,9 +158,9 @@ describe('meshFluid (SP4a spec §5.6)', () => {
     expect(passes[2].filter((q) => faceOf(q) === 1)).toHaveLength(1);
   });
 
-  test('water against glass, ice and the box states: its face stays (SP5a spec §1.3; the cutout and box faces are the ones culled)', () => {
-    // One water voxel at (8, 8, 8) and a neighbour of each kind on four sides; air above and below.
-    const at = new Map([[padIndex(9, 8, 8), GLASS], [padIndex(7, 8, 8), ICE], [padIndex(8, 8, 9), LADDER], [padIndex(8, 8, 7), TORCH]]);
+  test('water against glass and the box states: its face stays (SP5a spec §1.3; the cutout and box faces are the ones culled)', () => {
+    // One water voxel at (8, 8, 8) and a neighbour of each kind on three sides; air elsewhere.
+    const at = new Map([[padIndex(9, 8, 8), GLASS], [padIndex(8, 8, 9), LADDER], [padIndex(8, 8, 7), TORCH]]);
     const p = paddedFrom((x, y, z) => at.get(padIndex(x, y, z)) ?? AIR, () => 0xF0, (x, y, z) => (x === 8 && y === 8 && z === 8 ? WATER_SOURCE : NO_FLUID));
     const { passes } = mesh(p, depthFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? 1 : 0)));
     expect(allUnitFaces(passes[2])).toEqual(['8,8,8,0', '8,8,8,1', '8,8,8,2', '8,8,8,3', '8,8,8,4', '8,8,8,5']);
@@ -368,8 +368,8 @@ describe('lava (SP5a spec §1.3; SP7a spec §6.3)', () => {
     expect(floor).toHaveLength(5);
   });
 
-  test('the lava face against a cutout cube (glass, ice) or a box state stays drawn', () => {
-    const at = new Map([[padIndex(9, 8, 8), GLASS], [padIndex(7, 8, 8), ICE], [padIndex(8, 8, 9), LADDER], [padIndex(8, 8, 7), TORCH]]);
+  test('the lava face against glass or a box state stays drawn', () => {
+    const at = new Map([[padIndex(9, 8, 8), GLASS], [padIndex(8, 8, 9), LADDER], [padIndex(8, 8, 7), TORCH]]);
     const { passes } = mesh(lavaAt(one, (x, y, z) => at.get(padIndex(x, y, z)) ?? AIR), lavaDepth);
     expect(allUnitFaces(passes[0])).toEqual(['8,8,8,0', '8,8,8,1', '8,8,8,2', '8,8,8,3', '8,8,8,4', '8,8,8,5']);
     expect(passes[2]).toHaveLength(0);
@@ -403,6 +403,75 @@ describe('lava (SP5a spec §1.3; SP7a spec §6.3)', () => {
     expect(lava).toContain('8,9,8,5');
     // Its faces against air stay.
     expect(water).toEqual(['8,8,8,0', '8,8,8,2', '8,8,8,3', '8,8,8,4', '8,8,8,5']);
+  });
+});
+
+describe('ice is solid towards fluids until SP8d (SP8b1 spec §4.4)', () => {
+  /** One voxel of `fluid` at (8, 8, 8), held by `holder`, and `other` on its side `f`; both meshers, as `x,y,z,face` keys. */
+  const beside = (fluid: number, f: number, other: number, holder = AIR): { readonly fluid: string[]; readonly cutout: string[]; readonly quads: ReadQuad[] } => {
+    const [nx, ny, nz] = NORMAL[f]!;
+    const at = padIndex(8 + nx, 8 + ny, 8 + nz);
+    const here = padIndex(8, 8, 8);
+    const p = paddedFrom((x, y, z) => (padIndex(x, y, z) === at ? other : padIndex(x, y, z) === here ? holder : AIR), () => 0xF0,
+      (x, y, z) => (padIndex(x, y, z) === here ? fluid : NO_FLUID));
+    const m = mesh(p, depthFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? 1 : 0)));
+    const b = createMeshBuilder();
+    meshSolid(p, { ao: true, smoothLight: true }, b);
+    const quads = fluidType(fluid) === FLUID_LAVA ? m.passes[0] : m.passes[2];
+    return { fluid: allUnitFaces(quads), cutout: allUnitFaces(quadsOf(b.view(1))), quads };
+  };
+  const FLUIDS: ReadonlyArray<readonly [name: string, fluid: number]> = [
+    ['a source', WATER_SOURCE], ['level 7', packFluid(FLUID_WATER, 7)], ['falling water', packFluid(FLUID_WATER, 0, true)],
+    ['finite water', WATER_SOURCE | FLUID_FINITE], ['lava', LAVA_SOURCE], ['falling lava', packFluid(FLUID_LAVA, 0, true)],
+  ];
+  const ALL = [0, 1, 2, 3, 4, 5].map((f) => `8,8,8,${f}`);
+
+  test('beside, above and below each fluid: the ice draws the face between, the fluid none on that plane', () => {
+    for (const [name, fluid] of FLUIDS) {
+      for (let f = 0; f < 6; f++) {
+        const [nx, ny, nz] = NORMAL[f]!;
+        const m = beside(fluid, f, ICE);
+        // Under the ice a lowered top stays, below the plane; one drawn full (falling) lies on it and goes.
+        const lowered = f === FACE_UP && !fluidFalling(fluid);
+        expect(m.fluid, `${name}, ice on side ${f}`).toEqual(ALL.filter((_k, g) => g !== f || lowered));
+        expect(m.cutout, `${name}, ice on side ${f}`).toEqual([0, 1, 2, 3, 4, 5].map((g) => `${8 + nx},${8 + ny},${8 + nz},${g}`));
+      }
+    }
+  });
+
+  test('glass keeps its rule: the fluid draws the face between, the glass none', () => {
+    for (const [name, fluid] of FLUIDS) {
+      for (let f = 0; f < 6; f++) {
+        const m = beside(fluid, f, GLASS);
+        expect(m.fluid, `${name}, glass on side ${f}`).toEqual(ALL);
+        expect(m.cutout, `${name}, glass on side ${f}`).toHaveLength(5);
+      }
+    }
+  });
+
+  test('the frozen sea\'s edge: the water\'s top drop 1 under the ice and beside it, no other water face; packed ice the same', () => {
+    // Water up to y 8, ice in its place at y 8 for x < 8; the padding goes on alike, so nothing else is open.
+    for (const ice of [ICE, PACKED_ICE]) {
+      const iced = (x: number, y: number): boolean => y === 8 && x < 8;
+      const p = paddedFrom((x, y) => (iced(x, y) ? ice : AIR), () => 0xF0, (x, y) => (y <= 8 && !iced(x, y) ? WATER_SOURCE : NO_FLUID));
+      const { passes } = mesh(p, depthFrom((_x, y) => (y <= 8 ? 9 : 0)));
+      const open = passes[2].filter((q) => faceOf(q) === FACE_UP && ys(q)[0] === 72);
+      expect(open).toHaveLength(1);
+      expect(unitFaces(open[0]!)).toHaveLength(8 * 16);
+      for (const w of open[0]!.words) expect(fieldsOf(w).cornerDrop).toBe(1);
+      // Under ice the source keeps its lowered top (ice is no occluder); under packed ice it is drawn full, so culled.
+      const under = passes[2].filter((q) => faceOf(q) === FACE_UP && ys(q)[0] === 64);
+      expect(under.flatMap(unitFaces)).toHaveLength(ice === ICE ? 8 * 16 : 0);
+      if (ice === ICE) expect(under.flatMap((q) => q.words).every((w) => fieldsOf(w).sky === 15)).toBe(true);
+      expect(passes[2]).toHaveLength(open.length + under.length);
+    }
+  });
+
+  test('water held by leaves keeps its face towards ice, which draws none towards a leaf (SP8a spec §4.6)', () => {
+    const m = beside(WATER_SOURCE, FACE_EAST, ICE, OAK_LEAVES);
+    expect(m.fluid).toEqual(ALL);
+    expect(m.cutout).toContain('8,8,8,1');
+    expect(m.cutout).not.toContain('9,8,8,3');
   });
 });
 
