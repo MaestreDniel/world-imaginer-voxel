@@ -876,6 +876,25 @@ describe("the settle's window edge on generated terrain (SP7f spec §6.3)", () =
       expect(out[2], 'sections D changes').toBe(0);
     });
 
+    test("the far memo: a run that finds it full, and one after another world's, give what a cleared memo gives", () => {
+      const other = createGenContext(seedFromInput('43'), resolveProfile('large_biomes'));
+      const stats = (world: GenContext): number[] => {
+        expect(dry(s, world, cx, cz, 0).done).toBe(true);
+        const out = new Int32Array(9);
+        decorateStatsInto(out);
+        return [...out];
+      };
+      resetSeedMemo();
+      const want = stats(c);
+      expect(want[5], 'voxels read outside').toBeGreaterThan(0);
+      expect(stats(c)).toEqual(want);
+      resetSeedMemo();
+      const wantOther = stats(other);
+      expect(wantOther, 'the other world answers otherwise').not.toEqual(want);
+      expect(stats(c)).toEqual(want);
+      expect(stats(other)).toEqual(wantOther);
+    });
+
     test('stop true at each poll in turn writes nothing', () => {
       const { polls } = dry(s, c, cx, cz, 0);
       expect(polls).toBeGreaterThan(9 * 10 + 1);

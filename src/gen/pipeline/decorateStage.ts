@@ -45,13 +45,13 @@
  *   and MOTION_BLOCKING count the waterfalls. No proto is freed.
  * - The tint of aux A (`writeTint`, SP8a spec §4.5): `tintTH` holds temperature and humidity per block column, the third
  *   byte 0, with a diff or without. It moves no block and is saved nowhere, so `decorate` keeps its stage version.
- * `resetSeedMemo` and `seedMemoStatsInto` are the seed memo's test hooks.
+ * `resetSeedMemo` (it empties the far memo too) and `seedMemoStatsInto` are the seed memo's test hooks.
  * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries,
  * far reads, voxels no entry names, contact rounds and rocks). freeze_top_layer (SP8b) is a later step. Never commits: the
  * caller does (`fillColumnD`, `metrics/region.ts`). Follows the gen determinism rules.
  */
 import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../../core/constants';
-import { colKey } from '../../core/coords';
+import { colKey, inWindow } from '../../core/coords';
 import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter as ColumnWriterT, NeighborhoodReader as NeighborhoodReaderT } from '../../world/store/api';
 import { FLUID_LAVA, FLUID_WATER, fluidType, NO_FLUID } from '../../world/blocks/fluid';
 import { isPassable } from '../../world/blocks/fluidRules';
@@ -60,8 +60,8 @@ import { writeTint } from '../column/tintSampler';
 import type { GenContext } from '../context';
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../fluids/reveal';
 import {
-  createSettleContacts, createSettleScratch, isInColumnSeed, isSeedTarget, settleWindow, type SeedColumn, type SettleFlowSink, type SettleSink,
-  type SettleSource,
+  createSettleContacts, createSettleScratch, isInColumnSeed, isSeedTarget, settleWindow, type SeedColumn, type SettleFar, type SettleFlowSink,
+  type SettleSink, type SettleSource,
 } from '../fluids/settle';
 import { settleFarOf } from '../fluids/springs';
 import { writeFinalHeightmaps } from './finalHeightmaps';
@@ -88,6 +88,7 @@ const FIND_SPRINGS = findSprings;
 const ARRIVAL = arrivalTable;
 const PACK_WORDS = packRevealWords;
 const FAR_OF = settleFarOf;
+const IN_WINDOW = inWindow;
 const CREATE_REVEAL_OUT = createRevealOut;
 const CREATE_REVEAL_SCRATCH = createRevealScratch;
 const HEADER_WORDS = REVEAL_HEADER_WORDS;
@@ -258,6 +259,38 @@ const MEMO_COLUMNS = 1024;
 /** The last run's lists read from the memo, and scanned. */
 let memoHits = 0;
 let memoMisses = 0;
+/**
+ * The far memo, one per worker: what the point functions answer for the voxels outside the settle windows (`settleFarOf`) of
+ * `farCtx`'s world, its proto fluid byte or −1 for rock, by world voxel. Each costs some 0.1 ms and the windows of
+ * neighbours end on the same lines, so most are asked more than once. They depend on the world alone and never go stale.
+ */
+const FAR_MEMO = new Map<number, number>();
+let farCtx: GenContext | null = null;
+let farOf: SettleFar | null = null;
+/** The most voxels the memo holds; the one it has held longest goes first. */
+const MEMO_FAR = 16384;
+
+/** `settleFarOf(ctx)` through the memo. */
+function farOutside(ctx: GenContext): SettleFar {
+  if (farOf !== null && farCtx === ctx) return farOf;
+  FAR_MEMO.clear();
+  const far = FAR_OF(ctx);
+  const at = (x: number, y: number, z: number): number => {
+    if (!IN_WINDOW(x, z)) return far.solid(x, y, z) ? -1 : far.fluid(x, y, z);
+    const key = ((x + 0x80000) * 0x100000 + (z + 0x80000)) * 512 + (y - Y_MIN);
+    let v = FAR_MEMO.get(key);
+    if (v === undefined) {
+      v = far.solid(x, y, z) ? -1 : far.fluid(x, y, z);
+      if (FAR_MEMO.size >= MEMO_FAR) FAR_MEMO.delete(FAR_MEMO.keys().next().value!);
+      FAR_MEMO.set(key, v);
+    }
+    return v;
+  };
+  farCtx = ctx;
+  farOf = { solid: (x, y, z) => at(x, y, z) < 0, fluid: (x, y, z) => Math.max(0, at(x, y, z)) };
+  return farOf;
+}
+
 /** The window's columns' stamps, set once per run. */
 const STAMPS = new Float64Array(SIDE * SIDE);
 
@@ -668,7 +701,7 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   if (springs.length < nSeeds) springs = new Int32Array(seeds.length);
   nSprings = FIND_SPRINGS(SOURCE, seeds, nSeeds, springs);
   nFlow = 0;
-  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop, MODES, nSprings > 0 ? springs : null, nSprings, FLOW, FAR_OF(ctx), contacts);
+  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop, MODES, nSprings > 0 ? springs : null, nSprings, FLOW, farOutside(ctx), contacts);
   if (visits < 0) return false;
   if (CONTACTS.rocks.size > 0) {
     // A spring that turned to rock is none.
@@ -727,8 +760,9 @@ export function decorateStatsInto(out: Int32Array): void {
   out[8] = STATS[8]!;
 }
 
-/** Test hook: empties the seed memo. */
+/** Test hook: empties the seed memo and the far memo. */
 export function resetSeedMemo(): void {
+  FAR_MEMO.clear();
   SEED_MEMO.clear();
 }
 
