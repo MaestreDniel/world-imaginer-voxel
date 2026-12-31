@@ -80,9 +80,8 @@ const REST_MARGIN = 6;
  * (`restState`); at 4 some voxels' classes do.
  */
 const WAKE_MARGIN = 5;
-/** The edits phase: how many, the xorshift's seed, how far inside the interior their flow voxels lie, the ticks between (below). */
+/** The edits phase: how many, how far inside the interior their flow voxels lie, the ticks between (below). */
 const EDITS = 250;
-const EDITS_SEED = 777;
 const EDITS_INSET = 24;
 const EDITS_GAP = 40;
 /** No edit below this layer: bedrock. */
@@ -409,9 +408,10 @@ function permanentFlows(run: StoreSimRun, box: WaterBox): number[] {
 /**
  * The edits phase's clicks: `EDITS` of them, each near a generated permanent flow `EDITS_INSET` blocks or more inside the
  * interior, moved by up to 2, 1 and 2 blocks: stone where fluid could pass, else the block broken; then 0 to
- * `EDITS_GAP` − 1 ticks. Every draw comes from one xorshift, so two runs make the same edits.
+ * `EDITS_GAP` − 1 ticks. Every draw comes from one xorshift that starts at `editsSeed` (not 0), so two runs make the same
+ * edits.
  */
-function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
+function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work, editsSeed: number): void {
   // `eachFluid` walks whole columns: the inset, 24 blocks, is cut from the columns' voxels.
   const inset = { x0: interior.x0 + EDITS_INSET, z0: interior.z0 + EDITS_INSET, x1: interior.x1 - EDITS_INSET, z1: interior.z1 - EDITS_INSET };
   const flows = permanentFlows(run, interior).filter((k) => {
@@ -419,7 +419,7 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
     return inBox(inset, x, z);
   });
   if (flows.length === 0) throw new Error('randomEdits: the interior holds no permanent flow');
-  let seed = EDITS_SEED;
+  let seed = editsSeed;
   const draw = (n: number): number => {
     seed ^= seed << 13;
     seed ^= seed >>> 17;
@@ -441,9 +441,9 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
  * `site`'s phases in order: `'wake'` (`wakePermanent`), one per break, `'edits'`. Each starts where the one before
  * stopped, runs until nothing is pending or `SCENARIO_REST_MAX` ticks have passed (after the last edit, in `'edits'`),
  * and is audited as it then stands; from `REST_STATE_TICKS` on none of its water may be pending (`waterPending`). `workerDir` is
- * `genRegion`'s worker bundle directory.
+ * `genRegion`'s worker bundle directory; `editsSeed` starts the edits' draws (`randomEdits`).
  */
-export async function restState(site: RestSite, workerDir: string): Promise<RestPhase[]> {
+export async function restState(site: RestSite, workerDir: string, editsSeed = 777): Promise<RestPhase[]> {
   const { seed, profile, cx0, cz0, size } = site;
   // Always generated: a tick needs the protos 4 columns out (`FluidSim`'s `classReady`), and a dump holds none of the rings
   // round the region, so water that flows on into its last columns parks there for ever (the biome region's column (28, 13)).
@@ -470,7 +470,7 @@ export async function restState(site: RestSite, workerDir: string): Promise<Rest
   };
   phase('wake', () => { wakePermanent(run, within(WAKE_MARGIN)); }, () => offSeamOf(run, interior, wholeSettle(run.view)));
   for (const p of site.breaks) phase(`break ${p.join(' ')}`, () => run.edit([click(p, AIR, reading(run, (w) => w.value(...p)))]));
-  phase('edits', (sum) => randomEdits(run, interior, sum));
+  phase('edits', (sum) => randomEdits(run, interior, sum, editsSeed));
   assertDecoratedReads(run, `restState ${site.label}`);
   return phases;
 }
