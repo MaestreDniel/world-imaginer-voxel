@@ -40,12 +40,15 @@
  * SP7f (its spec §8.2; Task 3): last of all the seam measure (`measureSeams`, `seams.ts`): D on every interior column
  * still without its final set, its fluid against the whole region's settle (`wholeSettle`); the filled hollows
  * (`water.ts`' `pondCounts`) with the A parts.
+ * SP8b1 (its spec §4.8, §6): with the contacts on, F4 and the seam measure compare D with the references that turn them to
+ * rock (`windowedDecorate`, `wholeDecorate`), F4's replay runs again over the region with the rock laid
+ * (`rockedReplay`), and every other part reads the settle alone, as before.
  */
 import './genOptionsSetup';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { findSpawn } from '../../src/gen/column/spawn';
-import { createGenContext } from '../../src/gen/context';
+import { ambientGenOptions, createGenContext, GEN_OPTIONS_OFF, type GenOptions } from '../../src/gen/context';
 import { REVEAL_TICKS_LAVA, SIM_TPS } from '../../src/core/constants';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset, revealOffsetOf, revealPairBit } from '../../src/core/revealEntry';
 import type { GenContext } from '../../src/gen/context';
@@ -53,6 +56,7 @@ import { createDensityContext } from '../../src/gen/density/context';
 import { fillColumnD } from '../../src/metrics/region';
 import { createPermanence, createSimSampler } from '../../src/sim/permanence';
 import { FLUID_LAVA, FLUID_WATER, fluidType } from '../../src/world/blocks/fluid';
+import { ICE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { createStore } from '../../src/world/store/store';
 import { settleFarOf, type SpringList } from '../../src/gen/fluids/springs';
@@ -66,11 +70,11 @@ import {
 import type { Site } from './caveSites';
 import {
   referenceCarve, referenceReplayMs, referenceReveal, referenceRevealColumn, referenceSettle, referenceSettleKey, referenceSettleOrigins,
-  windowedReference, type ReferenceReveal,
+  rockedView, windowedDecorate, type ReferenceReveal,
 } from './refs';
 import { permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceRegionCounts } from './permanenceRef';
 import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
-import { seamCount, wholeSettle, type SeamCounts, type WholeSettle } from './seams';
+import { seamCount, wholeFinal, wholeSettle, type SeamCounts, type WholeFinal, type WholeSettle } from './seams';
 import { settledView } from './settledView';
 import { genContextWith } from './regionWorker';
 import {
@@ -337,7 +341,7 @@ export interface F4RegionCounts {
    * (`ORIGIN_SPRING`), and those the reference neither replays nor drops (held before phase 2, SP7f).
    */
   readonly standingAnimated: number;
-  /** Listed voxels whose byte by the slow reference over the column's own 5 × 5 (`windowedReference`) differs from D's. */
+  /** Listed voxels whose byte by the slow reference over the column's own 5 × 5 (`windowedDecorate`) differs from D's. */
   readonly finalBytes: number;
   /**
    * On the interior's columns holding entries, the differences between the table D writes from the column's own 5 × 5
@@ -386,7 +390,7 @@ export interface F4Inputs {
   readonly origins: ReadonlyMap<number, number>;
   /**
    * Interior column (cx, cz)'s settled fluid byte at world voxel (x, y, z) by the slow reference over its own window
-   * (`windowedReference`); asked once per column whose table lists entries and is not truncated.
+   * (`windowedDecorate`); asked once per column whose table lists entries and is not truncated.
    */
   readonly reference: (cx: number, cz: number) => (x: number, y: number, z: number) => number;
   /** D's settled fluid byte at world voxel (x, y, z) (the final set, no diff). */
@@ -594,6 +598,33 @@ function withWholeSettle<T>(bytes: SettledBytes, whole: WholeSettle, f: () => T)
   }
 }
 
+/**
+ * `settleRegion`'s replay and origins over the view with the contact rock `rocks` laid (SP8b1 spec §4.8), as D's last round
+ * leaves the protos: `springs` (T's of the view) without those that turned to rock. A spring beside one of those stays out
+ * of the replay, as in D, which looks for its springs before any rock is laid.
+ */
+export function rockedReplay(
+  view: RegionView, springs: SpringList, rocks: ReadonlyMap<number, number>,
+): { readonly reveal: SettleReveal; readonly origins: ReadonlyMap<number, number> } {
+  const left = (list: SpringList): SpringList => {
+    const out: SpringList = { n: 0, pos: new Int32Array(list.n), kind: new Uint8Array(list.n), dir: new Uint8Array(list.n) };
+    for (let i = 0; i < list.n; i++) {
+      if (rocks.has(list.pos[i]!)) continue;
+      const j = out.n++;
+      out.pos[j] = list.pos[i]!;
+      out.kind[j] = list.kind[i]!;
+      out.dir[j] = list.dir[i]!;
+    }
+    return out;
+  };
+  const withOrigins: SettleOrigins = { springs: left(springs), origins: new Map(), contacts: new Set() };
+  const reveal: SettleReveal = {
+    springs: left(revealSpringList(view, springs)), hops: new Map(), columns: new Map(), reach: new Map(), dropped: new Set(), replayMs: 0, rssPeakMB: 0,
+  };
+  settleRegion(rockedView(view, rocks), SETTLE_TILE_CHUNKS, withOrigins, reveal);
+  return { reveal, origins: withOrigins.origins };
+}
+
 const NEVER = (): boolean => false;
 /** A section's 4096 entries from a view's section (its slot, or its uniform value). */
 const fillSection = <T extends Uint16Array | Uint8Array>(dst: T, src: T | number): T => {
@@ -644,12 +675,15 @@ export function isolatedRevealTable(view: RegionView, ctx: GenContext, cx: numbe
  * holds one of T's springs (`springs`; a column without one holds no flow of a spring, since a spring's run stays in
  * its 3 × 3, SP7f spec §6.4) on the region's store; each table holding entries against `isolatedRevealTable`; the
  * predicate against T's springs (`springMatches`); then `f4RegionCounts` against the replay, the listed voxels' bytes
- * against `windowedReference` with D's own reader outside the window (`settleFarOf`; SP7f spec §8.2, approval III). The
- * regions and their caches stay T-deep (D writes only the worker's attached store, after the dump).
+ * against `windowedDecorate` with D's own reader outside the window (`settleFarOf`; SP7f spec §8.2, approval III). With
+ * the contacts on (SP8b1 spec §4.8) the replay and the origins given are the protos', and those compared run again with the
+ * whole region's rock laid (`rockedReplay` over `whole.rocks`). A stream that enters a column's window from beyond it is
+ * missing from D (C7's seams), and with it the rock it would make: the two parts count what that changes in the listed
+ * voxels. The regions and their caches stay T-deep (D writes only the worker's attached store, after the dump).
  */
 function measureF4(
-  view: RegionView, site: Site, params: Params, interior: WaterBox, springs: SpringList, replay: ReferenceReveal,
-  origins: ReadonlyMap<number, number>,
+  view: RegionView, site: Site, params: Params, options: GenOptions, interior: WaterBox, springs: SpringList, replay: SettleReveal,
+  origins: ReadonlyMap<number, number>, whole: WholeFinal,
 ): F4RegionCounts {
   const matches = springMatches(view, seedFromInput(site.seed), params, interior);
   const springChunks = new Set<number>();
@@ -657,7 +691,7 @@ function measureF4(
     const [x, , z] = regionVoxelOf(view, springs.pos[i]!);
     springChunks.add(referenceRevealColumn(view, x >> 4, z >> 4));
   }
-  const ctx = genContextWith(site.seed, params);
+  const ctx = genContextWith(site.seed, params, undefined, options);
   const tables = new Map<number, Uint32Array>();
   const isolated = new Map<number, Uint32Array | null>();
   let decorated = 0;
@@ -676,9 +710,18 @@ function measureF4(
     }
   }
   const far = settleFarOf(ctx);
+  let replayed: { readonly reveal: ReferenceReveal; readonly origins: ReadonlyMap<number, number> } = { reveal: replay, origins };
+  if (whole.rocks.size > 0) {
+    const again = rockedReplay(view, springs, whole.rocks);
+    replayed = again;
+    replay.rssPeakMB = Math.max(replay.rssPeakMB, again.reveal.rssPeakMB);
+  }
   return f4RegionCounts(view, {
-    interior, tables, isolated, replay, origins, matches, decorated,
-    reference: (cx, cz) => windowedReference(view, cx, cz, HARNESS_SETTLE_RADIUS, far),
+    interior, tables, isolated, replay: replayed.reveal, origins: replayed.origins, matches, decorated,
+    reference: (cx, cz) => {
+      const value = windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, far, options, ctx);
+      return (x, y, z) => value(x, y, z) & 0xFF;
+    },
     final: (x, y, z) => view.store.final(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15),
   });
 }
@@ -726,16 +769,26 @@ function measurePermanence(
 
 /**
  * The seam measure on the region's interior (SP7f spec §8.2; Task 3), the region's last pass: D on every interior column
- * `measureF4` left without its final set, then each interior voxel's final fluid byte against the whole region's settle
- * (`whole`, `wholeSettle`'s over the protos). The final bytes are written over the interior of `bytes`
- * (`settledBytes`' `fl`, which nothing reads after this), not into a second array of the region's size.
+ * `measureF4` left without its final set, then each interior voxel's final fluid byte against the whole region's
+ * (`whole`, `wholeFinal`'s over the protos). The cut fronts are read over D's own contact rock on the interior and `whole`'s
+ * beyond it. The final bytes are written over the interior of `bytes` (`settledBytes`' `fl`, which nothing reads after
+ * this), not into a second array of the region's size. At ice the proto's byte is written: the whole settle knows no ice,
+ * and D freezes only water that stands as T left it.
  */
-function measureSeams(view: RegionView, site: Site, params: Params, interior: WaterBox, bytes: Uint8Array, whole: WholeSettle): SeamCounts {
-  const ctx = genContextWith(site.seed, params);
+function measureSeams(
+  view: RegionView, site: Site, params: Params, options: GenOptions, interior: WaterBox, bytes: Uint8Array, whole: WholeFinal,
+): SeamCounts {
+  const ctx = genContextWith(site.seed, params, undefined, options);
+  const rocks = new Map<number, number>();
+  for (const [k, state] of whole.rocks) {
+    const [x, , z] = regionVoxelOf(view, k);
+    if (x < interior.x0 || x >= interior.x1 || z < interior.z0 || z >= interior.z1) rocks.set(k, state);
+  }
   for (let cz = interior.z0 >> 4; cz < interior.z1 >> 4; cz++) {
     for (let cx = interior.x0 >> 4; cx < interior.x1 >> 4; cx++) {
       if (view.store.final(cx, cz) === null && !fillColumnD(view.store, ctx, cx, cz, NEVER)) throw new Error(`measureSeams: D of (${cx}, ${cz}) stopped`);
       const col = view.store.final(cx, cz)!;
+      const proto = view.store.proto(cx, cz)!;
       for (let sy = 0; sy < 24; sy++) {
         const f = col.sectionFluid(sy);
         for (let row = 0; row < 256; row++) {
@@ -743,16 +796,51 @@ function measureSeams(view: RegionView, site: Site, params: Params, interior: Wa
           if (typeof f === 'number') bytes.fill(f, at, at + 16);
           else bytes.set(f.subarray(16 * row, 16 * row + 16), at);
         }
+        // The blocks that D changed: ice, else contact rock.
+        const b = col.sectionBlocks(sy);
+        const t = proto.sectionBlocks(sy);
+        if (typeof b === 'number' && b === t) continue;
+        const p = proto.sectionFluid(sy);
+        for (let i = 0; i < 4096; i++) {
+          const block = typeof b === 'number' ? b : b[i]!;
+          if (block === (typeof t === 'number' ? t : t[i]!)) continue;
+          const k = referenceSettleKey(view, 16 * cx + (i & 15), 16 * sy - 64 + (i >> 8), 16 * cz + ((i >> 4) & 15));
+          if (block === ICE) bytes[k] = typeof p === 'number' ? p : p[i]!;
+          else rocks.set(k, block);
+        }
       }
     }
   }
-  return seamCount(view, interior, (x, y, z) => bytes[referenceSettleKey(view, x, y, z)]!, whole);
+  return seamCount(view, interior, (x, y, z) => bytes[referenceSettleKey(view, x, y, z)]!, whole, rockedView(view, rocks));
 }
 
-/** The seam measure alone on the region's interior (no other part of `measureCaveRegion`); null for a region without one. */
-export function measureRegionSeams(view: RegionView, site: Site, params: Params): SeamCounts | null {
+/** The generator options of a run: the ambient ones when none are given, a missing field off. */
+const optionsOf = (o: Partial<GenOptions> | undefined): GenOptions => (o === undefined ? ambientGenOptions() : { ...GEN_OPTIONS_OFF, ...o });
+
+/**
+ * The seam measure alone on the region's interior (no other part of `measureCaveRegion`); null for a region without one.
+ * `options` as `MeasureCaveRegionOptions`'.
+ */
+export function measureRegionSeams(view: RegionView, site: Site, params: Params, options?: Partial<GenOptions>): SeamCounts | null {
   const interior = interiorOf(view);
-  return interior === null ? null : measureSeams(view, site, params, interior, new Uint8Array(256 * view.w * view.h * 384), wholeSettle(view));
+  if (interior === null) return null;
+  const o = optionsOf(options);
+  return measureSeams(view, site, params, o, interior, new Uint8Array(256 * view.w * view.h * 384), wholeFinal(view, o));
+}
+
+/** F4 alone on the region's interior, as `measureRegionSeams` is the seam measure alone. */
+export function measureRegionF4(view: RegionView, site: Site, params: Params, options?: Partial<GenOptions>): F4RegionCounts | null {
+  const interior = interiorOf(view);
+  if (interior === null) return null;
+  const o = optionsOf(options);
+  const springs = regionSpringList(view, params);
+  springsOfRegion(view, seedFromInput(site.seed), params, springs);
+  const withOrigins: SettleOrigins = { springs, origins: new Map(), contacts: new Set() };
+  const reveal: SettleReveal = {
+    springs: revealSpringList(view, springs), hops: new Map(), columns: new Map(), reach: new Map(), dropped: new Set(), replayMs: 0, rssPeakMB: 0,
+  };
+  settleRegion(view, SETTLE_TILE_CHUNKS, withOrigins, reveal);
+  return measureF4(view, site, params, o, interior, springs, reveal, withOrigins.origins, wholeFinal(view, o));
 }
 
 /** `measureCaveRegion`'s options. */
@@ -762,6 +850,8 @@ export interface MeasureCaveRegionOptions {
    * and `ms.permanence` 0 (SP7c Task 29b, rulings R21: the unit test runs the pass on one region only).
    */
   readonly permanence?: boolean;
+  /** The generator options that F4's and the seam measure's D runs with (SP8b1 spec §4.11; default the ambient ones). */
+  readonly options?: Partial<GenOptions>;
 }
 
 /**
@@ -772,6 +862,7 @@ export function measureCaveRegion(
   view: RegionView, site: Site, params: Params, stride: number, o: MeasureCaveRegionOptions = {},
 ): CaveRegionResult {
   const t0 = performance.now();
+  const options = optionsOf(o.options);
   const interior = interiorOf(view);
   const springs = regionSpringList(view, params);
   springsOfRegion(view, seedFromInput(site.seed), params, springs);
@@ -819,8 +910,11 @@ export function measureCaveRegion(
     }
   }
   const t3 = performance.now();
+  // What D is compared with from here on: the whole region with the contacts turned to rock, when they are on.
+  const final = interior === null ? null : wholeFinal(view, options, whole);
+  const tFinal = performance.now();
   // F4 after every part that reads the view (rulings P10): D turns its columns to their final sets.
-  const f4 = interior === null ? null : measureF4(view, site, params, interior, springs, reveal, withOrigins.origins);
+  const f4 = interior === null ? null : measureF4(view, site, params, options, interior, springs, reveal, withOrigins.origins, final!);
   const t4 = performance.now();
   // The permanence counts (SP7c, Task 23); skipped when not asked (Task 29b).
   const permanence = interior === null || o.permanence === false
@@ -828,13 +922,13 @@ export function measureCaveRegion(
     : measurePermanence(view, site, params, interior, springs, bytes.fl);
   const t5 = performance.now();
   // The seam measure (SP7f, Task 3), last: it writes D's output over the settled bytes.
-  const seams = interior === null ? null : measureSeams(view, site, params, interior, bytes.fl, whole!);
+  const seams = interior === null ? null : measureSeams(view, site, params, options, interior, bytes.fl, final!);
   const t6 = performance.now();
   return {
     ...measured, carver, water: counts, a2, waterExamples: waterEx, a5, a5Examples: a5Ex, f4, permanence, seams, ponds, rssPeakMB: reveal.rssPeakMB,
     ms: {
-      ...measured.ms, settle: Math.round(t1 - t0), water: Math.round(t3 - t2), replay: Math.round(reveal.replayMs), f4: Math.round(t4 - t3),
-      permanence: permanence === null ? 0 : Math.round(t5 - t4), seams: Math.round(tWhole - t1 + t6 - t5),
+      ...measured.ms, settle: Math.round(t1 - t0), water: Math.round(t3 - t2), replay: Math.round(reveal.replayMs), f4: Math.round(t4 - tFinal),
+      permanence: permanence === null ? 0 : Math.round(t5 - t4), seams: Math.round(tWhole - t1 + tFinal - t3 + t6 - t5),
     },
   };
 }

@@ -7,7 +7,8 @@
  *   hops). `refs.ts`' `referenceSettle` holds dense arrays instead, about 1 GB for a 32 × 32-chunk
  *   region, hence `settleRegion`'s tiles; this needs no tile.
  * - `wholeSettle` runs it for water, then lava, over a view and merges the two as `referenceSettle` does.
- * - `wholeDecorate` (SP8b1 spec §4.8) does so in rounds, each contact of water and lava turned to rock and settled again.
+ * - `wholeDecorate` (SP8b1 spec §4.8) does so in rounds, each contact of water and lava turned to rock and settled again;
+ *   `wholeFinal` is the one of the two that the generator's options ask for.
  * - `seamCount` compares, per voxel of a box, the settled bytes a caller reads (`got`) with the whole settle's (`want`).
  *   Codes are the settle's: source 0 < falling 1 < flowing 1 + level < dry, the lower the fuller. Bit 6 aside:
  *   `missing` want wet and got dry, `weaker` the same fluid at a higher code, `extra` and `stronger` the reverse two,
@@ -16,8 +17,11 @@
  * - A **cut front** is read on `got` alone, bit 6 aside: a wet voxel that is not its proto's byte and no water/lava
  *   contact, with a passable dry voxel below; or, when it falls or lies below its fluid's last level (water 7, lava 6),
  *   a passable dry voxel on a side the rule spreads to (`caveMetrics.ts`' `spreadSides`). Fronts are their
- *   26-connected groups per fluid.
+ *   26-connected groups per fluid. With contact rock the ground they are read over is a view with that rock laid
+ *   (`rockedView`), `got`'s own in the box: a rock's voxel is an open one in the protos, and one that only the whole
+ *   region has closes nothing for `got`.
  */
+import type { GenOptions } from '../../src/gen/context';
 import {
   FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid,
 } from '../../src/world/blocks/fluid';
@@ -258,6 +262,20 @@ export function wholeDecorate(view: RegionView): WholeSettle & { readonly rocks:
   }
 }
 
+/** `wholeFinal`'s result: with no contact rock, `rocks` is empty. */
+export interface WholeFinal extends WholeSettle {
+  /** Each contact rock's state, by key. */
+  readonly rocks: ReadonlyMap<number, number>;
+}
+
+/**
+ * The view's whole region as D leaves its fluids under `options`: `wholeDecorate` with the contacts on, else `wholeSettle`
+ * (`settled`, when the caller has run it over this view).
+ */
+export function wholeFinal(view: RegionView, options: GenOptions, settled: WholeSettle | null = null): WholeFinal {
+  return options.contacts ? wholeDecorate(view) : { ...(settled ?? wholeSettle(view)), rocks: new Map() };
+}
+
 /** `seamCount`'s counts (the module's doc defines them): plain numbers and the first examples, structured-cloneable. */
 export interface SeamCounts {
   /** The columns compared, and those holding a voxel of one of the next five kinds. */
@@ -320,11 +338,14 @@ function groupsOf(view: RegionView, front: ReadonlySet<number>): number {
 
 /**
  * The counts over `box` (clipped to the view) of `got`, the settled fluid byte the caller reads at a world voxel,
- * against `whole` (`wholeSettle` over the same view). `got` is asked inside the box only: a front's neighbour beyond it
- * is the whole settle's.
+ * against `whole` (`wholeSettle` or `wholeDecorate` over the same view). `got` is asked inside the box only: a front's
+ * neighbour beyond it is the whole settle's. `ground` is the view the cut fronts are read over, `view` with the contact rock
+ * of `got`'s world laid in the box and of `whole`'s beyond it; the bytes compared never depend on it.
  */
-export function seamCount(view: RegionView, box: WaterBox, got: (x: number, y: number, z: number) => number, whole: WholeSettle): SeamCounts {
-  const r = protoRuleReader(view);
+export function seamCount(
+  view: RegionView, box: WaterBox, got: (x: number, y: number, z: number) => number, whole: WholeSettle, ground: RegionView = view,
+): SeamCounts {
+  const r = protoRuleReader(ground);
   const x0 = Math.max(box.x0, 16 * view.cx0);
   const z0 = Math.max(box.z0, 16 * view.cz0);
   const x1 = Math.min(box.x1, 16 * (view.cx0 + view.w));
