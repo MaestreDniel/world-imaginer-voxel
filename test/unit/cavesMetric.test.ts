@@ -13,9 +13,10 @@ import { caveBiomeAtPoint, caveJitter, cavePickerOf } from '../../src/gen/biomes
 import { newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
 import { createGenContext } from '../../src/gen/context';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, BEDROCK, DEEPSLATE, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { AIR, BEDROCK, DEEPSLATE, ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import type { CarverPath } from '../../src/gen/caves/carvers';
+import type { SpringList } from '../../src/gen/fluids/springs';
 import {
   abyssRockCounts, abyssRockStraight, emptyAbyssRockCounts, poolAbyssRockCounts, STRAIGHT_RUN,
   BIOME_MASK, BIOME_SHIFT, BORDER_PAIR_NAMES, caveBorderCounts, caveBorderParts, cellAt, CLS_CLAY, CLS_DRIPSTONE, CLS_MOSS, FLUID_BIT,
@@ -32,7 +33,9 @@ import {
   wallResidues, waterWallAnyCount, waterWallCount, gridRuleReader, spreadSides, worstToBound, type BandCounts, type CaveGrid,
 } from '../harness/caveMetrics';
 import { NIBBLE_REGION, nibbleRegion } from '../harness/caveNibbles';
-import { interiorOf, measureCaveRegion, measureRegionSeams, settleRegion, type CaveRegionResult, type SettleOrigins } from '../harness/caveRegionWorker';
+import {
+  interiorOf, measureCaveRegion, measureRegionF4, measureRegionSeams, rockedReplay, settleRegion, type CaveRegionResult, type SettleOrigins,
+} from '../harness/caveRegionWorker';
 import {
   BIOME_REGION, biomeTiles, CAVE_PART_SHARES, CAVE_REGION_COST, caveGroupOf, cavePartOf, cavePartSites, caveSites, measureCaveRegions, readCaveParts,
   seamSitesOf, writeCavePart,
@@ -45,10 +48,10 @@ import {
 import { components3d } from '../harness/flood';
 import { coverageErrors, evaluateMetric, findMetricCalls } from '../harness/metric';
 import { genRegion } from '../harness/region';
-import { referenceCarve, referenceSettle, referenceSettleKey } from '../harness/refs';
+import { referenceCarve, referenceSettle, referenceSettleKey, rockedView } from '../harness/refs';
 import { regionView, type RegionView } from '../harness/regionView';
-import { poolSeams, seamCount, sparseSettle, wholeSettle, type SeamCounts, type WholeSettle } from '../harness/seams';
-import { ORIGIN_AQUIFER, protoRuleReader, regionSpringList, regionVoxelOf, springsOfRegion, type WaterBox } from '../harness/water';
+import { poolSeams, seamCount, sparseSettle, wholeDecorate, wholeSettle, type SeamCounts, type WholeSettle } from '../harness/seams';
+import { ORIGIN_AQUIFER, ORIGIN_SPRING, protoRuleReader, regionSpringList, regionVoxelOf, springsOfRegion, type WaterBox } from '../harness/water';
 import type { ThresholdTable } from '../thresholds';
 
 const K = CAVE_KIND;
@@ -1998,12 +2001,132 @@ describe('the seam measure on hand-built ledges (SP7f spec §8.2, Task 3)', () =
     expect(wholeSettle(view, (k) => k === source).bytes.size).toBe(0);
   });
 
+  test('contact rock (SP8b1 §4.8): over the rocked view the decorated world has no seam and no front; over the protos the water beside the rock is a front', () => {
+    // Lava at the end of the floor's run: it and the water run into each other, and what they share turns to rock.
+    const cells = ledge();
+    cells.set(at(18, 5, 20), LAVA_SOURCE);
+    const view = ledgeView(cells);
+    const whole = wholeDecorate(view);
+    const [rock] = whole.rocks.keys();
+    expect(rock).toBeDefined();
+    const count = (v: RegionView, edits: Cells = new Map()): SeamCounts => seamCount(v, ALL, world(cells, whole, edits), whole);
+    const rocked = rockedView(view, whole.rocks);
+    expect(count(rocked)).toEqual(ZERO);
+    expect(count(view)).toMatchObject({ wrongColumns: 0, waterFronts: 1 });
+    // Fluid where the reference has rock is seen.
+    expect(count(rocked, new Map([[rock!, packFluid(FLUID_LAVA, 1)]]))).toMatchObject({ wrongColumns: 1, extra: 1 });
+  });
+
   test('poolSeams sums the counts and keeps the first 12 examples', () => {
     const r = (n: number): SeamCounts => ({ ...ZERO, missing: n, waterFronts: 2 * n, examples: Array.from({ length: n }, (_, i) => [n, i, 0, 0, 16] as const) });
     const p = poolSeams([r(5), r(9)]);
     expect([p.columns, p.missing, p.waterFronts, p.examples.length]).toEqual([18, 14, 28, 12]);
     expect(p.examples.slice(0, 5)).toEqual(r(5).examples);
     expect(poolSeams([])).toEqual({ ...ZERO, columns: 0 });
+  });
+});
+
+describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', () => {
+  const CONTACTS = { contacts: true } as const;
+  const PARAMS = resolveProfile('default');
+  const NO_SEAMS: SeamCounts = {
+    columns: 0, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0,
+    waterFronts: 0, waterFrontVoxels: 0, lavaFronts: 0, lavaFrontVoxels: 0, examples: [],
+  };
+  /**
+   * Seed '42' round columns (−85, 93) and (−85, 94), of the biome region: contact rock changes the run of the lava spring at
+   * (−1338, 10, 1509), and a stream enters D's window of those columns from beyond it, so D's rock is not the whole region's.
+   */
+  const SITE: Site = { label: "rock on a spring's run", group: 'biomes', seed: '42', profile: 'default', cx0: -88, cz0: 90, size: 8 };
+  /** A site's T, in process, with the contacts for the D that follows. */
+  const generated = async (s: Site): Promise<RegionView> => (await genRegion({
+    seed: s.seed, params: PARAMS, options: CONTACTS, cx0: s.cx0, cz0: s.cz0, w: s.size, h: s.size, upTo: 'T', order: 'spiral', threads: 1, debugTags: true,
+  })).view;
+  let view: RegionView;
+  let springs: SpringList;
+
+  beforeAll(async () => {
+    view = await generated(SITE);
+    springs = regionSpringList(view, PARAMS);
+    springsOfRegion(view, seedFromInput(SITE.seed), PARAMS, springs);
+  });
+
+  test('F4 with rock on a spring\'s run: the tables are the replay\'s over the rock of each column\'s own window', () => {
+    const f4 = measureRegionF4(view, SITE, PARAMS, CONTACTS);
+    expect(f4).toMatchObject({
+      arrivalMismatch: 0, standingAnimated: 0, finalBytes: 0, isolated: 0, springMisses: 0, springFalseHits: 0, truncatedColumns: 0,
+    });
+    expect(f4!.listed).toBeGreaterThan(100);
+  });
+
+  test('the stream that D misses there, and the rock it would make, are the seam measure\'s to count', () => {
+    const seams = measureRegionSeams(view, SITE, PARAMS, CONTACTS)!;
+    expect(seams.missing).toBeGreaterThan(0);
+    expect(seams.extra).toBeGreaterThan(0);
+  });
+
+  test('rockedReplay: the rock changes the run; a spring that turned to rock is left out, and one beside it stays out of the replay, as in D', () => {
+    const none = new Map<number, number>();
+    expect(rockedReplay(view, springs, wholeDecorate(view).rocks).reveal.hops).not.toEqual(rockedReplay(view, springs, none).reveal.hops);
+    const [x, y, z] = regionVoxelOf(view, springs.pos[0]!);
+    // The first spring, and one said to stand on it: a two-faced pair, so neither is the replay's.
+    const pair = { n: 2, pos: Int32Array.of(springs.pos[0]!, referenceSettleKey(view, x, y + 1, z)), kind: new Uint8Array(2), dir: new Uint8Array(2) };
+    const alone = { n: 1, pos: pair.pos.slice(0, 1), kind: new Uint8Array(1), dir: new Uint8Array(1) };
+    expect(rockedReplay(view, alone, none).reveal.hops.size).toBeGreaterThan(0);
+    const gone = rockedReplay(view, alone, new Map([[alone.pos[0]!, STONE]]));
+    expect([gone.reveal.springs.n, gone.reveal.hops.size, gone.origins.has(alone.pos[0]!)]).toEqual([0, 0, false]);
+    const left = rockedReplay(view, pair, new Map([[pair.pos[1]!, STONE]]));
+    expect(left.reveal.springs.n).toBe(0);
+    expect(left.origins.get(pair.pos[0]!)).toBe(ORIGIN_SPRING);
+  });
+
+  test('the seam measure round C1 (seed 1): D with the contacts is wholeDecorate and has no cut front; read against the settle alone, its rock is a fault', async () => {
+    const site: Site = { ...SITE, label: 'C1', seed: '1', cx0: 148, cz0: 25, size: 7 };
+    const c1 = await generated(site);
+    expect(wholeDecorate(c1).rocks.size).toBeGreaterThan(0);
+    expect(measureRegionSeams(c1, site, PARAMS, CONTACTS)).toEqual({ ...NO_SEAMS, columns: 9 });
+    // D's final sets are kept, so only the reference changes.
+    expect(measureRegionSeams(c1, site, PARAMS, {})!.wrongColumns).toBeGreaterThan(0);
+  });
+
+  test('where D froze the water the seam measure reads the water T left: a pond under scattered ice, a section all ice', () => {
+    const [W, H] = [6, 5];
+    const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
+    const [stone, air] = [new Uint16Array(4096).fill(STONE), new Uint16Array(4096)];
+    const [dry, wet, dark] = [new Uint8Array(4096), new Uint8Array(4096).fill(WATER_SOURCE), new Uint8Array(4096)];
+    // Column (2, 2): a pond of 3 × 3 sources in the section's fifth layer. Column (3, 2): the whole section water.
+    const pond = [0, 1, 2].flatMap((lz) => [0, 1, 2].map((lx) => (4 << 8) | ((lz + 5) << 4) | (lx + 5)));
+    const [pondBlocks, pondFluid, iceBlocks, iceFluid] = [stone.slice(), dry.slice(), stone.slice(), dry.slice()];
+    for (const [n, i] of pond.entries()) {
+      pondBlocks[i] = AIR;
+      pondFluid[i] = WATER_SOURCE;
+      // Every other voxel frozen.
+      iceBlocks[i] = n % 2 === 0 ? ICE : AIR;
+      iceFluid[i] = n % 2 === 0 ? NO_FLUID : WATER_SOURCE;
+    }
+    const S = 4;
+    for (let cz = 0; cz < H; cz++) {
+      for (let cx = 0; cx < W; cx++) {
+        const w = store.claimColumn(cx, cz, 0);
+        const own = cz === 2 ? cx : -1;
+        for (let sy = 0; sy < 24; sy++) {
+          if (sy === S && own === 2) w.setProto(sy, pondBlocks, pondFluid, dark);
+          else if (sy === S && own === 3) w.setProto(sy, air, wet, dark);
+          else w.setProto(sy, stone, dry, dark);
+        }
+        w.commit(1);
+      }
+    }
+    for (const [cx, blocks, fluid] of [[2, iceBlocks, iceFluid], [3, new Uint16Array(4096).fill(ICE), dry]] as const) {
+      const w = store.reopenColumn(cx, 2, 1);
+      for (let sy = 0; sy < 24; sy++) w.shareFinal(sy, dark);
+      w.replaceBlocks(S, blocks, fluid);
+      w.commit(2);
+    }
+    const frozen = regionView(store, 0, 0, W, H);
+    expect([store.final(2, 2)!.sectionFluid(S), store.final(3, 2)!.sectionBlocks(S)]).toEqual([iceFluid, ICE]);
+    const site: Site = { ...SITE, cx0: 0, cz0: 0, size: W };
+    expect(measureRegionSeams(frozen, site, PARAMS, CONTACTS)).toEqual({ ...NO_SEAMS, columns: 2 });
   });
 });
 

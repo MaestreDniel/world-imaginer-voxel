@@ -7,17 +7,20 @@
  *   hops). `refs.ts`' `referenceSettle` holds dense arrays instead, about 1 GB for a 32 × 32-chunk
  *   region, hence `settleRegion`'s tiles; this needs no tile.
  * - `wholeSettle` runs it for water, then lava, over a view and merges the two as `referenceSettle` does.
- * - `wholeDecorate` (SP8b1 spec §4.8) does so in rounds, each contact of water and lava turned to rock and settled again.
+ * - `wholeDecorate` (SP8b1 spec §4.8) does so in rounds, each contact of water and lava turned to rock and settled again;
+ *   `wholeFinal` is the one of the two that the generator's options ask for.
  * - `seamCount` compares, per voxel of a box, the settled bytes a caller reads (`got`) with the whole settle's (`want`).
  *   Codes are the settle's: source 0 < falling 1 < flowing 1 + level < dry, the lower the fuller. Bit 6 aside:
  *   `missing` want wet and got dry, `weaker` the same fluid at a higher code, `extra` and `stronger` the reverse two,
  *   `wrongType` both wet with another fluid; a column holding one of the five is wrong. Bit 6 alone is `contactBit`,
- *   and makes no column wrong.
+ *   and makes no column wrong. With contact rock the view is the rocked one (`rockedView`): in the protos a rock's voxel is
+ *   an open one, and the fluid beside it a cut front.
  * - A **cut front** is read on `got` alone, bit 6 aside: a wet voxel that is not its proto's byte and no water/lava
  *   contact, with a passable dry voxel below; or, when it falls or lies below its fluid's last level (water 7, lava 6),
  *   a passable dry voxel on a side the rule spreads to (`caveMetrics.ts`' `spreadSides`). Fronts are their
  *   26-connected groups per fluid.
  */
+import type { GenOptions } from '../../src/gen/context';
 import {
   FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid,
 } from '../../src/world/blocks/fluid';
@@ -258,6 +261,20 @@ export function wholeDecorate(view: RegionView): WholeSettle & { readonly rocks:
   }
 }
 
+/** `wholeFinal`'s result: with no contact rock, `rocks` is empty. */
+export interface WholeFinal extends WholeSettle {
+  /** Each contact rock's state, by key. */
+  readonly rocks: ReadonlyMap<number, number>;
+}
+
+/**
+ * The view's whole region as D leaves its fluids under `options`: `wholeDecorate` with the contacts on, else `wholeSettle`
+ * (`settled`, when the caller has run it over this view).
+ */
+export function wholeFinal(view: RegionView, options: GenOptions, settled: WholeSettle | null = null): WholeFinal {
+  return options.contacts ? wholeDecorate(view) : { ...(settled ?? wholeSettle(view)), rocks: new Map() };
+}
+
 /** `seamCount`'s counts (the module's doc defines them): plain numbers and the first examples, structured-cloneable. */
 export interface SeamCounts {
   /** The columns compared, and those holding a voxel of one of the next five kinds. */
@@ -320,8 +337,8 @@ function groupsOf(view: RegionView, front: ReadonlySet<number>): number {
 
 /**
  * The counts over `box` (clipped to the view) of `got`, the settled fluid byte the caller reads at a world voxel,
- * against `whole` (`wholeSettle` over the same view). `got` is asked inside the box only: a front's neighbour beyond it
- * is the whole settle's.
+ * against `whole` (`wholeSettle` over the same view, or `wholeDecorate` over the one that `view` rocks). `got` is asked
+ * inside the box only: a front's neighbour beyond it is the whole settle's.
  */
 export function seamCount(view: RegionView, box: WaterBox, got: (x: number, y: number, z: number) => number, whole: WholeSettle): SeamCounts {
   const r = protoRuleReader(view);
