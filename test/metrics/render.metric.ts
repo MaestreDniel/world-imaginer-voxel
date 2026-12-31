@@ -82,7 +82,7 @@ import { nearestRank } from '../harness/zMetrics';
  * - R2 (gated): opaque quads per visible opaque face (brute's keys), pooled over the interior columns: `quadsPerFaceAo`
  *   on the Medium meshing, `quadsPerFaceNoAo` on the other. Re-measured with caves (SP6a spec §10.4): the bounds stay
  *   unless the measurement misses them, which goes to the user.
- * - R4 (recorded, activeFrom SP8b): quads per interior column (opaque and water, the Medium meshing), `medianQuads` and
+ * - R4 (gated from SP8b1, on every tier): quads per interior column (opaque and water, the Medium meshing), `medianQuads` and
  *   `p95Quads` by nearest rank.
  * - R5 (gated on quick and full from SP7b's checkpoint, Task 25: the larger of their readings rounded up to the next
  *   0.05, the user's Point 2 (a), SP7b spec §9.1, D25; 0.31 since SP8b1, the user's of 2026-12-31, its spec §6: ice covers

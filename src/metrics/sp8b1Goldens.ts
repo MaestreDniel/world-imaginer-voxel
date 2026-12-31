@@ -7,8 +7,7 @@
  *   profile: ice, rock where water met lava, and a lava lake, with ore veins across chunk borders
  *   (`goldens.sp8b1.test.ts` checks that they hold them). Each window's interior plus `SETTLE_RADIUS` rings is generated
  *   to T on a fresh `ArrayBuffer` store of its own, the interior decorated (`genRegionDInProcess`), and the digest is the
- *   FNV-1a 64 of the windows' `finalBlocksHash`es in order, each as two u32 little-endian, low word first. It can be
- *   computed, but it is not in `sp8b1GoldenKeys` until the switch-on (Task 23b) records it.
+ *   FNV-1a 64 of the windows' `finalBlocksHash`es in order, each as two u32 little-endian, low word first.
  * Follows the core determinism rules (in `DET_FILES`, arch-tested). Every value is hex64.
  */
 import { SETTLE_RADIUS } from '../core/constants';
@@ -69,7 +68,7 @@ export function regionDBlocksDigest(): string {
 }
 
 export function sp8b1GoldenKeys(): string[] {
-  return ['sp8b1.registry'];
+  return ['sp8b1.registry', 'sp8b1.region.D'];
 }
 
 export function computeSp8b1Golden(key: string): string {

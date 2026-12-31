@@ -15,10 +15,10 @@ describe('started sub-projects', () => {
     expect(CURRENT_SP).toBe(currentSpOf(STARTED_SPS));
   });
 
-  test('SP8a has started and is the current SP (SP8a spec §13)', () => {
-    expect(STARTED_SPS.slice(-3)).toEqual(['SP7f', 'SP7e', 'SP8a']);
-    expect(CURRENT_SP).toBe('SP8a');
-    expect(currentSpOf(STARTED_SPS)).toBe('SP8a');
+  test('SP8b1 has started and is the current SP (SP8b1 spec §9)', () => {
+    expect(STARTED_SPS.slice(-3)).toEqual(['SP7e', 'SP8a', 'SP8b1']);
+    expect(CURRENT_SP).toBe('SP8b1');
+    expect(currentSpOf(STARTED_SPS)).toBe('SP8b1');
   });
 
   test('SP8d (block shapes) needs SP8a and SP5a, and SP9 needs SP8d', () => {

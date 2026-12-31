@@ -34,9 +34,10 @@ export const SUB_PROJECTS: readonly SubProjectId[] = [
  * falling) started on 2026-11-28 (SP7b spec §15.1). SP7c (the water moves when you touch it) started on 2026-12-05 (SP7c
  * spec §15.1). SP7d (simpler water, lighter measurement) started on 2026-12-15 (SP7d spec §13). SP7f (whole water fronts)
  * joined in its block 2 push (SP7f spec §14); SP7e (lava, and the tools meet the water) started on 2026-12-25 (SP7e spec
- * §15). SP8a (textures) started on 2026-12-29 and is the current SP (SP8a spec §13).
+ * §15). SP8a (textures) started on 2026-12-29 (SP8a spec §13). SP8b1 (ores, ice and lava lakes) started on 2026-12-30 and
+ * is the current SP (SP8b1 spec §9).
  */
-export const CURRENT_SP: SubProjectId = 'SP8a';
+export const CURRENT_SP: SubProjectId = 'SP8b1';
 
 /**
  * Every metric id of master spec §6.4 (E1-E7 expanded; C7-C9 are SP6a's, its spec §10.1, §13 item 18; A5 SP7a's, its spec

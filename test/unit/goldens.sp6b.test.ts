@@ -50,13 +50,13 @@ const SP6B_REGISTRY_BYTES = new Uint8Array(SP6B.flatMap(([name, sound], i) => [
   ...ascii(name), 0, ...u16(50 + i), 15, 1, 1, 63, 0, 1, 0, 1, 0, 0, sound, ...Array<number>(12).fill(0),
 ]));
 
-test('3 SP6b keys, chained into allGoldenKeys after SP6a\'s (SP7a\'s 3, SP7e\'s 1 and SP8b1\'s 1 follow): 70 goldens', () => {
+test('3 SP6b keys, chained into allGoldenKeys after SP6a\'s (SP7a\'s 3, SP7e\'s 1 and SP8b1\'s 2 follow): 71 goldens', () => {
   const keys = ['sp6b.registry', 'sp6b.caveBiome.points', 'sp6b.region.T.biomes'];
   expect(sp6bGoldenKeys()).toEqual(keys);
-  expect(allGoldenKeys().slice(-8, -5)).toEqual(keys);
-  expect(allGoldenKeys().slice(-11, -8)).toEqual(['sp6a.density.ops', 'sp6a.carver.paths', 'sp6a.region.T.caves']);
-  expect(allGoldenKeys()).toHaveLength(70);
-  expect(new Set(allGoldenKeys()).size).toBe(70);
+  expect(allGoldenKeys().slice(-9, -6)).toEqual(keys);
+  expect(allGoldenKeys().slice(-12, -9)).toEqual(['sp6a.density.ops', 'sp6a.carver.paths', 'sp6a.region.T.caves']);
+  expect(allGoldenKeys()).toHaveLength(71);
+  expect(new Set(allGoldenKeys()).size).toBe(71);
   for (const bad of [
     'sp6b.registry.x', 'sp6b.region.T', 'sp6b.region.T.biomes.x', 'sp6b.region.T.default', 'sp6b.caveBiome.points.x', 'sp6b.nope',
   ]) {

@@ -4057,13 +4057,13 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(u2!.split('(amended by SP7a)').length - 1, 'one SP7a clause').toBe(1);
   });
 
-  test('the terrain stage 7 and GENERATOR_VERSION 11 (SP7a §15.3; SP7f spec §16 item 5)', () => {
+  test('the terrain stage 8 and GENERATOR_VERSION 12 (SP7a §15.3; SP7f spec §16 item 5; SP8b1 spec §4.11)', () => {
     // A code-only test (rulings P25): the checks of the SP6b describe's rule 4 "As built" paragraph moved here; Task 29
     // (§16 item 8) adds the "As built by SP7a" paragraph and pins its text beside it (the next test). SP7a's terrain 6
-    // and `GENERATOR_VERSION` 10 became 7 and 11 in SP7f's one push (the SP7f spec §6.7, §16 item 5).
-    expect(STAGES.find((st) => st.id === 'terrain')!.version).toBe(7);
+    // and `GENERATOR_VERSION` 10 became 7 and 11 in SP7f's one push (the SP7f spec §6.7, §16 item 5), then 8 and 12 in SP8b1's (its spec §4.11).
+    expect(STAGES.find((st) => st.id === 'terrain')!.version).toBe(8);
     expect(STAGES.find((st) => st.id === 'terrain')!.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']);
-    expect(GENERATOR_VERSION).toBe(11);
+    expect(GENERATOR_VERSION).toBe(12);
   });
 
   test('§3.11 rule 4 as built (SP7a spec §16 item 8)', () => {
@@ -4082,8 +4082,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(from, 'no **As built by SP7a** paragraph').toBeGreaterThan(lines.findIndex((l) => l.startsWith('**As built by SP6b** (amended by SP6b')));
     const asBuilt = lines.slice(from, to).join('\n');
     expect(asBuilt).toContain(`The \`terrain\` stage is version ${STAGES.find((st) => st.id === 'terrain')!.version} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}.`);
-    // SP7a's terrain 6 and `GENERATOR_VERSION` 10 became 7 and 11, rewritten in place by SP7f (its spec §16 item 5).
-    expect(asBuilt).toContain('The `terrain` stage is version 7 with `params: [\'density\', \'surface\', \'caves\', \'aquifer\', \'springs\', \'ores\', \'lavaLakes\']`; `GENERATOR_VERSION` 11. SP7a built terrain 6 and `GENERATOR_VERSION` 10;');
+    // SP7a's terrain 6 and `GENERATOR_VERSION` 10 became 7 and 11, rewritten in place by SP7f (its spec §16 item 5), then 8 and 12 by SP8b1.
+    expect(asBuilt).toContain('The `terrain` stage is version 8 with `params: [\'density\', \'surface\', \'caves\', \'aquifer\', \'springs\', \'ores\', \'lavaLakes\']`; `GENERATOR_VERSION` 12. SP7a built terrain 6 and `GENERATOR_VERSION` 10;');
     expect(asBuilt).toContain('- **Fast path.** A water-gated class: a floor-bounded leaf whose path holds a `water` under an odd number of `not`s');
     expect(asBuilt).toContain('so a dry cave run takes its band state without evaluation as before (SP6b\'s biome-gated skip kept)');
     expect(asBuilt).toContain('(the default tree 223 nodes, 3,733,504); `RULES_COLUMN_COST_MAX` unchanged.');
@@ -4139,8 +4139,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(lines[from + 2]!.startsWith('2. Settle (3.14) in rounds with the contacts: '), 'step 2 (in rounds since SP8b1)').toBe(true);
     expect(lines[from + 5]).toBe('5. Overlay K\'s diff (absolute states).');
     expect(lines[from + 8]).toBe('SP7a: step 2 settle; step 5 overlays on settled output (a section the settle changed is rebuilt from its settled fluid, which the generated-fluid layer keeps as the column\'s generated value; step 6 reads the final blocks and fluid, so WORLD_SURFACE and MOTION_BLOCKING count the waterfalls; amended by SP7a, the SP7a spec §4.2).');
-    // SP7a's decorate 2 became 3 in SP7f's one push (the SP7f spec §6.7, §16 item 5).
-    expect(STAGES.find((st) => st.id === 'decorate')!.version).toBe(3);
+    // SP7a's decorate 2 became 3 in SP7f's one push (the SP7f spec §6.7, §16 item 5) and 4 in SP8b1's (its spec §4.11).
+    expect(STAGES.find((st) => st.id === 'decorate')!.version).toBe(4);
   });
 
   test('§3.14, §3.16 and §9\'s settle as built (SP7a spec §16 item 10)', () => {
@@ -6264,7 +6264,7 @@ describe('master spec amendments (SP7d §14)', () => {
     expect(STARTED_SPS).toContain('SP7e');
     // SP7f joined in its block 2 push, which activates `C7.waterWall` (the SP7f spec §14).
     expect(STARTED_SPS).toContain('SP7f');
-    expect(CURRENT_SP).toBe('SP8a');
+    expect(CURRENT_SP).toBe('SP8b1');
     expect(THRESHOLDS.C7?.waterWall).toEqual({ max: 0, activeFrom: 'SP7f' });
   });
 });
@@ -6403,12 +6403,12 @@ describe('master spec amendments (SP7f §16)', () => {
     expect(s18).toContain('the GV bump keeps the saved ticks on every open, under any genKey, dropping them only after a terrain Apply (amended by SP7f, its spec §9;');
   });
 
-  test('rule 4\'s "As built" paragraphs name GENERATOR_VERSION 11, terrain 7 and decorate 3 (SP7f spec §16 item 5)', () => {
+  test('rule 4\'s "As built" paragraphs name GENERATOR_VERSION 12, terrain 8 and decorate 4 (SP7f spec §16 item 5; SP8b1 spec §4.11)', () => {
     const terrain = STAGES.find((st) => st.id === 'terrain')!.version;
     const decorate = STAGES.find((st) => st.id === 'decorate')!.version;
-    expect([GENERATOR_VERSION, terrain, decorate]).toEqual([11, 7, 3]);
-    expect(text).toContain(`The \`terrain\` stage is version ${terrain} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}. SP7a built terrain 6 and \`GENERATOR_VERSION\` 10; SP7f's one push raised them, with the \`decorate\` stage 2 → ${decorate} (its spec §6.7; amended by SP7f). The last two groups are SP8b1's (its spec §4.9; amended by SP8b1).`);
-    expect(text).not.toContain('The `terrain` stage is version 6 with');
+    expect([GENERATOR_VERSION, terrain, decorate]).toEqual([12, 8, 4]);
+    expect(text).toContain(`The \`terrain\` stage is version ${terrain} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}. SP7a built terrain 6 and \`GENERATOR_VERSION\` 10; SP7f's one push raised them to 7 and 11, with the \`decorate\` stage 2 → 3 (its spec §6.7; amended by SP7f), and SP8b1's to ${terrain} and ${GENERATOR_VERSION}, with \`decorate\` 3 → ${decorate} (its spec §4.11). The last two groups are SP8b1's (its spec §4.9; amended by SP8b1).`);
+    for (const old of [6, 7]) expect(text).not.toContain(`The \`terrain\` stage is version ${old} with`);
   });
 
   test('no file of src/sim/ still calls every lake finite (SP7f spec §16 item 6)', () => {
@@ -7168,7 +7168,7 @@ describe('master spec amendments (SP8b1 §11)', () => {
     ]);
   });
 
-  test('§6.4\'s rows say the parts and bounds that THRESHOLDS parks at SP8b1 (its spec §6)', () => {
+  test('§6.4\'s rows say the parts and bounds that THRESHOLDS gates from SP8b1 (its spec §6)', () => {
     const cells = (id: string): readonly [def: string, bound: string] => {
       const l = line(`| ${id} |`);
       expect(l, id).toContain('(amended by SP8b1) | ');

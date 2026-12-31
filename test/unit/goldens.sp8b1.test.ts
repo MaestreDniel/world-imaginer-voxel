@@ -2,8 +2,8 @@
  * The SP8b1 goldens (SP8b1 spec §6), chained last into `allGoldenKeys` after SP7e's:
  * - `sp8b1.registry` is SP3a §6.4's registry byte stream over the 14 ores, states 71 to 84, written out here (a fixed
  *   range, as `sp7e.registry`'s, so states appended later never change it). The key matches `test/goldens.json`.
- * - `sp8b1.region.D` hashes D's final blocks and fluid (`finalBlocksHash`) over `SP8B1_D_WINDOWS`; it is computed here
- *   and not in `sp8b1GoldenKeys` until the switch-on (Task 23b) records it.
+ * - `sp8b1.region.D` hashes D's final blocks and fluid (`finalBlocksHash`) over `SP8B1_D_WINDOWS`, checked here to hold ice,
+ *   contact rock, a lava lake and a vein across a chunk border. The key matches `test/goldens.json`.
  */
 import { describe, expect, test } from 'vitest';
 import { fnv1a64Bytes, hex64 } from '../../src/core/hash';
@@ -47,11 +47,11 @@ const BYTES = new Uint8Array([
   ...ascii('deepslate_ruby_ore'), 0, ...row(76),
 ]);
 
-test('one SP8b1 key, last in allGoldenKeys: 70 goldens', () => {
-  expect(sp8b1GoldenKeys()).toEqual(['sp8b1.registry']);
-  expect(allGoldenKeys().slice(-1)).toEqual(['sp8b1.registry']);
-  expect(allGoldenKeys()).toHaveLength(70);
-  expect(new Set(allGoldenKeys()).size).toBe(70);
+test('two SP8b1 keys, last in allGoldenKeys: 71 goldens', () => {
+  expect(sp8b1GoldenKeys()).toEqual(['sp8b1.registry', 'sp8b1.region.D']);
+  expect(allGoldenKeys().slice(-2)).toEqual(['sp8b1.registry', 'sp8b1.region.D']);
+  expect(allGoldenKeys()).toHaveLength(71);
+  expect(new Set(allGoldenKeys()).size).toBe(71);
   for (const bad of ['sp8b1.registry.x', 'sp8b1.nope']) {
     expect(() => computeSp8b1Golden(bad)).toThrow(/unknown golden/);
     expect(() => computeAnyGolden(bad)).toThrow(/unknown golden/);
@@ -129,11 +129,11 @@ describe('finalBlocksHash (§6)', () => {
 });
 
 describe('sp8b1.region.D (§6)', () => {
-  test('is 16 hex digits, twice the same, and not listed yet', () => {
+  test('is 16 hex digits, twice the same, and the committed value', () => {
     const digest = computeSp8b1Golden('sp8b1.region.D');
     expect(digest).toMatch(/^[0-9a-f]{16}$/);
-    expect(computeSp8b1Golden('sp8b1.region.D')).toBe(digest);
-    expect(sp8b1GoldenKeys()).not.toContain('sp8b1.region.D');
+    expect(computeAnyGolden('sp8b1.region.D')).toBe(digest);
+    expectGolden('sp8b1.region.D', digest);
   });
 
   test('its windows hold ice, contact rock, a lava lake\'s lava, and one ore on both sides of a chunk border', () => {
