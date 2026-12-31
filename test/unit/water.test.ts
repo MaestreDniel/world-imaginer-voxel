@@ -907,6 +907,26 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
       expect(counts).toMatchObject({ lava: [5, 0], lavaMissing: 0, examples: [] });
     });
 
+    test('a flow of lava that nothing generated feeds is endless at its own level with what it feeds, beside a contact too (SP7f §7.2); a small pool\'s flow stays small', () => {
+      // Three 1-wide corridors in rock at y 41. z 0: the flow of a tagged source at x 0. z 9: levels 4 and 6 with no source,
+      // as D leaves them where the next column's window lacks the feeder. z 5: two level 4 side by side, the first a
+      // contact, so neither feeds the other.
+      const h = inRock();
+      h.cells.set(key(0, 41, 0), { cave: CHEESE, fluid: LAVA_SOURCE });
+      for (const z of [0, 5, 9]) fill(h, CHEESE, NO_FLUID, 1, 2, 41, 41, z, z);
+      const { view, ref, at } = lavaOf(h);
+      const { fl } = settledBytes(view, referenceSettle(view, ALL));
+      fl[at(1, 41, 9)] = packFluid(FLUID_LAVA, 4);
+      fl[at(2, 41, 9)] = packFluid(FLUID_LAVA, 6);
+      fl[at(1, 41, 5)] = packFluid(FLUID_LAVA, 4, false, true);
+      fl[at(2, 41, 5)] = packFluid(FLUID_LAVA, 4);
+      const codes = permanentFlowCodes(view, ref, fl, FLUID_LAVA);
+      const sorted = (m: Iterable<readonly [number, number]>) => [...m].sort((a, b) => a[0] - b[0]);
+      expect(sorted(codes)).toEqual(sorted([[at(1, 41, 9), 5], [at(2, 41, 9), 7], [at(1, 41, 5), 5], [at(2, 41, 5), 5]]));
+      const counts = permanenceRegionCounts(view, ALL, ref, fl, (_x, _y, z) => (z === 0 ? 0 : 1), new Map(), { searches: 0, searchVisitsMax: 0 }, codes);
+      expect(counts).toMatchObject({ lava: [7, 0], lavaMissing: 0, examples: [] });
+    });
+
     test('permanenceRegionCounts: every lava voxel once, a wrong class a mismatch, no class missing; the water\'s counts and the searches are the water\'s alone', () => {
       const { view, ref, fl, codes } = corridors();
       const stats = { searches: 0, searchVisitsMax: 0 };
