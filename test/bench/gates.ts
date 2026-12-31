@@ -235,8 +235,8 @@ export function spiralCells(n: number): Array<readonly [number, number]> {
  * (D's tint sampler alone: `writeTint` over `decorate.column`'s columns, gated only by the ratio) right after
  * `decorate.column`, where it is measured. SP8b1 §7 inserts `light.column.lake` (light.column's job on 48 columns with a
  * lava lake, recorded) right after `light.column.lava`,
- * and `decorate.column.contacts` (D with the contacts on, over 64 amplified columns full of lava and water) right after
- * `decorate.column`, where each is measured.
+ * and `decorate.column.contacts` (D with the contacts on, over 64 amplified columns full of lava and water, gated at
+ * DECORATE_CONTACTS_P99_MAX_MS) right after `decorate.column`, where each is measured.
  */
 export const BENCH_ROWS = [
   'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
@@ -262,6 +262,12 @@ export const UNRECORDED_ROWS: readonly BenchRow[] = ['light.column.lake', 'decor
  * not a row of `BENCH_ROWS` (a row would need `test/baselines.json` recorded again): the exit reads the lines.
  */
 export const DECORATE_P99_MAX_MS = 8;
+
+/**
+ * SP8b1 §4.8, §7 (a new gate, the user's answer of 2026-12-31): D with contact rock over 64 amplified columns full of lava
+ * and water (`decorate.column.contacts`), p99 in ms. Read at 16.6 to 17.5; the goal was `DECORATE_P99_MAX_MS`.
+ */
+export const DECORATE_CONTACTS_P99_MAX_MS = 20;
 
 /** One region's `decorate.heavy` line: its columns, the nearest-rank p50 and p99 and the worst D in ms, p99 against `DECORATE_P99_MAX_MS`. */
 export function decorateHeavyLine(label: string, ms: readonly number[]): string {
@@ -483,6 +489,8 @@ export interface AbsoluteLatencies {
   /** SP7a §13.5 (D14, D32): `light.column.lava` p50 and p99, gated at LIGHT_P50_MAX_MS and LIGHT_P99_MAX_MS. */
   readonly lightLavaP50: number;
   readonly lightLavaP99: number;
+  /** SP8b1 §4.8: `decorate.column.contacts` p99, gated at DECORATE_CONTACTS_P99_MAX_MS. */
+  readonly decorateContactsP99: number;
   readonly meshP50: number;
   readonly meshP99: number;
   /** SP7b §13.3: `reveal.frame` p99 (the upper bound of p95), gated at REVEAL_FRAME_P95_MAX_MS. */
@@ -509,8 +517,8 @@ export interface AbsoluteLatencies {
  * session commit budgets, SP3d; the light and mesh budgets, SP4a; the relight budget, SP5a; the flush's synchronous part,
  * SP5b; the maximum pastes, SP5c; the caves slice, SP6a; the cave-biome slice, SP6b; T's aquifer step and the light job
  * on generated lava, SP7a; the reveal manager's per-frame step, SP7b; the sim's busy tick and the flush at a flood's peak,
- * SP7c): checked by `npm run bench` and before `npm run bench:record` writes, so a record refuses to
- * write when one fails.
+ * SP7c; D with contact rock, SP8b1): checked by `npm run bench` and before `npm run bench:record` writes, so a record
+ * refuses to write when one fails.
  */
 export function absoluteGateFailures(l: AbsoluteLatencies): string[] {
   const out: string[] = [];
@@ -529,6 +537,7 @@ export function absoluteGateFailures(l: AbsoluteLatencies): string[] {
   if (l.lightP99 > LIGHT_P99_MAX_MS) out.push(`light.column p99 ${l.lightP99.toFixed(3)} ms > ${LIGHT_P99_MAX_MS} ms`);
   if (l.lightLavaP50 > LIGHT_P50_MAX_MS) out.push(`light.column.lava p50 ${l.lightLavaP50.toFixed(3)} ms > ${LIGHT_P50_MAX_MS} ms`);
   if (l.lightLavaP99 > LIGHT_P99_MAX_MS) out.push(`light.column.lava p99 ${l.lightLavaP99.toFixed(3)} ms > ${LIGHT_P99_MAX_MS} ms`);
+  if (l.decorateContactsP99 > DECORATE_CONTACTS_P99_MAX_MS) out.push(`decorate.column.contacts p99 ${l.decorateContactsP99.toFixed(3)} ms > ${DECORATE_CONTACTS_P99_MAX_MS} ms`);
   if (l.meshP50 > MESH_P50_MAX_MS) out.push(`mesh.section p50 ${l.meshP50.toFixed(3)} ms > ${MESH_P50_MAX_MS} ms`);
   if (l.meshP99 > MESH_P99_MAX_MS) out.push(`mesh.section p99 ${l.meshP99.toFixed(3)} ms > ${MESH_P99_MAX_MS} ms`);
   if (l.revealFrameP95 > REVEAL_FRAME_P95_MAX_MS) out.push(`reveal.frame p99 ${l.revealFrameP95.toFixed(3)} ms > ${REVEAL_FRAME_P95_MAX_MS} ms`);

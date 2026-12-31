@@ -1007,8 +1007,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   else if (runs('reveal.table')) for (let k = 0; k < decCols.length; k++) decorateCall();
   // SP8b1 §4.8, §7: decorate.column.contacts — D with the contacts on, timed as decorate.column times it, on the 64 columns
   // (−40, −8) … (−33, −1) of the amplified world (seed '42'), full of lava and water, their 5 × 5s generated to T on a store
-  // of their own; each column timed once, the seed memo warm as there. No gate yet (Task 11). Its line is printed here, so
-  // that a filtered run shows it too: the rounds, K's contact rocks and how many columns settled again on the far reads.
+  // of their own; each column timed once, the seed memo warm as there; its p99 gated (`DECORATE_CONTACTS_P99_MAX_MS`). Its
+  // line is printed here, so that a filtered run shows it too: the rounds, K's contact rocks and how many columns read what
+  // lies outside.
+  let contactsRun: Awaited<ReturnType<typeof measure>> | null = null;
   if (runs('decorate.column.contacts')) {
     const rockGen = createGenContext(seedFromInput('42'), resolveProfile('amplified'), { contacts: true });
     const rockStore = createStore({ shared: true });
@@ -1022,7 +1024,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     const stats = new Int32Array(9);
     const [took, rounds, rocks, far] = [0, 1, 2, 3].map(() => new Float64Array(rockCols.length)) as [Float64Array, Float64Array, Float64Array, Float64Array];
     let rcc = 0;
-    await measure('decorate.column.contacts', 1, () => {
+    contactsRun = await measure('decorate.column.contacts', 1, () => {
       const k = rcc++ % rockCols.length;
       const [x, z] = rockCols[k]!;
       const t0 = performance.now();
@@ -1043,7 +1045,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     const at = (p: number): string => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!.toFixed(3);
     console.log(
       `decorate.column.contacts p50 ${at(0.5)} ms, p90 ${at(0.9)} ms, p99 ${at(0.99)} ms (${rockCols.length} columns; at most ${Math.max(...rounds)} rounds, `
-      + `${rocks.reduce((n, v) => n + v, 0)} rocks, ${far.filter((n) => n > 0).length} columns settled again on the far reads)`,
+      + `${rocks.reduce((n, v) => n + v, 0)} rocks, ${far.filter((n) => n > 0).length} columns with far reads)`,
     );
   }
   // SP8a §4.5: decorate.tint — D's tint sampler alone (`writeTint`, inside decorate.column's time too): one evaluation is
@@ -2244,6 +2246,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     sliceV128P50: vRun.latency.p50, slicePartP50: wRun.latency.p50, sessionCommitP50: commitRun.latency.p50,
     islandsP50: islandsRun.latency.p50, islandsP99: islandsRun.latency.p99,
     lightP50: lightRun.latency.p50, lightP99: lightRun.latency.p99, lightLavaP50: lightLavaRun.latency.p50, lightLavaP99: lightLavaRun.latency.p99,
+    decorateContactsP99: contactsRun!.latency.p99,
     meshP50: meshRun.latency.p50, meshP99: meshRun.latency.p99, revealFrameP95: revealFrameRun.latency.p99,
     relightP95: relightRun.latency.p99, persistFlushP99: persistRun.latency.p99,
     pasteMaxP99: pasteMax.run.latency.p99, pasteLitP99: pasteLit.run.latency.p99, simTickP95: sim.tickRun.latency.p99,

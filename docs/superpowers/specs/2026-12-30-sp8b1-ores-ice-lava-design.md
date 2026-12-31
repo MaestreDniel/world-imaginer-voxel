@@ -21,6 +21,8 @@ The user (SP6a): "sería imprescindible la presencia de minerales y de vez en cu
 - Told, and not objected to: saved worlds keep every build; generated water and lava that touch become rock; the ore pictures are shown before they are final.
 - The ore tiles, from the three pictures: "Me quedo con el 2", each mineral its own shape.
 
+**Decided by the user (2026-12-31),** on the readings: "Voy con las opciones recomendadas en las respuestas de SP8b1". (1) Contact rock stays, timed at p99 20 ms in its heavy window (§4.8). (2) Its seams at the chunk borders are accepted, at the readings shown (§6). (3) `R5.waterQuadsPerFace` goes from 0.30 to 0.31 (§6). (4) `S3` gates the ice over the water of the frozen biomes, not over their dry banks (§6). (5) The new lake ice tile stays.
+
 **What they will notice**
 - Coloured ores in cave walls; iron and coal on mountain cliffs; rubies mostly under hot, dry land.
 - Snowy seas, rivers and lakes frozen, with ragged floes at the edge. A hole in the ice shows water.
@@ -32,7 +34,7 @@ The user (SP6a): "sería imprescindible la presencia de minerales y de vez en cu
 - G2. Neighbour columns agree on every voxel, in any order and on any thread.
 - G3. An edit on ice, ore or contact rock survives a reload and an undo.
 - G4. A layer for generated blocks that parts 2 and 3 use as it is.
-- G5. No gate is loosened, and CI's wall time does not grow.
+- G5. No gate is loosened but those the user moved on 2026-12-31 (above), and CI's wall time does not grow.
 
 **Non-goals:** trees, plants, cave decoration, crystals, ores that glow, tools or drops, snow layers, see-through ice, freezing or melting in play, ores or lakes on the 2D map.
 
@@ -169,7 +171,7 @@ They aim at one lake per 225 × 225 blocks, 19.8 a km². Task 7 read the room wi
 - 0 lava voxels left touching water, and 0 voxels different from the same rule run over a whole region, in four windows (inner 12 × 12 columns; 0, 24, 53 and 802 rocks; up to 10 rounds). So neighbours agree there.
 - `F1.restState`: 0 off seam on its four sites, and the wake writes 0, 236, 305 and 17,554 voxels (`main`: 0, 236, 305, 17,694). Three of the four were read before step 1 was added.
 - D's p50: 1.07 to 1.16 ms on 256 of the bench's columns; 1.32 to 1.56 and 1.55 to 1.85 in two windows with contacts, where p99 goes from about 2 to 2.8 and 4.5.
-- **The heavy case does not fit yet.** In an amplified window full of lava and water (64 columns, 710 rocks) D goes from 2.4 to 9.4 ms at p50 and from 6.8 to 98.8 at p99. The trial starts every round from nothing.
+- **The heavy case does not fit yet.** In an amplified window full of lava and water (64 columns, 710 rocks) D goes from 2.4 to 9.4 ms at p50 and from 6.8 to 98.8 at p99. The trial starts every round from nothing. **As built** (task 11, two bench runs, clocks checked): p50 3.3 to 3.4 ms, p99 16.6 to 16.7, with the same bytes. The goal below, 8 ms, is missed: with contacts off the worst columns there already take about 6.5 ms, and the settle's first round is the largest piece. Three ordinary amplified windows read 2.3 to 2.9 ms at p99, `default` 2.4; loading an amplified area of render distance 12 takes 14 to 57 ms more with 4 workers [e]. **The user's answer (2026-12-31): contact rock stays,** and `decorate.column.contacts` is gated at p99 20 ms (`DECORATE_CONTACTS_P99_MAX_MS`).
 
 **Task 11 brings that down.** Levers, in order: settle again only the fluids the new rock can reach; look for contacts only where both fluids are near. The target there is the master's figure for D, 8 ms at p99. If it misses, read how much slower amplified loads and **ask the user**: accept it, or leave contacts out of this part. A cap on the rounds is no way out: it leaves water that does not rest.
 
@@ -227,12 +229,20 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | `O1.visible`: mean per land column, default, at least 6 seeds pooled | 5 to 10 | 7.6 and 8.2 |
 | `S3.iceNoSky`, and ice at or above the snow line | 0 | not read |
 | `S3.iceShare`: still water under open sky, T_eff below snowline − 0.024 (the wobble's width) | ≥ 95 % | not read |
-| `S3.iceBiome`: frozen ocean and frozen river columns with an ice top | ≥ 90 % | not read |
+| `S3.iceBiomeWet`: frozen ocean and frozen river positions that T tops with source water, with an ice top | ≥ 90 %, the user's (2026-12-31) | 100 % as built. Over the two biomes whole (`S3.iceBiome`, recorded, not gated) 87.7 %, 3,822 of 4,358: the other 536 are dry snow banks of the frozen river |
 | `A2.contacts`, redefined: lava touching water in D's output (the old count stays in `.out` as `contactMarks`) | 0 | 0 |
 | `A6` (new): lake lava unsealed, touching water, or at a position whose surface biome is not one of the five | 0 | 0 unsealed, 0 touching water |
 | `A6.perKm2`: lakes per km² of the listed biomes, over ≥ 100 expected lakes | 14 to 28 | not read; the aim is 19.8 |
 | `DT1.blocks` (new): D's blocks and fluid over orders, threads and columns alone | 0 | not read |
 | `R4` | median ≤ 2,000, p95 ≤ 4,000 | last full run 1,479 / 3,565; ores add 0.1 to 0.2 % |
+| `R5.waterQuadsPerFace`, full | ≤ 0.31, the user's (2026-12-31); 0.30 before | 0.3048 with every step on, 0.2972 off. Ice covers the flat water, the kind that merges best, so what is left takes more quads a face |
+| `F4.arrivalMismatch`, `F4.standingAnimated` | ≤ 18, ≤ 14, the user's (2026-12-31); 0 before | 18 and 14, all in the biome region; every other region 0 |
+| `C7.seamFronts`, presets on quick | 7 fronts, the user's (2026-12-31); 6 before | 7; the other groups are within SP7f's pins |
+| `C7.extraVoxels` | 0, **open** | default / presets / biomes: fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326 |
+
+**Why contact rock leaves seams.** A column's settle sees 5 × 5 chunks. Where fluid from farther away makes rock in the whole region, D does not make it, and what that rock would have stopped runs on: some deep lava or water stays at a chunk border where the region has rock or nothing. Over the slow reference's own 5 × 5, D is right. These parts compare D with the region's rock, so they leave 0 with the contacts on, and only then: with every option off they read 0, as before, and the fronts 8 / 5 / 10.
+- `F4`'s two parts are asserted per group too (`CONTACT_SEAMS` in `caves.metric.ts`): a group that reads 0 stays at 0, and so does every group with the contacts off. `F4.finalBytes`, which reads each column's own window, stays at 0.
+- **`C7.extraVoxels` keeps its bound of 0.** The user accepted 189, the worst group on quick. On full the biomes group reads 326, over its nine regions: 152 in the biome region, 37, 48, 47 and 42 in `cave_heavy` (seeds 42, 1, 2 and 2). That figure goes back to the user, so the part is red with the contacts on until they answer.
 
 **Where they read.** `S3`'s ice: four 8 × 8 windows from `m2/ice.json` (sea, river, lake, mountain). `A2.contacts`: three windows from `m2/contacts.json`, run to D. Both as literals in `features.metric.ts`. `A6` computes the draw and the biomes at the outlines' centres first, and runs T only where the draw passes: some hundreds of columns, not the 20,000 or so chunks its area holds.
 
@@ -253,7 +263,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 |---|---|---|
 | `terrain.real` p50 / p99 | 13 / 20 ms | about 10.0 ms p50 [t] |
 | `decorate.column` p50 | 1.47 ms (1.3 × 1.1285) | up to about 1.35 [e]: SP8a's exit read up to 1.236, and the trial adds up to 9 % |
-| `decorate.column.contacts` (new; the amplified window of §4.8) | p99 8 ms | 98.8 before task 11 [t] |
+| `decorate.column.contacts` (new; the amplified window of §4.8) | p99 20 ms, the user's (2026-12-31); the goal was 8 | 16.6 to 17.5 as built; 98.8 before task 11 [t] |
 | `light.column`, `light.column.lava` | 4 / 8 ms | unchanged |
 | `light.column.lake` (new; 48 columns with a lake) | recorded | 4.04 ms p50 [t] |
 | Loading, CPU at RD 12 / 16 | +5 % | +2.4 / +1.4 % for ores (one run each) [t] |
@@ -376,3 +386,7 @@ With them: the `SP…` patterns in `masterSpec.test.ts`, which do not accept a d
 In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIGHTEN or LOOSEN and its approval.
 
 - 2026-12-30 — SP8b1 Task 1a: A6 misplaced max 0, perKm2 14 to 28; O1 present min 0.95, iron min 30, outOfBand max 0, diamondBelow16 min 1, pattern min 0.001, visible 5 to 10; S3 iceNoSky max 0, iceShare min 0.95, iceBiome min 0.9; A2 contacts max 0, all on quick and full; DT1 blocks max 0, every tier (TIGHTEN, new parts, §6), each parked at 'SP8b1' until it starts. R4 medianQuads and p95Quads activeFrom 'SP8b' → 'SP8b1', the first of SP8b's three parts (§11), so no later than before; their bounds stay. The tool prints LOOSEN there only because 'SP8b' is no longer in its order.
+- 2026-12-31 — SP8b1 Task ans: S3 iceBiome min 0.9 → iceBiomeWet min 0.9, quick and full (LOOSEN; the user, §1, §6): over the positions that T tops with source water, 1.000; iceBiome, 0.877, is recorded.
+- 2026-12-31 — SP8b1 Task ans: R5 waterQuadsPerFace max 0.3 → 0.31, quick and full (LOOSEN; the user, §1, §6): full reads 0.3048 with every step on.
+- 2026-12-31 — SP8b1 Task ans: F4 arrivalMismatch max 0 → 18, standingAnimated max 0 → 14, every tier (LOOSEN; the user, §1, §6): the biome region's readings with contact rock, the same on the three tiers; the other groups are held at 0 in the metric.
+- 2026-12-31 — SP8b1 Task ans: SEAM_PINS quick presets fronts 6 → 7 (LOOSEN; the user, §1, §6): the reading with contact rock.

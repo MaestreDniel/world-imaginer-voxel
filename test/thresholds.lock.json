@@ -1,5 +1,5 @@
 {
-  "sha256": "cfcddd697ef926c1a43d4bf9983a4f8d970be49a940fdff5e75415246025542c",
+  "sha256": "6844f7ba35de35df91e6432a4193067a05647bf8829f9be99b94210314706db9",
   "canonical": {
     "seamPins": {
       "full": {
@@ -32,7 +32,7 @@
         },
         "presets": {
           "columns": 8,
-          "fronts": 6,
+          "fronts": 7,
           "voxels": 514
         }
       }
@@ -1004,7 +1004,7 @@
       "F4": {
         "arrivalMismatch": {
           "activeFrom": "SP7b",
-          "max": 0
+          "max": 18
         },
         "capOverlap": {
           "activeFrom": "SP7b",
@@ -1032,7 +1032,7 @@
         },
         "standingAnimated": {
           "activeFrom": "SP7b",
-          "max": 0
+          "max": 14
         },
         "truncatedColumns": {
           "activeFrom": "SP7b",
@@ -1465,7 +1465,7 @@
       "R5": {
         "waterQuadsPerFace": {
           "activeFrom": "SP7b",
-          "max": 0.3,
+          "max": 0.31,
           "tiers": [
             "quick",
             "full"
@@ -1519,7 +1519,7 @@
         }
       },
       "S3": {
-        "iceBiome": {
+        "iceBiomeWet": {
           "activeFrom": "SP8b1",
           "min": 0.9,
           "tiers": [

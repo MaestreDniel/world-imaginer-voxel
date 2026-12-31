@@ -28,11 +28,13 @@ export type SeamPins = Readonly<Partial<Record<'quick' | 'full', Readonly<Partia
  * 14 / 951 / 8, 7 / 447 / 5, 20 / 2,099 / 10; full: 19 / 1,574 / 13, 45 / 5,481 / 44, 38 / 3,833 / 21.
  * They fix the gated sample and estimate no other seed. Two profiles at one origin can hold the same places, so the
  * counts are not independent: seed 4's default group reads 31 columns, 20 distinct places (and `extraVoxels` 0).
+ * SP8b1 (the user, 2026-12-31; its spec §6): the presets' fronts on quick 6 → 7, the reading with contact rock itself; the
+ * other groups read within their pins with it (quick 9 / 7 / 10, full 12 / 46 / 22).
  * Under the lock as the rows are: raising or removing one is a LOOSEN.
  */
 export const SEAM_PINS: SeamPins = {
   quick: {
-    default: { columns: 16, voxels: 1093, fronts: 9 }, presets: { columns: 8, voxels: 514, fronts: 6 }, biomes: { columns: 23, voxels: 2413, fronts: 11 },
+    default: { columns: 16, voxels: 1093, fronts: 9 }, presets: { columns: 8, voxels: 514, fronts: 7 }, biomes: { columns: 23, voxels: 2413, fronts: 11 },
   },
   full: {
     default: { columns: 21, voxels: 1810, fronts: 14 }, presets: { columns: 51, voxels: 6303, fronts: 50 }, biomes: { columns: 43, voxels: 4407, fronts: 24 },
@@ -276,9 +278,11 @@ export const THRESHOLDS: ThresholdTable = {
   S2: { deepslateBelow0: { min: 0.95, activeFrom: 'SP3c' }, deepslateAbove8: { max: 0.01, activeFrom: 'SP3c' }, bedrockFloor: { min: 1, activeFrom: 'SP3c' } },
   S3: {
     snowAboveLine: { min: 0.9, activeFrom: 'SP3c' }, snowNoSky: { max: 0, activeFrom: 'SP3c' },
-    // SP8b1 spec §6: the ice parts, parked until SP8b1 starts.
+    // SP8b1 spec §6: the ice parts, parked until SP8b1 starts. `iceBiomeWet` is the user's of 2026-12-31: over the
+    // positions of the frozen biomes that T tops with source water (read 1.000); the share over the whole biome (`iceBiome`,
+    // 0.877: the rest are dry snow banks of the frozen river) is recorded.
     iceNoSky: { max: 0, activeFrom: 'SP8b1', tiers: Q }, iceShare: { min: 0.95, activeFrom: 'SP8b1', tiers: Q },
-    iceBiome: { min: 0.9, activeFrom: 'SP8b1', tiers: Q },
+    iceBiomeWet: { min: 0.9, activeFrom: 'SP8b1', tiers: Q },
   },
   // SP8b1 spec §6: the ores, parked until SP8b1 starts.
   O1: {
@@ -311,8 +315,10 @@ export const THRESHOLDS: ThresholdTable = {
   // SP7a spec §13.3 (the plan's Spec correction 1): ungated in SP7a, parked at 'SP7c' by SP7b's first commit. SP7b spec
   // §9.1 (D25): the R5 checkpoint (Task 25) gates it from SP7b on quick and full by the user's Point 2 (a), "Ok a todo":
   // the larger of quick's and full's readings after L1 and L2 rounded up to the next 0.05 (quick 0.2643, full 0.2880 →
-  // 0.30); fast's 0.4516 is recorded. The 0.1 aim and the renderer lever go to SP11 (SP7b spec §17).
-  R5: { waterQuadsPerFace: { max: 0.3, activeFrom: 'SP7b', tiers: ['quick', 'full'] } },
+  // 0.30); fast's 0.4516 is recorded. The 0.1 aim and the renderer lever go to SP11 (SP7b spec §17). SP8b1 spec §6 (the user,
+  // 2026-12-31): 0.30 → 0.31. Ice covers the flat water, the kind that merges best, so what is left takes more quads a
+  // face: full reads 0.3048 with SP8b1's steps on, 0.2972 off.
+  R5: { waterQuadsPerFace: { max: 0.31, activeFrom: 'SP7b', tiers: ['quick', 'full'] } },
   // SP4b spec §8.1-§8.2 (D24): the atomic reveal while streaming, from the scripted flight in Node over both section
   // renderers (`stream.metric.ts`), every tier. SP4c spec §8.1-§8.2 (D21): the Apply part, from the scripted edits, undo
   // and teleport in Node over both renderers (`apply.metric.ts`, `.out/R7.apply.json`), every tier.
@@ -389,7 +395,10 @@ export const THRESHOLDS: ThresholdTable = {
   // its final state (shows on, caps off) against the brute force, D30's kept cutout faces aside; `capOverlap`, coplanar
   // overlapping fluid quads that can be visible at one moment; each 0, gated from Task 15's commit (new parts).
   F4: {
-    arrivalMismatch: { max: 0, activeFrom: 'SP7b' }, standingAnimated: { max: 0, activeFrom: 'SP7b' }, finalBytes: { max: 0, activeFrom: 'SP7b' },
+    // SP8b1 spec §6 (the user, 2026-12-31): 0 → 18 and 0 → 14, what contact rock leaves where D's 5 × 5 cannot see the
+    // region's rock: in the biome region alone, on every tier. `caves.metric.ts`' `CONTACT_SEAMS` keeps every other
+    // group at 0, and every group with the contacts off.
+    arrivalMismatch: { max: 18, activeFrom: 'SP7b' }, standingAnimated: { max: 14, activeFrom: 'SP7b' }, finalBytes: { max: 0, activeFrom: 'SP7b' },
     isolated: { max: 0, activeFrom: 'SP7b' }, springMisses: { max: 0, activeFrom: 'SP7b' }, springFalseHits: { max: 0, activeFrom: 'SP7b' },
     truncatedColumns: { max: 0, activeFrom: 'SP7b' }, endFaces: { max: 0, activeFrom: 'SP7b' }, capOverlap: { max: 0, activeFrom: 'SP7b' },
   },

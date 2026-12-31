@@ -31,8 +31,9 @@
  *   The four windows lie wholly on the cold side, so `warm` cannot fail here; `freeze.test.ts` reads the line itself.
  * - `iceShare`: of the positions whose top in T is source water with T_eff under the snow line less `EDGE`, the share with
  *   ice there in D.
- * - `iceBiome`: of all frozen ocean and frozen river positions, dry banks among them, the share with an ice top in D.
- *   Recorded beside it, `iceBiomeWet`: of those whose top in T is source water.
+ * - `iceBiomeWet`: of the frozen ocean and frozen river positions whose top in T is source water, the share with an ice
+ *   top in D. Recorded beside it, not gated (the user, 2026-12-31), `iceBiome`: the same over all positions of the two
+ *   biomes. It reads 0.877, for the rest are dry snow banks of the frozen river, which hold no water to freeze.
  *
  * **`A2.contacts`** (`.out/A2.contacts.json`), over three windows of 6 × 6 columns where water meets lava: D's lava voxels
  * with D's water on one of six sides, both inside the window. Recorded beside it, `contactMarks`: the voxels that both
@@ -562,7 +563,7 @@ if (TIER === 'fast') {
     return values;
   });
 
-  metricTest('S3', ['iceNoSky', 'iceShare', 'iceBiome'], async () => {
+  metricTest('S3', ['iceNoSky', 'iceShare', 'iceBiomeWet'], async () => {
     const values = await s3Ice();
     for (const key of ['ice', 'cold', 'biome', 'biomeWet']) expect.soft(values[key], `S3.ice: positions of ${key}`).toBeGreaterThanOrEqual(ICE_POSITIONS_MIN);
     return values;

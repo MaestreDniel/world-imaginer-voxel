@@ -418,7 +418,7 @@ import { COLUMN_TABLE_BYTES, REC_GEN_BLOCK_MASK, REC_GEN_BLOCKS, REC_GEN_FLUID, 
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { RULE_KINDS } from '../../src/gen/surface/rules';
 import {
-  AQUIFER_P50_MAX_MS, AQUIFER_P99_MAX_MS, BENCH_ROWS, ISLANDS_P50_MAX_MS, ISLANDS_P99_MAX_MS, LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, MESH_P50_MAX_MS, MESH_P99_MAX_MS,
+  AQUIFER_P50_MAX_MS, AQUIFER_P99_MAX_MS, BENCH_ROWS, DECORATE_CONTACTS_P99_MAX_MS, ISLANDS_P50_MAX_MS, ISLANDS_P99_MAX_MS, LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, MESH_P50_MAX_MS, MESH_P99_MAX_MS,
   PERSIST_FLUSH_P99_MAX_MS, REVEAL_FRAME_P95_MAX_MS, SIM_TICK_P95_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, TERRAIN_P50_MAX_MS,
   TERRAIN_P99_MAX_MS,
 } from '../bench/gates';
@@ -433,6 +433,9 @@ import { WATER_FRAGMENT } from '../../src/render/materials/glsl/water.glsl';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import { SHARDS as UNIT_SHARDS } from '../../.github/scripts/unitShards.mjs';
+
+/** The bounds cell of §6.4's F4 row. */
+const F4_BOUNDS = `0 each; since SP8b1's contact rock, whose seams D's 5 × 5 cannot see, \`arrivalMismatch\` ≤ ${THRESHOLDS.F4!.arrivalMismatch!.max} and \`standingAnimated\` ≤ ${THRESHOLDS.F4!.standingAnimated!.max}, in the biomes group alone (amended by SP8b1) |`;
 
 // Resolved from this file, not the cwd (SP3b spec §7), so the test also runs from another directory.
 const MASTER = fileURLToPath(new URL('../../docs/superpowers/specs/2026-09-26-architecture-design.md', import.meta.url));
@@ -4511,7 +4514,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(line).toContain(`gated at p50 ≤ ${LIGHT_P50_MAX_MS} ms, p99 ≤ ${LIGHT_P99_MAX_MS} ms by \`LIGHT_P50_MAX_MS\` and \`LIGHT_P99_MAX_MS\``);
     expect(line).toContain(`gated at p50 ≤ ${MESH_P50_MAX_MS.toFixed(1)} ms, p99 ≤ ${MESH_P99_MAX_MS} ms by \`MESH_P50_MAX_MS\` and \`MESH_P99_MAX_MS\``);
     expect(line).toContain('with the settle\'s visits per column p50 7, p99 633, max 750, recorded against the D row\'s 3 / 8 ms and 20k visits;');
-    expect(lines).toContain('| D | pull model over 9 sources + settle + stamp + diff | ≤ 3 / 8 |');
+    expect(lines).toContain('| D | pull model over 9 sources + settle + stamp + diff | ≤ 3 / 8; with contact rock, over 64 amplified columns full of lava and water '
+      + `(\`decorate.column.contacts\`), p99 ≤ ${DECORATE_CONTACTS_P99_MAX_MS} by \`DECORATE_CONTACTS_P99_MAX_MS\` (amended by SP8b1) |`);
     // The water segment: read from the committed Chrome file (gated by G1) and the Firefox file (recorded).
     type Water = { timerQuery: boolean; water: { waterFancyGpuMs: number | null; waterFancyP95: number; waterTierToggleMaxMs: number; underwaterP95: number } };
     const bench = (name: string): Water => JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7a/${name}`, 'utf8')) as Water;
@@ -4659,7 +4663,7 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(exit.startsWith('- **Exit:** as the SP7b spec §19 (the machine checks recorded on Ubuntu 26.04.1, `test/baselines.json` re-recorded and the OS baseline cells of f267c5f; F4\'s parts 0; '), 'the Exit').toBe(true);
     for (const part of [
       '`GENERATOR_VERSION` 10 with the 68 goldens unchanged, `DT1.settleReference` and `settleIsolated` 0',
-      `R5 ≤ ${THRESHOLDS.R5?.waterQuadsPerFace?.max?.toFixed(2)} on quick and full (the checkpoint's reading rounded up to the next 0.05, the user's Point 2 (a)), fast recorded, R1 0 with ceiling-full`,
+      `R5 ≤ 0.30 on quick and full (the checkpoint's reading rounded up to the next 0.05, the user's Point 2 (a)), fast recorded, R1 0 with ceiling-full`,
       `P1 with \`reveal.frame\` ≤ ${REVEAL_FRAME_P95_MAX_MS} ms p95 and \`mesh.section\` ≤ ${MESH_P50_MAX_MS.toFixed(1)} / ${MESH_P99_MAX_MS.toFixed(1)} ms`,
       'every G1, G1.enter and G2 cell re-measured on SP7b\'s code into `assets/sp7b/` and judged against its OS cell',
       `LR's \`revealP95\` ≤ ${THRESHOLDS.G1?.revealP95?.max}, \`revealOver33\` ${THRESHOLDS.G1?.revealOver33?.max}, \`revealMainP95\` ≤ ${THRESHOLDS.G1?.revealMainP95?.max} and \`revealGpuMB\` ≤ ${THRESHOLDS.G1?.revealGpuMB?.max}`,
@@ -4898,8 +4902,10 @@ describe('master spec amendments (SP7b §16)', () => {
     }
     expect(cells[1]).toContain('adjacent springs stay A5\'s `adjacentSprings`');
     expect(cells[1]).toContain('recorded `tableBytesMax`, `tableColumnsShare`, `crossColumnMeets`, `lavaRevealMaxS`, ');
-    expect(cells[2]).toBe('0 each |');
-    for (const part of parts) expect(THRESHOLDS.F4?.[part], `THRESHOLDS.F4.${part}`).toEqual({ max: 0, activeFrom: 'SP7b' });
+    expect(cells[2]).toBe(F4_BOUNDS);
+    // Contact rock's seams at the chunk borders (the user, 2026-12-31; SP8b1 spec §6): 18 and 14, every other part 0.
+    const seams: Readonly<Record<string, number>> = { arrivalMismatch: 18, standingAnimated: 14 };
+    for (const part of parts) expect(THRESHOLDS.F4?.[part], `THRESHOLDS.F4.${part}`).toEqual({ max: seams[part] ?? 0, activeFrom: 'SP7b' });
     // The caves parts first, then Task 15's render parts (the next test).
     expect(Object.keys(THRESHOLDS.F4 ?? {}).slice(0, parts.length)).toEqual(parts);
     const ids = readFileSync(fileURLToPath(new URL('../../src/core/ids.ts', import.meta.url)), 'utf8');
@@ -4912,7 +4918,7 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(f4, 'no F4 row in §6.4').toBeDefined();
     const cells = f4!.split(' | ');
     expect(cells[1]).toContain('/ `truncatedColumns` (tables over one slot); its render parts over R1\'s spring window meshed with no offset done: `endFaces` (R1\'s `hiddenEmitted` and `visibleMissing` of the revealing mesh in its final state, every listed quad shown and every cap hidden; the cutout faces kept by D30 counted apart) / `capOverlap` (coplanar overlapping fluid quads, listed or unconditional, that can be visible at one moment for some start times of the linked sets); recorded `tableBytesMax`, `tableColumnsShare`, `crossColumnMeets`, `lavaRevealMaxS`, `revealQuadRatio`, `capsPerVoxel`, `cutoutKept` (amended by SP7b)');
-    expect(cells[2]).toBe('0 each |');
+    expect(cells[2]).toBe(F4_BOUNDS);
     for (const part of ['endFaces', 'capOverlap']) expect(THRESHOLDS.F4?.[part], `THRESHOLDS.F4.${part}`).toEqual({ max: 0, activeFrom: 'SP7b' });
     expect(Object.keys(THRESHOLDS.F4 ?? {})).toEqual([
       'arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated', 'springMisses', 'springFalseHits', 'truncatedColumns', 'endFaces', 'capOverlap',
@@ -4947,10 +4953,11 @@ describe('master spec amendments (SP7b §16)', () => {
     // Moved from the SP7a describe's §16 item 13 test at the R5 checkpoint (Task 25; the plan's Spec correction 10). R5
     // was record-only in SP7a (SP7a spec §6.5's rulings R26 item 1) and parked at 'SP7c' by SP7b's first commit; after
     // L1 and L2 the bound is the larger of quick's and full's readings rounded up to the next 0.05, fast recorded (the
-    // user's Point 2 (a); SP7b spec §9.1, D25): quick 0.2643, full 0.2880 → 0.30.
+    // user's Point 2 (a); SP7b spec §9.1, D25): quick 0.2643, full 0.2880 → 0.30. SP8b1's ice takes flat water out of the
+    // sample: 0.31 (the user, 2026-12-31; its spec §6).
     const r5 = THRESHOLDS.R5?.waterQuadsPerFace;
-    expect(r5).toEqual({ max: 0.3, activeFrom: 'SP7b', tiers: ['quick', 'full'] });
-    expect(line('| R5 |')).toBe(`| R5 | water surface quads per face | ≤ ${r5!.max!.toFixed(2)} on quick and full, fast recorded (recorded from SP4a; gated from SP7b, amended by SP7a, SP7b) |`);
+    expect(r5).toEqual({ max: 0.31, activeFrom: 'SP7b', tiers: ['quick', 'full'] });
+    expect(line('| R5 |')).toBe(`| R5 | water surface quads per face | ≤ ${r5!.max!.toFixed(2)} on quick and full, fast recorded (recorded from SP4a; gated from SP7b, amended by SP7a, SP7b; 0.30 before SP8b1, whose ice covers the flat water, amended by SP8b1) |`);
     expect(STARTED_SPS).toContain('SP7b');
   });
 
@@ -5135,7 +5142,7 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(sp7c).toContain('the fluid rules\' unit tests for drains and reactions, and the HUD\'s sim TPS and tick ms (the SP7b spec §20\'s O43, O44); ');
     const CI_REDUCTION = 'a CI reduction (SP7b\'s exit read cold 6:36 and 6:00 against 6 min 0 s, accepted as met at the line by the user, the SP7b spec\'s Exit evidence, "CI at the exit (Task 38)"; SP7c brings CI back under 6 min 0 s with 20 jobs and no sample reduction, its first candidate U2\'s `params.metric.ts`, single-threaded over every leaf, split by leaf range, otherwise a structural cut)';
     expect(sp7c.endsWith(`; R5's margin (at SP7b's checkpoint full read 0.2880 against the 0.30 bound, quick 0.2643, so about 4 % more top quads trips it: a change to the fluid surface re-reads R5 on quick and full); ${CI_REDUCTION}; a note, not an obligation: the falls spilled by lakes and flooded caves animated as spring flows are (D31's stretch, dropped in SP7b because one column's spills overflow its single reveal slot, \`F4.truncatedColumns\` red; the SP7b spec's Exit evidence, "D31's outcome: the stretch dropped", with what was measured and the levers); ${SP7C_OBSERVATION}`), 'SP7c\'s line ends with R5\'s margin, the CI reduction, the stretch\'s note and the user\'s observation (1)').toBe(true);
-    expect(sp7c, 'R5\'s bound as THRESHOLDS holds it').toContain(`against the ${THRESHOLDS.R5?.waterQuadsPerFace?.max?.toFixed(2)} bound`);
+    expect(sp7c, 'R5\'s bound at SP7b\'s checkpoint').toContain('against the 0.30 bound');
     // SP7d's contents are item 4's; it gains a line with R5's margin and the reveal table's recompute and, at the user's
     // check (Task 41, rulings R50), the user's observation (3) with the cap-12 staircase's cause and the proposal.
     // SP7c's first commit appends the reset note (the SP7c spec §16 item 4; the SP7c describe's pin). The SP7d split moved
@@ -6350,7 +6357,7 @@ describe('master spec amendments (SP7f §16)', () => {
     for (const k of ['seamColumns', 'seamVoxels', 'seamFronts']) expect(c7[k], k).toEqual({ max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] });
     const pins = (tier: 'quick' | 'full', k: 'columns' | 'voxels' | 'fronts'): string => (['default', 'presets', 'biomes'] as const).map((g) => thousands(SEAM_PINS[tier]![g]![k])).join(' / ');
     expect(row('C7')).toContain('SP7f\'s parts (its spec §8.2): `waterWall` on the rule itself (the whole region\'s settle: any stream with open cave air beside it that it should have entered, whatever bit 6 says), gated 0 from SP7f (a TIGHTEN of 3.3 per km²) / `extraVoxels`, D\'s output on every profile, open air included, bit 6 aside, against the whole region\'s settle: water that should not exist, fuller than it should be or the wrong fluid, every tier / `seamColumns`, `seamVoxels` and `seamFronts`');
-    expect(row('C7')).toContain(`quick, default / presets / biomes, ${pins('quick', 'columns')} columns, ${pins('quick', 'voxels')} voxels, ${pins('quick', 'fronts')} fronts; full ${pins('full', 'columns')}, ${pins('full', 'voxels')}, ${pins('full', 'fronts')}), gated on quick and full (amended by SP7f) |`);
+    expect(row('C7')).toContain(`quick, default / presets / biomes, ${pins('quick', 'columns')} columns, ${pins('quick', 'voxels')} voxels, ${pins('quick', 'fronts')} fronts; full ${pins('full', 'columns')}, ${pins('full', 'voxels')}, ${pins('full', 'fronts')}), gated on quick and full (amended by SP7f); the presets' ${SEAM_PINS.quick!.presets!.fronts} fronts on quick are the reading with contact rock, 6 before (amended by SP8b1) |`);
     expect(bounds('C7')).toBe(`0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / ${c7.waterWall!.max} (≤ 3.3 per km² before SP7f) / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) / ${c7.extraVoxels!.max} / ≤ ${c7.seamColumns!.max} each over its pin (quick, full) |`);
     // B4: `landTopsBelowSea` leaves the filled hollows out (approval II), `filledHollowShare` counts them.
     expect(THRESHOLDS.B4?.landTopsBelowSea).toEqual({ max: 0.01, activeFrom: 'SP3c' });
@@ -7123,7 +7130,7 @@ describe('master spec amendments (SP8b1 §11)', () => {
     ['§4.2: the page keeps every proto', '**Proto retention.** ', ['the page keeps every proto for good', 'the decorate-scope Apply, which runs D again over them, is SP8b2\'s'], ['until D places features']],
     ['§4.4: R2 read again', '**Greedy meshing.** ', ['R2 is re-baselined at SP6a (caves) and SP8b1 (content; the leaves come with SP8b2)'], ['and SP8b (leaves and content)']],
     ['§6.4: F4 after the contacts', '| F4 |', [
-      '`finalBytes` compares with `referenceDecorate` over that window', 'read again with the whole region\'s contact rock laid, the springs that turned to rock left out, the bounds unchanged (amended by SP8b1) | 0 each |',
+      '`finalBytes` compares with `referenceDecorate` over that window', 'read again with the whole region\'s contact rock laid, the springs that turned to rock left out (amended by SP8b1) | 0 each; ',
     ], []],
     ['§6.4: R2', '| R2 |', ['re-baselined at SP6a and SP8b1'], ['re-baselined at SP6a and SP8b;']],
     ['§6.5: the lava\'s sources', '- Unreachable or 2D lava → ', ['surface lava lakes (SP8b1) → A3, A6'], ['(lava lakes SP8b)']],
@@ -7180,7 +7187,10 @@ describe('master spec amendments (SP8b1 §11)', () => {
     expect(cells('A6')[1]).toBe(`${T.A6!.misplaced!.max} / ${T.A6!.perKm2!.min} to ${T.A6!.perKm2!.max}`);
     const s3 = T.S3!;
     expect([s3.snowNoSky!.max, s3.iceNoSky!.max]).toEqual([0, 0]);
-    expect(cells('S3')[1]).toBe(`0 / ≥ ${pct(s3.snowAboveLine!.min)} / ≥ ${pct(s3.iceShare!.min)} / ≥ ${pct(s3.iceBiome!.min)}`);
+    expect(cells('S3')[1]).toBe(`0 / ≥ ${pct(s3.snowAboveLine!.min)} / ≥ ${pct(s3.iceShare!.min)} / ≥ ${pct(s3.iceBiomeWet!.min)}`);
+    // The share over the frozen biomes whole is recorded, not gated (the user, 2026-12-31).
+    expect(s3.iceBiome).toBeUndefined();
+    expect(cells('S3')[0]).toContain('is recorded as `iceBiome`');
     expect(cells('A2')[1]).toMatch(new RegExp(`; \`contacts\` ${T.A2!.contacts!.max} \\(quick, full\\)$`));
     expect([T.DT1!.blocks!.max, cells('DT1')[1]]).toEqual([0, 'exact']);
     expect(cells('DT1')[0]).toContain('`referenceDecorate`');
