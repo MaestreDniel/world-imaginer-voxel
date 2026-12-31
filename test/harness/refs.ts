@@ -41,11 +41,9 @@ import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { MESH_PASS_CUTOUT, MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, type ColumnMeshPayload } from '../../src/mesh/column';
-import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import {
-  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight,
-  type FluidRuleReader,
-} from '../../src/world/blocks/fluidRules';
+import * as fluids from '../../src/world/blocks/fluid';
+import * as rules from '../../src/world/blocks/fluidRules';
+import type { FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, BEDROCK, COBBLESTONE, GLASS, ICE, OBSIDIAN, SHAPE, STONE } from '../../src/world/blocks/index';
 import { ALL_FACES, FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_CUTOUT, PASS_OPAQUE, SHAPE_CROSS } from '../../src/world/blocks/kinds';
 import { DEFAULT_LIGHT_TABLES, effEmit, effOpacity, fallBlocked, type LightTables } from '../../src/world/blocks/light';
@@ -53,6 +51,14 @@ import type { ColumnView, VoxelStore } from '../../src/world/store/store';
 import type { RegionView } from './region';
 import { HARNESS_SETTLE_RADIUS } from './regionView';
 import { ORIGIN_AQUIFER, ORIGIN_SKY_OPEN, ORIGIN_SPRING, springFront } from './water';
+
+// Read voxel by voxel, so as this module's own: vitest turns each read of an imported name into a getter's call.
+const {
+  FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid, packFluid, WATER_SOURCE,
+} = fluids;
+const {
+  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight,
+} = rules;
 
 /** The six faces as [face, dx, dy, dz, the opposite face]. */
 const FACES: ReadonlyArray<readonly [number, number, number, number, number]> = [

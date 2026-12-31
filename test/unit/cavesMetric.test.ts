@@ -1643,9 +1643,14 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
    * the second region runs without it (`permanence` null).
    */
   const PERMANENCE_SITE = 0;
+  /** The regions given to a worker so far: `permanence` is asked once for each, as its message is made. */
+  let given = 0;
   const OPTS = {
     stride: STRIDE, regionWorkerDir: 'cavesMetricRegionWorker', workerDir: 'cavesMetricMeasureWorker',
-    permanence: (s: Site) => s.label === SITES[PERMANENCE_SITE]!.label,
+    permanence: (s: Site) => {
+      given++;
+      return s.label === SITES[PERMANENCE_SITE]!.label;
+    },
   };
   const inProcess: CaveRegionResult[] = [];
   let one: CaveRegionResult[] = [];
@@ -1666,20 +1671,29 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
   let seamsAlone: SeamCounts | null = null;
 
   beforeAll(async () => {
-    // The 1-worker and 4-worker runs start first and run beside the in-process side (SP7c Task 35e, rulings R30): their
-    // threads measure while this one does, each run with its own workers and stores. The region cache is written
-    // atomically (`writeRegionDump`), so a run that asks for a region before the loop below has stored it generates it
-    // too, to the same bytes.
+    // Each region is generated once, before anything measures (SP8b1 §7): the runs below read its dump from the region
+    // cache, so none generates it again beside the others.
+    const views: RegionView[] = [];
+    for (const s of SITES) {
+      const { view } = await genRegion({
+        seed: s.seed, params: resolveProfile(s.profile), cx0: s.cx0, cz0: s.cz0, w: s.size, h: s.size, upTo: 'T', order: 'spiral', threads: 4,
+        cache: true, workerDir: OPTS.regionWorkerDir, debugTags: true,
+      });
+      views.push(view);
+    }
+    // The 1-worker and 4-worker runs run beside the in-process side (SP7c Task 35e, rulings R30): their threads measure
+    // while this one does, each run with its own workers and stores.
     const workerRuns = Promise.all([
       measureCaveRegions(SITES, { ...OPTS, workers: 1 }), measureCaveRegions(SITES, { ...OPTS, workers: 4 }),
     ]);
-    workerRuns.catch(() => undefined); // awaited below; this keeps an early failure from being an unhandled rejection meanwhile
+    let failed = false;
+    workerRuns.catch(() => { failed = true; }); // awaited below; this keeps an early failure from being an unhandled rejection meanwhile
     for (const [k, s] of SITES.entries()) {
       const params = resolveProfile(s.profile);
-      const { view } = await genRegion({
-        seed: s.seed, params, cx0: s.cx0, cz0: s.cz0, w: s.size, h: s.size, upTo: 'T', order: 'spiral', threads: 4,
-        cache: true, workerDir: OPTS.regionWorkerDir, debugTags: true,
-      });
+      const view = views[k]!;
+      // Only this thread gives the workers their regions, and measuring blocks it: it waits until they have the ones they
+      // start with, then until the 1-worker run has its next, which else would wait for this side's end.
+      while (given < 1 + Math.min(4, SITES.length) + k && !failed) await new Promise((resolve) => { setTimeout(resolve, 5); });
       inProcess.push(measureCaveRegion(view, s, params, STRIDE, { permanence: k === PERMANENCE_SITE }));
       if (k === 0) {
         const springs = regionSpringList(view, params);

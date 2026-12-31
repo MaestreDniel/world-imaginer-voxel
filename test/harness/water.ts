@@ -144,22 +144,26 @@ import { springTries, type SpringKind, type SpringList } from '../../src/gen/flu
 import { MESH_PASS_TRANSLUCENT, type ColumnMeshPayload } from '../../src/mesh/column';
 import { DEFAULT_MESH_TABLES } from '../../src/mesh/greedy';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
-import {
-  FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, fluidUnsettled, hasFluid, LAVA_SOURCE, NO_FLUID, WATER_SOURCE,
-} from '../../src/world/blocks/fluid';
-import {
-  cornerDrop, cornerHeight, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight, type FluidRuleReader,
-} from '../../src/world/blocks/fluidRules';
+import * as fluids from '../../src/world/blocks/fluid';
+import * as rules from '../../src/world/blocks/fluidRules';
+import type { FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { FACE_DOWN, FACE_UP, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import type { ColumnView } from '../../src/world/store/store';
-import {
-  BIOME_SHIFT, caveComponents, caveGridOf, deepSkyLabels, FLUID_BIT, GRID_H, GRID_Y0, longestRunYaw, preCaveTops, SOLID_BIT, TAG_MASK,
-  type CaveGrid, type CavePose,
-} from './caveMetrics';
+import * as metrics from './caveMetrics';
+import { caveComponents, caveGridOf, deepSkyLabels, longestRunYaw, preCaveTops, type CaveGrid, type CavePose } from './caveMetrics';
 import { clarkEvans } from './caveZones';
 import { components3d } from './flood';
 import type { RegionView } from './regionView';
+
+// Read voxel by voxel, so as this module's own: vitest turns each read of an imported name into a getter's call.
+const {
+  FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, fluidUnsettled, hasFluid, LAVA_SOURCE, NO_FLUID, WATER_SOURCE,
+} = fluids;
+const {
+  cornerDrop, cornerHeight, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight,
+} = rules;
+const { BIOME_SHIFT, FLUID_BIT, GRID_H, GRID_Y0, SOLID_BIT, TAG_MASK } = metrics;
 
 /**
  * The proto set holding world voxel (x, y, z) of the view's region, or null outside the region (or outside y −64 … 319):

@@ -131,12 +131,15 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // what stands over the one before it (28.1 and 50.2 s).
     // SP8b1 Task 24: `uiSmoke` (was 3.8) with SP8a's and SP8b1's links, 46.5, 54.8 and 46.3 s in runs 52922066893,
     // 52985931263 and 52990541917, the median.
-    surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
-    cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,
+    // SP8b1 Task cheap (rulings R49): times the laptop's reading after over the one before, the median of three each, no region
+    // cached: `cavesMetric` (was 185.1) 0.65, one pair pinned to 4 CPUs (76.3 and 49.3 s; 63.5 and 38.1 s unpinned),
+    // `water` (87.1) 0.746, `refsReveal` (43.3) 0.754 and `refsSettle` (64.7) 0.853.
+    surfaceFuzz: 193.7, cavesMetric: 120.3, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
+    cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 65, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
     fieldSlice: 65, workerPool: 64.8,
-    densityFast: 57.6, localFlow: 57.1, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, uiSmoke: 46.5, refsReveal: 43.3,
-    'goldens.sp7a': 39, refsSettle: 64.7, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30,
+    densityFast: 57.6, localFlow: 57.1, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, uiSmoke: 46.5, refsReveal: 32.6,
+    'goldens.sp7a': 39, refsSettle: 55.2, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30,
     aquifer: 29.8, carve: 29,
     reviewSlices: 28, caveTerms: 26.2, regionHarness: 26.2, tile: 25.1, 'goldens.sp3e': 24.9, decorateStage: 24.8,
     surfaceScatter: 24.7, protocol: 24.4,

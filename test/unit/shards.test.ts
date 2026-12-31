@@ -73,10 +73,12 @@ const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'ca
 // livenessSp7aWater leave for heavy-c. SP8b1's new unit files join: Task 8's generatedBlocks, Task 2b's goldens.sp8b1,
 // Task 4's ores, Task 6's lavaLakes, Task 15's freeze, Task 16a's brokenIce. Task 25b (rulings R42), the job at 5:12 and
 // 5:21 on an EPYC 7763: localFlow leaves for heavy-a and Task 25a's v11World for rest.
+// Task cheap (rulings R49): cavesMetric at 0.65 of its cost leaves this shard the least summed FILE_COST, so impactMap and
+// select join from rest.
 const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
   'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
-  'lavaLakes', 'freeze', 'brokenIce');
+  'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -134,14 +136,15 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // Task 7a's textureClient: 22. Task 8a's gallery: 23, and its climateColors joins heavy-a: 40 in heavy-a and heavy-b.
     // Task 16's tintTexture: 41. Task 23's tileIcons: 42. Task 20's meshCross: 43.
     // SP8b1 Task 8's generatedBlocks joins heavy-b: 44. Task 2b's goldens.sp8b1: 45. Task 10a: 46. Task 4: 47. Task 6: 48.
-    // Task 15's freeze: 49. Task 16a's brokenIce: 50. Task 25a's v11World: 51; Task 25b moves it to rest: 50.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(50);
+    // Task 15's freeze: 49. Task 16a's brokenIce: 50. Task 25a's v11World: 51; Task 25b moves it to rest: 50. Task cheap
+    // brings impactMap and select from rest, by FILE_COST's new entries: 52.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(52);
     expect(HEAVY_C).toHaveLength(23);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(95);
+    expect(new Set(named).size).toBe(97);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 95);
+    expect(rest).toHaveLength(2 * 97);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

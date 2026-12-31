@@ -21,18 +21,19 @@
  *   (`rockedView`), `got`'s own in the box: a rock's voxel is an open one in the protos, and one that only the whole
  *   region has closes nothing for `got`.
  */
-import {
-  FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid,
-} from '../../src/world/blocks/fluid';
-import {
-  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, OFFER_STRIDE, ruleOffers, type FluidRuleReader,
-} from '../../src/world/blocks/fluidRules';
+import * as fluids from '../../src/world/blocks/fluid';
+import * as rules from '../../src/world/blocks/fluidRules';
+import type { FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { COBBLESTONE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { spreadSides } from './caveMetrics';
 import { referenceSettleKey } from './refs';
 import type { RegionView } from './regionView';
 import { protoRuleReader, regionVoxelOf, type WaterBox } from './water';
+
+// Read voxel by voxel, so as this module's own: vitest turns each read of an imported name into a getter's call.
+const { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid } = fluids;
+const { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, OFFER_STRIDE, ruleOffers } = rules;
 
 /** A region settled whole: each changed voxel's byte and the water/lava contacts, keyed `referenceSettleKey(view, …)`. */
 export interface WholeSettle {
