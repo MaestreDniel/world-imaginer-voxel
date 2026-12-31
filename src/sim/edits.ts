@@ -505,10 +505,11 @@ const packedPos = (x: number, y: number, z: number): number => colKey(x >> 4, z 
  * finite refuses the batch `'permanent'` (`CLASS_MISSING` too: it never drains what might be endless; without the hook
  * a take removes any fluid, as before SP7c). Generated ice taken away leaves its water (`meltedValue`, SP8b1 §4.6). A
  * valid batch in which some edit asks for it (`returnRules`) then has the generated fluid that comes back put in
- * `written`, or is refused `'regenerating'` (`returnFluid`, SP7e §6.4). Linear in the batch (SP5c D20): a batch of more than one edit keeps a `Map` from the voxel's packed position (`packedPos`)
- * to the batch's value so far: the value each edit writes. `prevValue[k]` receives the value edit k replaces (the
- * batch's value so far, else the store's), which a compensating pass writes back, and `written[k]` the value it writes;
- * an edit refused `'permanent'` has its `prevValue` too, which says what fluid the take met (SP7e §7.7).
+ * `written`, or is refused `'regenerating'` (`returnFluid`, SP7e §6.4). Linear in the batch (SP5c D20): a batch of more
+ * than one edit keeps a `Map` from the voxel's packed position (`packedPos`) to the batch's value so far: the value each
+ * edit writes. `prevValue[k]` receives the value edit k replaces (the batch's value so far, else the store's), which a
+ * compensating pass writes back, and `written[k]` the value it writes; an edit refused `'permanent'` has its `prevValue`
+ * too, which says what fluid the take met (SP7e §7.7).
  */
 function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Array, written: Uint32Array, hooks?: EditHooks): EditRefusal | null {
   const inBatch = edits.length > 1 ? new Map<number, number>() : null;
