@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { coverageErrors, evaluateMetric, metricTest, type MetricEnv } from '../harness/metric';
-import type { ThresholdTable } from '../thresholds';
+import type { MetricsTier, ThresholdTable } from '../thresholds';
 
 const table: ThresholdTable = {
   C1: { default: { min: 0.05, max: 0.15, activeFrom: 'SP6a' }, cave_heavy: { min: 0.1, max: 0.22, activeFrom: 'SP12' } },
@@ -41,6 +41,25 @@ describe('evaluateMetric', () => {
   test('a part without tiers is gated on every tier', () => {
     for (const tier of ['fast', 'quick', 'full'] as const) {
       expect(evaluateMetric('C1', ['default'], { default: 0.2 }, table, ['SP6a'], tier).errors).toEqual(['C1.default = 0.2 > max 0.15']);
+    }
+  });
+
+  test('a tier named in maxOn has that maximum in place of max; the other tiers keep max', () => {
+    const own: ThresholdTable = { T3: { value: { max: 1.5, maxOn: { quick: 2 }, activeFrom: 'SP3b' } } };
+    const errors = (value: number, tier: MetricsTier): string[] => evaluateMetric('T3', ['value'], { value }, own, ['SP3b'], tier).errors;
+    expect([errors(2, 'quick'), errors(1.5, 'fast'), errors(1.5, 'full')]).toEqual([[], [], []]);
+    expect(errors(2.1, 'quick')).toEqual(['T3.value = 2.1 > max 2']);
+    for (const tier of ['fast', 'full'] as const) expect(errors(1.6, tier)).toEqual(['T3.value = 1.6 > max 1.5']);
+  });
+
+  test('R4.p95Quads: quick at most 4,229, its reading and the user\'s bound (2026-12-31; SP8b1 spec §6); fast and full 4,000; the median 2,000 on all', () => {
+    const errors = (medianQuads: number, p95Quads: number, tier: MetricsTier): string[] =>
+      evaluateMetric('R4', ['medianQuads', 'p95Quads'], { medianQuads, p95Quads }, undefined, undefined, tier).errors;
+    expect(errors(2000, 4229, 'quick')).toEqual([]);
+    expect(errors(2001, 4230, 'quick')).toEqual(['R4.medianQuads = 2001 > max 2000', 'R4.p95Quads = 4230 > max 4229']);
+    for (const tier of ['fast', 'full'] as const) {
+      expect(errors(2000, 4000, tier)).toEqual([]);
+      expect(errors(2001, 4001, tier)).toEqual(['R4.medianQuads = 2001 > max 2000', 'R4.p95Quads = 4001 > max 4000']);
     }
   });
 

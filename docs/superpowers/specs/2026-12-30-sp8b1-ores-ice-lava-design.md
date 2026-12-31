@@ -25,6 +25,8 @@ The user (SP6a): "sería imprescindible la presencia de minerales y de vez en cu
 
 **Decided by the user (2026-12-31),** on the pictures of the new world: "Las texturas están generalmente bien, y estoy de acuerdo en que podemos suavizar ligeramente la pizarra". So deepslate is a little softer: no warm chip stands at the same place in every block, and the chips lie a little nearer to the slate's own colour. Its slanted leaves, the ink between them and its mean stay; the seven ores in it take the new rock (§4.3).
 
+**Decided by the user (2026-12-31),** on the heavy columns of the amplified terrain: "Caras del terreno amplificado: a". `R4.p95Quads` has a bound of its own on quick, 4,229, its reading; fast and full stay at 4,000 (§6). They turned down recording it on quick without a gate, and bringing the faces down.
+
 **What they will notice**
 - Coloured ores in cave walls; iron and coal on mountain cliffs; rubies mostly under hot, dry land.
 - Snowy seas, rivers and lakes frozen, with ragged floes at the edge. A hole in the ice shows water.
@@ -237,7 +239,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | `A6` (new): lake lava unsealed, touching water, or at a position whose surface biome is not one of the five | 0 | 0 unsealed, 0 touching water |
 | `A6.perKm2`: lakes per km² of the listed biomes, over ≥ 100 expected lakes | 14 to 28 | not read; the aim is 19.8 |
 | `DT1.blocks` (new): D's blocks and fluid over orders, threads and columns alone | 0 | not read |
-| `R4` | median ≤ 2,000, p95 ≤ 4,000 | last full run 1,479 / 3,565; ores add 0.1 to 0.2 % |
+| `R4` | median ≤ 2,000 on every tier; p95 ≤ 4,000 on fast and full, ≤ 4,229 on quick, the user's (2026-12-31); 4,000 there before | fast 1,293 / 3,191 (32 columns), quick 1,564 / 4,229 (272), full 1,479 / 3,565 (656). Quick read 1,562 / 4,217 before SP8b1, not gated. The amplified window alone takes it over: its own p95 is 6,601 and it holds 14 of quick's 17 columns over 4,000; without it quick reads 3,118. Its 64 columns are 24 % of quick's and 10 % of full's |
 | `R5.waterQuadsPerFace`, full | ≤ 0.31, the user's (2026-12-31); 0.30 before | 0.3048 with every step on, 0.2972 off. Ice covers the flat water, the kind that merges best, so what is left takes more quads a face |
 | `F4.arrivalMismatch`, `F4.standingAnimated` | ≤ 18, ≤ 14, the user's (2026-12-31); 0 before | 18 and 14, all in the biome region; every other region 0 |
 | `C7.seamFronts`, presets on quick | 7 fronts, the user's (2026-12-31); 6 before | 7; the other groups are within SP7f's pins |
@@ -407,3 +409,4 @@ In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIG
 - 2026-12-31 — SP8b1 Task ans: SEAM_PINS quick presets fronts 6 → 7 (LOOSEN; the user, §1, §6): the reading with contact rock.
 - 2026-12-31 — SP8b1 Task c7: SEAM_PINS extra added (LOOSEN; the user, §1, §6): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326 (default / presets / biomes), the readings with every step on. C7 extraVoxels stays max 0 in its row, now over these pins.
 - 2026-12-31 — SP8b1 Task 23b: 'SP8b1' joins `STARTED_SPS`, so O1, A6, S3's `iceNoSky`, `iceShare` and `iceBiomeWet`, A2 `contacts`, DT1 `blocks` and R4 gate from here (TIGHTEN, §6); no bound changes.
+- 2026-12-31 — SP8b1 Task r4: R4 p95Quads max 4000 → 4229 on quick alone (LOOSEN; the user, §1, §6): its reading with every step on, 4,217 before SP8b1; fast and full stay at 4000, medianQuads at 2000 on every tier.

@@ -7198,8 +7198,10 @@ describe('master spec amendments (SP8b1 §11)', () => {
     expect(cells('DT1')[0]).toContain('`referenceDecorate`');
     expect(cells('R4')).toEqual([
       '| R4 | quads per column, incl. cave walls, leaves, water; measured in SP4a, gated from SP8b1 with caves, water and ores, read again with leaves in SP8b2; sets the GPU budget (amended by SP8b1)',
-      `median ≤ ${T.R4!.medianQuads!.max}, p95 ≤ ${T.R4!.p95Quads!.max}`,
+      `median ≤ ${T.R4!.medianQuads!.max}, p95 ≤ ${T.R4!.p95Quads!.max} on fast and full and ≤ ${T.R4!.p95Quads!.maxOn!.quick} on quick, its reading, by the user's word of 2026-12-31: the amplified window is a quarter of quick's columns`,
     ]);
+    // Only quick has a bound of its own, and only for the p95.
+    expect([T.R4!.medianQuads!.maxOn, Object.keys(T.R4!.p95Quads!.maxOn!)]).toEqual([undefined, ['quick']]);
     expect(T.R4!.medianQuads!.activeFrom).toBe('SP8b1');
     // A6's row follows A5's.
     const lines = text.split('\n');

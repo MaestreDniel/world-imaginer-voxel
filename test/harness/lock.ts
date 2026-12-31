@@ -63,6 +63,14 @@ function partChanges(path: string, prev: ThresholdPart, next: ThresholdPart): Lo
     const loosen = next.max === undefined || (prev.max !== undefined && next.max > prev.max);
     out.push({ path, detail: `max ${prev.max ?? '—'}→${next.max ?? '—'}`, kind: loosen ? 'LOOSEN' : 'TIGHTEN' });
   }
+  for (const tier of ['fast', 'quick', 'full'] as const) {
+    if (prev.maxOn?.[tier] === undefined && next.maxOn?.[tier] === undefined) continue;
+    const a = prev.maxOn?.[tier] ?? prev.max;
+    const b = next.maxOn?.[tier] ?? next.max;
+    if (a === b) continue;
+    const loosen = b === undefined || (a !== undefined && b > a);
+    out.push({ path, detail: `max on ${tier} ${a ?? '—'}→${b ?? '—'}`, kind: loosen ? 'LOOSEN' : 'TIGHTEN' });
+  }
   const tiers = (p: ThresholdPart): readonly string[] => p.tiers ?? ['fast', 'quick', 'full'];
   const before = tiers(prev);
   const after = tiers(next);

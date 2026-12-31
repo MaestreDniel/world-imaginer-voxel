@@ -15,7 +15,7 @@ describe('registry', () => {
   test('the SP2a schema and stage list satisfy every invariant', () => {
     expect(checkRegistry(SCHEMA, STAGES)).toEqual([]);
     expect(ALL).toEqual(['climate', 'shape', 'surfaceEst', 'biome2d', 'terrain', 'decorate', 'light', 'mesh', 'lod', 'map']);
-    // SP7f's one push: terrain 6 → 7, decorate 2 → 3 (its spec §6.7).
+    // SP7f's one push: terrain 6 → 7, decorate 2 → 3 (its spec §6.7). SP8b1's: terrain 7 → 8, decorate 3 → 4 (its spec §4.11).
     expect(STAGES.map((s) => `${s.id}@${s.version}`)).toEqual(['climate@1', 'shape@3', 'surfaceEst@2', 'biome2d@2', 'terrain@8', 'decorate@4', 'light@1', 'mesh@1', 'lod@1', 'map@2']);
   });
   test('SP7a: terrain hashes the aquifer and springs groups (SP8b1 appends its two), version 8 since SP8b1; every aquifer.* and springs.* leaf\'s badge is Terrain', () => {

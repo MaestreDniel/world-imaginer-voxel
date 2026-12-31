@@ -62,6 +62,17 @@ describe('diffGovernance', () => {
     expect(makeLock(fullOnly).sha256).not.toBe(makeLock(base).sha256);
   });
 
+  test('a tier\'s own max (maxOn) loosens when it is raised, or added over max; lowered or dropped it tightens; the lock records it', () => {
+    const at = (quick: number): GovernanceState => edit((s) => { s.thresholds.T1!.band!.maxOn = { quick }; });
+    expect(diffGovernance(base, at(0.3))).toEqual([{ path: 'T1.band', detail: 'max on quick 0.25→0.3', kind: 'LOOSEN' }]);
+    expect(diffGovernance(at(0.3), at(0.4))).toEqual([{ path: 'T1.band', detail: 'max on quick 0.3→0.4', kind: 'LOOSEN' }]);
+    expect(diffGovernance(at(0.4), at(0.3))[0]!.kind).toBe('TIGHTEN');
+    expect(diffGovernance(at(0.3), base)).toEqual([{ path: 'T1.band', detail: 'max on quick 0.3→0.25', kind: 'TIGHTEN' }]);
+    // A tier's own max that goes with the row's max loosens too.
+    expect(diffGovernance(at(0.3), edit((s) => { delete s.thresholds.T1!.band!.max; })).map((c) => `${c.kind} ${c.detail}`)).toEqual(['LOOSEN max 0.25→—', 'LOOSEN max on quick 0.3→—']);
+    expect(makeLock(at(0.3)).sha256).not.toBe(makeLock(base).sha256);
+  });
+
   test('removing an active part loosens; adding a part tightens', () => {
     expect(diffGovernance(base, edit((s) => { delete s.thresholds.T1!.span; }))[0]).toEqual(
       { path: 'T1.span', detail: 'removed', kind: 'LOOSEN' },

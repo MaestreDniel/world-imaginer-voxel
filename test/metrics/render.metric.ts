@@ -83,7 +83,9 @@ import { nearestRank } from '../harness/zMetrics';
  *   on the Medium meshing, `quadsPerFaceNoAo` on the other. Re-measured with caves (SP6a spec §10.4): the bounds stay
  *   unless the measurement misses them, which goes to the user.
  * - R4 (gated from SP8b1, on every tier): quads per interior column (opaque and water, the Medium meshing), `medianQuads` and
- *   `p95Quads` by nearest rank.
+ *   `p95Quads` by nearest rank. The p95's bound is 4,000 on fast and full and 4,229 on quick, quick's own reading (the
+ *   user's of 2026-12-31, the SP8b1 spec §6): the amplified window, whose own p95 is 6,601, is 24 % of quick's columns and
+ *   10 % of full's.
  * - R5 (gated on quick and full from SP7b's checkpoint, Task 25: the larger of their readings rounded up to the next
  *   0.05, the user's Point 2 (a), SP7b spec §9.1, D25; 0.31 since SP8b1, the user's of 2026-12-31, its spec §6: ice covers
  *   the flat water, which merges best; fast recorded; the SP7a spec §6.5, §13.3, D27), on the Medium
