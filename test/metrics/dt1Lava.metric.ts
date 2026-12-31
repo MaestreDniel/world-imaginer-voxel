@@ -3,7 +3,7 @@
  * `dt1Sim.metric.ts`, which keeps SP7c's run with water alone.
  *
  * **`DT1.simLavaDiffs`** (`.out/DT1.simLava.json`, max 0): the runs of `runDt1Sim` over `DT1_LAVA` (`simScenarios.ts`:
- * lava let out of a pool, rock made at a generated contact, films that dry at short waits, a paste of water too big for
+ * lava let out of a pool, rock made where a click lets generated water in to lava, films that dry at short waits, a paste of water too big for
  * its step) whose `simStateHash` differs from the first's. Three runs, all cold, as the old file proves the cache: spiral
  * on 1 thread, shuffled on 4, and the first saved and reloaded at tick 109. That tick is the last of a water step and lies
  * between two of lava's (90-94 and 120-124), so the reload carries lava that waits for its turn, running timers and ticks
@@ -51,7 +51,7 @@ else {
     expect.soft(r.lavaAtReload, 'ticks over lava, or over dry air beside it, in the trailers').toBeGreaterThan(0);
     expect.soft(r.timersAtReload, 'running timers in the trailers').toBeGreaterThan(0);
     expect.soft(r.agedAtReload, 'ticks left over by a full step in the trailers').toBeGreaterThan(0);
-    expect.soft(r.rock, 'rock made in the run').toBeGreaterThan(0);
+    expect.soft(r.rock, 'rock made in the run: the two voxels of lava beside the click at tick 20').toBe(2);
     return {
       simLavaDiffs, lavaAtReload: r.lavaAtReload, timersAtReload: r.timersAtReload, agedAtReload: r.agedAtReload, rock: r.rock,
       runs: runs.length, seconds: Math.round(1000 * runs.reduce((a, q) => a + q.seconds, 0)) / 1000,
