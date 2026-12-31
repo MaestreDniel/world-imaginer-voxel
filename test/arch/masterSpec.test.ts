@@ -7122,7 +7122,7 @@ describe('master spec amendments (SP8b1 §11)', () => {
     ['§4.2: the page keeps every proto', '**Proto retention.** ', ['the page keeps every proto for good', 'the decorate-scope Apply, which runs D again over them, is SP8b2\'s'], ['until D places features']],
     ['§4.4: R2 read again', '**Greedy meshing.** ', ['R2 is re-baselined at SP6a (caves) and SP8b1 (content; the leaves come with SP8b2)'], ['and SP8b (leaves and content)']],
     ['§6.4: F4 after the contacts', '| F4 |', [
-      '`finalBytes` compares with `referenceDecorate` over that window', 'read again with the contact rock laid (in a column that lists entries, that of its own 5 × 5 window; the rest, the whole region\'s), the springs that turned to rock left out, the bounds unchanged (amended by SP8b1) | 0 each |',
+      '`finalBytes` compares with `referenceDecorate` over that window', 'read again with the whole region\'s contact rock laid, the springs that turned to rock left out, the bounds unchanged (amended by SP8b1) | 0 each |',
     ], []],
     ['§6.4: R2', '| R2 |', ['re-baselined at SP6a and SP8b1'], ['re-baselined at SP6a and SP8b;']],
     ['§6.5: the lava\'s sources', '- Unreachable or 2D lava → ', ['surface lava lakes (SP8b1) → A3, A6'], ['(lava lakes SP8b)']],

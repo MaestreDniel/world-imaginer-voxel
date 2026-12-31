@@ -13,7 +13,7 @@ import { caveBiomeAtPoint, caveJitter, cavePickerOf } from '../../src/gen/biomes
 import { newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
 import { createGenContext } from '../../src/gen/context';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, BEDROCK, DEEPSLATE, ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { AIR, BEDROCK, COBBLESTONE, DEEPSLATE, ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import type { CarverPath } from '../../src/gen/caves/carvers';
 import type { SpringList } from '../../src/gen/fluids/springs';
@@ -2051,10 +2051,11 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
     springsOfRegion(view, seedFromInput(SITE.seed), PARAMS, springs);
   });
 
-  test('F4 with rock on a spring\'s run: the tables are the replay\'s over the rock of each column\'s own window', () => {
+  test('F4 with rock on a spring\'s run: the replay runs over the whole region\'s rock, and counts the stream that D misses here', () => {
     const f4 = measureRegionF4(view, SITE, PARAMS, CONTACTS);
+    // Not 0: columns (−85, 93), (−85, 94) and (−86, 94), whose window that stream enters from beyond. Over the protos, 261.
     expect(f4).toMatchObject({
-      arrivalMismatch: 0, standingAnimated: 0, finalBytes: 0, isolated: 0, springMisses: 0, springFalseHits: 0, truncatedColumns: 0,
+      arrivalMismatch: 18, standingAnimated: 14, finalBytes: 0, isolated: 0, springMisses: 0, springFalseHits: 0, truncatedColumns: 0,
     });
     expect(f4!.listed).toBeGreaterThan(100);
   });
@@ -2089,44 +2090,98 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
     expect(measureRegionSeams(c1, site, PARAMS, {})!.wrongColumns).toBeGreaterThan(0);
   });
 
-  test('where D froze the water the seam measure reads the water T left: a pond under scattered ice, a section all ice', () => {
-    const [W, H] = [6, 5];
-    const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
-    const [stone, air] = [new Uint16Array(4096).fill(STONE), new Uint16Array(4096)];
-    const [dry, wet, dark] = [new Uint8Array(4096), new Uint8Array(4096).fill(WATER_SOURCE), new Uint8Array(4096)];
-    // Column (2, 2): a pond of 3 × 3 sources in the section's fifth layer. Column (3, 2): the whole section water.
-    const pond = [0, 1, 2].flatMap((lz) => [0, 1, 2].map((lx) => (4 << 8) | ((lz + 5) << 4) | (lx + 5)));
-    const [pondBlocks, pondFluid, iceBlocks, iceFluid] = [stone.slice(), dry.slice(), stone.slice(), dry.slice()];
-    for (const [n, i] of pond.entries()) {
-      pondBlocks[i] = AIR;
-      pondFluid[i] = WATER_SOURCE;
-      // Every other voxel frozen.
-      iceBlocks[i] = n % 2 === 0 ? ICE : AIR;
-      iceFluid[i] = n % 2 === 0 ? NO_FLUID : WATER_SOURCE;
+  const [W, H] = [6, 5];
+  /** The section, y 0-15, that `finished`'s columns fill. */
+  const S = 4;
+  const DARK = new Uint8Array(4096);
+  interface Section { readonly blocks: Uint16Array; readonly fluid: Uint8Array }
+  /** A section of dry stone, with `cells` (index → block and fluid) on it. */
+  const section = (cells: ReadonlyMap<number, readonly [block: number, fluid: number]> = new Map()): Section => {
+    const out = { blocks: new Uint16Array(4096).fill(STONE), fluid: new Uint8Array(4096) };
+    for (const [i, [block, fluid]] of cells) {
+      out.blocks[i] = block;
+      out.fluid[i] = fluid;
     }
-    const S = 4;
+    return out;
+  };
+  /**
+   * A stone world of 6 × 5 columns (interior (2, 2) and (3, 2)): in row cz 2, section S of column cx as `protos` gives it,
+   * and the interior columns finished, with `finals`' section where it has one. So the seam measure runs no D of its own.
+   */
+  const finished = (protos: ReadonlyMap<number, Section>, finals: ReadonlyMap<number, Section>): RegionView => {
+    const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
+    const rock = section();
     for (let cz = 0; cz < H; cz++) {
       for (let cx = 0; cx < W; cx++) {
         const w = store.claimColumn(cx, cz, 0);
-        const own = cz === 2 ? cx : -1;
         for (let sy = 0; sy < 24; sy++) {
-          if (sy === S && own === 2) w.setProto(sy, pondBlocks, pondFluid, dark);
-          else if (sy === S && own === 3) w.setProto(sy, air, wet, dark);
-          else w.setProto(sy, stone, dry, dark);
+          const own = (sy === S && cz === 2 ? protos.get(cx) : undefined) ?? rock;
+          w.setProto(sy, own.blocks, own.fluid, DARK);
         }
         w.commit(1);
       }
     }
-    for (const [cx, blocks, fluid] of [[2, iceBlocks, iceFluid], [3, new Uint16Array(4096).fill(ICE), dry]] as const) {
+    for (const cx of [2, 3]) {
       const w = store.reopenColumn(cx, 2, 1);
-      for (let sy = 0; sy < 24; sy++) w.shareFinal(sy, dark);
-      w.replaceBlocks(S, blocks, fluid);
+      for (let sy = 0; sy < 24; sy++) w.shareFinal(sy, DARK);
+      const own = finals.get(cx);
+      if (own !== undefined) w.replaceBlocks(S, own.blocks, own.fluid);
       w.commit(2);
     }
-    const frozen = regionView(store, 0, 0, W, H);
-    expect([store.final(2, 2)!.sectionFluid(S), store.final(3, 2)!.sectionBlocks(S)]).toEqual([iceFluid, ICE]);
-    const site: Site = { ...SITE, cx0: 0, cz0: 0, size: W };
-    expect(measureRegionSeams(frozen, site, PARAMS, CONTACTS)).toEqual({ ...NO_SEAMS, columns: 2 });
+    return regionView(store, 0, 0, W, H);
+  };
+  const FINISHED: Site = { ...SITE, cx0: 0, cz0: 0, size: W };
+
+  test('where D froze the water the seam measure reads the water T left: a pond under scattered ice, a section all ice', () => {
+    // Column (2, 2): a pond of 3 × 3 sources in the section's fifth layer, every other voxel frozen. Column (3, 2): all water.
+    const pond = [0, 1, 2].flatMap((lz) => [0, 1, 2].map((lx) => (4 << 8) | ((lz + 5) << 4) | (lx + 5)));
+    const ice = section(new Map(pond.map((i, n) => [i, n % 2 === 0 ? [ICE, NO_FLUID] : [AIR, WATER_SOURCE]])));
+    const frozen = finished(
+      new Map([[2, section(new Map(pond.map((i) => [i, [AIR, WATER_SOURCE]])))], [3, { blocks: new Uint16Array(4096), fluid: new Uint8Array(4096).fill(WATER_SOURCE) }]]),
+      new Map([[2, ice], [3, { blocks: new Uint16Array(4096).fill(ICE), fluid: new Uint8Array(4096) }]]),
+    );
+    expect([frozen.store.final(2, 2)!.sectionFluid(S), frozen.store.final(3, 2)!.sectionBlocks(S)]).toEqual([ice.fluid, ICE]);
+    expect(measureRegionSeams(frozen, FINISHED, PARAMS, CONTACTS)).toEqual({ ...NO_SEAMS, columns: 2 });
+  });
+
+  test('the seam measure reads the fronts over D\'s own rock, and over the reference\'s beyond the box', () => {
+    // One tunnel along x, y 4 and z 37: `tunnel(cells)` is its section by column.
+    const tunnel = (cells: ReadonlyMap<number, readonly [number, number]>): Map<number, Section> => new Map([2, 3, 4].map((cx) => [
+      cx, section(new Map([...cells].filter(([x]) => x >> 4 === cx).map(([x, c]) => [(4 << 8) | (5 << 4) | (x & 15), c]))),
+    ]));
+    const water = (level: number): readonly [number, number] => [AIR, packFluid(FLUID_WATER, level)];
+    const lava = (level: number): readonly [number, number] => [AIR, packFluid(FLUID_LAVA, level)];
+    const dry: readonly [number, number] = [AIR, NO_FLUID];
+    const air = (from: number, to: number): [number, readonly [number, number]][] => Array.from({ length: to - from + 1 }, (_, i) => [from + i, dry]);
+    const rocksOf = (v: RegionView): (readonly [number, number, number])[] => [...wholeDecorate(v).rocks.keys()].map((k) => regionVoxelOf(v, k));
+    const measured = (v: RegionView): SeamCounts => measureRegionSeams(v, FINISHED, PARAMS, CONTACTS)!;
+
+    // D alone has a rock, at x 40, and no water past it: 40 and 41 are missing, and the water at 39 ends at that rock.
+    const run = new Map([[37, water(0)], ...air(38, 41)]);
+    const onlyD = finished(tunnel(run), tunnel(new Map([[37, water(0)], [38, water(1)], [39, water(2)], [40, [COBBLESTONE, NO_FLUID]], [41, dry]])));
+    expect(rocksOf(onlyD)).toEqual([]);
+    expect(measured(onlyD)).toMatchObject({ wrongColumns: 1, missing: 2, extra: 0, waterFronts: 0, lavaFronts: 0 });
+
+    // The reference alone has a rock, at x 38, where the lava from 41 meets the water: D's water stops at 37 beside open air.
+    const meeting = new Map([[34, water(0)], ...air(35, 40), [41, lava(0)]]);
+    const onlyWhole = finished(tunnel(meeting), tunnel(new Map([...meeting, [35, water(1)], [36, water(2)], [37, water(3)]])));
+    expect(rocksOf(onlyWhole)).toEqual([[38, 4, 37]]);
+    expect(measured(onlyWhole)).toMatchObject({ wrongColumns: 1, missing: 2, extra: 0, waterFronts: 1, waterFrontVoxels: 1, lavaFronts: 0 });
+
+    // The same meeting across the box's far edge, x 64: the reference's rock there closes the run, and nothing differs.
+    const across = new Map([[60, water(0)], ...air(61, 66), [67, lava(0)]]);
+    const beyond = finished(tunnel(across), tunnel(new Map([...across, [61, water(1)], [62, water(2)], [63, water(3)]])));
+    expect(rocksOf(beyond)).toEqual([[64, 4, 37]]);
+    expect(measured(beyond)).toEqual({ ...NO_SEAMS, columns: 2 });
+  });
+
+  test('a proto source that only the reference turned to rock: fluid too many, and no front, as T left it', () => {
+    // Open air, a lava source and a water source in a row: the reference turns the lava to obsidian. D left all as T had it.
+    const pair = new Map<number, readonly [number, number]>([[AIR, NO_FLUID], [AIR, LAVA_SOURCE], [AIR, WATER_SOURCE]].map(
+      ([block, fluid], n) => [(5 << 8) | (5 << 4) | (4 + n), [block!, fluid!]]));
+    const view = finished(new Map([[2, section(pair)]]), new Map([[2, section(pair)]]));
+    expect(wholeDecorate(view).rocks.size).toBe(1);
+    expect(measureRegionSeams(view, FINISHED, PARAMS, CONTACTS)).toMatchObject({ wrongColumns: 1, extra: 1, missing: 0, waterFronts: 0, lavaFronts: 0 });
   });
 });
 
