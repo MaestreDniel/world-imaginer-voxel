@@ -27,9 +27,10 @@
  * - **Lava's wait beside a flood** (Task 47; SP7e spec §9.7), only recorded (`.out/F1.lavaWait.json`): the ticks from the
  *   first of the step a voxel of lava first asked for to its evaluation in one of lava's steps, while a paste's water
  *   fills every place (`floodBesideLava`). It decides whether places of lava's steps are kept for lava.
- * - **The real place** (`realPlace`): one engine on `DT1_LAVA_REGION`, idle first, then the box round the first contact of
- *   lava and water cut, undone, pasted in the air, undone and redone, and a block broken there. That contact is a small
- *   pool's, with no endless lava in reach, so an endless pool's bank is broken too, for `lavaRestState`.
+ * - **The real place** (`realPlace`): one engine on `DT1_LAVA_REGION`, generated with SP8b1's options on, idle first, then
+ *   the box round the first contact rock (`naturalContactRock`) cut, undone, pasted in the air, undone and redone, and that
+ *   rock broken, so that the lava and the water behind it meet. No generated lava touches water there (`population`). The
+ *   rock may have no endless lava in reach, so an endless pool's bank is broken too, for `lavaRestState`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,6 +38,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
+import { GEN_OPTIONS_ON } from '../../src/gen/context';
 import { TICK_INDEX_MASK, tickAge } from '../../src/persist/diffCodec';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
@@ -49,12 +51,12 @@ import {
   FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE,
 } from '../../src/world/blocks/fluid';
 import { isPassable } from '../../src/world/blocks/fluidRules';
-import { AIR, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { DRY_BASINS, runDry, type DryBasin, type DryRun } from '../harness/dryScenarios';
 import {
-  contactsLeft, floodBesideLava, generatedOf, LAVA_FIXTURES, LAVA_WINDOW, lavaBreakAndPlug, lavaCutOpen, lavaCutWalled,
-  naturalBank, naturalContact, runLava, smallPoolOpened, touchesWater, voxels,
+  contactRockAt, contactsLeft, floodBesideLava, generatedOf, LAVA_FIXTURES, LAVA_WINDOW, lavaBreakAndPlug, lavaCutOpen, lavaCutWalled,
+  naturalBank, naturalContactRock, runLava, smallPoolOpened, touchesWater, voxels,
 } from '../harness/lavaScenarios';
 import { currentTier, metricTest } from '../harness/metric';
 import { auditRest, type RestAudit } from '../harness/restState';
@@ -599,7 +601,7 @@ const OLD_FILMS = 32;
 /** The simulation distance at the region's centre column. */
 const SIM_DISC = 4;
 
-/** The contact, the box round it cut, undone, pasted, undone and redone, then the two blocks broken (`realPlace`). */
+/** The contact rock, the box round it cut, undone, pasted, undone and redone, then the rock and the bank broken (`realPlace`). */
 function contactRun(run: StoreSimRun) {
   const value = valueOf(run);
   const restTicks: Record<string, number> = {};
@@ -613,7 +615,7 @@ function contactRun(run: StoreSimRun) {
     if (run.sim.parkedCount() > 0) throw new Error(`the real place, ${name}: ${run.sim.parkedCount()} ticks parked`);
     restTicks[name] = t;
   };
-  const contact = naturalContact(run);
+  const contact = naturalContactRock(run);
   const [x, y, z] = contact;
   const box: Box = { x0: x - 2, y0: y - 2, z0: z - 2, w: CONTACT_SIDE, h: CONTACT_SIDE, d: CONTACT_SIDE };
   const cellsOf = (b: Box): Pos[] => [...voxels([b.x0, b.y0, b.z0, b.x0 + b.w, b.y0 + b.h, b.z0 + b.d])];
@@ -629,7 +631,7 @@ function contactRun(run: StoreSimRun) {
   ));
   const auditsBefore = audits();
 
-  // The copy is taken with the cut, while its lava and water still lie side by side: both react as soon as they are woken.
+  // The copy is taken with the cut, while the rock still parts its lava and water.
   const copy = read(box);
   const generated = generatedOf(run);
   const cut = toolStep(run, batch(cutBatch(box, copy, Uint32Array.from(cellsOf(box), (p) => generated(...p)))));
@@ -648,23 +650,26 @@ function contactRun(run: StoreSimRun) {
   takeBack(run, paste, true);
   rest('paste undone and redone');
 
-  const beside = around(contact).find((p) => !isPassable(value(...p) >> 8));
-  if (beside === undefined) throw new Error('the real place: no block beside the contact');
-  const breakBlock = ([bx, by, bz]: Pos, name: string): void => {
+  const breakBlock = ([bx, by, bz]: Pos): void => {
     run.edit([{ x: bx, y: by, z: bz, op: 'set', value: AIR << 8, expect: value(bx, by, bz), looseFluid: true }]);
-    rest(name);
   };
-  breakBlock(beside, 'break');
-  breakBlock(bank, 'bank');
+  breakBlock(contact);
+  // Air or fluid round the rock just after the break, and rock once both fluids have come to rest: they reacted there.
+  const open = [...voxels([x - 1, y - 1, z - 1, x + 2, y + 2, z + 2])].filter((p) => isPassable(value(...p) >> 8));
+  rest('break');
+  const hardened = open.filter((p) => [OBSIDIAN, COBBLESTONE, STONE].includes(value(...p) >> 8)).length;
+  breakBlock(bank);
+  rest('bank');
   const auditsAfter = audits();
 
-  const edited = new Set([...cellsOf(box), ...cellsOf(at), beside, bank].map((p) => voxelKey(...p)));
-  const { left, untouched, group } = groupsLeft(run, edited, contact);
+  const edited = new Set([...cellsOf(box), ...cellsOf(at), contact, bank].map((p) => voxelKey(...p)));
+  const lava = around(contact).find((p) => fluidType(generated(...p) & 0xFF) === FLUID_LAVA)!;
+  const { left, untouched, group } = groupsLeft(run, edited, lava);
   // The generator's own faults, at each place, are not the run's.
   const faulty = (audit: RestAudit): number => audit.stoppedShort + audit.sourceless;
   return {
     contact, bank, copied: { lava: copy.filter((v) => fluidType(v & 0xFF) === FLUID_LAVA).length, water: copy.filter((v) => fluidType(v & 0xFF) === FLUID_WATER).length },
-    cut: cut.length, pasteAt: [at.x0, at.y0, at.z0], pasted: paste.length, broken: beside, restTicks, auditsBefore, auditsAfter,
+    cut: cut.length, pasteAt: [at.x0, at.y0, at.z0], pasted: paste.length, hardened, restTicks, auditsBefore, auditsAfter,
     group, contactsLeft: left.length, contactsAt: left.slice(0, 12), contactsUntouched: untouched,
     lavaRestState: auditsAfter.reduce((n, audit, i) => n + Math.max(0, faulty(audit) - faulty(auditsBefore[i]!)), 0),
   };
@@ -681,17 +686,19 @@ async function readRealPlace() {
   };
   const tier = currentTier();
   const workerDir = `lavaSimWorker-${tier}`;
-  const run = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC });
+  const run = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC, options: GEN_OPTIONS_ON });
   lap('region');
   const generated = generatedOf(run);
-  const population = { standing: 0, touching: 0 };
+  const population = { standing: 0, touching: 0, rock: 0 };
   const { cx0, cz0, cx1, cz1 } = LAVA_WINDOW;
   for (let cz = cz0; cz < cz1; cz++) for (let cx = cx0; cx < cx1; cx++) {
     const col = run.view.store.generated(cx, cz)!;
     for (let sy = 0; sy < 24; sy++) {
+      const cells = [...voxels([16 * cx, MIN_Y + 16 * sy, 16 * cz, 16 * cx + 16, MIN_Y + 16 * sy + 16, 16 * cz + 16])];
+      if (typeof col.sectionBlocks(sy) !== 'number') population.rock += cells.filter((p) => contactRockAt(run, ...p)).length;
       const f = col.sectionFluid(sy);
       if (typeof f === 'number' && fluidType(f) !== FLUID_LAVA) continue;
-      for (const p of voxels([16 * cx, MIN_Y + 16 * sy, 16 * cz, 16 * cx + 16, MIN_Y + 16 * sy + 16, 16 * cz + 16])) {
+      for (const p of cells) {
         const b = generated(...p) & 0xFF;
         if (fluidType(b) !== FLUID_LAVA) continue;
         if ((b & 0x3F) === LAVA_SOURCE) population.standing++;
@@ -731,7 +738,7 @@ async function readRealPlace() {
     es.sort((a, b) => a.sy - b.sy || a.idx - b.idx);
     return [key, { sy: Uint8Array.from(es, (e) => e.sy), idx: Uint16Array.from(es, (e) => e.idx), value: Uint32Array.from(es, (e) => e.value) }];
   }));
-  const saved = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC, threads: 1, cache: false, diff });
+  const saved = await storeSimRunOf({ ...DT1_LAVA_REGION, workerDir, disc: SIM_DISC, threads: 1, cache: false, diff, options: GEN_OPTIONS_ON });
   lap('older save, region');
   const olderSave = { loaded: saved.diffs.size, ...idle(saved) };
   lap('older save, idle');
@@ -782,7 +789,7 @@ else {
     }
     expect.soft(real.copied.lava, 'the copy holds lava').toBeGreaterThan(0);
     expect.soft(real.copied.water, 'the copy holds water').toBeGreaterThan(0);
-    expect.soft(real.group, 'the contact\'s group').toBeGreaterThan(1);
+    expect.soft(real.hardened, 'the voxels round the broken rock that turned to rock').toBeGreaterThanOrEqual(1);
     expect.soft(real.auditsAfter[1]!.refVoxels, 'the endless lava the bank lets out').toBeGreaterThan(real.auditsBefore[1]!.refVoxels);
     return { ...figures, lavaRestState: real.lavaRestState, contactsLeft: figures.contactsLeft + real.contactsLeft };
   }, 600_000, { outName: 'F1.lava' });
@@ -812,7 +819,8 @@ else {
     const fronts = LAVA_FRONTS.map(([make, front]) => lavaFront(make, front));
     mkdirSync(OUT_DIR, { recursive: true });
     writeFileSync(join(OUT_DIR, 'F3.lavaRuns.json'), `${JSON.stringify({ id: 'F3', tier, population, untouched, dryPaste, olderSave, fronts }, null, 2)}\n`);
-    expect.soft(population.touching, 'generated lava that touches water').toBeGreaterThan(0);
+    expect.soft(population.touching, 'generated lava that touches water').toBe(0);
+    expect.soft(population.rock, 'generated rock where water met lava').toBeGreaterThan(0);
     expect.soft(population.standing, 'standing lava').toBeGreaterThan(0);
     expect.soft(dryPaste.cells, 'the dry paste').toBe(DRY_PASTE.w * DRY_PASTE.h * DRY_PASTE.d);
     expect.soft(dryPaste.scheduled, 'what the dry paste wakes').toBe(0);
