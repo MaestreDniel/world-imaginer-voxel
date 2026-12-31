@@ -1,19 +1,21 @@
 /**
  * The gen-time settle's kernel (SP7a spec §4.1, §4.2, D22): water and lava as two independent least fixed points of
  * §4.1's rules over a proto window, merged per voxel. D's step 2 (Task 16), the global reference and A2's fronts run
- * it; the rules themselves are `fluidRules.ts`' `ruleOffers`, applied once per pop, never restated here.
+ * it; the rules themselves are `fluidRules.ts`' `ruleOffers`, asked at most once per pop, never restated here.
  * - **Reads.** Every fluid-deciding read is the proto's, through `SettleSource` (blocks, proto fluid, cave bytes) at
  *   world voxels inside the window x0 ≤ x < x1, z0 ≤ z < z1, y −64 … 319; outside it a voxel is `block`, and its
  *   proto fluid and nibble read NO_FLUID and 0 (rulings R7), unless the call says what lies there
  *   (`SettleFar`: the window's edge, below). Passability is `isPassable` over `modes` (`FLUID_MODE`).
- *   The reader is `SettleWindowReader`, exported for the reveal's arrival BFS (SP7b rulings P16).
+ *   The reader is `SettleWindowReader`, exported for the reveal's arrival BFS (SP7b rulings P16). The scratch's own keeps
+ *   the voxels it has read.
  * - **State.** Per visited voxel and per type, its least value code (`FLUID_VALUE_SOURCE` 0 < falling 1 < flowing level
  *   k as 1 + k < `FLUID_VALUE_DRY` 9), only ever lowered. One value is enough: a lower one offers everything a higher
  *   one does. A voxel first touched holding the type's proto fluid starts as a source (every proto fluid voxel is one,
  *   §4.2), any other as dry. Held in open-addressing tables keyed by the packed position and sized by the visits (no
- *   full-height window copy, §4.2).
+ *   full-height window copy, §4.2). Beside the value, the offers the rules made at it (`KEPT`): a voxel popped again at the
+ *   same value asks nothing, and the rounds know from them what holds a voxel up.
  * - **The fixed point.** Water first, then lava: the worklist starts from the seeds holding the type's proto fluid, at
- *   any distance from the box (a run has no limit, SP7f spec §6.1, §6.2), pops a voxel, applies `ruleOffers` once and
+ *   any distance from the box (a run has no limit, SP7f spec §6.1, §6.2), pops a voxel, takes its offers and
  *   accepts an offer below the target's value, pushing it. The rules are monotone, so the result is their least fixed
  *   point whatever the pop order (`popOrder`, a test hook, draws it).
  * - **The merge.** Per voxel of the box: a voxel both types reached takes lava's byte with bit 6 (`unsettled`) set (a
@@ -37,13 +39,21 @@
  *   the box whose final type is not standing (spring flow, the reveal's voxels), never a spring's own voxel.
  * - **The rounds** (SP8b1 spec §4.8; only with `contacts`): the fixed points run with the caller's preset rock laid; then
  *   every voxel of the window where water and lava touch turns to rock (`findRocks`: lava with water beside or above it,
- *   else the water right below it) and they run again from the seeds with it solid, until nothing touches. Each round is
- *   decided whole on its own state and rock is only added, so the pop order does not matter and it ends. No byte has bit
- *   6 then. The window's edge is looked at in every round, before its rock is laid: rock made far from the box can cut a
- *   flow that reaches it, so the second step also asks whether a voxel that only the uncertain offers wet touches the
- *   other fluid (`allowedTouch`), anywhere in the window. The third step starts again from the preset. When no round asks
- *   for it, the rock is the same whatever blocks lie outside. Fluid that stands outside is followed by no step: a voxel at
- *   the window's own edge that touches it does not turn.
+ *   else the water right below it) and they are brought to the fixed point with it solid, until nothing touches. Each round
+ *   is decided whole on its own state and rock is only added, so the pop order does not matter and it ends. No byte has bit
+ *   6 then. What a round costs is what its rock changes, and its bytes are those of a run from the seeds:
+ *   - `repair` asks again the entries whose rules can read the new rock, dries what hung from an offer that is gone, and
+ *     runs on from what is left. A value comes from above, or from beside with a lower value, so no two voxels hold each
+ *     other up, and what still has a giver stands.
+ *   - The first `findRocks` asks every entry, a later one those where fluid came or went.
+ *   - **The edge** (`settleEdge`) is looked at in every round, before its rock is laid: rock made far from the box can cut a
+ *     flow that reaches it. So the look runs the uncertain offers over the whole window, and asks whether what they wet lies
+ *     in the box or touches the other fluid. The voxels at the window's edge that such a change came from are resolved: they
+ *     alone read `far` from then on, and the look is made again. The true state lies between the sure one and the look's,
+ *     so when a look changes neither the box nor the rock, both are the true ones; the third step's run is not needed.
+ *     Fluid that stands outside is followed by no step: a voxel at the window's own edge that touches it does not turn.
+ *   - With springs the rounds run in one phase, for the rock depends on the whole state, and what stands is read off the
+ *     last one: its springs' offers are taken from it (`standWithout`).
  * - **Seeds** (§1.7, rulings P17): one per-voxel predicate, `isInColumnSeed` (a fluid voxel whose voxel below, or a
  *   horizontal neighbour inside the column, is passable with no fluid, `isSeedTarget`), read by T's `seedSectionsOf`
  *   (aux B's `seedSections`) and by D's rescan of those sections; D's cross-column scan asks `isSeedTarget` across a
@@ -54,7 +64,7 @@ import { caveBiomeOf, HEIGHT, MIN_Y } from '../../core/constants';
 import { Xoshiro128 } from '../../core/rng';
 import { FLUID_LAVA, FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../../world/blocks/fluid';
 import {
-  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, OFFER_STRIDE, OFFERS_COUNT, OFFERS_UNCERTAIN, isPassable, ruleOffers,
+  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, OFFER_STRIDE, OFFERS_COUNT, OFFERS_UNCERTAIN, isPassable, ruleOffers, searchOf,
 } from '../../world/blocks/fluidRules';
 import type { FluidRuleReader } from '../../world/blocks/fluidRules';
 import { COBBLESTONE, FLUID_MODE, OBSIDIAN, STONE } from '../../world/blocks/index';
@@ -77,6 +87,7 @@ const OFFERS = ruleOffers;
 const STRIDE = OFFER_STRIDE;
 const COUNT_BITS = OFFERS_COUNT;
 const UNCERTAIN = OFFERS_UNCERTAIN;
+const SEARCH_OF = searchOf;
 const MODES = FLUID_MODE;
 const STOOD = OBSIDIAN;
 const RAN = COBBLESTONE;
@@ -151,9 +162,6 @@ export function seedSectionsOf(solid: Uint8Array, fluid: Uint8Array): number {
   return mask >>> 0;
 }
 
-/** `flags` bits, per type: the offers of the entry's last pop depend on voxels outside the window (SP7f spec §6.3). */
-const FLAG_WATER_UNSURE = 1;
-const FLAG_LAVA_UNSURE = 2;
 /** `flags` bit: in the worklist (one type runs at a time). */
 const FLAG_QUEUED = 4;
 /**
@@ -163,8 +171,30 @@ const FLAG_QUEUED = 4;
 const FLAG_SPRING = 8;
 const FLAG_WATER_STANDING = 16;
 const FLAG_LAVA_STANDING = 32;
-/** `flags` bit: a type the entry did not hold reached it in the edge's second step (`runAllowed`). */
-const FLAG_ALLOWED = 64;
+/** The rounds' bits. What lies outside the window is read for the entry's offers (`settleEdge`). */
+const FLAG_RESOLVED = 1;
+/** The entry holds proto fluid that only an allowed offer has reached: for `findRocks` the settle never went there. */
+const FLAG_ASIDE = 2;
+/**
+ * A voxel's kept offers of one type, as `ruleOffers` made them, in one int: the value they were made at (bits 0-3) and that
+ * there are any (`KEPT`), the value of its spreads (bits 8-11), and a bit per offer, those every content of the unknown
+ * voxels gives from `SURE_SHIFT` and those some content gives from `ALLOWED_SHIFT` (`OFFER_FALL`'s order). They hold until
+ * rock is laid where the voxel's rules read, so a voxel popped again at the same value asks no rule.
+ */
+const KEPT = 16;
+const KEPT_AT = 31;
+/** The two sets of offers may differ. */
+const KEPT_UNSURE = 32;
+/** The allowed ones are there. */
+const KEPT_ALLOWED = 64;
+/** An offer that would leave the window was dropped. */
+const KEPT_OUTSIDE = 128;
+const SPREAD_SHIFT = 8;
+const SURE_SHIFT = 12;
+const ALLOWED_SHIFT = 21;
+/** The offers' bits: the fall (0), the spreads (1-4) and the new sources (5-8), each four N, E, S, W. */
+const OFFER_BITS = 511;
+const OFFER_SIDES = 510;
 /** The packed keys' bound: 384·W² keys must fit an Int32 (W ≤ 2,364). */
 const MAX_KEYS = 0x7fffffff;
 /** `stop()` is polled when the pop count is a multiple of 1,024 (§4.2). */
@@ -219,8 +249,27 @@ export interface SettleWindowReader extends FluidRuleReader {
   bind(src: SettleSource, modes: ArrayLike<number>, outside?: SettleOutside): void;
 }
 
-/** The reader behind `SettleWindowReader`. */
+/**
+ * The least and the most `bits` of a reader's cells, and a cell (`WindowReader.cells`): its key's high bits from `CELL_TAG`
+ * up, `CELL_READ`, whether it is passable, its proto fluid byte.
+ */
+const CELL_BITS_MIN = 10;
+const CELL_BITS_MAX = 16;
+const CELL_TAG = 10;
+const CELL_READ = 512;
+const CELL_PASSABLE = 256;
+
+/**
+ * The reader behind `SettleWindowReader`. With `bits` (10 … 16, `CELL_BITS_MIN` …) it keeps the voxels of the window it
+ * has read, a cell for each value of the key's low `bits`: what the caller's source answers must not change until the next
+ * `bind` but through `keep`.
+ */
 class WindowReader implements SettleWindowReader {
+  readonly bits: number;
+  readonly low: number;
+  readonly cells: Int32Array | null;
+  width = 0;
+  depth = 0;
   src: SettleSource | null = null;
   modes: ArrayLike<number> = MODES;
   x0 = 0;
@@ -232,6 +281,12 @@ class WindowReader implements SettleWindowReader {
   unsure = false;
   allow = false;
 
+  constructor(bits = 0) {
+    this.bits = bits;
+    this.low = (1 << bits) - 1;
+    this.cells = bits === 0 ? null : new Int32Array(1 << bits);
+  }
+
   bind(src: SettleSource, modes: ArrayLike<number>, outside: SettleOutside = 'rock'): void {
     this.src = src;
     this.modes = modes;
@@ -242,17 +297,51 @@ class WindowReader implements SettleWindowReader {
     this.z0 = src.z0;
     this.x1 = src.x1;
     this.z1 = src.z1;
+    this.width = src.x1 - src.x0;
+    this.depth = src.z1 - src.z0;
+    if (this.cells !== null) this.cells.fill(0);
   }
+
+  /**
+   * What `cells` keeps of the voxel of the window with key `key` (`settleWindow`'s seeds): `CELL_PASSABLE` and its proto
+   * fluid byte, or 0 for rock.
+   */
+  voxel(key: number): number {
+    const cell = this.cells![key & this.low]!;
+    return (cell & -CELL_READ) === (((key >>> this.bits) << CELL_TAG) | CELL_READ) ? cell & (CELL_READ - 1) : this.read(key);
+  }
+
+  /** `voxel` from the caller's source, kept. */
+  read(key: number): number {
+    const layer = (key / this.width) | 0;
+    const x = this.x0 + (key - layer * this.width);
+    const y = Y_MIN + ((layer / this.depth) | 0);
+    const z = this.z0 + (layer % this.depth);
+    const voxel = PASSABLE(this.src!.block(x, y, z), this.modes) ? CELL_PASSABLE | this.src!.fluid(x, y, z) : 0;
+    this.keep(key, voxel);
+    return voxel;
+  }
+
+  /** Keeps `voxel` for `key`: one read, or 0 for rock the settle lays (the caller's source answers it from now on too). */
+  keep(key: number, voxel: number): void { this.cells![key & this.low] = ((key >>> this.bits) << CELL_TAG) | CELL_READ | voxel; }
 
   /** Whether position (x, z) lies in the window. */
   holds(x: number, z: number): boolean { return x >= this.x0 && x < this.x1 && z >= this.z0 && z < this.z1; }
   known(x: number, z: number): boolean { return !this.unsure || this.holds(x, z); }
   passable(x: number, y: number, z: number): boolean {
     if (y < Y_MIN || y >= Y_END) return false;
-    if (!this.holds(x, z)) return this.far !== null && !this.far.solid(x, y, z);
+    const u = x - this.x0;
+    const v = z - this.z0;
+    if (u < 0 || u >= this.width || v < 0 || v >= this.depth) return this.far !== null && !this.far.solid(x, y, z);
+    if (this.cells !== null) return this.voxel(((y - Y_MIN) * this.depth + v) * this.width + u) !== 0;
     return PASSABLE(this.src!.block(x, y, z), this.modes);
   }
   protoFluid(x: number, y: number, z: number): number {
+    const u = x - this.x0;
+    const v = z - this.z0;
+    if (this.cells !== null && y >= Y_MIN && y < Y_END && u >= 0 && u < this.width && v >= 0 && v < this.depth) {
+      return this.voxel(((y - Y_MIN) * this.depth + v) * this.width + u) & (CELL_PASSABLE - 1);
+    }
     if (!this.passable(x, y, z)) return DRY_BYTE;
     return this.holds(x, z) ? this.src!.fluid(x, y, z) : this.far!.fluid(x, y, z);
   }
@@ -296,7 +385,7 @@ class FarMemo implements SettleFar {
 
 /**
  * The contact rock of one settle (SP8b1 spec §4.8): with it, `settleWindow` turns the voxels where water and lava touch to
- * rock and settles again, in rounds. Keys are the window's (`settleWindow`'s seeds). The caller's `SettleSource.block`
+ * rock and settles on, in rounds. Keys are the window's (`settleWindow`'s seeds). The caller's `SettleSource.block`
  * answers `rocks` first, and the caller lays the rock, with fluid 0: the sinks never name it.
  */
 export interface SettleContacts {
@@ -304,7 +393,7 @@ export interface SettleContacts {
   readonly preset: number[];
   /** The rock at the end, key → block state, the preset included; cleared by each call, and not to be read after a stop. */
   readonly rocks: Map<number, number>;
-  /** The settles run: 1 when nothing touched. */
+  /** The rounds: 1 when nothing touched. */
   rounds: number;
 }
 
@@ -324,12 +413,44 @@ export interface SettleScratch {
   popOrder: number;
   /**
    * What the run that `settleWindow` last merged read outside its window, for `arrivalTable`'s `far`: 'rock' without a
-   * `far`, 'unknown' where the first step stood, and after the third its `far` with every voxel read kept. Good until the
-   * next call.
+   * `far`, 'unknown' where no voxel outside mattered, and else its `far` with every voxel read kept. Good until the next
+   * call.
    */
   readonly endedOn: SettleOutside;
-  /** The voxels the last call read from its `far` (0 unless its third step ran). */
+  /** The voxels the last call read from its `far`. */
   readonly farReads: number;
+}
+
+/** One type's part of the entries: arrays indexed by entry, grown with them. */
+class TypeState {
+  readonly type: number;
+  /** Per entry, its least value, and its kept offers at a value it had (`KEPT`). */
+  v: Uint8Array;
+  kept: Int32Array;
+  // The rest is the rounds' alone (`SettleContacts`), and empty until a call has contacts.
+  /** Per entry: its kept offers at a value only an allowed offer gave, and the entry that gave it in this look (−1 none). */
+  keptAllowed: Int32Array = new Int32Array(0);
+  from: Int32Array = new Int32Array(0);
+  /** The entries whose kept offers were unsure when made (some twice, some no longer). */
+  readonly unsure: number[] = [];
+  /** What the look that runs has lowered: entry, value before, … */
+  readonly lowered: number[] = [];
+
+  constructor(type: number, entries: number) {
+    this.type = type;
+    this.v = new Uint8Array(entries);
+    this.kept = new Int32Array(entries);
+  }
+
+  grow(entries: number): void {
+    this.v = widen8(this.v, entries);
+    this.kept = widen(this.kept, entries);
+    if (this.from.length > 0) this.growRounds(entries);
+  }
+  growRounds(entries: number): void {
+    this.keptAllowed = widen(this.keptAllowed, entries);
+    this.from = widen(this.from, entries);
+  }
 }
 
 /**
@@ -354,9 +475,8 @@ class Scratch implements SettleScratch {
   n = 0;
   ekey: Int32Array;
   eslot: Int32Array;
-  /** Per entry, its least water value and its least lava value. */
-  vW: Uint8Array;
-  vL: Uint8Array;
+  readonly water: TypeState;
+  readonly lava: TypeState;
   flags: Uint8Array;
   // The worklist: a ring of entry indices.
   queue: Int32Array;
@@ -368,11 +488,24 @@ class Scratch implements SettleScratch {
   changed: Float64Array;
   /** The spring flow of the box as key·4 + type, sorted before the flow sink sees it; made by the first two-phase call. */
   flowed: Float64Array | null = null;
+  // The rounds' lists: the entries where fluid came or went since the last `findRocks`, the keys of the rock laid after the
+  // preset, and the entries resolved.
+  readonly fresh: number[] = [];
+  readonly laid: number[] = [];
+  readonly resolved: number[] = [];
+  /** `repair`'s rock in key order, and the positions of a layer looked up under the current stamp (`listReaders`). */
+  sorted = new Int32Array(256);
+  seen = new Int32Array(0);
+  /** The types (`FLUID_WATER` 1, `FLUID_LAVA` 2) held by some entry whose key has the index as its low bits (`mayTouch`). */
+  near = new Uint8Array(0);
+  stamp = 0;
   // The window of the current (or last) call, and its reader (`ruleOffers` and the proto starts read through it).
-  readonly reader = new WindowReader();
+  readonly reader: WindowReader;
   x0 = 0;
   z0 = 0;
   width = 0;
+  /** The key steps of the offers' bits (`OFFER_BITS`). */
+  readonly steps = new Int32Array(9);
 
   constructor(capacity: number) {
     let size = 16;
@@ -384,8 +517,9 @@ class Scratch implements SettleScratch {
     const entries = size >> 1;
     this.ekey = new Int32Array(entries);
     this.eslot = new Int32Array(entries);
-    this.vW = new Uint8Array(entries);
-    this.vL = new Uint8Array(entries);
+    this.water = new TypeState(WATER, entries);
+    this.lava = new TypeState(LAVA, entries);
+    this.reader = new WindowReader(Math.max(CELL_BITS_MIN, Math.min(CELL_BITS_MAX, 32 - this.shift)));
     this.flags = new Uint8Array(entries);
     this.queue = new Int32Array(entries);
     this.changed = new Float64Array(entries);
@@ -393,19 +527,51 @@ class Scratch implements SettleScratch {
 
   keyOf(x: number, y: number, z: number): number { return ((y - Y_MIN) * this.width + (z - this.z0)) * this.width + (x - this.x0); }
 
+  /** Takes `src`'s window. */
+  setWindow(src: SettleSource): void {
+    const w = src.x1 - src.x0;
+    this.x0 = src.x0;
+    this.z0 = src.z0;
+    this.width = w;
+    this.steps.set([-w * w, -w, 1, w, -1, -w, 1, w, -1]);
+  }
+
+  /** A stamp that no position of `seen` holds. */
+  nextStamp(): number { return ++this.stamp; }
+
   /** Empties the table and the entries (only the slots in use). */
   clear(): void {
     for (let i = 0; i < this.n; i++) this.keys[this.eslot[i]!] = -1;
     this.n = 0;
     this.qHead = 0;
     this.qLen = 0;
+    this.fresh.length = 0;
+    this.laid.length = 0;
+    this.resolved.length = 0;
+    this.water.unsure.length = this.water.lowered.length = 0;
+    this.lava.unsure.length = this.lava.lowered.length = 0;
   }
 
-  /** The home slot of `key`: multiplicative hashing, the product's high bits. */
-  slotOf(key: number): number { return Math.imul(key, 0x9e3779b1) >>> this.shift; }
+  /**
+   * The home slot of `key`: multiplicative hashing, the product's high bits, of its row of 8, whose voxels stay side by side
+   * (a search along x reads one line of the cache).
+   */
+  slotOf(key: number): number { return ((Math.imul(key >>> 3, 0x9e3779b1) >>> this.shift) & -8) | (key & 7); }
 
-  /** The entry of `key` at (x, y, z), created with its proto start values when new. */
-  entry(key: number, x: number, y: number, z: number): number {
+  /** The entry of `key`, −1 when it has none (or is no key). */
+  find(key: number): number {
+    if (key < 0) return -1;
+    let slot = this.slotOf(key);
+    for (;;) {
+      const k = this.keys[slot]!;
+      if (k === key) return this.ids[slot]!;
+      if (k === -1) return -1;
+      slot = (slot + 1) & this.mask;
+    }
+  }
+
+  /** The entry of `key`, a voxel of the window, created with its proto start values when new. */
+  entry(key: number): number {
     let slot = this.slotOf(key);
     for (;;) {
       const k = this.keys[slot]!;
@@ -415,17 +581,28 @@ class Scratch implements SettleScratch {
     }
     if (this.n >= this.ekey.length) {
       this.grow();
-      return this.entry(key, x, y, z);
+      return this.entry(key);
     }
     const e = this.n++;
     this.keys[slot] = key;
     this.ids[slot] = e;
     this.ekey[e] = key;
     this.eslot[e] = slot;
-    const type = typeOf(this.reader.protoFluid(x, y, z));
-    this.vW[e] = type === WATER ? VALUE_SOURCE : VALUE_DRY;
-    this.vL[e] = type === LAVA ? VALUE_SOURCE : VALUE_DRY;
+    const type = typeOf(this.reader.voxel(key) & (CELL_PASSABLE - 1));
+    const { water, lava } = this;
+    water.v[e] = type === WATER ? VALUE_SOURCE : VALUE_DRY;
+    lava.v[e] = type === LAVA ? VALUE_SOURCE : VALUE_DRY;
+    water.kept[e] = 0;
+    lava.kept[e] = 0;
     this.flags[e] = type === WATER ? FLAG_WATER_STANDING : type === LAVA ? FLAG_LAVA_STANDING : 0;
+    if (this.contacts !== null) {
+      water.keptAllowed[e] = lava.keptAllowed[e] = 0;
+      water.from[e] = lava.from[e] = -1;
+      if (type === WATER || type === LAVA) {
+        if (this.reader.allow) this.flags[e] = this.flags[e]! | FLAG_ASIDE;
+        else this.fresh.push(e);
+      }
+    }
     return e;
   }
 
@@ -446,8 +623,8 @@ class Scratch implements SettleScratch {
     const entries = size >> 1;
     this.ekey = widen(this.ekey, entries);
     this.eslot = widen(this.eslot, entries);
-    this.vW = widen8(this.vW, entries);
-    this.vL = widen8(this.vL, entries);
+    this.water.grow(entries);
+    this.lava.grow(entries);
     this.flags = widen8(this.flags, entries);
     // The ring keeps its order, unwrapped to the front.
     const q = new Int32Array(entries);
@@ -481,11 +658,7 @@ function byteOf(type: number, value: number, contact: boolean): number {
 
 /** The entry of the seed `key` when it holds `type`'s proto fluid, else −1. */
 function seedEntry(type: number, s: Scratch, key: number): number {
-  const w = s.width;
-  const x = s.x0 + (key % w);
-  const z = s.z0 + (((key / w) | 0) % w);
-  const y = Y_MIN + ((key / (w * w)) | 0);
-  return typeOf(s.reader.protoFluid(x, y, z)) === type ? s.entry(key, x, y, z) : -1;
+  return typeOf(s.reader.voxel(key) & (CELL_PASSABLE - 1)) === type ? s.entry(key) : -1;
 }
 
 /**
@@ -500,59 +673,139 @@ function pushSeeds(type: number, s: Scratch, keys: Int32Array, nKeys: number, wi
 }
 
 /**
- * One type's least fixed point (§4.1) into the scratch's fields of `type`, from the entries already queued (the
- * worklist is not cleared, so phase 2 continues phase 1); returns the pop count after `visits`, or −1 when `stop()`
- * returned true. The field arrays are read through the scratch after every `entry`, which may grow them. An offer
- * outside the window is dropped. With `watch` (a box), the first offer accepted inside it ends the run, unwritten, the
- * worklist as it stands: the return is then `−2 − visits`.
+ * `ruleOffers` at entry `e`, asked at value `v`, as kept offers (`KEPT`): the sure ones (the allowed ones too when
+ * they are the same), or the allowed ones alone while the reader allows them. An offer outside the window is dropped. A
+ * resolved entry's rules read what lies outside.
  */
-function fixedPoint(type: number, s: Scratch, stop: () => boolean, visits: number, watch: Int32Array | null = null): number {
-  const water = type === WATER;
-  const unsure = water ? FLAG_WATER_UNSURE : FLAG_LAVA_UNSURE;
-  const reached = s.reader.allow ? FLAG_ALLOWED : 0;
+function askRules(t: TypeState, s: Scratch, e: number, v: number): number {
+  const r = s.reader;
   const w = s.width;
-  const rng = s.popOrder === 0 ? null : new RNG(s.popOrder);
+  const key = s.ekey[e]!;
+  const layer = (key / w) | 0;
+  const x = s.x0 + (key - layer * w);
+  const z = s.z0 + (layer % w);
+  const y = Y_MIN + ((layer / w) | 0);
   const out = s.offers;
+  let ret: number;
+  if (r.unsure && (s.flags[e]! & FLAG_RESOLVED) !== 0) {
+    r.unsure = false;
+    r.far = s.farMemo;
+    ret = OFFERS(t.type, r, x, y, z, v, out);
+    r.unsure = true;
+    r.far = null;
+  } else ret = OFFERS(t.type, r, x, y, z, v, out);
+  let bits = 0;
+  let kept = KEPT | v;
+  const end = (ret & COUNT_BITS) * STRIDE;
+  for (let o = 0; o < end; o += STRIDE) {
+    if (out[o + 1]! < 0) {
+      bits |= 1;
+      continue;
+    }
+    const dx = out[o]!;
+    const dz = out[o + 2]!;
+    if (!r.holds(x + dx, z + dz)) {
+      kept |= KEPT_OUTSIDE;
+      continue;
+    }
+    const side = dz < 0 ? 0 : dx > 0 ? 1 : dz > 0 ? 2 : 3;
+    const value = out[o + 3]!;
+    if (value === VALUE_SOURCE) bits |= 32 << side;
+    else {
+      bits |= 2 << side;
+      kept |= value << SPREAD_SHIFT;
+    }
+  }
+  if (r.allow) return kept | KEPT_ALLOWED | (bits << ALLOWED_SHIFT);
+  if ((ret & UNCERTAIN) !== 0) return kept | KEPT_UNSURE | (bits << SURE_SHIFT);
+  return kept | KEPT_ALLOWED | (bits << SURE_SHIFT) | (bits << ALLOWED_SHIFT);
+}
+
+/** The kept offers of entry `e` at its value `v`, made when it has none: those the reader's `allow` asks for are in them. */
+function offersOf(t: TypeState, s: Scratch, e: number, v: number): number {
+  const allow = s.reader.allow;
+  let kept = t.kept[e]!;
+  if ((kept & KEPT_AT) === (v | KEPT)) {
+    if (allow && (kept & KEPT_ALLOWED) === 0) t.kept[e] = kept |= askRules(t, s, e, v);
+    return kept;
+  }
+  if (allow && s.contacts !== null) {
+    kept = t.keptAllowed[e]!;
+    if ((kept & KEPT_AT) !== (v | KEPT)) t.keptAllowed[e] = kept = askRules(t, s, e, v);
+    return kept;
+  }
+  t.kept[e] = kept = askRules(t, s, e, v);
+  if ((kept & KEPT_UNSURE) !== 0 && s.contacts !== null) t.unsure.push(e);
+  return kept;
+}
+
+/** Whether the voxel of `key` lies in `box`'s columns. */
+function inBox(s: Scratch, box: Int32Array, key: number): boolean {
+  const w = s.width;
+  const x = s.x0 + (key % w);
+  const z = s.z0 + (((key / w) | 0) % w);
+  return x >= box[0]! && x < box[2]! && z >= box[1]! && z < box[3]!;
+}
+
+/**
+ * One type's least fixed point (§4.1) into the scratch's fields of `t`, from the entries already queued (the
+ * worklist is not cleared, so phase 2 continues phase 1); returns the pop count after `visits`, or −1 when `stop()`
+ * returned true. The field arrays are read through the scratch after every `entry`, which may grow them. With `watch` (a
+ * box), the first offer accepted inside it ends the run, unwritten, the worklist as it stands: the return is then
+ * `−2 − visits`. In the rounds a look notes what it lowers (`lowered`, `from`), any other run where fluid came (`fresh`).
+ */
+function fixedPoint(t: TypeState, s: Scratch, stop: () => boolean, visits: number, watch: Int32Array | null = null): number {
+  const rng = s.popOrder === 0 ? null : new RNG(s.popOrder);
+  const rounds = s.contacts !== null;
+  const allow = s.reader.allow;
+  const shift = allow ? ALLOWED_SHIFT : SURE_SHIFT;
+  const { steps, fresh } = s;
+  const { lowered } = t;
   while (s.qLen > 0) {
     if ((visits & POLL_MASK) === 0 && stop()) return -1;
     visits++;
     const qMask = s.queue.length - 1;
     if (rng !== null) {
       const at = (s.qHead + rng.nextInt(s.qLen)) & qMask;
-      const t = s.queue[at]!;
+      const q = s.queue[at]!;
       s.queue[at] = s.queue[s.qHead]!;
-      s.queue[s.qHead] = t;
+      s.queue[s.qHead] = q;
     }
     const e = s.queue[s.qHead]!;
     s.qHead = (s.qHead + 1) & qMask;
     s.qLen--;
+    s.flags[e] = s.flags[e]! & ~FLAG_QUEUED;
     const key = s.ekey[e]!;
-    const x = s.x0 + (key % w);
-    const z = s.z0 + (((key / w) | 0) % w);
-    const y = Y_MIN + ((key / (w * w)) | 0);
-    const ret = OFFERS(type, s.reader, x, y, z, (water ? s.vW : s.vL)[e]!, out);
-    const rest = s.flags[e]! & ~(FLAG_QUEUED | unsure);
-    s.flags[e] = (ret & UNCERTAIN) !== 0 ? rest | unsure : rest;
-    const count = ret & COUNT_BITS;
-    for (let o = 0; o < count * STRIDE; o += STRIDE) {
-      const tx = x + out[o]!;
-      const ty = y + out[o + 1]!;
-      const tz = z + out[o + 2]!;
-      if (!s.reader.holds(tx, tz)) continue;
-      const t = s.entry(s.keyOf(tx, ty, tz), tx, ty, tz);
-      const vs = water ? s.vW : s.vL;
-      const v = out[o + 3]!;
-      if (v >= vs[t]!) continue;
-      if (watch !== null && tx >= watch[0]! && tx < watch[2]! && tz >= watch[1]! && tz < watch[3]!) return -2 - visits;
-      if (vs[t] === VALUE_DRY) s.flags[t] = s.flags[t]! | reached;
-      vs[t] = v;
-      if ((s.flags[t]! & FLAG_QUEUED) === 0) s.push(t);
+    const kept = offersOf(t, s, e, t.v[e]!);
+    const spread = (kept >> SPREAD_SHIFT) & 15;
+    for (let bits = (kept >>> shift) & OFFER_BITS; bits !== 0; bits &= bits - 1) {
+      const f = 31 - Math.clz32(bits & -bits);
+      const to = key + steps[f]!;
+      const n = s.entry(to);
+      const v = f === 0 ? VALUE_FALLING : f < 5 ? spread : VALUE_SOURCE;
+      const old = t.v[n]!;
+      if (v >= old) {
+        if (!allow && (s.flags[n]! & FLAG_ASIDE) !== 0) {
+          s.flags[n] = s.flags[n]! & ~FLAG_ASIDE;
+          fresh.push(n);
+        }
+        continue;
+      }
+      if (watch !== null && inBox(s, watch, to)) return -2 - visits;
+      if (rounds) {
+        if (allow) {
+          lowered.push(n, old);
+          t.from[n] = e;
+        } else if (old === VALUE_DRY) fresh.push(n);
+      }
+      t.v[n] = v;
+      if ((s.flags[n]! & FLAG_QUEUED) === 0) s.push(n);
     }
   }
   return visits;
 }
 
-/** Marks every entry holding `type` (`vs` below dry) as standing (`flag`): the state after the type's phase 1. */
+/** Marks every entry holding a type (`vs` below dry) as standing (`flag`): the state after the type's phase 1. */
 function markStanding(s: Scratch, vs: Uint8Array, flag: number): void {
   for (let e = 0; e < s.n; e++) if (vs[e]! < VALUE_DRY) s.flags[e] = s.flags[e]! | flag;
 }
@@ -574,62 +827,56 @@ function settleSeeds(
       if (e >= 0) sc.flags[e] = sc.flags[e]! | FLAG_SPRING;
     }
   }
-  pushSeeds(WATER, sc, seeds, nSeeds, twoPhase);
-  let n = fixedPoint(WATER, sc, stop, visits);
-  if (n < 0) return -1;
-  if (twoPhase) {
-    markStanding(sc, sc.vW, FLAG_WATER_STANDING);
-    pushSeeds(WATER, sc, springs, nSprings, false);
-    n = fixedPoint(WATER, sc, stop, n);
+  let n = visits;
+  for (let pass = 0; pass < 2; pass++) {
+    const t = pass === 0 ? sc.water : sc.lava;
+    pushSeeds(t.type, sc, seeds, nSeeds, twoPhase);
+    n = fixedPoint(t, sc, stop, n);
     if (n < 0) return -1;
-  }
-  pushSeeds(LAVA, sc, seeds, nSeeds, twoPhase);
-  n = fixedPoint(LAVA, sc, stop, n);
-  if (n < 0) return -1;
-  if (twoPhase) {
-    markStanding(sc, sc.vL, FLAG_LAVA_STANDING);
-    pushSeeds(LAVA, sc, springs, nSprings, false);
-    n = fixedPoint(LAVA, sc, stop, n);
+    if (!twoPhase) continue;
+    markStanding(sc, t.v, pass === 0 ? FLAG_WATER_STANDING : FLAG_LAVA_STANDING);
+    pushSeeds(t.type, sc, springs, nSprings, false);
+    n = fixedPoint(t, sc, stop, n);
+    if (n < 0) return -1;
   }
   return n;
 }
 
 /**
- * `settleSeeds` in rounds with the call's contacts (SP8b1 spec §4.8): the preset rock first, then settle, turn what touches
- * to rock and settle again from empty tables, until nothing touches; without contacts, `settleSeeds` once. The tables must
- * be empty and `rocks` too. While the reader does not know what lies outside, each round is followed by the edge's second
- * step (`runAllowed`). Returns as `settleSeeds`, the pops of every run counted, or `−2 − visits` when what lies outside may
- * change the box or the rock: the call must then start again on the far reads.
+ * `settleSeeds` in rounds with the call's contacts `c` (SP8b1 spec §4.8): the preset rock first, then settle, turn what
+ * touches to rock and settle on (`repair`), until nothing touches. The tables must be empty. While the reader does not
+ * know what lies outside, the look at the edge comes before each round's rock (`settleEdge`). With `springs` (non-null) the
+ * entries that stand are marked at the end (`standWithout`). Returns as `settleSeeds`, the pops of every run counted.
  */
-function converge(
-  sc: Scratch, src: SettleSource, seeds: Int32Array, nSeeds: number, springs: Int32Array | null, nSprings: number,
-  box: Int32Array, stop: () => boolean, visits: number,
+function settleInRounds(
+  sc: Scratch, src: SettleSource, c: SettleContacts, seeds: Int32Array, nSeeds: number, springs: Int32Array | null, nSprings: number,
+  box: Int32Array, stop: () => boolean,
 ): number {
-  const c = sc.contacts;
-  const unsure = sc.reader.unsure;
-  if (c === null) {
-    visits = settleSeeds(sc, seeds, nSeeds, springs, nSprings, stop, visits);
-    return unsure && visits >= 0 ? runAllowed(sc, box, stop, visits) : visits;
-  }
-  c.rounds = 1;
+  c.rocks.clear();
   for (let i = 0; i < c.preset.length; i += 2) c.rocks.set(c.preset[i]!, c.preset[i + 1]!);
-  for (;;) {
-    visits = settleSeeds(sc, seeds, nSeeds, springs, nSprings, stop, visits);
-    if (visits < 0) return visits;
-    const last = !findRocks(sc, src, c.rocks);
-    if (unsure) {
-      // On this round's rock, before the new one is laid.
-      visits = runAllowed(sc, box, stop, visits);
-      if (visits < 0) return visits;
-      if (allowedTouch(sc, src, c.rocks)) return -2 - visits;
-    }
-    if (last) return visits;
-    layRocks(c.rocks);
-    c.rounds++;
-    sc.clear();
+  c.rounds = 1;
+  if (sc.near.length === 0) sc.near = new Uint8Array(NEAR_LOW + 1);
+  if (sc.seen.length < sc.width * sc.width) sc.seen = new Int32Array(sc.width * sc.width);
+  if (sc.water.from.length < sc.ekey.length) {
+    sc.water.growRounds(sc.ekey.length);
+    sc.lava.growRounds(sc.ekey.length);
   }
+  let visits = settleSeeds(sc, seeds, nSeeds, null, 0, stop, 0);
+  for (;;) {
+    if (visits >= 0 && sc.reader.unsure) visits = settleEdge(sc, box, stop, visits, true);
+    if (visits < 0) return -1;
+    if (!findRocks(sc, c.rocks, c.rounds === 1)) break;
+    if (stop()) return -1;
+    const first = sc.laid.length;
+    layRocks(sc, c.rocks);
+    c.rounds++;
+    for (let pass = 0; pass < 2 && visits >= 0; pass++) visits = repair(pass === 0 ? sc.water : sc.lava, sc, src, first, stop, visits);
+  }
+  return springs !== null ? standWithout(sc, springs, nSprings, box, stop, visits) : visits;
 }
 
+/** `Scratch.near`'s last index. */
+const NEAR_LOW = 0xffff;
 /** `mergedAt`'s bit beside the type: the lava is a source. */
 const MERGED_SOURCE = 16;
 const MERGED_TYPE = 15;
@@ -637,103 +884,423 @@ const MERGED_TYPE = 15;
 const FOUND: number[] = [];
 
 /**
- * The type the settled state holds at (x, y, z), lava where both reached it (0 dry, and outside the window or at rock;
- * lava's with `MERGED_SOURCE`): the entry's, or the proto fluid's where the settle never went.
+ * The type the settled state holds at the voxel of the window with key `key`, lava where both reached it (0 dry, and at
+ * rock; lava's with `MERGED_SOURCE`): the entry's, or the proto fluid's where the settle never went.
  */
-function mergedAt(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>, x: number, y: number, z: number): number {
-  if (y < Y_MIN || y >= Y_END || !sc.reader.holds(x, z)) return 0;
-  const key = sc.keyOf(x, y, z);
-  if (rocks.has(key)) return 0;
-  let slot = sc.slotOf(key);
-  for (;;) {
-    const k = sc.keys[slot]!;
-    if (k === key) {
-      const e = sc.ids[slot]!;
-      const vl = sc.vL[e]!;
-      if (vl < VALUE_DRY) return vl === VALUE_SOURCE ? LAVA | MERGED_SOURCE : LAVA;
-      return sc.vW[e]! < VALUE_DRY ? WATER : 0;
-    }
-    if (k === -1) break;
-    slot = (slot + 1) & sc.mask;
+function mergedAt(sc: Scratch, key: number): number {
+  const e = sc.find(key);
+  if (e >= 0) {
+    const vl = sc.lava.v[e]!;
+    if (vl < VALUE_DRY) return vl === VALUE_SOURCE ? LAVA | MERGED_SOURCE : LAVA;
+    return sc.water.v[e]! < VALUE_DRY ? WATER : 0;
   }
   // Every proto fluid voxel is a source.
-  const type = typeOf(src.fluid(x, y, z));
+  const type = typeOf(sc.reader.voxel(key) & (CELL_PASSABLE - 1));
   return type === LAVA ? LAVA | MERGED_SOURCE : type;
 }
 
-/** Whether water stands above (x, y, z) or on one of its 4 sides: lava there turns. */
-function besideWater(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>, x: number, y: number, z: number): boolean {
-  return mergedAt(sc, src, rocks, x, y + 1, z) === WATER
-    || mergedAt(sc, src, rocks, x - 1, y, z) === WATER || mergedAt(sc, src, rocks, x + 1, y, z) === WATER
-    || mergedAt(sc, src, rocks, x, y, z - 1) === WATER || mergedAt(sc, src, rocks, x, y, z + 1) === WATER;
+/** The keys of a voxel's 6 neighbours, below, above, then N, E, S, W; −1 for one outside the window (`besideOf`). */
+const BESIDE = new Int32Array(6);
+const BELOW = 0;
+const ABOVE = 1;
+
+/** Sets `BESIDE` for the voxel of `key`. */
+function besideOf(sc: Scratch, key: number): void {
+  const w = sc.width;
+  const area = w * w;
+  const u = key % w;
+  const v = ((key / w) | 0) % w;
+  BESIDE[BELOW] = key - area >= 0 ? key - area : -1;
+  BESIDE[ABOVE] = key + area < Y_SPAN * area ? key + area : -1;
+  BESIDE[2] = v > 0 ? key - w : -1;
+  BESIDE[3] = u < w - 1 ? key + 1 : -1;
+  BESIDE[4] = v < w - 1 ? key + w : -1;
+  BESIDE[5] = u > 0 ? key - 1 : -1;
 }
 
-/** Finds (x, y, z), beside or below a voxel of water, when it holds lava. */
-function findLava(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>, x: number, y: number, z: number): void {
-  const m = mergedAt(sc, src, rocks, x, y, z);
-  if ((m & MERGED_TYPE) === LAVA) FOUND.push(sc.keyOf(x, y, z), (m & MERGED_SOURCE) !== 0 ? STOOD : RAN);
+/**
+ * Whether one of the 6 neighbours of the voxel of `key` may hold `type`, water or lava, by what `sc.near` and the proto tell:
+ * one that holds it always may. Only while `near` stands (`findRocks`' first round); past the window's edge it asks another
+ * row's voxel, which does no harm.
+ */
+function mayTouch(sc: Scratch, type: number, key: number): boolean {
+  const { near, steps, reader } = sc;
+  const end = Y_SPAN * sc.width * sc.width;
+  for (let i = 0; i < 6; i++) {
+    const to = i < 5 ? key + steps[i]! : key - steps[0]!;
+    if (to < 0 || to >= end) continue;
+    if ((near[to & NEAR_LOW]! & type) !== 0 || typeOf(reader.voxel(to) & (CELL_PASSABLE - 1)) === type) return true;
+  }
+  return false;
+}
+
+/** Whether water stands above the voxel of `BESIDE` or on one of its 4 sides: lava there turns. */
+function besideWater(sc: Scratch): boolean {
+  for (let i = ABOVE; i < 6; i++) {
+    const key = BESIDE[i]!;
+    if (key >= 0 && mergedAt(sc, key) === WATER) return true;
+  }
+  return false;
+}
+
+/** Lists in `FOUND` what entry `e` gives by §4.8's table: itself or a neighbour. */
+function findAt(sc: Scratch, e: number): void {
+  const lava = sc.lava.v[e]!;
+  if (lava === VALUE_DRY && sc.water.v[e] === VALUE_DRY) return;
+  const key = sc.ekey[e]!;
+  besideOf(sc, key);
+  const below = BESIDE[BELOW]!;
+  if (lava < VALUE_DRY) {
+    if (besideWater(sc)) FOUND.push(key, lava === VALUE_SOURCE ? STOOD : RAN);
+    else if (below >= 0 && mergedAt(sc, below) === WATER) FOUND.push(below, SUNK);
+    return;
+  }
+  // The other side of the same pairs, for lava the settle never went to, or that stood before this round.
+  for (let i = BELOW; i < 6; i++) {
+    const to = BESIDE[i]!;
+    if (i === ABOVE || to < 0) continue;
+    const m = mergedAt(sc, to);
+    if ((m & MERGED_TYPE) === LAVA) FOUND.push(to, (m & MERGED_SOURCE) !== 0 ? STOOD : RAN);
+  }
+  const above = BESIDE[ABOVE]!;
+  if (above < 0 || (mergedAt(sc, above) & MERGED_TYPE) !== LAVA) return;
+  besideOf(sc, above);
+  if (!besideWater(sc)) FOUND.push(key, SUNK);
 }
 
 /**
  * Lists in `FOUND` every voxel of the window that turns in the converged state (SP8b1 spec §4.8's table): lava with water
  * beside or above it, to obsidian where it is a source and to cobblestone elsewhere; water right below lava that does not
- * itself turn, to stone. Two voxels the settle never went to are not looked at (the preset's). Returns whether `rocks` grows
- * by them: a voxel it already holds is no reason for another round (a caller whose `block` does not answer it would never
- * end).
+ * itself turn, to stone. Two voxels the settle never went to are not looked at (the preset's). The first round asks every
+ * entry (`whole`), a later one only where fluid came or went (`fresh`): each older pair has turned. Returns whether `rocks`
+ * grows by them.
  */
-function findRocks(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>): boolean {
+function findRocks(sc: Scratch, rocks: ReadonlyMap<number, number>, whole: boolean): boolean {
   FOUND.length = 0;
-  const w = sc.width;
-  for (let e = 0; e < sc.n; e++) {
-    const lava = sc.vL[e]! < VALUE_DRY;
-    if (!lava && sc.vW[e]! >= VALUE_DRY) continue;
-    const key = sc.ekey[e]!;
-    const x = sc.x0 + (key % w);
-    const z = sc.z0 + (((key / w) | 0) % w);
-    const y = Y_MIN + ((key / (w * w)) | 0);
-    if (lava) {
-      if (besideWater(sc, src, rocks, x, y, z)) FOUND.push(key, sc.vL[e] === VALUE_SOURCE ? STOOD : RAN);
-      else if (mergedAt(sc, src, rocks, x, y - 1, z) === WATER) FOUND.push(sc.keyOf(x, y - 1, z), SUNK);
-      continue;
+  const fresh = sc.fresh;
+  if (whole) {
+    const { near, water, lava } = sc;
+    near.fill(0);
+    for (let e = 0; e < sc.n; e++) {
+      const holds = (water.v[e]! < VALUE_DRY ? WATER : 0) | (lava.v[e]! < VALUE_DRY ? LAVA : 0);
+      if (holds !== 0) near[sc.ekey[e]! & NEAR_LOW] = near[sc.ekey[e]! & NEAR_LOW]! | holds;
     }
-    // The other side of the same pairs, for lava the settle never went to.
-    findLava(sc, src, rocks, x, y - 1, z);
-    findLava(sc, src, rocks, x - 1, y, z);
-    findLava(sc, src, rocks, x + 1, y, z);
-    findLava(sc, src, rocks, x, y, z - 1);
-    findLava(sc, src, rocks, x, y, z + 1);
-    if ((mergedAt(sc, src, rocks, x, y + 1, z) & MERGED_TYPE) === LAVA && !besideWater(sc, src, rocks, x, y + 1, z)) FOUND.push(key, SUNK);
-  }
+    for (let e = 0; e < sc.n; e++) {
+      if ((sc.flags[e]! & FLAG_ASIDE) !== 0) continue;
+      const key = sc.ekey[e]!;
+      if (lava.v[e]! < VALUE_DRY ? mayTouch(sc, WATER, key) : water.v[e]! < VALUE_DRY && mayTouch(sc, LAVA, key)) findAt(sc, e);
+    }
+  } else for (let i = 0; i < fresh.length; i++) findAt(sc, fresh[i]!);
+  fresh.length = 0;
   for (let i = 0; i < FOUND.length; i += 2) if (!rocks.has(FOUND[i]!)) return true;
   return false;
 }
 
-/** Lays in `rocks` what the last `findRocks` listed. */
-function layRocks(rocks: Map<number, number>): void {
-  for (let i = 0; i < FOUND.length; i += 2) rocks.set(FOUND[i]!, FOUND[i + 1]!);
+/** Lays in `rocks` what the last `findRocks` listed, and lists it in `laid`. */
+function layRocks(sc: Scratch, rocks: Map<number, number>): void {
+  for (let i = 0; i < FOUND.length; i += 2) {
+    const key = FOUND[i]!;
+    if (rocks.has(key)) continue;
+    rocks.set(key, FOUND[i + 1]!);
+    sc.laid.push(key);
+    sc.reader.keep(key, 0);
+  }
+}
+
+/** The positions, dx, dz, dx, dz, …, from which a type's rules can read a voxel in their layer or in the one below. */
+function readersOf(type: number): Int8Array {
+  const reach = SEARCH_OF(type);
+  const out: number[] = [];
+  for (let dz = -reach; dz <= reach; dz++) {
+    const wide = reach - Math.abs(dz);
+    for (let dx = -wide; dx <= wide; dx++) out.push(dx, dz);
+  }
+  return Int8Array.from(out);
+}
+const WATER_READERS = readersOf(WATER);
+const LAVA_READERS = readersOf(LAVA);
+
+/**
+ * `repair`'s lists: the entries whose rules may read otherwise; what is offered no longer, as entry, its kept offers, the
+ * bits of those gone, …; the entries that offer more; the dried.
+ */
+const LISTED: number[] = [];
+const LOST: number[] = [];
+const GAINED: number[] = [];
+const DRIED: number[] = [];
+
+/**
+ * Lists in `LISTED` the entries of type `t` whose rules may read one of the rock's voxels `keys` (ascending): each voxel of
+ * a layer in reach of rock there or in the layer below is looked up once. The kept offers of those that hold none now go.
+ */
+function listReaders(t: TypeState, s: Scratch, keys: Int32Array): void {
+  const readers = t.type === WATER ? WATER_READERS : LAVA_READERS;
+  const w = s.width;
+  const area = w * w;
+  const { reader, seen } = s;
+  // Two runs over the rock, that on `layer` and that on the layer below, each up to its layer's end.
+  let own = 0;
+  let below = 0;
+  while (below < keys.length) {
+    const layer = own < keys.length ? Math.min((keys[own]! / area) | 0, ((keys[below]! / area) | 0) + 1) : ((keys[below]! / area) | 0) + 1;
+    const stamp = s.nextStamp();
+    const start = layer * area;
+    for (let run = 0; run < 2; run++) {
+      const end = start + (run === 0 ? area : 0);
+      for (;;) {
+        const i = run === 0 ? own : below;
+        if (i >= keys.length || keys[i]! >= end) break;
+        if (run === 0) own++;
+        else below++;
+        const at = keys[i]! % area;
+        const cx = at % w;
+        const cz = (at / w) | 0;
+        if (layer >= Y_SPAN) continue;
+        for (let j = 0; j < readers.length; j += 2) {
+          const u = cx + readers[j]!;
+          const v = cz + readers[j + 1]!;
+          if (u < 0 || u >= w || v < 0 || v >= w) continue;
+          const p = v * w + u;
+          if (seen[p] === stamp) continue;
+          seen[p] = stamp;
+          const e = s.find(start + p);
+          if (e < 0) continue;
+          t.keptAllowed[e] = 0;
+          const kept = t.kept[e]!;
+          if ((kept & KEPT_AT) !== (t.v[e]! | KEPT)) {
+            t.kept[e] = 0;
+            continue;
+          }
+          // One with nowhere to go but down reads the voxel below alone: rock gives no way.
+          if (((kept >> SURE_SHIFT) & OFFER_SIDES) === 0 && (kept & (KEPT_UNSURE | KEPT_OUTSIDE)) === 0
+            && ((kept & (1 << SURE_SHIFT)) === 0 || reader.voxel(start + p - area) !== 0)) continue;
+          LISTED.push(e);
+        }
+      }
+    }
+  }
+}
+
+/** The least value the entries round the voxel of `key` offer it, by their kept offers (dry: none does). */
+function bestOffer(t: TypeState, s: Scratch, key: number): number {
+  let best = VALUE_DRY;
+  const above = s.find(key - s.steps[0]!);
+  if (above >= 0) {
+    const kept = t.kept[above]!;
+    if ((kept & KEPT_AT) === (t.v[above]! | KEPT) && (kept & (1 << SURE_SHIFT)) !== 0) best = VALUE_FALLING;
+  }
+  for (let f = 1; f < 5; f++) {
+    // Past the window's edge this is another row's voxel, whose offer to this one would leave the window: never kept.
+    const n = s.find(key - s.steps[f]!);
+    if (n < 0) continue;
+    const kept = t.kept[n]!;
+    if ((kept & KEPT_AT) !== (t.v[n]! | KEPT)) continue;
+    const bits = kept >> SURE_SHIFT;
+    if ((bits & (16 << f)) !== 0) return VALUE_SOURCE;
+    if ((bits & (1 << f)) !== 0) best = Math.min(best, (kept >> SPREAD_SHIFT) & 15);
+  }
+  return best;
 }
 
 /**
- * Whether a voxel that only the uncertain offers wet (`FLAG_ALLOWED`, after `runAllowed`) holds the other fluid too, or has
- * it on one of its 6 sides: what lies outside the window may then make rock that the sure offers do not. Where none does,
- * the voxels that touch, and so turn, are those of the sure state, whatever blocks lie outside.
+ * Dries each voxel whose value was one of `bits`' offers of `kept`, from the voxel of `key`, when no other entry gives it. A
+ * better offer, new with the rock, does not hold it up: were its giver to dry later, nothing would lead back here.
  */
-function allowedTouch(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number, number>): boolean {
-  const w = sc.width;
-  for (let e = 0; e < sc.n; e++) {
-    if ((sc.flags[e]! & FLAG_ALLOWED) === 0) continue;
-    const lava = sc.vL[e]! < VALUE_DRY;
-    if (lava && sc.vW[e]! < VALUE_DRY) return true;
-    const other = lava ? WATER : LAVA;
-    const key = sc.ekey[e]!;
-    const x = sc.x0 + (key % w);
-    const z = sc.z0 + (((key / w) | 0) % w);
-    const y = Y_MIN + ((key / (w * w)) | 0);
-    if ((mergedAt(sc, src, rocks, x, y - 1, z) & MERGED_TYPE) === other || (mergedAt(sc, src, rocks, x, y + 1, z) & MERGED_TYPE) === other
-      || (mergedAt(sc, src, rocks, x - 1, y, z) & MERGED_TYPE) === other || (mergedAt(sc, src, rocks, x + 1, y, z) & MERGED_TYPE) === other
-      || (mergedAt(sc, src, rocks, x, y, z - 1) & MERGED_TYPE) === other || (mergedAt(sc, src, rocks, x, y, z + 1) & MERGED_TYPE) === other) return true;
+function dryOffered(t: TypeState, s: Scratch, key: number, kept: number, bits: number): void {
+  for (; bits !== 0; bits &= bits - 1) {
+    const f = 31 - Math.clz32(bits & -bits);
+    const to = key + s.steps[f]!;
+    const n = s.find(to);
+    const v = f === 0 ? VALUE_FALLING : f < 5 ? (kept >> SPREAD_SHIFT) & 15 : VALUE_SOURCE;
+    if (n < 0 || t.v[n] !== v || bestOffer(t, s, to) === v) continue;
+    t.v[n] = VALUE_DRY;
+    DRIED.push(n);
   }
-  return false;
+}
+
+/**
+ * Brings type `t`'s converged state to the least fixed point with the rock laid since `laid[first]` solid, at the price of
+ * what changes:
+ * 1. The entries whose rules can read a new rock (`readersOf`, `wakeSet`'s reach in the simulation) ask them again.
+ * 2. The voxels of the rock dry, and all that hung from them and from the offers that are gone (`runOn`).
+ * Returns as `fixedPoint`.
+ */
+function repair(t: TypeState, s: Scratch, src: SettleSource, first: number, stop: () => boolean, visits: number): number {
+  const other = t.type === WATER ? LAVA : WATER;
+  const w = s.width;
+  const { laid } = s;
+  LISTED.length = LOST.length = GAINED.length = DRIED.length = 0;
+  let n = 0;
+  if (s.sorted.length < laid.length - first) s.sorted = new Int32Array(2 * (laid.length - first));
+  for (let i = first; i < laid.length; i++) {
+    const key = laid[i]!;
+    // The other type's proto fluid was as rock to this one.
+    if (typeOf(src.fluid(s.x0 + (key % w), Y_MIN + ((key / (w * w)) | 0), s.z0 + (((key / w) | 0) % w))) !== other) s.sorted[n++] = key;
+  }
+  const keys = s.sorted.subarray(0, n).sort();
+  listReaders(t, s, keys);
+  for (let i = 0; i < n; i++) {
+    const e = s.find(keys[i]!);
+    if (e < 0 || t.v[e] === VALUE_DRY) continue;
+    t.v[e] = VALUE_DRY;
+    DRIED.push(e);
+  }
+  const rocks = DRIED.length;
+  for (let i = 0; i < LISTED.length; i++) {
+    const e = LISTED[i]!;
+    // A voxel of the rock itself.
+    if (t.v[e] === VALUE_DRY) continue;
+    const before = t.kept[e]!;
+    t.kept[e] = 0;
+    const kept = offersOf(t, s, e, t.v[e]!);
+    const lost = ((before & ~kept) >> SURE_SHIFT) & OFFER_BITS;
+    if (lost !== 0) LOST.push(e, before, lost);
+    if ((((kept & ~before) >> SURE_SHIFT) & OFFER_BITS) !== 0) GAINED.push(e);
+  }
+  return runOn(t, s, rocks, stop, visits);
+}
+
+/**
+ * The state of `t` once offers are gone (`LOST`, `DRIED`'s first `gone` entries) and others new (`GAINED`):
+ * 1. Every voxel dries whose value came from an offer that is gone, or from a voxel that dried, when no entry that stands
+ *    offers it that value. In a converged state each value comes from a voxel above, or beside with a lower one, so no two
+ *    voxels can hold each other up: what is left is what the new state holds at least.
+ * 2. Each dried voxel takes the best offer of those round it, and with the entries that now offer more it runs on.
+ * Proto fluid dries only as rock: its value is no offer's. An entry that was never popped (proto fluid that is no seed) has
+ * no kept offers, and offers nothing here either. Returns as `fixedPoint`.
+ */
+function runOn(t: TypeState, s: Scratch, gone: number, stop: () => boolean, visits: number): number {
+  for (let i = 0; i < LOST.length; i += 3) dryOffered(t, s, s.ekey[LOST[i]!]!, LOST[i + 1]!, LOST[i + 2]!);
+  for (let i = 0; i < DRIED.length; i++) {
+    const e = DRIED[i]!;
+    const kept = t.kept[e]!;
+    if ((kept & KEPT) !== 0) dryOffered(t, s, s.ekey[e]!, kept, (kept >> SURE_SHIFT) & OFFER_BITS);
+  }
+  for (let i = gone; i < DRIED.length; i++) {
+    const e = DRIED[i]!;
+    // Water that lava has left may touch lava that it did not.
+    if (t.type === LAVA) s.fresh.push(e);
+    const v = bestOffer(t, s, s.ekey[e]!);
+    if (v === VALUE_DRY) continue;
+    t.v[e] = v;
+    s.push(e);
+  }
+  for (let i = 0; i < GAINED.length; i++) {
+    const e = GAINED[i]!;
+    if (t.v[e]! < VALUE_DRY && (s.flags[e]! & FLAG_QUEUED) === 0) s.push(e);
+  }
+  return fixedPoint(t, s, stop, visits);
+}
+
+/**
+ * Whether entry `e`, in the state a look has reached, holds both fluids or has the other one on one of its 6 sides: what
+ * lies outside the window may then make rock that the sure offers do not. Where none that the look wet does, the voxels
+ * that touch, and so turn, are those of the sure state, whatever blocks lie outside.
+ */
+function touches(sc: Scratch, e: number): boolean {
+  const lava = sc.lava.v[e]! < VALUE_DRY;
+  if (lava && sc.water.v[e]! < VALUE_DRY) return true;
+  const other = lava ? WATER : LAVA;
+  besideOf(sc, sc.ekey[e]!);
+  return BESIDE.some((key) => key >= 0 && (mergedAt(sc, key) & MERGED_TYPE) === other);
+}
+
+/**
+ * The edge's second step in the rounds, on a converged state, which it leaves converged. The look: both types run on from
+ * the entries whose offers depend on voxels outside the window, with every offer some content of those gives, and are put
+ * back. Where that changes the box, or wets a voxel that touches the other fluid (`touches`, with `rocks`), the entries the
+ * change came from are resolved: their rules read what lies outside from now on, the sure state runs on from what they
+ * offer, and the look is made again. It ends when nothing left unread can change the box or the rock, so both are those of
+ * a run that reads everything outside; what it need not know it never reads. Returns as `fixedPoint`.
+ */
+function settleEdge(sc: Scratch, box: Int32Array, stop: () => boolean, visits: number, rocks: boolean): number {
+  const { reader, flags, resolved } = sc;
+  for (;;) {
+    reader.allow = true;
+    for (let pass = 0; pass < 2; pass++) {
+      const t = pass === 0 ? sc.water : sc.lava;
+      for (let i = 0; i < t.unsure.length; i++) {
+        const e = t.unsure[i]!;
+        const kept = t.kept[e]!;
+        if ((kept & KEPT_UNSURE) !== 0 && (kept & KEPT_AT) === (t.v[e]! | KEPT) && (sc.flags[e]! & FLAG_QUEUED) === 0) sc.push(e);
+      }
+      visits = fixedPoint(t, sc, stop, visits);
+      if (visits < 0) return -1;
+    }
+    reader.allow = false;
+    const first = resolved.length;
+    for (let pass = 0; pass < 2; pass++) {
+      const t = pass === 0 ? sc.water : sc.lava;
+      for (let i = 0; i < t.lowered.length; i += 2) {
+        let e = t.lowered[i]!;
+        if (!inBox(sc, box, sc.ekey[e]!) && !(rocks && t.lowered[i + 1] === VALUE_DRY && touches(sc, e))) continue;
+        while (t.from[e] !== -1) e = t.from[e]!;
+        if ((sc.flags[e]! & FLAG_RESOLVED) !== 0) continue;
+        sc.flags[e] = sc.flags[e]! | FLAG_RESOLVED;
+        resolved.push(e);
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const t = pass === 0 ? sc.water : sc.lava;
+      for (let i = t.lowered.length - 2; i >= 0; i -= 2) {
+        const e = t.lowered[i]!;
+        t.v[e] = t.lowered[i + 1]!;
+        t.from[e] = -1;
+      }
+      t.lowered.length = 0;
+    }
+    if (resolved.length === first) return visits;
+    sc.endedOn = sc.farMemo;
+    for (let pass = 0; pass < 2; pass++) {
+      const t = pass === 0 ? sc.water : sc.lava;
+      for (let i = first; i < resolved.length; i++) {
+        const e = resolved[i]!;
+        t.keptAllowed[e] = 0;
+        if ((t.kept[e]! & KEPT_UNSURE) === 0) continue;
+        const stands = (t.kept[e]! & KEPT_AT) === (t.v[e]! | KEPT);
+        t.kept[e] = 0;
+        if (stands) sc.push(e);
+      }
+      visits = fixedPoint(t, sc, stop, visits);
+      if (visits < 0) return -1;
+    }
+  }
+}
+
+/**
+ * Marks what stands at the end of the rounds, which run in one phase: what the last round's state holds without the springs
+ * (phase 1's, SP7b spec §3.3). Their offers are taken from it (`runOn`), and when what lies outside was read, the box is
+ * made certain there too (`settleEdge`); then the state is put back. Nothing is done where the box holds nothing but proto
+ * fluid. Returns as `fixedPoint`.
+ */
+function standWithout(sc: Scratch, springs: Int32Array, nSprings: number, box: Int32Array, stop: () => boolean, visits: number): number {
+  const { water, lava } = sc;
+  const proto = FLAG_WATER_STANDING | FLAG_LAVA_STANDING;
+  let flows = false;
+  for (let e = 0; e < sc.n && !flows; e++) {
+    flows = (sc.flags[e]! & proto) === 0 && (water.v[e]! < VALUE_DRY || lava.v[e]! < VALUE_DRY) && inBox(sc, box, sc.ekey[e]!);
+  }
+  if (!flows) return visits;
+  const settled = [water.v.slice(0, sc.n), lava.v.slice(0, sc.n)] as const;
+  for (let pass = 0; pass < 2 && visits >= 0; pass++) {
+    const t = pass === 0 ? water : lava;
+    LOST.length = GAINED.length = DRIED.length = 0;
+    for (let i = 0; i < nSprings; i++) {
+      const e = sc.find(springs[i]!);
+      if (e < 0 || t.v[e] !== VALUE_SOURCE || t.kept[e] === 0) continue;
+      const kept = t.kept[e]!;
+      t.kept[e] = 0;
+      LOST.push(e, kept, (kept >> SURE_SHIFT) & OFFER_BITS);
+    }
+    visits = runOn(t, sc, 0, stop, visits);
+  }
+  if (visits >= 0 && sc.resolved.length > 0) visits = settleEdge(sc, box, stop, visits, false);
+  if (visits < 0) return -1;
+  markStanding(sc, water.v, FLAG_WATER_STANDING);
+  markStanding(sc, lava.v, FLAG_LAVA_STANDING);
+  water.v.set(settled[0]);
+  lava.v.set(settled[1]);
+  return visits;
 }
 
 /**
@@ -744,9 +1311,9 @@ function allowedTouch(sc: Scratch, src: SettleSource, rocks: ReadonlyMap<number,
 function runAllowed(sc: Scratch, box: Int32Array, stop: () => boolean, visits: number): number {
   sc.reader.allow = true;
   for (let pass = 0; pass < 2 && visits >= 0; pass++) {
-    const unsure = pass === 0 ? FLAG_WATER_UNSURE : FLAG_LAVA_UNSURE;
-    for (let e = 0; e < sc.n; e++) if ((sc.flags[e]! & unsure) !== 0) sc.push(e);
-    visits = fixedPoint(pass === 0 ? WATER : LAVA, sc, stop, visits, box);
+    const t = pass === 0 ? sc.water : sc.lava;
+    for (let e = 0; e < sc.n; e++) if ((t.kept[e]! & KEPT_UNSURE) !== 0) sc.push(e);
+    visits = fixedPoint(t, sc, stop, visits, box);
   }
   sc.reader.allow = false;
   return visits;
@@ -756,7 +1323,7 @@ function runAllowed(sc: Scratch, box: Int32Array, stop: () => boolean, visits: n
  * Settles water and lava over the window `src` from `seeds` (world voxels packed `((y + 64)·W + (z − z0))·W +
  * (x − x0)`, W = x1 − x0; the window must be square with W ≤ 2,364, so a packed key fits an Int32, or it throws) and
  * writes to `out` every voxel of `box` (`[bx0, bz0, bx1, bz1]`, bx0 ≤ x < bx1, bz0 ≤ z < bz1, every y) whose merged
- * byte differs from its proto byte (SP7a spec §4.1, D22). Returns the pops (each applies `ruleOffers` once), or −1 when
+ * byte differs from its proto byte (SP7a spec §4.1, D22). Returns the pops (each asks `ruleOffers` at most once), or −1 when
  * `stop()` returned true (polled before the first pop and once per 1,024 pops), in which case `out` receives nothing.
  *
  * With `springs` (the first `nSprings` keys, packed as the seeds and each one of them: `findSprings`' output), the two
@@ -764,8 +1331,7 @@ function runAllowed(sc: Scratch, box: Int32Array, stop: () => boolean, visits: n
  * either phase returns −1 and neither sink receives anything. With `springs` null, one phase (`flow` unused).
  *
  * With `far`, what lies outside the window, the edge is never guessed (the file's doc: the sure offers, then a look at
- * whether the others could reach the box or, with `contacts`, make rock, then a run that reads `far`); null reads rock
- * there. The scratch tells how the call ended (`endedOn`, `farReads`).
+ * whether the others could reach the box or, with `contacts`, make rock, then `far` read); null reads rock there. The scratch tells how the call ended (`endedOn`, `farReads`).
  *
  * With `contacts` (SP8b1 spec §4.8), the water and lava that touch turn to rock, in rounds, over the whole window: the rock
  * comes in `contacts.rocks`, both sinks get the last round's fluids and never a voxel of rock, and `src.block` must answer
@@ -785,19 +1351,20 @@ export function settleWindow(
   sc.farMemo.bind(far, src);
   sc.endedOn = far === null ? 'rock' : 'unknown';
   sc.reader.bind(src, modes, sc.endedOn);
-  sc.x0 = src.x0;
-  sc.z0 = src.z0;
-  sc.width = width;
+  sc.setWindow(src);
   sc.contacts = contacts;
-  if (contacts !== null) contacts.rocks.clear();
   const twoPhase = springs !== null;
-  let visits = converge(sc, src, seeds, nSeeds, springs, nSprings, box, stop, 0);
-  if (visits <= -2) {
-    sc.clear();
-    if (contacts !== null) contacts.rocks.clear();
-    sc.endedOn = sc.farMemo;
-    sc.reader.bind(src, modes, sc.endedOn);
-    visits = converge(sc, src, seeds, nSeeds, springs, nSprings, box, stop, -2 - visits);
+  let visits: number;
+  if (contacts !== null) visits = settleInRounds(sc, src, contacts, seeds, nSeeds, flow === null ? null : springs, nSprings, box, stop);
+  else {
+    visits = settleSeeds(sc, seeds, nSeeds, springs, nSprings, stop, 0);
+    if (visits >= 0 && sc.reader.unsure) visits = runAllowed(sc, box, stop, visits);
+    if (visits <= -2) {
+      sc.clear();
+      sc.endedOn = sc.farMemo;
+      sc.reader.bind(src, modes, sc.endedOn);
+      visits = settleSeeds(sc, seeds, nSeeds, springs, nSprings, stop, -2 - visits);
+    }
   }
   sc.contacts = null;
   if (visits < 0) return -1;
@@ -820,8 +1387,8 @@ export function settleWindow(
     const x = sc.x0 + (key % w);
     const z = sc.z0 + (((key / w) | 0) % w);
     if (x < bx0 || x >= bx1 || z < bz0 || z >= bz1) continue;
-    const vw = sc.vW[e]!;
-    const vl = sc.vL[e]!;
+    const vw = sc.water.v[e]!;
+    const vl = sc.lava.v[e]!;
     const flags = sc.flags[e]!;
     let byte: number;
     if (vl < VALUE_DRY) {

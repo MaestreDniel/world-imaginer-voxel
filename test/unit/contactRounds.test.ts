@@ -66,9 +66,12 @@ function touching(w: ProtoWorld, bytes: Uint8Array): Map<number, number> {
 /** The pairs that touch in the protos, as a preset: key, state, key, state, … (`fluids` is in key order from the band's base). */
 const presetOf = (w: ProtoWorld): number[] => [...touching(w, w.fluids)].flat();
 
-/** The rounds by hand: the settle alone, then the rule over the whole window, until no voxel turns; the last one's sinks. */
+/**
+ * The rounds by hand: the settle alone, then the rule over the whole window, until no voxel turns; the last one's sinks. With
+ * `far` each settle reads it whenever any voxel of the window hangs on it, for its box is the window.
+ */
 function byHand(
-  w: ProtoWorld, preset: readonly number[], springs: Int32Array | null = null,
+  w: ProtoWorld, preset: readonly number[], springs: Int32Array | null = null, far: SettleFar | null = null,
 ): { rocks: Map<number, number>; bytes: Map<number, number>; flow: Map<number, number>; rounds: number } {
   const rocks = new Map<number, number>();
   for (let i = 0; i < preset.length; i += 2) rocks.set(preset[i]!, preset[i + 1]!);
@@ -79,7 +82,7 @@ function byHand(
     const bytes = new Map<number, number>();
     const flow = new Map<number, number>();
     settleWindow(rocked(w, { rocks }), seeds, seeds.length, whole(w), { set: (x, y, z, b) => { bytes.set(w.key(x, y, z), b); } },
-      s, () => false, FLUID_MODE, springs, springs?.length ?? 0, { flow: (x, y, z, type) => { flow.set(w.key(x, y, z), type); } }, null, null);
+      s, () => false, FLUID_MODE, springs, springs?.length ?? 0, { flow: (x, y, z, type) => { flow.set(w.key(x, y, z), type); } }, far, null);
     const merged = w.fluids.slice();
     for (const [key, byte] of bytes) merged[key - base] = byte;
     for (const key of rocks.keys()) merged[key - base] = NO_FLUID;
@@ -169,6 +172,44 @@ describe('settleWindow with contacts against the rounds by hand', () => {
     }
     expect(flows).toBeGreaterThan(1000);
     expect(rocks).toBeGreaterThan(100);
+  });
+
+  test('150 random windows with holes and sources outside, a third of the seeds springs in most: the rock and rounds of the whole window, and both sinks in its middle, are those of rounds that read what lies outside', () => {
+    let reads = 0;
+    let flows = 0;
+    for (let seed = 1; seed <= 150; seed++) {
+      const w = randomProtoWorld(seed);
+      const hash = (x: number, y: number, z: number): number => new Xoshiro128(((y * 64 + (z + 60)) * 64 + (x - 90)) * 256 + seed).nextInt(1 << 20);
+      // Outside: rock with holes, some of them with a source.
+      const far: SettleFar = {
+        solid: (x, y, z) => y < 1 || hash(x, y, z) % (2 + (seed % 8)) !== 0,
+        fluid: (x, y, z) => [WATER_SOURCE, LAVA_SOURCE][hash(z, x, y) % 14] ?? NO_FLUID,
+      };
+      const seeds = w.seeds();
+      const rng = new Xoshiro128(seed + 5000);
+      const springs = seed % 4 === 0 ? null : seeds.filter(() => rng.nextInt(3) === 0);
+      const hand = byHand(w, [], springs, far);
+      const middle = Int32Array.of(w.x0 + 5, w.z0 + 5, w.x1 - 5, w.z1 - 5);
+      const inside = (key: number): boolean => {
+        const x = w.x0 + (key % w.W), z = w.z0 + (Math.floor(key / w.W) % w.W);
+        return x >= middle[0]! && x < middle[2]! && z >= middle[1]! && z < middle[3]!;
+      };
+      const c = createSettleContacts();
+      const set = new Map<number, number>();
+      const flow = new Map<number, number>();
+      RUN_SCRATCH.popOrder = 0;
+      settleWindow(rocked(w, c), seeds, seeds.length, middle, { set: (x, y, z, b) => { set.set(w.key(x, y, z), b); } }, RUN_SCRATCH,
+        () => false, FLUID_MODE, springs, springs?.length ?? 0, { flow: (x, y, z, type) => { flow.set(w.key(x, y, z), type); } }, far, c);
+      const at = `seed ${seed}`;
+      expect(sorted(c.rocks).join(' '), at).toBe(sorted(hand.rocks).join(' '));
+      expect(c.rounds, at).toBe(hand.rounds);
+      expect(sorted(set).join(' '), at).toBe(sorted(hand.bytes).filter(([key]) => inside(key)).join(' '));
+      expect(sorted(flow).join(' '), at).toBe(sorted(hand.flow).filter(([key]) => inside(key)).join(' '));
+      if (RUN_SCRATCH.farReads > 0) reads++;
+      flows += flow.size;
+    }
+    expect(reads).toBeGreaterThan(20);
+    expect(flows).toBeGreaterThan(100);
   });
 });
 
