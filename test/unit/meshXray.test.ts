@@ -2,7 +2,7 @@
  * The X-ray pass (SP6a spec §5.1, D10, D23): `meshXray` against a brute force on hand-built padded sections. A voxel is
  * hollow when its tag's low 4 bits are not 0 and its block is not an opaque full cube; a wall is each face of a hollow
  * voxel whose neighbour shows an opaque full face, kind = the hollow's tag's low 4 bits and biome its high 4 (SP6b spec
- * §7.1); the film is each up face of an opaque or fluid voxel whose up neighbour is air (no fluid) with sky light 15,
+ * §7.1); the film is each up face of an opaque, ice or fluid voxel whose up neighbour is air (no fluid) with sky light 15,
  * kind 15, biome 0; a wall's `fluid` is its hollow voxel's fluid type (0 dry, 1 water, 2 lava; SP7a spec §10.1, D13),
  * the film's 0; quads merge greedily on (kind | biome << 4 | fluid << 8, face) only. The pass is the builder's pass 3;
  * passes 0-2 stay empty. Review Focus 2's placed stone and dug voxel are here on fixtures and in
@@ -16,7 +16,7 @@ import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { createMeshScratch, meshColumnPayload } from '../../src/mesh/column';
 import { unpackXray } from '../../src/mesh/packing';
 import { meshXray } from '../../src/mesh/xray';
-import { AIR, FULL_FACES, GLASS, GRASS_BLOCK, PASS, STONE } from '../../src/world/blocks/index';
+import { AIR, FULL_FACES, GLASS, GRASS_BLOCK, ICE, PASS, STONE } from '../../src/world/blocks/index';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { ALL_FACES, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import { createPaddedSection, PAD_VOXELS, padIndex, type PaddedSection } from '../../src/world/store/padded';
@@ -107,7 +107,7 @@ function bruteFaces(p: PaddedSection): string[] {
             }
           }
         }
-        if (opaqueFull(s) || hasFluid(p.fluid[i]!)) {
+        if (opaqueFull(s) || s === ICE || hasFluid(p.fluid[i]!)) {
           const u = padIndex(x, y + 1, z);
           if (p.blocks[u] === AIR && !hasFluid(p.fluid[u]!) && p.light[u]! >> 4 === 15) out.push(`${x},${y},${z},${UP},${CAVE_FILM_KIND}`);
         }
@@ -282,6 +282,20 @@ describe('meshXray: the surface film (SP6a spec §5.1, D10)', () => {
     expect(checked(open).quads).toHaveLength(1);
     const roofed = section((_x, y) => (y < 16 ? GRASS_BLOCK : STONE));
     expect(checked(roofed).quads).toEqual([]);
+  });
+
+  test('a frozen sea carries film on the ice (D §4.10)', () => {
+    const sea: VoxelFn = (_x, y) => (y < 3 ? STONE : y === 5 ? ICE : AIR);
+    const m = checked(section(sea, { fluid: (_x, y) => (y === 3 || y === 4 ? WATER_SOURCE : 0) }));
+    expect(m.quads).toHaveLength(1);
+    expect([faceOf(m.quads[0]!), kindOf(m.quads[0]!)]).toEqual([UP, CAVE_FILM_KIND]);
+    expect(unitFaces(m.quads[0]!)).toHaveLength(256);
+    for (const c of m.quads[0]!.corners) expect(c[1]).toBe(48);
+  });
+
+  test('ice under sky 14, or under glass, carries none', () => {
+    expect(checked(section((_x, y) => (y === 5 ? ICE : AIR), { light: () => 0xE0 })).quads).toHaveLength(0);
+    expect(checked(section((_x, y) => (y === 5 ? ICE : y === 6 ? GLASS : AIR))).quads).toHaveLength(0);
   });
 });
 
@@ -533,10 +547,10 @@ describe('R1.xrayFluid on a hand-built view (SP7a spec §10.1, §13.3)', () => {
   });
 });
 
-test('meshXray equals the brute force on 24 random sections (stone, grass, glass, water, air; random tags and sky)', () => {
+test('meshXray equals the brute force on 24 random sections (stone, grass, glass, ice, water, air; random tags and sky)', () => {
   const next = testRng(1717);
   const pick = (n: number): number => Math.floor(next() / 2 ** 32 * n);
-  const STATES = [AIR, AIR, AIR, STONE, STONE, GRASS_BLOCK, GLASS] as const;
+  const STATES = [AIR, AIR, AIR, STONE, STONE, GRASS_BLOCK, GLASS, ICE] as const;
   for (let t = 0; t < 24; t++) {
     // Every index of the 18³ padded view, border included, filled directly.
     const p = createPaddedSection();

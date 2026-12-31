@@ -9,9 +9,10 @@
  *   biome, `CAVE_BIOME`; SP6b spec §7.1, D17) and fluid = the hollow's fluid type (0 dry, 1 water, 2 lava; SP7a spec
  *   §10.1, D13), so the walls of a flooded or lava-filled cave are told from a dry one's; nothing toward a cutout block,
  *   water or air;
- * - **film:** each up face of an opaque full cube or a fluid voxel whose up neighbour is air without fluid at sky light
- *   15, kind `CAVE_FILM_KIND` (15), biome 0; an overhang or a canopy leaves a gap in it (D10). A cell's up face is a
- *   wall or a film, never both (a wall needs an opaque neighbour above, the film air);
+ * - **film:** each up face of an opaque full cube, an ice block (`FILM_STATE`; SP8b1 spec §4.10: a frozen sea is no hole
+ *   in it) or a fluid voxel whose up neighbour is air without fluid at sky light 15, kind `CAVE_FILM_KIND` (15), biome 0;
+ *   an overhang or a canopy leaves a gap in it (D10). A cell's up face is a wall or a film, never both (a wall needs an
+ *   opaque neighbour above, the film air);
  * - **merge:** greedy on (key, face) only, key = the wall's whole tag byte with its fluid (kind | biome << 4 | fluid << 8)
  *   or 15 for the film (biome and fluid 0), through `mesh/faces.ts`' `mergeSlice` (no light, no AO, so no diagonal rule:
  *   every quad splits along v0-v2), so a quad splits only where the biome or the fluid changes inside one kind's walls.
@@ -20,7 +21,7 @@
  * only its up faces (the film).
  */
 import { CAVE_FILM_KIND } from '../core/constants';
-import { AIR, FULL_FACES, PASS } from '../world/blocks/index';
+import { AIR, FULL_FACES, ICE, PASS } from '../world/blocks/index';
 import { fluidType, hasFluid } from '../world/blocks/fluid';
 import { ALL_FACES, FACE_UP, PASS_OPAQUE } from '../world/blocks/kinds';
 import { padIndex, type PaddedSection } from '../world/store/padded';
@@ -31,6 +32,7 @@ import { PACK_LAYOUT } from './packing';
 // Imported values are read through top-level aliases (vitest's bench mode turns import reads into getters; SP4a Task P1).
 const FILM = CAVE_FILM_KIND;
 const AIR_STATE = AIR;
+const ICE_STATE = ICE;
 const PASS_OF = PASS;
 const FULL_FACES_OF = FULL_FACES;
 const OPAQUE = PASS_OPAQUE;
@@ -59,6 +61,9 @@ const FLUID_SHIFT = XRAY.fluid.offset;
 const FLUID_MASK = 2 ** XRAY.fluid.bits - 1;
 /** Where a wall's key holds its hollow's fluid type, above the tag byte. */
 const KEY_FLUID_SHIFT = 8;
+
+/** By state id: 1 where the block's own up face can carry the film (an opaque full cube, or ice), whatever fluid it holds. */
+const FILM_STATE = Uint8Array.from(PASS_OF, (pass, s) => ((pass === OPAQUE && FULL_FACES_OF[s] === FULL) || s === ICE_STATE ? 1 : 0));
 
 /** The builder pass of the X-ray (`MESH_PASS_XRAY`, SP6a spec D23). */
 const XRAY_PASS: MeshPass = 3;
@@ -134,7 +139,7 @@ export function meshXray(padded: PaddedSection, builder: MeshBuilder): void {
               const ns = blocks[v + normal]!;
               if (PASS_OF[ns] === OPAQUE && (FULL_FACES_OF[ns]! & oppBit) !== 0) key = tag | FLUID_TYPE(fluid[v]!) << KEY_FLUID_SHIFT;
             }
-            if (key === 0 && up && (opaqueFull || HAS_FLUID(fluid[v]!))) {
+            if (key === 0 && up && (FILM_STATE[s] === 1 || HAS_FLUID(fluid[v]!))) {
               const q = v + UP_STRIDE;
               if (blocks[q] === AIR_STATE && !HAS_FLUID(fluid[q]!) && light[q]! >> 4 === 15) key = FILM;
             }

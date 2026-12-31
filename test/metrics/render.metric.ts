@@ -69,9 +69,9 @@ import { nearestRank } from '../harness/zMetrics';
  *   against `bruteFaces`' (ruling P32): `hiddenEmitted` counts mesh keys missing from brute plus every repeat after the
  *   first, `visibleMissing` brute keys missing from the mesh; both summed over both meshings. Both also count a hand-built
  *   column of what no generated region holds (`glassFixture`, SP8a spec §8: plants, leaves, glass and ice beside a spring's
- *   flow), meshed revealing and static; the recorded counts leave it out. `xray` (SP6a spec §10.4):
+ *   flow; a frozen patch), meshed revealing and static; the recorded counts leave it out. `xray` (SP6a spec §10.4):
  *   the X-ray rows' face keys (`meshFaceCounts`' `xray`, pass 3) against `bruteXrayFaces` (hollow voxels' walls and the
- *   surface film, with their kinds and cave biomes), missing + extra (repeats counted) summed over both meshings;
+ *   surface film, with their kinds and cave biomes), that column's film too, missing + extra (repeats counted) summed over both meshings;
  *   `xrayFaces` records the brute count. `xrayBiome` (SP6b spec §12.5, §7.1): each X-ray unit face of the mesh whose
  *   `biome` bits differ from the cave biome (bits 4-7 of the store's `cave` byte) at its hollow voxel, or a film face's
  *   from 0, summed over both meshings; `quadsXray` records the X-ray quads of the Medium meshing. `xrayFluid` (SP7a spec
@@ -253,7 +253,9 @@ const FIXTURE_FLOWS = [9, 2] as const;
  *   last glass and leaf also look east at water in the neighbour; and a glass and a leaf over the water. The first flow is
  *   listed in K's table and in its neighbour's, the second in no table;
  * - ice beside glass, inside K and over the border both ways, and one over the other;
- * - the four crossed plants, one in K's corner.
+ * - the four crossed plants, one in K's corner;
+ * - a frozen patch of 4 × 3, x 2 … 5 and z 4 … 6, for the X-ray's film (SP8b1 spec §4.10), glass on one of its voxels: 11
+ *   film faces.
  * `tabled` holds the listed voxels (`x,y,z`), all of K's own spring offset.
  */
 function glassFixture(): { readonly view: RegionView; readonly tabled: ReadonlySet<string> } {
@@ -262,7 +264,9 @@ function glassFixture(): { readonly view: RegionView; readonly tabled: ReadonlyS
     [at(2, 61, 12), ICE], [at(3, 61, 12), GLASS], [at(15, 61, 12), ICE], [at(16, 61, 12), GLASS], [at(15, 61, 13), GLASS], [at(16, 61, 13), ICE],
     [at(6, 61, 12), GLASS], [at(6, 62, 12), ICE], [at(8, 61, 12), ICE], [at(8, 62, 12), GLASS],
     [at(2, 61, 14), SHORT_GRASS], [at(4, 61, 14), FERN], [at(6, 61, 14), DANDELION], [at(15, 61, 15), POPPY],
+    [at(3, 62, 5), GLASS],
   ]);
+  for (let x = 2; x <= 5; x++) for (let z = 4; z <= 6; z++) states.set(at(x, 61, z), ICE);
   const fluids = new Map<string, number>();
   const tabled = new Set<string>();
   // Per column with a table: its entries, the spring's offset seen from it (K: 4, the +x neighbour: 3).
@@ -443,6 +447,7 @@ async function measure(): Promise<Measurement> {
   }
   // R1's hand-built column (`glassFixture`), revealing with nothing done and static.
   const fixture = glassFixture();
+  const fixtureXray = bruteXrayFaces(fixture.view, 0, 0);
   for (const [variant, o] of [['ao', MEDIUM_OPTIONS], ['noAo', NO_AO]] as const) {
     for (const done of [NONE_DONE, ALL_DONE]) {
       const p = meshColumnPayload(fixture.view.store.neighborhood(0, 0), scratch, o, done);
@@ -456,6 +461,9 @@ async function measure(): Promise<Measurement> {
         missing[variant] += d.missing;
         if (d.hidden + d.missing > 0) problems.push(`${label}, ${cat}: ${d.hidden} hidden emitted, ${d.missing} visible missing`);
       }
+      const dx = faceDiff(meshFaceCounts(p).xray, fixtureXray);
+      xrayDiff += dx.hidden + dx.missing;
+      if (dx.hidden + dx.missing > 0) problems.push(`${label}, xray: ${dx.hidden} extra, ${dx.missing} missing`);
     }
   }
   perColumn.sort((a, b) => a - b);

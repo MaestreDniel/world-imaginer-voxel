@@ -309,8 +309,8 @@ export function xrayKeyFields(key: number): {
  *   `fullFaces` 63); each face of a hollow voxel whose neighbour is PASS opaque with the facing bit in `fullFaces` is a
  *   wall of the hollow's kind and cave biome (its tag's bits 4-7: the key is the whole byte, SP6b spec §7.1) and of the
  *   hollow's fluid type (0 dry, 1 water, 2 lava; SP7a spec §10.1);
- * - otherwise, the up face of an opaque full cube or of a voxel holding fluid whose up neighbour is air, holds no fluid
- *   and has sky light 15 is the surface film (kind 15, biome 0).
+ * - otherwise, the up face of an opaque full cube, of ice (SP8b1 spec §4.10) or of a voxel holding fluid whose up
+ *   neighbour is air, holds no fluid and has sky light 15 is the surface film (kind 15, biome 0).
  * Below y −64 is bedrock and above y 319 air without fluid with sky 15, as in the padded view. The column's four side
  * neighbours must be in the view (RangeError otherwise).
  */
@@ -334,7 +334,7 @@ export function bruteXrayFaces(view: RegionView, cx: number, cz: number, t: Mesh
         const kind = tag & 15;
         const hollow = kind !== 0 && !opaqueFull(s);
         const fluid = view.fluid(x, y, z);
-        const filmBase = opaqueFull(s) || hasFluid(fluid);
+        const filmBase = opaqueFull(s) || s === ICE || hasFluid(fluid);
         // FACES is in face order (north, east, south, west, up, down), so the dry keys come out sorted.
         for (const [f, dx, dy, dz, opp] of FACES) {
           if (hollow) {
