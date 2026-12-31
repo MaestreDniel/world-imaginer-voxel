@@ -1,16 +1,20 @@
 /**
  * The ore veins (SP8b1 spec §4.1, §4.2): `oresColumn` against `referenceOres`, a reading of §4.2 written here that asks
  * every vein of the 3 × 3 sources at every voxel with no bounding box, then the order of columns, the rock replaced, the
- * hot rule, the even spread of the centres and the shares of a try.
+ * hot rule, the even spread of the centres, the shares of a try and the parameters.
  */
 import { describe, expect, test } from 'vitest';
 import { deriveSeed, hash2, hash3 } from '../../src/core/hash';
+import { DEFAULTS } from '../../src/core/params/defaults';
 import { HOT_BIOMES, ORE_AMOUNTS, ORE_NAMES, ORE_ROWS, type OreRow } from '../../src/core/params/featureTables';
 import { Xoshiro128 } from '../../src/core/rng';
 import { seedFromInput } from '../../src/core/seed';
 import { biomeName, SURFACE_BIOMES } from '../../src/gen/biomes/registry';
+import type { GenContext } from '../../src/gen/context';
 import { DEEPSLATE_ORES, hotMask, orePlan, orePlanOf, oresColumn, STONE_ORES } from '../../src/gen/features/ores';
+import { fillColumnT } from '../../src/metrics/region';
 import { DEEPSLATE, GRAVEL, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { createStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
 import { chiSquareP } from '../harness/stats';
 
@@ -83,6 +87,14 @@ function referenceOres(seedText: string, cx: number, cz: number, state: number, 
 const PLAN = orePlan(seedFromInput('42'), ORE_AMOUNTS);
 const run = (cx: number, cz: number, state: Uint16Array, solid = SOLID, hot = HOT, marks: Uint8Array | null = null) =>
   { oresColumn(PLAN, cx, cz, solid, state, hot, marks); return state; };
+
+/** The blocks of column (0, 0) as stage T leaves them. */
+function blocksOfT(ctx: GenContext): Uint16Array {
+  const store = createStore({ shared: false, maxBlockBytes: 4 << 20, maxByteBytes: 4 << 20 });
+  fillColumnT(store, ctx, 0, 0, () => false);
+  const v = store.proto(0, 0)!;
+  return Uint16Array.from({ length: VOXELS }, (_, j) => v.block(j & 15, (j >> 8) - 64, (j >> 4) & 15));
+}
 
 describe('ore veins (SP8b1 §4.1, §4.2)', () => {
   test('ORE_ROWS holds the design\'s table', () => expect(ORE_ROWS.map((r) => [r.name, r.ore, r.size, r.lo, r.hi])).toEqual([
@@ -198,5 +210,26 @@ describe('ore veins (SP8b1 §4.1, §4.2)', () => {
     const ctx = ctxFor('42');
     expect(orePlanOf(ctx)).toBe(orePlanOf(ctx));
     expect(orePlanOf(ctx)).toEqual(PLAN);
+  });
+
+  test('ores.amount and ores.tries.* (§4.9): the defaults are the table, 0 is the column without ores, 0.5 places fewer than 1', () => {
+    expect(DEFAULTS.ores).toEqual(ORE_AMOUNTS);
+    const without = blocksOfT(ctxFor('42', {}, { ores: false })), at = (ores: object) => blocksOfT(ctxFor('42', { ores }, { ores: true }));
+    expect(at({ amount: 0 })).toEqual(without);
+    expect(at({})).not.toEqual(without);
+    const placed = (ores: object): number => {
+      const plan = orePlanOf(ctxFor('42', { ores })), state = rock(STONE);
+      let n = 0;
+      for (let c = 0; c < 64; c++) {
+        oresColumn(plan, c % 8, c >> 3, SOLID, state.fill(STONE), COLD, null);
+        for (let j = 0; j < VOXELS; j++) if (state[j] !== STONE) n++;
+      }
+      return n;
+    };
+    const half = placed({ amount: 0.5 }), whole = placed({ amount: 1 });
+    expect(half).toBeGreaterThan(0);
+    expect(half).toBeLessThan(whole);
+    const gold = ORE_ROWS.findIndex((r) => r.name === 'gold');
+    expect(orePlanOf(ctxFor('42', { ores: { tries: { gold: 0 } } })).rows.map((r) => r.tries)).toEqual(PLAN.rows.map((r, k) => (k === gold ? 0 : r.tries)));
   });
 });

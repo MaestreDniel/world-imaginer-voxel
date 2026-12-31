@@ -37,7 +37,7 @@ describe('panel tree', () => {
     expect(root.path).toBe('');
     expect(root.label).toBe('Parameters');
     expect(root.controls).toEqual([]);
-    expect(root.sections.map((s) => s.path)).toEqual(['climate', 'shape', 'rivers', 'lakes', 'biomes', 'density', 'surface', 'islands', 'caves', 'aquifer', 'springs']);
+    expect(root.sections.map((s) => s.path)).toEqual(['climate', 'shape', 'rivers', 'lakes', 'biomes', 'density', 'surface', 'islands', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']);
     const groups = SCHEMA.nodes.filter((n) => n.node.tag === 'group').map((n) => n.path);
     expect(sectionsOf(root).map((s) => s.path).sort()).toEqual([...groups].sort());
     expect(controlsOf(root).map((c) => c.path).sort()).toEqual(SCHEMA.leaves.map((l) => l.path).sort());
@@ -54,8 +54,8 @@ describe('panel tree', () => {
     }
   });
 
-  test('SP3e spec §2.1: the Islands section, before SP6a\'s Caves and SP7a\'s Aquifer and Springs, holds the schema\'s first bool leaf as a checkbox control', () => {
-    const islands = panelTree().sections.at(-4)!;
+  test('SP3e spec §2.1: the Islands section, before SP6a\'s Caves, SP7a\'s Aquifer and Springs and SP8b1\'s Ores and Lava lakes, holds the schema\'s first bool leaf as a checkbox control', () => {
+    const islands = panelTree().sections.at(-6)!;
     expect([islands.path, islands.label]).toEqual(['islands', 'Islands']);
     expect(islands.controls.map((c) => [c.path, c.kind])).toEqual([
       ['islands.enabled', 'bool'], ['islands.noise', 'noise'], ['islands.lo', 'number'], ['islands.hi', 'number'],
@@ -65,7 +65,7 @@ describe('panel tree', () => {
   });
 
   test('SP6a spec §4 (D9): the Caves section, before SP7a\'s Aquifer and Springs, with its sub-sections in the spec\'s order and sizes first', () => {
-    const caves = panelTree().sections.at(-3)!;
+    const caves = panelTree().sections.at(-5)!;
     expect([caves.path, caves.label, caves.controls]).toEqual(['caves', 'Caves', []]);
     // Tasks 6 and 7's sub-groups, the carvers' (Task 27) before Limits.
     expect(caves.sections.map((s) => [s.path, s.label])).toEqual([
@@ -113,10 +113,10 @@ describe('panel tree', () => {
     for (const c of controlsOf(caves)) expect([c.path, scopeBadge(c.scope).label]).toEqual([c.path, 'Terrain']);
   });
 
-  test('SP7a spec §1.9, §3.5 (Task 30): the root ends Caves, Aquifer, Springs; Aquifer\'s own leaves, then Thresholds and Noises; Springs\' Water, Island edges, Lava', () => {
+  test('SP7a spec §1.9, §3.5 (Task 30): the root goes on Caves, Aquifer, Springs; Aquifer\'s own leaves, then Thresholds and Noises; Springs\' Water, Island edges, Lava', () => {
     const root = panelTree();
-    expect(root.sections.slice(-3).map((s) => [s.path, s.label])).toEqual([['caves', 'Caves'], ['aquifer', 'Aquifer'], ['springs', 'Springs']]);
-    const aquifer = root.sections.at(-2)!;
+    expect(root.sections.slice(-5).map((s) => [s.path, s.label])).toEqual([['caves', 'Caves'], ['aquifer', 'Aquifer'], ['springs', 'Springs'], ['ores', 'Ores'], ['lavaLakes', 'Lava lakes']]);
+    const aquifer = root.sections.at(-4)!;
     expect(aquifer.controls.map((c) => [c.path, c.kind])).toEqual([
       ['aquifer.enabled', 'bool'], ['aquifer.surfaceBand', 'int'], ['aquifer.lavaMaxLevel', 'int'], ['aquifer.lavaThreshold', 'number'],
       ['aquifer.lavaLevel', 'int'], ['aquifer.barrierBand', 'number'], ['aquifer.abyssMargin', 'number'],
@@ -125,7 +125,7 @@ describe('panel tree', () => {
       ['aquifer.thresholds', 'Thresholds', ['fullInland', 'fullOcean', 'partialInland', 'partialOcean'], []],
       ['aquifer.noises', 'Noises', ['floodedness', 'spread', 'lava', 'barrier'], []],
     ]);
-    const springs = root.sections.at(-1)!;
+    const springs = root.sections.at(-3)!;
     expect(springs.controls).toEqual([]);
     // No springs.water.minY nor springs.island.minFall (Tasks 19-20's Spec corrections, rulings R17, R18).
     expect(springs.sections.map((s) => [s.path, s.label, s.controls.map((c) => c.path.split('.').at(-1)), s.sections])).toEqual([
@@ -558,8 +558,8 @@ describe('panel controls (Task 17): kinds, slider positions, typed values, issue
     // y and amp (Task 19; its span 1 … 32 is log), + SP7a's 9 aquifer number and int leaves (Task 13: surfaceBand, the
     // four thresholds, lavaMaxLevel, lavaThreshold, lavaLevel, abyssMargin; the barrier band 1 … 64 is log), + its
     // water springs' tries 0 … 32 (Task 19; minFall 2 … 64 is log), + the island springs' tries 0 … 32 (Task 20), + the
-    // lava springs' tries 0 … 64 and minFall 2 … 32 (Task 21; ratio 16, linear).
-    expect(linear.length).toBe(132);
+    // lava springs' tries 0 … 64 and minFall 2 … 32 (Task 21; ratio 16, linear), + SP8b1's 11 of the ores and lava lakes.
+    expect(linear.length).toBe(143);
     for (const c of linear) {
       const n = sliderPositions(c);
       expect(n).toBe(Math.round((c.max! - c.min!) / c.step!));

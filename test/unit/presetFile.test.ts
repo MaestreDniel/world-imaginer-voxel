@@ -3,17 +3,21 @@ import { describe, expect, test } from 'vitest';
 import type { Seed64 } from '../../src/core/hash';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DEFAULTS } from '../../src/core/params/defaults';
+import { LAVA_LAKES_AMOUNT, ORE_AMOUNTS } from '../../src/core/params/featureTables';
 import { applyPatch, diffParams } from '../../src/core/params/kit';
+import type { JsonObject } from '../../src/core/params/migrate';
 import { exportPreset, importPreset } from '../../src/core/params/presets';
 import { isProfileReady, PROFILE_IDS, PROFILES, resolveProfile, type ProfileId } from '../../src/core/params/profiles';
-import { SCHEMA } from '../../src/core/params/schema';
+import { SCHEMA, type Params } from '../../src/core/params/schema';
 import { paramsHash } from '../../src/core/stage/hash';
 import { DEFAULT_DENSITY_TREE, DEFAULT_SURFACE_RULES } from '../../src/core/params/defaultTrees';
 import { FLOATING_SURFACE_RULES } from '../../src/core/params/presetTrees';
 import { validateParamTrees } from '../../src/gen/trees';
 import { knotAt, setKnot } from '../../src/core/spline/edit';
 import { WorldSession } from '../../src/engine/session';
+import { loadParams } from '../../src/persist/saves';
 import { setPriority } from '../../src/ui/biomeTable/model';
+import { DEFAULT_MAP_STATE, decodeMapState, encodeMapState, openMapSession, openSavedSession } from '../../src/ui/map/mapState';
 import {
   applyPatchText, exportDraft, loadedNotice, loadPresetText, patchBoxText, presetFileName, presetNameHint, presetNameProblem, presetText, readPresetText,
 } from '../../src/ui/presets/presetFile';
@@ -401,6 +405,41 @@ describe('presets tab logic', () => {
     r.issues.forEach((line, i) => expect(line).toMatch(issues[i]!));
     expect(s.state).toBe(state);
     expect(seen).toEqual([]);
+  });
+});
+
+describe('documents from before the ores and the lava lakes (SP8b1 §4.9; Review Focus 5)', () => {
+  const random = (): Seed64 => [1, 2];
+  const ADDED = { ores: ORE_AMOUNTS, lavaLakes: { amount: LAVA_LAKES_AMOUNT } };
+  const addedOf = ({ ores, lavaLakes }: Params) => ({ ores, lavaLakes });
+
+  test('a version 8 preset without the two groups opens with their defaults, its own change kept', () => {
+    const s = new WorldSession(random, { seedText: '42' });
+    const text = JSON.stringify({ format: 'wi10-preset', schemaVersion: 8, name: 'Before ores', profile: 'default', params: { springs: { water: { tries: 5 } } } });
+    expect(loadPresetText(s, text)).toEqual({ ok: true, name: 'Before ores', changed: true });
+    expect(addedOf(s.state.params)).toEqual(ADDED);
+    expect([s.state.params.springs.water.tries, s.modifiedCount('')]).toEqual([5, 1]);
+  });
+
+  test('a link without them opens with their defaults', () => {
+    const link = encodeMapState({ ...DEFAULT_MAP_STATE, profile: 'amplified', patch: { springs: { water: { tries: 5 } } } });
+    const { state, error } = decodeMapState(link);
+    expect(error).toBeNull();
+    const s = openMapSession(state, random);
+    expect(s.initNotice).toBeNull();
+    expect(addedOf(s.state.params)).toEqual(ADDED);
+    expect([s.state.params.springs.water.tries, s.modifiedCount('')]).toEqual([5, 1]);
+  });
+
+  test('a version 8 world record, which holds the full document, opens with their defaults', () => {
+    for (const profile of READY) {
+      const { ores, lavaLakes, ...params } = resolveProfile(profile);
+      expect([ores, lavaLakes]).toEqual([ADDED.ores, ADDED.lavaLakes]);
+      const r = loadParams({ params: JSON.parse(JSON.stringify(params)) as JsonObject, schemaVersion: 8, profile });
+      if (!r.ok) throw new Error(JSON.stringify(r.issues));
+      expect(canonicalJSON(r.value)).toBe(canonicalJSON(resolveProfile(profile)));
+      expect(openSavedSession(r.value, { seedText: '42', profile }, random).modifiedCount('')).toBe(0);
+    }
   });
 });
 

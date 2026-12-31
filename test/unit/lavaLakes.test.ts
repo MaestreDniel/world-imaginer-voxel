@@ -248,6 +248,22 @@ describe('lava lakes (SP8b1 §4.7)', () => {
     expect(lay(flat({ level, temperature: snowline + drop + 0.01 }))).toBe(true);
   });
 
+  test('lavaLakes.amount multiplies the chance (§4.9): 0 lays none, and a draw between the chance and twice it has a lake only at 2', () => {
+    const by = (amount: number, cx: number, biome: SurfaceBiome = 'desert'): boolean =>
+      lavaLakeColumn(ctxFor('42', { lavaLakes: { amount } }), { ...flat({ biome }), sample: { cx, cz: 0 } as never }, null);
+    for (const cx of FORTY) expect([cx, by(0, cx), by(1, cx)]).toEqual([cx, false, true]);
+    // The stony peaks have the greatest chance of the five.
+    for (const biome of ['desert', 'stony_peaks'] as const) {
+      const chance = LAVA_LAKE_CHANCE[biome];
+      for (let cx = 0, n = 0; n < 10; cx++) {
+        const draw = lavaLakeDraw(CTX.seed, cx, 0);
+        if (draw < chance || draw >= 2 * chance) continue;
+        n++;
+        expect([biome, cx, by(1, cx, biome), by(2, cx, biome)]).toEqual([biome, cx, false, true]);
+      }
+    }
+  });
+
   test('the draw is even and the centres lie in [4, 12)', () => {
     let under = 0;
     for (let i = 0; i < 40_000; i++) if (lavaLakeDraw(CTX.seed, i % 200, Math.floor(i / 200)) < 1 / 51) under++;

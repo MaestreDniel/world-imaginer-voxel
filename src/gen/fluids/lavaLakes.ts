@@ -3,8 +3,8 @@
  * land, wholly inside its chunk (lava in 1 … 14 of both axes, so its walls are in the column too).
  * - The draws: `Xoshiro128(hash2(deriveSeed(seed, 'lavaLakes'), cx, cz))` gives the chunk's draw, the size, then ten
  *   draws for each of eight outlines (`drawOutline`): the centre, and three overlapping discs. An outline counts when the
- *   chunk's draw is under `LAVA_LAKE_CHANCE` of the biome at its own centre; one that does not still takes its draws, so
- *   the centres are a function of the seed and the chunk (`lavaLakeCentres`).
+ *   chunk's draw is under `lavaLakes.amount` times the `LAVA_LAKE_CHANCE` of the biome at its own centre; one that does
+ *   not still takes its draws, so the centres are a function of the seed and the chunk (`lavaLakeCentres`).
  * - A cell of an outline stays when its top is the level most of the outline's tops share, its own biome is one of the
  *   five, T_eff there is at or above the snow line, the voxel below and the four beside it are solid, and it lies in a
  *   full 3 × 3 of such cells (no ribbons along a terrace). The largest piece counts; the outline with most cells wins.
@@ -19,7 +19,7 @@
 import { MIN_Y } from '../../core/constants';
 import { detCos, detSin } from '../../core/detMath';
 import { deriveSeed, hash2, type Seed64 } from '../../core/hash';
-import { LAVA_LAKE_CHANCE, LAVA_LAKES_AMOUNT, MARK_LAVA_LAKE } from '../../core/params/featureTables';
+import { LAVA_LAKE_CHANCE, MARK_LAVA_LAKE } from '../../core/params/featureTables';
 import { Xoshiro128 } from '../../core/rng';
 import { LAVA_SOURCE } from '../../world/blocks/fluid';
 import { COBBLESTONE, STONE } from '../../world/blocks/index';
@@ -36,7 +36,6 @@ const HASH2 = hash2;
 const RNG = Xoshiro128;
 type Rng = InstanceType<typeof RNG>;
 const CHANCES = LAVA_LAKE_CHANCE;
-const AMOUNT = LAVA_LAKES_AMOUNT;
 const LAVA = LAVA_SOURCE;
 const STONE_ = STONE;
 const COBBLESTONE_ = COBBLESTONE;
@@ -44,9 +43,9 @@ const MARK = MARK_LAVA_LAKE;
 const T_EFF = tEff;
 const ID = biomeId;
 
-/** By surface biome id: a lake's chance per chunk, 0 where there is none. */
+/** By surface biome id: a lake's chance per chunk at `lavaLakes.amount` 1, 0 where there is none. */
 const CHANCE = new Float64Array(256);
-for (const [name, chance] of Object.entries(CHANCES)) CHANCE[ID(name as SurfaceBiome)] = chance * AMOUNT;
+for (const [name, chance] of Object.entries(CHANCES)) CHANCE[ID(name as SurfaceBiome)] = chance;
 let greatest = 0;
 for (const chance of CHANCE) greatest = Math.max(greatest, chance);
 const GREATEST = greatest;
@@ -225,14 +224,15 @@ function findDepths(solid: Uint8Array, level: number): void {
 export function lavaLakeColumn(ctx: GenContext, c: FeatureColumn, marks: Uint8Array | null): boolean {
   const { solid, state, tags, fluid, top, topFluid, biomes } = c;
   const { cx, cz } = c.sample;
+  const { amount } = ctx.params.lavaLakes;
   const rng = lakeRng(ctx.seed, cx, cz);
   const draw = rng.nextFloat();
-  if (draw >= GREATEST) return false;
+  if (draw >= amount * GREATEST) return false;
   const size = drawSize(rng);
   let most = 0, level = 0;
   for (let k = 0; k < OUTLINES; k++) {
     drawOutline(rng, size);
-    if (draw >= CHANCE[biomes[Math.floor(DISCS[1]!) * 16 + Math.floor(DISCS[0]!)]!]!) continue;
+    if (draw >= amount * CHANCE[biomes[Math.floor(DISCS[1]!) * 16 + Math.floor(DISCS[0]!)]!]!) continue;
     const l = findCells(ctx, c);
     const cells = keepLargest(most);
     if (cells > most) {

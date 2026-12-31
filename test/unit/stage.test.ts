@@ -18,10 +18,10 @@ describe('registry', () => {
     // SP7f's one push: terrain 6 → 7, decorate 2 → 3 (its spec §6.7).
     expect(STAGES.map((s) => `${s.id}@${s.version}`)).toEqual(['climate@1', 'shape@3', 'surfaceEst@2', 'biome2d@2', 'terrain@7', 'decorate@3', 'light@1', 'mesh@1', 'lod@1', 'map@2']);
   });
-  test('SP7a: terrain hashes the aquifer and springs groups, version 7 since SP7f; every aquifer.* and springs.* leaf\'s badge is Terrain', () => {
+  test('SP7a: terrain hashes the aquifer and springs groups (SP8b1 appends its two), version 7 since SP7f; every aquifer.* and springs.* leaf\'s badge is Terrain', () => {
     const terrain = STAGES.find((s) => s.id === 'terrain')!;
     // SP7a's version 6, raised to 7 by SP7f's one push (its spec §6.7).
-    expect([terrain.version, terrain.params]).toEqual([7, ['density', 'surface', 'caves', 'aquifer', 'springs']]);
+    expect([terrain.version, terrain.params]).toEqual([7, ['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']]);
     // SP6a/SP6b's caves group stays the terrain stage's: every caves.* leaf's badge is Terrain, the caves.biomes.* among them.
     const caves = SCHEMA.leaves.filter((l) => l.path.startsWith('caves.'));
     expect(caves.filter((l) => l.path.startsWith('caves.biomes.')).length).toBe(15);
@@ -38,6 +38,33 @@ describe('registry', () => {
     // A cave edit dirties the terrain stage and what reads it, never the 2D stages (no map tile is redrawn); so do an
     // aquifer edit and a springs edit.
     for (const patch of [{ caves: { cheese: { offset: 0.2 } } }, { aquifer: { barrierBand: 35 } }, { springs: { water: { tries: 5 } } }] as const) {
+      const moved = applyPatch(SCHEMA, DEFAULTS, patch);
+      if (!moved.ok) throw new Error('bad patch');
+      expect(dirtyStages(stageHashes(DEFAULTS), stageHashes(moved.value))).toEqual(['terrain', 'decorate', 'light', 'mesh']);
+    }
+  });
+  test('SP8b1: the last two groups are ores and lavaLakes, eleven number leaves of Terrain scope that the terrain stage hashes (its spec §4.9)', () => {
+    expect(Object.keys(DEFAULTS).slice(-3)).toEqual(['springs', 'ores', 'lavaLakes']);
+    const leaves = SCHEMA.leaves.slice(-11);
+    expect(leaves.map(({ path, leaf, meta }) => [path, leaf.kind, leaf.def, leaf.min, leaf.max, meta.step])).toEqual([
+      ['ores.amount', 'number', 1, 0, 3, 0.05],
+      ['ores.tries.coal', 'number', 14, 0, 64, 0.1],
+      ['ores.tries.iron', 'number', 10, 0, 64, 0.1],
+      ['ores.tries.iron_upper', 'number', 34, 0, 64, 0.1],
+      ['ores.tries.copper', 'number', 9, 0, 64, 0.1],
+      ['ores.tries.gold', 'number', 7, 0, 64, 0.1],
+      ['ores.tries.lapis', 'number', 5, 0, 64, 0.1],
+      ['ores.tries.diamond', 'number', 12, 0, 64, 0.1],
+      ['ores.tries.ruby', 'number', 2, 0, 64, 0.1],
+      ['ores.tries.ruby_hot', 'number', 6, 0, 64, 0.1],
+      ['lavaLakes.amount', 'number', 1, 0, 10, 0.1],
+    ]);
+    expect(leaves.filter((l) => /^(ores|lavaLakes)\./.test(l.path))).toHaveLength(11);
+    for (const { path, meta } of leaves) {
+      const first = STAGES.find((s) => s.params.some((p) => prefixCovers(p, path)));
+      expect([path, first?.id, meta.scope, meta.stage]).toEqual([path, 'terrain', 'terrain', 'terrain']);
+    }
+    for (const patch of [{ ores: { amount: 0 } }, { ores: { tries: { ruby_hot: 0 } } }, { lavaLakes: { amount: 2 } }] as const) {
       const moved = applyPatch(SCHEMA, DEFAULTS, patch);
       if (!moved.ok) throw new Error('bad patch');
       expect(dirtyStages(stageHashes(DEFAULTS), stageHashes(moved.value))).toEqual(['terrain', 'decorate', 'light', 'mesh']);

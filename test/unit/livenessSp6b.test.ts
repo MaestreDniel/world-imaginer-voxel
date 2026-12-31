@@ -130,8 +130,8 @@ describe('SP6b\'s leaves in U2 and U4 (SP6b spec §12.7, D15; Task 29)', () => {
   test('U4\'s registry check accepts the unchanged stage list: every SP6b leaf is homed in, and first hashed by, the terrain stage (D15)', () => {
     // D15: the leaves live under caves.* and surface.*, which the terrain stage already hashes; no stage is added.
     expect(STAGES.map((s) => s.id)).toEqual(['climate', 'shape', 'surfaceEst', 'biome2d', 'terrain', 'decorate', 'light', 'mesh', 'lod', 'map']);
-    // SP7a appends 'aquifer' (its spec §15.3, Task 13), which no SP6b leaf is under.
-    expect(STAGES.find((s) => s.id === 'terrain')?.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs']);
+    // SP7a appends 'aquifer' and 'springs' (its spec §15.3), SP8b1 'ores' and 'lavaLakes'; no SP6b leaf is under them.
+    expect(STAGES.find((s) => s.id === 'terrain')?.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs', 'ores', 'lavaLakes']);
     for (const p of SP6B_LEAVES) {
       const first = STAGES.find((s) => s.params.some((q) => prefixCovers(q, p)));
       expect([p, leaf(p).meta.scope, leaf(p).meta.stage, first?.id]).toEqual([p, 'terrain', 'terrain', 'terrain']);

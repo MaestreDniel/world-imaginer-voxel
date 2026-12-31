@@ -287,6 +287,17 @@ Generated from `src/core/params/schema.ts` by `npm run docs:params`; a test fail
 | `springs.island.tries` | int | 4 | 0 … 32 |  | terrain | Tries: Tries per chunk: each picks a position, a direction, one of the position's island runs and a height in it, and becomes a spring where the rule holds (more tries → more island waterfalls). |
 | `springs.lava.tries` | int | 16 | 0 … 64 |  | terrain | Tries: Tries per chunk: each picks a position, a direction and a height, and becomes a lava spring where the rule holds (more tries → more lava falls in the abyss). |
 | `springs.lava.minFall` | int | 4 | 2 … 32 | blocks | terrain | Least fall: The outlet and this many voxels below it must be open abyss air, and the spring sits at least this many blocks above y −55. |
+| `ores.amount` | number | 1 | 0 … 3 |  | terrain | Amount: Multiplies the tries of every ore: 1 the tries below, 0 no ores. |
+| `ores.tries.coal` | number | 14 | 0 … 64 |  | terrain | Coal: Coal veins per chunk (y 0 to 160). |
+| `ores.tries.iron` | number | 10 | 0 … 64 |  | terrain | Iron: Iron veins per chunk in the lower band (y −40 to 56). |
+| `ores.tries.iron_upper` | number | 34 | 0 … 64 |  | terrain | Mountain iron: Iron veins per chunk in the upper band (y 64 to 288, so mostly in mountains). |
+| `ores.tries.copper` | number | 9 | 0 … 64 |  | terrain | Copper: Copper veins per chunk (y −8 to 88). |
+| `ores.tries.gold` | number | 7 | 0 … 64 |  | terrain | Gold: Gold veins per chunk (y −64 to 0). |
+| `ores.tries.lapis` | number | 5 | 0 … 64 |  | terrain | Lapis: Lapis veins per chunk (y −32 to 0). |
+| `ores.tries.diamond` | number | 12 | 0 … 64 |  | terrain | Diamond: Diamond veins per chunk (y −112 to 0: many fall below the world, and the rest grow denser with depth). |
+| `ores.tries.ruby` | number | 2 | 0 … 64 |  | terrain | Ruby: Ruby veins per chunk under any land (y 4 to 36). |
+| `ores.tries.ruby_hot` | number | 6 | 0 … 64 |  | terrain | Ruby, hot land: Further ruby veins per chunk, placed only under desert, savanna, badlands and volcano. |
+| `lavaLakes.amount` | number | 1 | 0 … 10 |  | terrain | Amount: Multiplies the chance of a lake in every chunk of those biomes: 0 no lakes. |
 <!-- params:end -->
 
 ## Requirements
