@@ -9,18 +9,25 @@
  *   the column alone; with the voxels outside the window read from the rest of the view (`far`, SP7f spec §6.3) the two
  *   are equal too, and either fluid alone is never fuller than over the whole view; a call leaves `referenceSettle`'s
  *   fixed points for `referenceReveal` and `referenceSettleOrigins`.
+ * SP8b1 (spec §4.8, §6): `referenceDecorate`, the same settle in rounds with the contacts turned to rock, by hand and
+ * against D on three generated regions (`windowedDecorate`), and `wholeDecorate` (`seams.ts`), the sparse one, against it.
  */
 import { describe, expect, test } from 'vitest';
 import { CAVE_BIOME, MIN_Y } from '../../src/core/constants';
 import { Xoshiro128 } from '../../src/core/rng';
+import { GEN_OPTIONS_OFF, type GenOptions } from '../../src/gen/context';
 import { createSettleScratch, settleWindow, type SettleFar, type SettleScratch, type SettleSource } from '../../src/gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, fluidFalling, fluidLevel, fluidType, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { isPassable } from '../../src/world/blocks/fluidRules';
-import { AIR, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
-import type { SpringList } from '../../src/gen/fluids/springs';
-import { referenceReveal, referenceSettle, referenceSettleKey, referenceSettleOrigins, windowedReference } from '../harness/refs';
-import { regionView, type RegionView } from '../harness/region';
+import { settleFarOf, type SpringList } from '../../src/gen/fluids/springs';
+import { ctxFor, paramsWith } from '../harness/gen';
+import {
+  referenceDecorate, referenceReveal, referenceSettle, referenceSettleKey, referenceSettleOrigins, rockedView, windowedDecorate, windowedReference,
+} from '../harness/refs';
+import { genRegion, regionView, type RegionView } from '../harness/region';
+import { wholeDecorate, wholeSettle } from '../harness/seams';
 import { ORIGIN_SPRING } from '../harness/water';
 
 const MiB = 1 << 20;
@@ -290,6 +297,9 @@ function kernelAgainstReference(radius: number): { compared: number; differ: num
   return c;
 }
 
+/** Contacts alone, whatever the ambient option. */
+const CONTACTS: GenOptions = { ...GEN_OPTIONS_OFF, contacts: true };
+
 describe('windowedReference: one column settled from its own window (SP7f)', () => {
   const ALL = { x0: X0, z0: X0, x1: X1, z1: X1 };
 
@@ -399,6 +409,7 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     expect(want.origins.size).toBeGreaterThan(0);
     referenceSettle(view, ALL);
     windowedReference(view, -1, -1, 1);
+    windowedDecorate(view, -1, -1, 1, null, CONTACTS);
     expect(originsOf(none)).toEqual(want);
 
     // With a spring (two phases) the replay reads the slot alone: it throws when the call between took it.
@@ -409,7 +420,201 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     const wantOne = originsOf(one);
     referenceSettle(view, ALL, one);
     windowedReference(view, -1, -1, 1);
+    windowedDecorate(view, -1, -1, 1, null, CONTACTS);
     expect(referenceReveal(view, ALL, one)).toEqual(replay);
     expect(originsOf(one)).toEqual(wantOne);
+  });
+});
+
+describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b1 §4.8)', () => {
+  const ALL = { x0: X0, z0: X0, x1: X1, z1: X1 };
+  /** The whole box of a view. */
+  const boxOf = (v: RegionView) => ({ x0: 16 * v.cx0, z0: 16 * v.cz0, x1: 16 * (v.cx0 + v.w), z1: 16 * (v.cz0 + v.h) });
+
+  /** The plan's sites with contacts (seed, centre column); each generated once: D on the inner 3 × 3, T on 7 × 7. */
+  const SITES = { C1: ['1', 151, 28], C42: ['42', -190, -108], C7: ['7', -194, -109] } as const;
+  type Site = keyof typeof SITES;
+  const made = new Map<Site, Promise<RegionView>>();
+  const siteView = (site: Site): Promise<RegionView> => {
+    const [seed, cx, cz] = SITES[site];
+    let v = made.get(site);
+    if (v === undefined) {
+      v = genRegion({ seed, params: paramsWith(), options: { contacts: true }, cx0: cx - 1, cz0: cz - 1, w: 3, h: 3, upTo: 'D', order: 'spiral', threads: 1 })
+        .then((r) => regionView(r.view.store, cx - 3, cz - 3, 7, 7));
+      made.set(site, v);
+    }
+    return v;
+  };
+
+  /** What lies outside a window of a site's world, one reader a seed (its reads are kept, `FAR_READS`). */
+  const fars = new Map<string, SettleFar>();
+  const farOf = (seed: string): SettleFar => {
+    let far = fars.get(seed);
+    if (far === undefined) fars.set(seed, far = settleFarOf(ctxFor(seed, {}, { contacts: true })));
+    return far;
+  };
+
+  /** The voxels of `view` where lava touches water, a face each way, in the bytes `bytes` lays over the protos. */
+  const touching = (view: RegionView, bytes: ReadonlyMap<number, number>): string[] => {
+    const cols = new Map<number, NonNullable<ReturnType<RegionView['store']['proto']>>>();
+    for (let c = 0; c < view.w * view.h; c++) cols.set(c, view.store.proto(view.cx0 + (c % view.w), view.cz0 + Math.floor(c / view.w))!);
+    const b = boxOf(view);
+    const typeAt = (x: number, y: number, z: number): number => {
+      if (x < b.x0 || x >= b.x1 || z < b.z0 || z >= b.z1 || y < -64 || y >= 320) return 0;
+      const over = bytes.get(referenceSettleKey(view, x, y, z));
+      return fluidType(over ?? cols.get(((z >> 4) - view.cz0) * view.w + (x >> 4) - view.cx0)!.fluid(x & 15, y, z & 15));
+    };
+    const out: string[] = [];
+    for (let y = -64; y < 320; y++) {
+      for (let z = b.z0; z < b.z1; z++) {
+        for (let x = b.x0; x < b.x1; x++) {
+          if (typeAt(x, y, z) !== FLUID_LAVA) continue;
+          if (typeAt(x, y + 1, z) === FLUID_WATER || typeAt(x, y - 1, z) === FLUID_WATER || typeAt(x + 1, y, z) === FLUID_WATER
+            || typeAt(x - 1, y, z) === FLUID_WATER || typeAt(x, y, z + 1) === FLUID_WATER || typeAt(x, y, z - 1) === FLUID_WATER) out.push(key(x, y, z));
+        }
+      }
+    }
+    return out;
+  };
+
+  test('the options off: referenceSettle, and no block', async () => {
+    const view = await siteView('C1');
+    const off = referenceDecorate(view, boxOf(view), GEN_OPTIONS_OFF);
+    expect(off.bytes.size).toBeGreaterThan(0);
+    expect(off.bytes).toEqual(referenceSettle(view, boxOf(view)));
+    expect(off.blocks.size).toBe(0);
+  });
+
+  test('the corridor: the pair of the protos is rock before the first settle, so its lava never runs and no other rock forms', () => {
+    const h = hand((x, y, z) => (y === 2 && z === 0 && x >= 0 && x <= 2 ? AIR : STONE));
+    h.fluid.set(key(4, 2, 0), WATER_SOURCE).set(key(3, 2, 0), LAVA_SOURCE).set(key(-1, 2, 0), WATER_SOURCE);
+    const view = viewOf(h);
+    const at = (x: number): number => referenceSettleKey(view, x, 2, 0);
+    const r = referenceDecorate(view, ALL, CONTACTS);
+    expect(r.blocks).toEqual(new Map([[at(3), OBSIDIAN]]));
+    expect(r.bytes).toEqual(new Map([[at(0), water(1)], [at(1), water(2)], [at(2), water(3)], [at(3), NO_FLUID]]));
+    const whole = wholeDecorate(view);
+    expect([whole.rocks, whole.bytes, whole.rounds]).toEqual([r.blocks, r.bytes, 1]);
+  });
+
+  test('the three rocks: water on a lava source, water beside flowing lava, lava on water (not where that lava turns); only what lies in the box', () => {
+    const h = hand((x, y, z) => ((y === 3 && x === 0 && z === 0) || (y === 2 && z === 4 && (x === 1 || x === 2)) || (y === 3 && x === 0 && (z === 8 || z === 12)) ? AIR : STONE));
+    h.fluid.set(key(0, 2, 0), LAVA_SOURCE).set(key(0, 4, 0), WATER_SOURCE)
+      .set(key(0, 2, 4), LAVA_SOURCE).set(key(3, 2, 4), WATER_SOURCE)
+      .set(key(0, 2, 8), WATER_SOURCE).set(key(0, 4, 8), LAVA_SOURCE)
+      .set(key(0, 2, 12), WATER_SOURCE).set(key(0, 4, 12), LAVA_SOURCE).set(key(1, 3, 12), WATER_SOURCE);
+    const view = viewOf(h);
+    const at = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
+    const r = referenceDecorate(view, ALL, CONTACTS);
+    expect(r.blocks).toEqual(new Map([[at(0, 2, 0), OBSIDIAN], [at(2, 2, 4), COBBLESTONE], [at(0, 2, 8), STONE], [at(0, 3, 12), COBBLESTONE]]));
+    expect(r.bytes).toEqual(new Map([
+      [at(0, 2, 0), NO_FLUID], [at(0, 3, 0), water(0, true)], [at(1, 2, 4), lava(2)], [at(0, 2, 8), NO_FLUID], [at(0, 3, 8), lava(0, true)],
+    ]));
+    const whole = wholeDecorate(view);
+    expect([whole.rocks, whole.bytes, whole.rounds]).toEqual([r.blocks, r.bytes, 2]);
+    const cut = referenceDecorate(view, { x0: 0, z0: 4, x1: 2, z1: 5 }, CONTACTS);
+    expect(cut).toEqual({ bytes: new Map([[at(1, 2, 4), lava(2)]]), blocks: new Map() });
+  });
+
+  test('windowedDecorate reads what lies outside its window in every round: a drop just beyond it keeps the water from the lava', () => {
+    // A pair of the protos at z 8, so every settle runs over a rocked view; at z 0 water 3 blocks from the window's edge, the
+    // drop beyond it, at x 16, and lava at the corridor's other end.
+    const h = hand((x, y, z) => (z === 0 && ((y === 2 && x >= 8 && x <= 16) || (y === 1 && x === 16)) ? AIR : STONE));
+    h.fluid.set(key(2, 2, 8), LAVA_SOURCE).set(key(3, 2, 8), WATER_SOURCE).set(key(13, 2, 0), WATER_SOURCE).set(key(7, 2, 0), LAVA_SOURCE);
+    const view = viewOf(h);
+    const far: SettleFar = { solid: (x, y, z) => view.block(x, y, z) !== AIR, fluid: (x, y, z) => view.fluid(x, y, z) };
+    const open = windowedDecorate(view, 0, 0, 0, far, CONTACTS);
+    const shut = windowedDecorate(view, 0, 0, 0, null, CONTACTS);
+    for (const at of [open, shut]) expect(at(2, 2, 8)).toBe(OBSIDIAN << 8);
+    expect([open(12, 2, 0), open(11, 2, 0), open(10, 2, 0)]).toEqual([AIR << 8, AIR << 8, (AIR << 8) | lava(6)]);
+    expect([shut(12, 2, 0), shut(11, 2, 0), shut(10, 2, 0)]).toEqual([(AIR << 8) | water(1), (AIR << 8) | water(2), COBBLESTONE << 8]);
+    expect(() => open(16, 2, 0)).toThrow(RangeError);
+  });
+
+  test('rockedView: the rock and no fluid at its voxels, the proto everywhere else, by voxel and by section', () => {
+    const h = plane();
+    h.fluid.set(key(0, 1, 0), WATER_SOURCE).set(key(-1, 1, 0), WATER_SOURCE);
+    const view = viewOf(h);
+    const rocked = rockedView(view, new Map([[referenceSettleKey(view, 0, 1, 0), OBSIDIAN]]));
+    const c = rocked.store.proto(0, 0)!;
+    const sy = (1 - MIN_Y) >> 4;
+    const i = ((1 - MIN_Y) & 15) << 8;
+    expect([c.block(0, 1, 0), c.fluid(0, 1, 0), c.block(1, 1, 0), c.block(0, 0, 0)]).toEqual([OBSIDIAN, NO_FLUID, AIR, STONE]);
+    expect([(c.sectionBlocks(sy) as Uint16Array)[i], (c.sectionBlocks(sy) as Uint16Array)[i + 1]]).toEqual([OBSIDIAN, AIR]);
+    const f = c.sectionFluid(sy);
+    expect(typeof f === 'number' ? f : f[i]).toBe(NO_FLUID);
+    expect(c.sectionBlocks(0)).toBe(STONE);
+    expect(rocked.store.proto(-1, 0)!.fluid(15, 1, 0)).toBe(WATER_SOURCE);
+    expect(rocked.store.proto(99, 0)).toBe(null);
+    // The view's own store is as it was.
+    expect([view.store.proto(0, 0)!.block(0, 1, 0), view.store.proto(0, 0)!.fluid(0, 1, 0)]).toEqual([AIR, WATER_SOURCE]);
+  });
+
+  // A test per column: the slow reference takes up to 3 s of one (C42's, with the most rounds and flow).
+  test.each((Object.keys(SITES) as Site[]).flatMap((site) => Array.from({ length: 9 }, (_, c) => ({ site, dx: (c % 3) - 1, dz: Math.floor(c / 3) - 1 }))))(
+    '$site + ($dx, $dz): D is the reference over the column\'s own window, block and fluid at every voxel', async ({ site, dx, dz }) => {
+      const view = await siteView(site);
+      const [seed, scx, scz] = SITES[site];
+      const [cx, cz] = [scx + dx, scz + dz];
+      const at = windowedDecorate(view, cx, cz, 2, farOf(seed), CONTACTS);
+      const differ: string[] = [];
+      for (let i = 0; i < 98304; i++) {
+        const [x, y, z] = [16 * cx + (i & 15), (i >> 8) + MIN_Y, 16 * cz + ((i >> 4) & 15)];
+        const got = (view.block(x, y, z) << 8) | view.fluid(x, y, z);
+        if (got !== at(x, y, z)) differ.push(`${key(x, y, z)}: ${got}, not ${at(x, y, z)}`);
+      }
+      expect(differ.slice(0, 12)).toEqual([]);
+    });
+
+  test("those sites' inner 3 × 3 hold more than 20 rocks in all", async () => {
+    let rocks = 0;
+    for (const site of Object.keys(SITES) as Site[]) {
+      const view = await siteView(site);
+      const [, cx, cz] = SITES[site];
+      for (let c = 0; c < 9; c++) {
+        const [x0, z0] = [cx - 1 + (c % 3), cz - 1 + Math.floor(c / 3)];
+        const [final, proto] = [view.store.final(x0, z0)!, view.store.proto(x0, z0)!];
+        for (let i = 0; i < 98304; i++) {
+          if (final.block(i & 15, (i >> 8) + MIN_Y, (i >> 4) & 15) !== proto.block(i & 15, (i >> 8) + MIN_Y, (i >> 4) & 15)) rocks++;
+        }
+      }
+    }
+    expect(rocks).toBeGreaterThan(20);
+  });
+
+  test("wholeDecorate on C1's region: no lava touches water, and it is referenceDecorate over the view with nothing outside", async () => {
+    const view = await siteView('C1');
+    const whole = wholeDecorate(view);
+    expect(whole.rocks.size).toBeGreaterThan(0);
+    expect(touching(view, whole.bytes)).toEqual([]);
+    expect(whole.contacts.size).toBe(0);
+    const ref = referenceDecorate(view, boxOf(view), CONTACTS);
+    expect(whole.rocks).toEqual(ref.blocks);
+    expect(whole.bytes).toEqual(ref.bytes);
+  });
+
+  test('on random views too: every kind of rock, more than two rounds, no contact left, the two equal', () => {
+    const states = new Set<number>();
+    let rounds = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      const view = viewOf(randomHand(seed));
+      const whole = wholeDecorate(view);
+      expect(touching(view, whole.bytes), `seed ${seed}`).toEqual([]);
+      const ref = referenceDecorate(view, ALL, CONTACTS);
+      expect(whole.rocks, `seed ${seed}`).toEqual(ref.blocks);
+      expect(whole.bytes, `seed ${seed}`).toEqual(ref.bytes);
+      for (const state of whole.rocks.values()) states.add(state);
+      rounds = Math.max(rounds, whole.rounds);
+    }
+    expect(states).toEqual(new Set([OBSIDIAN, COBBLESTONE, STONE]));
+    expect(rounds).toBeGreaterThan(2);
+  });
+
+  test('where nothing touches, wholeDecorate is wholeSettle, in one round', () => {
+    const view = viewOf(staircase(WATER_SOURCE));
+    const { rocks, rounds, ...settle } = wholeDecorate(view);
+    expect(settle.bytes.size).toBeGreaterThan(20);
+    expect(settle).toEqual(wholeSettle(view));
+    expect([rocks.size, rounds]).toEqual([0, 1]);
   });
 });

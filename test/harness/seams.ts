@@ -7,6 +7,7 @@
  *   hops). `refs.ts`' `referenceSettle` holds dense arrays instead, about 1 GB for a 32 × 32-chunk
  *   region, hence `settleRegion`'s tiles; this needs no tile.
  * - `wholeSettle` runs it for water, then lava, over a view and merges the two as `referenceSettle` does.
+ * - `wholeDecorate` (SP8b1 spec §4.8) does so in rounds, each contact of water and lava turned to rock and settled again.
  * - `seamCount` compares, per voxel of a box, the settled bytes a caller reads (`got`) with the whole settle's (`want`).
  *   Codes are the settle's: source 0 < falling 1 < flowing 1 + level < dry, the lower the fuller. Bit 6 aside:
  *   `missing` want wet and got dry, `weaker` the same fluid at a higher code, `extra` and `stronger` the reverse two,
@@ -18,11 +19,12 @@
  *   26-connected groups per fluid.
  */
 import {
-  FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, packFluid,
+  FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid,
 } from '../../src/world/blocks/fluid';
 import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, OFFER_STRIDE, ruleOffers, type FluidRuleReader,
 } from '../../src/world/blocks/fluidRules';
+import { COBBLESTONE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { spreadSides } from './caveMetrics';
 import { referenceSettleKey } from './refs';
@@ -164,6 +166,96 @@ export function wholeSettle(view: RegionView, withheld: ((key: number) => boolea
   merge(FLUID_WATER, water);
   merge(FLUID_LAVA, lava);
   return { bytes, contacts };
+}
+
+/** The five neighbours whose water turns a lava voxel: the one above and the four beside. */
+const TURNS_LAVA = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as const;
+
+/**
+ * `wholeSettle` with the contacts turned to rock (SP8b1 spec §4.8): the pairs that touch in the protos first, then rounds
+ * of the whole settle with the rock solid, each turning what touches in it, until a round turns nothing. `rocks` holds each
+ * rock's state by key and `rounds` the settles run; `bytes` is 0 at a rock whose voxel held fluid, and no contact is left,
+ * so `contacts` is empty. Where nothing touches it is `wholeSettle`. `referenceDecorate` (`refs.ts`) is the slow, dense one,
+ * with a contact rule of its own.
+ */
+export function wholeDecorate(view: RegionView): WholeSettle & { readonly rocks: Map<number, number>; readonly rounds: number } {
+  const p = protoRuleReader(view);
+  const at = (k: number): [number, number, number] => regionVoxelOf(view, k);
+  const keyOf = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
+  const [x0, z0] = [16 * view.cx0, 16 * view.cz0];
+  const [x1, z1] = [x0 + 16 * view.w, z0 + 16 * view.h];
+  const inside = (x: number, y: number, z: number): boolean => x >= x0 && x < x1 && z >= z0 && z < z1 && y >= -64 && y < 320;
+  const rocks = new Map<number, number>();
+  const isRock = (x: number, y: number, z: number): boolean => inside(x, y, z) && rocks.has(keyOf(x, y, z));
+  const r: FluidRuleReader = {
+    passable: (x, y, z) => !isRock(x, y, z) && p.passable(x, y, z),
+    protoFluid: (x, y, z) => (isRock(x, y, z) ? NO_FLUID : p.protoFluid(x, y, z)),
+    nibble: (x, y, z) => (isRock(x, y, z) ? 0 : p.nibble(x, y, z)),
+  };
+  /** Adds to `found` what the lava voxel (x, y, z) makes in the world `typeAt` reads: itself, or the water below it. */
+  const turn = (found: Map<number, number>, typeAt: (x: number, y: number, z: number) => number, x: number, y: number, z: number, source: boolean): void => {
+    if (TURNS_LAVA.some(([dx, dy, dz]) => typeAt(x + dx, y + dy, z + dz) === FLUID_WATER)) found.set(keyOf(x, y, z), source ? OBSIDIAN : COBBLESTONE);
+    else if (typeAt(x, y - 1, z) === FLUID_WATER) found.set(keyOf(x, y - 1, z), STONE);
+  };
+  // What touches in the protos themselves: the settle need never visit it.
+  const first = new Map<number, number>();
+  for (let cz = view.cz0; cz < view.cz0 + view.h; cz++) {
+    for (let cx = view.cx0; cx < view.cx0 + view.w; cx++) {
+      const col = view.store.proto(cx, cz)!;
+      for (let sy = 0; sy < 24; sy++) {
+        const f = col.sectionFluid(sy);
+        if (typeof f === 'number' && fluidType(f) !== FLUID_LAVA) continue;
+        for (let i = 0; i < 4096; i++) {
+          const byte = typeof f === 'number' ? f : f[i]!;
+          if (fluidType(byte) !== FLUID_LAVA) continue;
+          turn(first, (x, y, z) => fluidType(p.protoFluid(x, y, z)), 16 * cx + (i & 15), 16 * sy - 64 + (i >> 8), 16 * cz + ((i >> 4) & 15),
+            codeOf(byte) === FLUID_VALUE_SOURCE);
+        }
+      }
+    }
+  }
+  for (const [k, state] of first) rocks.set(k, state);
+  for (let rounds = 1; ; rounds++) {
+    // Asked of the protos: a source that only rock shuts in is among them, and gives nothing.
+    const seeds = openSources(view, p, (k) => rocks.has(k));
+    const water = sparseSettle(FLUID_WATER, r, seeds.water, at, keyOf);
+    const lava = sparseSettle(FLUID_LAVA, r, seeds.lava, at, keyOf);
+    const typeAt = (x: number, y: number, z: number): number => {
+      if (!inside(x, y, z)) return FLUID_NONE;
+      const k = keyOf(x, y, z);
+      return lava.has(k) ? FLUID_LAVA : water.has(k) ? FLUID_WATER : fluidType(r.protoFluid(x, y, z));
+    };
+    const found = new Map<number, number>();
+    const check = (x: number, y: number, z: number): void => {
+      if (typeAt(x, y, z) !== FLUID_LAVA) return;
+      // A voxel the lava did not reach is a proto source with nowhere to run.
+      turn(found, typeAt, x, y, z, (lava.get(keyOf(x, y, z)) ?? FLUID_VALUE_SOURCE) === FLUID_VALUE_SOURCE);
+    };
+    // A contact the protos do not hold has a voxel that one of the two reached.
+    for (const k of lava.keys()) check(...at(k));
+    for (const k of water.keys()) {
+      const [x, y, z] = at(k);
+      check(x, y + 1, z);
+      check(x, y - 1, z);
+      check(x + 1, y, z);
+      check(x - 1, y, z);
+      check(x, y, z + 1);
+      check(x, y, z - 1);
+    }
+    if (found.size > 0) {
+      for (const [k, state] of found) rocks.set(k, state);
+      continue;
+    }
+    const bytes = new Map<number, number>();
+    for (const [type, values] of [[FLUID_WATER, water], [FLUID_LAVA, lava]] as const) {
+      for (const [k, v] of values) {
+        if (hasFluid(r.protoFluid(...at(k)))) continue;
+        bytes.set(k, packFluid(type, v <= FLUID_VALUE_FALLING ? 0 : v - 1, v === FLUID_VALUE_FALLING, false));
+      }
+    }
+    for (const k of rocks.keys()) if (hasFluid(p.protoFluid(...at(k)))) bytes.set(k, NO_FLUID);
+    return { bytes, contacts: new Set(), rocks, rounds };
+  }
 }
 
 /** `seamCount`'s counts (the module's doc defines them): plain numbers and the first examples, structured-cloneable. */
