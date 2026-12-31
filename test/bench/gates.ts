@@ -265,7 +265,8 @@ export const DECORATE_P99_MAX_MS = 8;
 
 /**
  * SP8b1 §4.8, §7 (a new gate, the user's answer of 2026-12-31): D with contact rock over 64 amplified columns full of lava
- * and water (`decorate.column.contacts`), p99 in ms. Read at 16.6 to 17.5; the goal was `DECORATE_P99_MAX_MS`.
+ * and water (`decorate.column.contacts`), p99 in ms. Read at 16.6 to 16.7 with the
+ * clocks checked, and at 17.5 in one filtered run whose clocks were not; the goal was `DECORATE_P99_MAX_MS`.
  */
 export const DECORATE_CONTACTS_P99_MAX_MS = 20;
 

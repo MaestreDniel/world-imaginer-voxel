@@ -431,3 +431,12 @@ export function seamPinOf(reading: number): number {
   // In integers: 100 × 1.15 falls just short of 115 in floating point.
   return Math.max(Math.floor((reading * 115) / 100), reading + 1);
 }
+
+/**
+ * C7's `extraVoxels` of one group (SP8b1 spec §6; the user, 2026-12-31): its voxels above the pin, so at most 0 passes. With
+ * the contacts off there is no rock to leave any, so the pin counts as 0. A group without a pin reads NaN, which fails.
+ */
+export function extraOverPin(count: number, pin: number | undefined, contacts: boolean): number {
+  if (pin === undefined) return Number.NaN;
+  return count - (contacts ? pin : 0);
+}
