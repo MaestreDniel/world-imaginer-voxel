@@ -141,9 +141,12 @@ describe('sp8b1.region.D (§6)', () => {
     const ctx = ctxFor('42', {}, GEN_OPTIONS_ON);
     const ores: ReadonlySet<number> = new Set([...STONE_ORES, ...DEEPSLATE_ORES]);
     let ice = 0, rock = 0, pairs = 0;
+    /** The last window's store: the lava lake's. */
+    let lakeStore: VoxelStore | null = null;
     for (const [cx0, cz0] of SP8B1_D_WINDOWS) {
       const s = createStore({ shared: false, maxBlockBytes: 32 * MiB, maxByteBytes: 16 * MiB });
       genRegionDInProcess(s, ctx, cx0 - 2, cz0 - 2, 6, 6);
+      lakeStore = s;
       for (let c = 0; c < 4; c++) {
         const cx = cx0 + (c & 1), cz = cz0 + (c >> 1);
         const final = s.final(cx, cz)!, proto = s.proto(cx, cz)!;
@@ -167,17 +170,20 @@ describe('sp8b1.region.D (§6)', () => {
     expect(rock).toBeGreaterThan(0);
     expect(pairs).toBeGreaterThan(0);
 
-    // The lake: the third window's first chunk, whose lava T lays with the lakes on alone.
+    // The lake: the third window's first chunk, whose lava T lays with the lakes on alone, and D leaves in place.
     const [cx, cz] = SP8B1_D_WINDOWS[2]!;
     expect(lavaLakeDraw(ctx.seed, cx, cz)).toBeLessThan(Math.max(...Object.values(LAVA_LAKE_CHANCE)));
     const lava = [{}, { lavaLakes: true }].map((options) => {
       const s = createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB });
       fillColumnT(s, ctxFor('42', {}, options), cx, cz, () => false);
       const v = s.proto(cx, cz)!;
-      let n = 0;
-      for (let y = -64; y < 320; y++) for (let p = 0; p < 256; p++) if (v.fluid(p & 15, y, p >> 4) === LAVA_SOURCE) n++;
-      return n;
+      const at = new Set<number>();
+      for (let y = -64; y < 320; y++) for (let p = 0; p < 256; p++) if (v.fluid(p & 15, y, p >> 4) === LAVA_SOURCE) at.add((y + 64) * 256 + p);
+      return at;
     });
-    expect(lava[1]! - lava[0]!).toBeGreaterThanOrEqual(16);
+    const lake = [...lava[1]!].filter((i) => !lava[0]!.has(i));
+    expect(lake.length).toBeGreaterThanOrEqual(16);
+    const final = lakeStore!.final(cx, cz)!;
+    expect(lake.filter((i) => final.fluid(i & 15, (i >> 8) - 64, (i >> 4) & 15) !== LAVA_SOURCE)).toEqual([]);
   });
 });

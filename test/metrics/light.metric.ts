@@ -63,7 +63,8 @@ import { grassUnderIslands, islandWindowAt, MIN_DEEP_GRASS, settleWindowAt } fro
  *   fluid, light, aux A and B of R) differs from the first run's. SP7a (spec §13.4, Task 17): on every tier the sites
  *   also hold the first settle window (`SETTLE_WINDOWS[0]`, `settleWindowAt`: a coast with its spills and a flooded
  *   cave border, seed '42', profile default; with springs once Task 19 re-scans it), so threads and orders are compared
- *   with D's settle; it is a DT1 site only (its four runs' `litHash`), measured by none of L1, L2 and S1.
+ *   with D's settle (and, since SP8b1, with the ice on its sea: equality needs no open water, so the window stays); it is a
+ *   DT1 site only (its four runs' `litHash`), measured by none of L1, L2 and S1.
  * - S1's `grassSky0` (recorded, activeFrom SP6a, `.out/S1.light.json`): the share of grass_block tops (a grass_block
  *   voxel whose voxel above has effective opacity < 15) with sky 0 in the voxel above (above y 319: sky 15), over the
  *   interior columns, pooled over every region but the large island over grass (ruling R19); 0 when no region has a
