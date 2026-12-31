@@ -24,6 +24,7 @@ import type { ColumnWriter } from '../../src/world/store/api';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { kindsStore, nibblingStore } from '../harness/caveNibbles';
 import { DT2_VOXELS_PER_COLUMN, dt2Column, dt2Setup, newDt2Acc, type Dt2Acc, type Dt2Stratum, type Dt2Voxel } from '../harness/dt2';
+import { pick } from '../harness/genOptions';
 import { topDownHeightmaps } from '../harness/heightmaps';
 
 // SP6b §2.1 (Task 8): DT2 generates its columns itself (`fillColumnT` on its own store), so the nibble fixture reaches its
@@ -512,8 +513,8 @@ describe('DT2 spring voxels (SP7a spec §3, D21; Task 19)', () => {
     const ctx = ctxOf();
     const setup = dt2Setup(ctx, LABEL);
     const [x, y, z] = AT;
-    // What the exclusion is for: the point functions are blind to springs.
-    expect([setup.solidAt(x, y, z), setup.fluidAt(x, y, z), surfaceProbe(setup.sc, x, y, z).state !== AIR]).toEqual([true, 0, true]);
+    // What the exclusion is for: the point functions are blind to springs (`surfaceProbe` sees them with SP8b1's steps on).
+    expect([setup.solidAt(x, y, z), setup.fluidAt(x, y, z), surfaceProbe(setup.sc, x, y, z).state !== AIR]).toEqual([true, 0, pick(true, false)]);
     const acc = newDt2Acc(LABEL);
     const seen: Dt2Voxel[] = [];
     let block = -1;
@@ -535,7 +536,7 @@ describe('DT2 spring voxels (SP7a spec §3, D21; Task 19)', () => {
     const label = "profile floating_islands, seed '42'";
     const ctx = createGenContext(seedFromInput('42'), resolveProfile('floating_islands'));
     const setup = dt2Setup(ctx, label);
-    expect([setup.solidAt(x, y, z), setup.fluidAt(x, y, z), surfaceProbe(setup.sc, x, y, z).state !== AIR]).toEqual([true, 0, true]);
+    expect([setup.solidAt(x, y, z), setup.fluidAt(x, y, z), surfaceProbe(setup.sc, x, y, z).state !== AIR]).toEqual([true, 0, pick(true, false)]);
     const acc = newDt2Acc(label);
     const seen: Dt2Voxel[] = [];
     let block = -1;
@@ -556,7 +557,7 @@ describe('DT2 spring voxels (SP7a spec §3, D21; Task 19)', () => {
     const [x, y, z] = [16 * LAVA[0] + 13, 21, 16 * LAVA[1] + 13] as const;
     const ctx = ctxOf();
     const setup = dt2Setup(ctx, LABEL);
-    expect([setup.solidAt(x, y, z), setup.fluidAt(x, y, z), surfaceProbe(setup.sc, x, y, z).state !== AIR]).toEqual([true, 0, true]);
+    expect([setup.solidAt(x, y, z), setup.fluidAt(x, y, z), surfaceProbe(setup.sc, x, y, z).state !== AIR]).toEqual([true, 0, pick(true, false)]);
     const acc = newDt2Acc(LABEL);
     const seen: Dt2Voxel[] = [];
     let block = -1;
