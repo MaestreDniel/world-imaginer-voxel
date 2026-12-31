@@ -5,6 +5,8 @@ export type MetricsTier = 'fast' | 'quick' | 'full';
 export interface ThresholdPart {
   min?: number;
   max?: number;
+  /** The tiers with a maximum of their own, in place of `max` (absent: `max` on every tier). */
+  maxOn?: Readonly<Partial<Record<MetricsTier, number>>>;
   /** First sub-project that gates this part (per-part, master §10 Definition of done). */
   activeFrom: SubProjectId;
   /**
@@ -303,8 +305,8 @@ export const THRESHOLDS: ThresholdTable = {
     pattern: { min: 0.001, activeFrom: 'SP8b1', tiers: Q }, visible: { min: 5, max: 10, activeFrom: 'SP8b1', tiers: Q },
   },
   // SP4a spec §9.1 (D26): the mesher's rows (`render.metric.ts`). R2 is retuned to SP3b's density terrain (0.85 / 0.55,
-  // the user's decision of 2026-10-22; the master's 0.6 / 0.35 came from 09's flat terrain); R4 and R5 are recorded
-  // (R5 gated from SP7b's checkpoint, below).
+  // the user's decision of 2026-10-22; the master's 0.6 / 0.35 came from 09's flat terrain); R4 is gated from
+  // SP8b1 and R5 from SP7b's checkpoint (both below).
   R1: {
     hiddenEmitted: { max: 0, activeFrom: 'SP4a' }, visibleMissing: { max: 0, activeFrom: 'SP4a' },
     // SP6a spec §10.4: the X-ray faces missing + extra against a brute force over hollow voxels and the film.
@@ -323,7 +325,9 @@ export const THRESHOLDS: ThresholdTable = {
   // culling checkpoint, Task 40; master :1538): the culled share of the non-empty sections in range, pooled over the
   // underground poses, every tier.
   R3: { wronglyCulled: { max: 0, activeFrom: 'SP6b' }, popIn: { max: 0, activeFrom: 'SP6b' }, culledUnderground: { min: 0.5, activeFrom: 'SP6b' } },
-  R4: { medianQuads: { max: 2000, activeFrom: 'SP8b1' }, p95Quads: { max: 4000, activeFrom: 'SP8b1' } },
+  // SP8b1 spec §6 (the user, 2026-12-31): `p95Quads` has a bound of its own on quick, its reading. The amplified window
+  // alone (its own p95 6,601) takes it over 4,000: its 64 columns are 24 % of quick's and 10 % of full's.
+  R4: { medianQuads: { max: 2000, activeFrom: 'SP8b1' }, p95Quads: { max: 4000, maxOn: { quick: 4229 }, activeFrom: 'SP8b1' } },
   // SP7a spec §13.3 (the plan's Spec correction 1): ungated in SP7a, parked at 'SP7c' by SP7b's first commit. SP7b spec
   // §9.1 (D25): the R5 checkpoint (Task 25) gates it from SP7b on quick and full by the user's Point 2 (a), "Ok a todo":
   // the larger of quick's and full's readings after L1 and L2 rounded up to the next 0.05 (quick 0.2643, full 0.2880 →

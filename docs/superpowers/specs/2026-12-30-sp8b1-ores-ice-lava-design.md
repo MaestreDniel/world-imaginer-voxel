@@ -23,6 +23,10 @@ The user (SP6a): "sería imprescindible la presencia de minerales y de vez en cu
 
 **Decided by the user (2026-12-31),** on the readings: "Voy con las opciones recomendadas en las respuestas de SP8b1". (1) Contact rock stays, timed at p99 20 ms in its heavy window (§4.8). (2) Its seams at the chunk borders are accepted, at the readings shown (§6). (3) `R5.waterQuadsPerFace` goes from 0.30 to 0.31 (§6). (4) `S3` gates the ice over the water of the frozen biomes, not over their dry banks (§6). (5) The new lake ice tile stays. (6) Asked again about `C7.extraVoxels`, whose worst group on full reads 326 and not the 189 shown: "Vamos con a", one bound per tier, at its worst group: fast 152, quick 189, full 326 (§6). They turned down one bound of 326 for all: fast and quick could then get worse unseen.
 
+**Decided by the user (2026-12-31),** on the pictures of the new world: "Las texturas están generalmente bien, y estoy de acuerdo en que podemos suavizar ligeramente la pizarra". So deepslate is a little softer: no warm chip stands at the same place in every block, and the chips lie a little nearer to the slate's own colour. Its slanted leaves, the ink between them and its mean stay; the seven ores in it take the new rock (§4.3).
+
+**Decided by the user (2026-12-31),** on the heavy columns of the amplified terrain: "Caras del terreno amplificado: a". `R4.p95Quads` has a bound of its own on quick, 4,229, its reading; fast and full stay at 4,000 (§6). They turned down recording it on quick without a gate, and bringing the faces down.
+
 **What they will notice**
 - Coloured ores in cave walls; iron and coal on mountain cliffs; rubies mostly under hot, dry land.
 - Snowy seas, rivers and lakes frozen, with ragged floes at the edge. A hole in the ice shows water.
@@ -103,6 +107,7 @@ By touch. The mark (bit 6) misses 266 of the 420 lava voxels that touch water, a
 - **14 new types, ids 71 to 84,** appended: `coal_ore`, `iron_ore`, `copper_ore`, `gold_ore`, `lapis_ore`, `diamond_ore`, `ruby_ore`, then the seven `deepslate_…`. Opaque full cubes, stone's sound, no light.
 - A new palette category, **Ores**, by the suffix `_ore`; the gallery follows it.
 - **Tiles:** the host rock's own tile with the mineral over it, so the outer ring of pixels is the rock's and no joint shows. Marks come to 1 px from the edge, never on it; further in, they showed the grid [t].
+- **Deepslate itself is softened a little** (the user, §1): its warm chips are each variant's own, since one that every block repeated showed the grid on a wall. `painters.test.ts` holds it.
 - **Variants:** three in stone, which also turns (12 looks). Four in deepslate, which cannot turn. That is 49 more layers on 209, under the test's 384; about 0.3 MB [e].
 - **Style: the user's choice, number 2, "Cada mineral, su forma":** coal in glossy lumps, iron as rusty ragged metal, copper in knobbly branches going green, gold in thin leaves, lapis in blue clouds with pyrite flecks, diamond in tall pointed crystals, ruby in six-sided tablets. The painters start from `sp8b1/art`.
 - **To mend in the final painters:** variant means at most 2 of 255 apart (style 2 reads 2.9 [t]); a target mean per ore; layouts stored, not searched when the game opens; iron in stone checked from afar.
@@ -234,7 +239,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | `A6` (new): lake lava unsealed, touching water, or at a position whose surface biome is not one of the five | 0 | 0 unsealed, 0 touching water |
 | `A6.perKm2`: lakes per km² of the listed biomes, over ≥ 100 expected lakes | 14 to 28 | not read; the aim is 19.8 |
 | `DT1.blocks` (new): D's blocks and fluid over orders, threads and columns alone | 0 | not read |
-| `R4` | median ≤ 2,000, p95 ≤ 4,000 | last full run 1,479 / 3,565; ores add 0.1 to 0.2 % |
+| `R4` | median ≤ 2,000 on every tier; p95 ≤ 4,000 on fast and full, ≤ 4,229 on quick, the user's (2026-12-31); 4,000 there before | fast 1,293 / 3,191 (32 columns), quick 1,564 / 4,229 (272), full 1,479 / 3,565 (656). Quick read 1,562 / 4,217 before SP8b1, not gated. The amplified window alone takes it over: its own p95 is 6,601 and it holds 14 of quick's 17 columns over 4,000; without it quick reads 3,118. Its 64 columns are 24 % of quick's and 10 % of full's |
 | `R5.waterQuadsPerFace`, full | ≤ 0.31, the user's (2026-12-31); 0.30 before | 0.3048 with every step on, 0.2972 off. Ice covers the flat water, the kind that merges best, so what is left takes more quads a face |
 | `F4.arrivalMismatch`, `F4.standingAnimated` | ≤ 18, ≤ 14, the user's (2026-12-31); 0 before | 18 and 14, all in the biome region; every other region 0 |
 | `C7.seamFronts`, presets on quick | 7 fronts, the user's (2026-12-31); 6 before | 7; the other groups are within SP7f's pins |
@@ -404,3 +409,4 @@ In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIG
 - 2026-12-31 — SP8b1 Task ans: SEAM_PINS quick presets fronts 6 → 7 (LOOSEN; the user, §1, §6): the reading with contact rock.
 - 2026-12-31 — SP8b1 Task c7: SEAM_PINS extra added (LOOSEN; the user, §1, §6): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326 (default / presets / biomes), the readings with every step on. C7 extraVoxels stays max 0 in its row, now over these pins.
 - 2026-12-31 — SP8b1 Task 23b: 'SP8b1' joins `STARTED_SPS`, so O1, A6, S3's `iceNoSky`, `iceShare` and `iceBiomeWet`, A2 `contacts`, DT1 `blocks` and R4 gate from here (TIGHTEN, §6); no bound changes.
+- 2026-12-31 — SP8b1 Task r4: R4 p95Quads max 4000 → 4229 on quick alone (LOOSEN; the user, §1, §6): its reading with every step on, 4,217 before SP8b1; fast and full stay at 4000, medianQuads at 2000 on every tier.

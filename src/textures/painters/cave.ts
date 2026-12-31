@@ -100,17 +100,18 @@ function layers(s: Sheet, list: readonly Site[], draw: (r: Chance, put: Put, at:
 
 // Deep slate: leaves of rock pressed on a slant, ink blue between them, a dry warm edge here and there.
 const deepslate = DRAWN(
-  [[37, 35, 56], [52, 53, 72], [66, 69, 86], [81, 85, 97], [98, 102, 108], [84, 77, 82], [98, 92, 91], [117, 112, 105]],
+  [[37, 35, 56], [52, 53, 72], [66, 69, 86], [81, 85, 97], [98, 102, 108], [82, 77, 83], [93, 89, 91], [110, 106, 103]],
   (s) => {
     s.each(() => 1);
     layers(s, SITES(s, { gap: 3.1, band: 4, turned: false, sx: 1.25 }), (r, put, at) => {
-      // What repeats on every block stays in the middle tones; the darker and paler flakes, and most of the warm ones,
-      // are the variant's own.
+      // What repeats on every block stays in the middle tones; the darker and paler flakes, and all the warm ones, are the
+      // variant's own: a warm chip that every block repeats draws a grid.
       const light = at.shared ? 0.4 * NOISE(at.x, at.y, 4, 4, s.shared) : 1.4 * NOISE(at.x, at.y, 4, 4, s.own);
       const tone = Math.max(1, Math.min(3, Math.round(2.1 + light + between(r, -0.7, 0.7))));
       const angle = -0.52 + 0.22 * NOISE(at.x, at.y, 3, 3, s.shared + 1);
       const b = { x: at.x, y: at.y, angle, length: between(r, 9, 18), width: between(r, 2.4, 4.4), bend: between(r, -0.015, 0.015) };
-      if (r() < (at.shared ? 0.12 : 0.32)) flake(r, put, b, [0, 5, 6, 7], Math.min(2, tone));
+      const dry = r() < 0.32; // drawn for the shared ones too, which keeps their leaves as they were
+      if (dry && !at.shared) flake(r, put, b, [0, 5, 6, 7], Math.min(2, tone));
       else flake(r, put, b, [0, 1, 2, 3, 4], tone);
     });
   },

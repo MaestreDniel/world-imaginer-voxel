@@ -47,7 +47,8 @@ export function evaluateMetric(
     // NaN compares false against both bounds, so it would pass them: a gated NaN is an error of its own.
     if (Number.isNaN(value)) { result.errors.push(`${id}.${part} = NaN (not a number)`); continue; }
     if (t.min !== undefined && value < t.min) result.errors.push(`${id}.${part} = ${value} < min ${t.min}`);
-    if (t.max !== undefined && value > t.max) result.errors.push(`${id}.${part} = ${value} > max ${t.max}`);
+    const max = t.maxOn?.[tier] ?? t.max;
+    if (max !== undefined && value > max) result.errors.push(`${id}.${part} = ${value} > max ${max}`);
   }
   return result;
 }

@@ -102,7 +102,7 @@
     "cracked_abyss_stone": "2bb956b06026a08f",
     "abyss_shale_top": "71b85edbd25d2bec",
     "abyss_ash": "53c45fec7713595d",
-    "deepslate": "b63c72a73170adde",
+    "deepslate": "84b0fe34150bb6b0",
     "abyss_shale": "b98d04bcfe23c259",
     "cobblestone": "08dc1d77c3d7b19e",
     "oak_planks": "cc118c1e9b0905d2",
@@ -166,13 +166,13 @@
     "lapis_ore": "c75bde302d8e2e14",
     "diamond_ore": "ad42ede4b82016c8",
     "ruby_ore": "2a65abc5671613f8",
-    "deepslate_coal_ore": "ef53ba5c93593bb3",
-    "deepslate_iron_ore": "78e31784c2606b22",
-    "deepslate_copper_ore": "f1bb98bb152f1774",
-    "deepslate_gold_ore": "8b5d5f518f696c39",
-    "deepslate_lapis_ore": "33c5d1bc2b75656a",
-    "deepslate_diamond_ore": "80fb53eb9a6dea75",
-    "deepslate_ruby_ore": "7413198d35963fcd"
+    "deepslate_coal_ore": "33ba251bd0de8779",
+    "deepslate_iron_ore": "c096dc7ae121a22e",
+    "deepslate_copper_ore": "52a50ba4c978a198",
+    "deepslate_gold_ore": "58f4f6f6342c7944",
+    "deepslate_lapis_ore": "bc9c6d557b8f36fd",
+    "deepslate_diamond_ore": "48ed7f1a75859714",
+    "deepslate_ruby_ore": "b730b7686eb08e93"
   },
   "climate": "7c96e384bdb343f1"
 }

@@ -69,7 +69,7 @@ beforeAll(() => {
   [SX, SZ] = found[0]!;
 }, 120_000);
 
-describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7b spec §3.5, §15.3)', () => {
+describe('the reveal table hashed by no golden (SP7b spec §3.5, §15.3); the versions and the count of goldens since SP8b1', () => {
   // SP7f's one push (its spec §6.7): `GENERATOR_VERSION` 11, terrain 7 and decorate 3, the 68 goldens re-recorded once.
   // SP7e's `sp7e.registry` (its spec §11) is the 69th. SP8b1's one push (its spec §4.11, §6): 12, terrain 8 and decorate 4,
   // `sp8b1.registry` and `sp8b1.region.D` the 70th and 71st.

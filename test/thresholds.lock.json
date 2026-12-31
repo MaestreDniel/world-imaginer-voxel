@@ -1,5 +1,5 @@
 {
-  "sha256": "b5529ae2e65e0f43a89ac89352f9370cdee811a5c9348088408269de5532f799",
+  "sha256": "3169876a66f78b0992e2bb03091b74a896733f44eb82f92c24eb447436310bd6",
   "canonical": {
     "seamPins": {
       "fast": {
@@ -1474,7 +1474,10 @@
         },
         "p95Quads": {
           "activeFrom": "SP8b1",
-          "max": 4000
+          "max": 4000,
+          "maxOn": {
+            "quick": 4229
+          }
         }
       },
       "R5": {
