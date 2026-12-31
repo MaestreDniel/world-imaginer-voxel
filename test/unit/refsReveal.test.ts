@@ -7,7 +7,7 @@
  * - hand-built regions (a plain store's proto, chunks −2 … 1 on each axis): the straight fall's hops are Task 11's, two
  *   meeting spring columns both reach the voxels between them with the tie to the lower world key, the reach and the
  *   links are per final type, and D (`fillColumnD`) agrees with the replay on every fixture, alone or in the region (SP8b1,
- *   its spec §4.8: with the contacts on, the replay over the view with its contact rock laid, `rockedReplay`);
+ *   its spec §4.8: the replay over the view with its contact rock laid, `rockedReplay`);
  * - one fixed-point computation per tile (P11): `referenceReveal` reads the last two-phase `referenceSettle` of the same
  *   view and springs, and throws otherwise; `settleRegion` by tiles equals the whole region's;
  * - F4's part functions on hand-built mismatches: one hop off, a voxel one side lists, a link, a listed lake voxel, a
@@ -174,7 +174,7 @@ function byVoxel(view: RegionView, r: ReferenceReveal): { hops: Map<string, numb
 /**
  * D on the hand view's inner columns (chunks −1 … 0), and F4's caves parts against the replay: the tables, the isolated
  * tables, the origins and the bytes of each column's own window by the slow reference (`alter` changes what it answers).
- * With the contacts on, the replay and the origins are those over the view with its contact rock laid, as F4's. `dropped`
+ * The replay and the origins are those over the view with its contact rock laid, as F4's. `dropped`
  * is D's own count of flow voxels left with no entry.
  */
 function f4OnHand(h: Hand, alter: (x: number, y: number, z: number, byte: number) => number = (_x, _y, _z, byte) => byte): { counts: F4RegionCounts; replay: ReferenceReveal; view: RegionView; tables: Map<number, Uint32Array>; dropped: number } {
@@ -182,8 +182,8 @@ function f4OnHand(h: Hand, alter: (x: number, y: number, z: number, byte: number
   referenceSettle(view, ALL, springs);
   let replay = referenceReveal(view, ALL, springs);
   let origins: ReadonlyMap<number, number>;
-  const rocks = ctx.options.contacts ? wholeDecorate(view).rocks : null;
-  if (rocks !== null && rocks.size > 0) {
+  const { rocks } = wholeDecorate(view);
+  if (rocks.size > 0) {
     const again = rockedReplay(view, springs, rocks);
     replay = again.reveal;
     origins = again.origins;
@@ -210,7 +210,7 @@ function f4OnHand(h: Hand, alter: (x: number, y: number, z: number, byte: number
   const counts = f4RegionCounts(view, {
     interior: INNER, tables, isolated, replay, origins, matches: NO_MATCHES, decorated: 4,
     reference: (cx, cz) => {
-      const value = windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, FAR, ctx.options, ctx);
+      const value = windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, FAR, ctx);
       return (x, y, z) => alter(x, y, z, value(x, y, z) & 0xFF);
     },
     final: (x, y, z) => store.final(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15),

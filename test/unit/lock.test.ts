@@ -100,16 +100,14 @@ describe('diffGovernance', () => {
     expect(makeLock(at(152)).sha256).not.toBe(makeLock(at(153)).sha256);
   });
 
-  test('C7.extraVoxels: at the pin passes, one over fails; with the contacts off one voxel fails; a missing pin fails', () => {
-    const errors = (count: number, pin: number | undefined, contacts: boolean): string[] =>
-      evaluateMetric('C7', ['extraVoxels'], { extraVoxels: extraOverPin(count, pin, contacts) }, undefined, undefined, 'fast').errors;
+  test('C7.extraVoxels: at the pin passes, one over fails; a missing pin fails', () => {
+    const errors = (count: number, pin: number | undefined): string[] =>
+      evaluateMetric('C7', ['extraVoxels'], { extraVoxels: extraOverPin(count, pin) }, undefined, undefined, 'fast').errors;
     const pin = SEAM_PINS.fast!.biomes!.extra;
-    expect(errors(pin, pin, true)).toEqual([]);
-    expect(errors(pin - 1, pin, true)).toEqual([]);
-    expect(errors(pin + 1, pin, true)).toEqual(['C7.extraVoxels = 1 > max 0']);
-    expect(errors(0, pin, false)).toEqual([]);
-    expect(errors(1, pin, false)).toEqual(['C7.extraVoxels = 1 > max 0']);
-    for (const contacts of [true, false]) expect(errors(0, undefined, contacts)).toEqual(['C7.extraVoxels = NaN (not a number)']);
+    expect(errors(pin, pin)).toEqual([]);
+    expect(errors(pin - 1, pin)).toEqual([]);
+    expect(errors(pin + 1, pin)).toEqual(['C7.extraVoxels = 1 > max 0']);
+    expect(errors(0, undefined)).toEqual(['C7.extraVoxels = NaN (not a number)']);
   });
 
   test('the pins of extra voxels are the user\'s (2026-12-31; SP8b1 spec §6): each tier\'s worst group 152, 189, 326', () => {

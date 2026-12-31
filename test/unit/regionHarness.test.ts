@@ -10,10 +10,8 @@ import { fillColumnD, fillColumnT, finalBlocksHash, finalFluidHash, genRegionInP
 import { CARVER_CACHE_PATHS, CAVE_FILM_KIND, caveKindOf } from '../../src/core/constants';
 import { carverCacheOf, setCarverCacheCapacity } from '../../src/gen/caves/carverCache';
 import { caveTagAt } from '../../src/gen/caves/tags';
-import { ambientGenOptions, GEN_OPTIONS_OFF, GEN_OPTIONS_ON } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { probe } from '../../src/gen/density/probe';
-import { DEEPSLATE_ORES, STONE_ORES } from '../../src/gen/features/ores';
 import { createMeshScratch, MESH_PASS_XRAY, meshColumnPayload, payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { AIR, DEEPSLATE, DIRT, FERN, GLASS, ICE, OAK_LEAVES, STONE, TORCH } from '../../src/world/blocks/index';
 import { FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -24,8 +22,6 @@ import { finalAt, protoAt, REC_AUX_A, REC_AUX_B } from '../../src/world/store/co
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { regionCachePath, srcKey, type RegionCacheHeader } from '../harness/cache';
 import { ctxFor, paramsWith } from '../harness/gen';
-import { featuresOf, pick, SP8B1_GOLDENS } from '../harness/genOptions';
-import { ask, buildNodeTaskWorker } from '../harness/nodeWorker';
 import { bruteFaces, bruteXrayFaces, faceDiff, meshFaceCounts, PLANT_KEYS, plantKey } from '../harness/refs';
 import {
   b5WorkerDir, caveDebugColumn, dt1SettleWorkerDir, dt1SimWorkerDir, dt1WorkerDir, genRegion, isolatedColumn, litRegionHash, regionColumns, regionDiff,
@@ -326,100 +322,21 @@ describe('the carver path cache\'s capacity (SP6a spec §10.3, DT1.carverCache; 
   });
 });
 
-describe('the generator options of a region and of a worker (SP8b1 spec §4.11)', () => {
-  const DIR = fileURLToPath(new URL('../.cache/regionHarnessOptions/', import.meta.url));
+describe('isolatedColumn up to D (SP8b1 spec §6)', () => {
   const base: GenRegionOptions = {
     seed: '42', params: paramsWith(), cx0: 0, cz0: 0, w: 2, h: 2, upTo: 'T', order: 'spiral', threads: 1,
     workerDir: 'regionHarnessWorker',
   };
-  const ORES: readonly number[] = [...STONE_ORES, ...DEEPSLATE_ORES];
-
-  afterAll(() => rmSync(DIR, { recursive: true, force: true }));
-
-  test('featuresOf: one bit an option; the ambient options are off, and all on under SP8B1=1', () => {
-    expect(featuresOf(GEN_OPTIONS_OFF)).toBe(0);
-    expect((['ores', 'lavaLakes', 'contacts', 'ice'] as const).map((k) => featuresOf({ ...GEN_OPTIONS_OFF, [k]: true }))).toEqual([1, 2, 4, 8]);
-    expect(featuresOf(GEN_OPTIONS_ON)).toBe(15);
-    expect(ambientGenOptions()).toEqual(pick(GEN_OPTIONS_OFF, GEN_OPTIONS_ON));
-    expect(SP8B1_GOLDENS.length).toBe(8);
-  });
-
-  test('ambientGenOptions reads globalThis.wiGenOptions at each call, and a context made without options takes it', () => {
-    const g = globalThis as { wiGenOptions?: unknown };
-    const was = g.wiGenOptions;
-    const ice = { ...GEN_OPTIONS_OFF, ice: true };
-    try {
-      g.wiGenOptions = ice;
-      expect(ambientGenOptions()).toBe(ice);
-      expect(ctxFor('42').options).toEqual(ice);
-      expect(ctxFor('42', {}, {}).options).toEqual(GEN_OPTIONS_OFF);
-      delete g.wiGenOptions;
-      expect(ambientGenOptions()).toBe(GEN_OPTIONS_OFF);
-    } finally {
-      if (was === undefined) delete g.wiGenOptions; else g.wiGenOptions = was;
-    }
-  });
-
-  test('options reach the context of one thread and of the workers: equal hashes with ores on, others than with {}', async () => {
-    const one = await genRegion({ ...base, options: { ores: true } });
-    const four = await genRegion({ ...base, options: { ores: true }, threads: 4 });
-    const off = await genRegion({ ...base, options: {} });
-    expect(four.view.hash()).toBe(one.view.hash());
-    expect(regionDiff(four.view, one.view)).toBeNull();
-    expect(off.view.hash()).not.toBe(one.view.hash());
-    expect((await genRegion({ ...base, options: {}, threads: 4 })).view.hash()).toBe(off.view.hash());
-  });
-
-  test('isolatedColumn: `options` are its context\'s; up to D, `hash` picks the final fluid or the final blocks and fluid', async () => {
+  test('`hash` picks the final fluid or the final blocks and fluid', async () => {
     // Column (170, −185) of seed 42 is frozen sea (`freeze.test.ts`).
     const at = { seed: '42', params: base.params, cx: 170, cz: -185 };
-    const { view } = await genRegion({ ...base, cx0: at.cx, cz0: at.cz, w: 1, h: 1, upTo: 'D', options: { ice: true } });
+    const { view } = await genRegion({ ...base, cx0: at.cx, cz0: at.cz, w: 1, h: 1, upTo: 'D' });
     const alone = async (o: Partial<Parameters<typeof isolatedColumn>[0]>): Promise<string> => hex64(await isolatedColumn({ ...at, upTo: 'D', ...o }));
     const blocks = hex64(finalBlocksHash(view.store, at.cx, at.cz, 1, 1));
-    expect(await alone({ options: { ice: true }, hash: 'blocks' })).toBe(blocks);
-    expect(await alone({ options: {}, hash: 'blocks' })).not.toBe(blocks);
-    expect(await alone({ options: { ice: true } })).toBe(hex64(finalFluidHash(view.store, at.cx, at.cz, 1, 1)));
+    expect(await alone({ hash: 'blocks' })).toBe(blocks);
+    expect(await alone({})).toBe(hex64(finalFluidHash(view.store, at.cx, at.cz, 1, 1)));
     // T alone has no final blocks to hash.
     for (const upTo of [undefined, 'T'] as const) await expect(alone({ upTo, hash: 'blocks' })).rejects.toThrow("isolatedColumn: hash 'blocks' needs upTo 'D'");
-  });
-
-  test('a region with other options is another dump', async () => {
-    rmSync(DIR, { recursive: true, force: true });
-    const cached = { ...base, w: 1, h: 1, cache: true, cacheDir: DIR };
-    const off = await genRegion({ ...cached, options: {} });
-    const on = await genRegion({ ...cached, options: { ores: true } });
-    expect([off.cacheHit, on.cacheHit]).toEqual([false, false]);
-    expect(readdirSync(DIR).length).toBe(2);
-    const hit = await genRegion({ ...cached, options: { ores: true } });
-    expect(hit.cacheHit).toBe(true);
-    expect(hit.view.hash()).toBe(on.view.hash());
-    expect(hit.view.hash()).not.toBe(off.view.hash());
-  });
-
-  test('buildNodeTaskWorker: `options` are the ambient ones of the page\'s own handler; without them the worker follows SP8B1', async () => {
-    const [on, plain] = await Promise.all([
-      buildNodeTaskWorker('regionHarness-on', { options: GEN_OPTIONS_ON }), buildNodeTaskWorker('regionHarness-plain'),
-    ]);
-    // The lowest ore of column (0, 0): only a context with the ores on answers it.
-    const { view } = await genRegion({ ...base, w: 1, h: 1, options: { ores: true } });
-    let at: readonly [number, number, number] | null = null;
-    for (let y = -63; y < 64 && at === null; y++) {
-      for (let p = 0; p < 256 && at === null; p++) if (ORES.includes(view.block(p & 15, y, p >> 4))) at = [p & 15, y, p >> 4];
-    }
-    const [x, y, z] = at!;
-    const probeIn = async (script: string): Promise<{ state: number; path: string[] }> => {
-      const w = new Worker(script);
-      try {
-        expect(await ask(w, { type: 'configure', epoch: 0, seedText: '42', params: base.params, epochs: null })).toMatchObject({ type: 'ready' });
-        return await ask(w, { type: 'surfaceProbe', jobId: 1, epoch: 0, scope: 0, x, y, z });
-      } finally {
-        await w.terminate();
-      }
-    };
-    const ore = { type: 'surfaceProbeResult', state: view.block(x, y, z), path: [expect.stringMatching(/^ores\./)] };
-    expect(await probeIn(on)).toMatchObject(ore);
-    const rock = { type: 'surfaceProbeResult', state: (await genRegion({ ...base, w: 1, h: 1, options: {} })).view.block(x, y, z) };
-    expect(await probeIn(plain)).toMatchObject(pick<object>(rock, ore));
   });
 });
 
@@ -607,7 +524,6 @@ describe('genRegion up to D, L and MESH (SP4a spec §9.2, ruling P31)', () => {
     // The dump is the 'L' region grown by one ring, (cx0 − 1, cz0 − 1, w + 2, h + 2); the meshes are never dumped.
     const grown: RegionCacheHeader = {
       genKey: genKey(seedFromInput('42'), stageHashes(o.params)), srcKey: srcKey(), cx0: -1, cz0: -1, w: 4, h: 4, upTo: 'L',
-      features: featuresOf(ambientGenOptions()),
     };
     expect(readdirSync(DIR)).toEqual([regionCachePath(grown, DIR).slice(DIR.length)]);
     const b = await genRegion(o);

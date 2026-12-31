@@ -25,7 +25,6 @@ import {
 import { LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, ICE, OBSIDIAN, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
-import { pick } from '../harness/genOptions';
 import { expectGolden } from '../harness/goldens';
 import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
@@ -210,23 +209,15 @@ describe("DT1's settle windows: what each must hold (SP8b1 spec §6)", () => {
     expect([f.ice, f.contactRock]).toEqual([1, 2]);
   });
 
-  test('contact: rock with the contacts on, water touching lava with them off, flowing lava in both; the other features ask the same in both', () => {
+  test('contact: contact rock and flowing lava; the other features ask for neither', () => {
     const none: SettleFeatures = { settled: 0, sea: 0, land: 0, spills: 0, caveBorder: 0, contacts: 0, contactRock: 0, flowingLava: 0, streamOverPool: 0, springs: 0, ice: 0 };
     const rows = [
-      [{ contacts: 1, flowingLava: 1 }, false, true], [{ contactRock: 1, flowingLava: 1 }, true, false],
-      [{ contacts: 1, contactRock: 1 }, false, false], [{ flowingLava: 1 }, false, false],
+      [{ contactRock: 1, flowingLava: 1 }, true], [{ contacts: 1, flowingLava: 1 }, false],
+      [{ contacts: 1, contactRock: 1 }, false], [{ flowingLava: 1 }, false],
     ] as const;
-    for (const [f, on, off] of rows) {
-      expect(settleWindowHolds('contact', { ...none, ...f }, true), `on ${JSON.stringify(f)}`).toBe(on);
-      expect(settleWindowHolds('contact', { ...none, ...f }, false), `off ${JSON.stringify(f)}`).toBe(off);
-    }
-    // With no argument it asks for this run's world.
-    expect(settleWindowHolds('contact', { ...none, contacts: 1, flowingLava: 1 })).toBe(pick(true, false));
-    const coast = { ...none, sea: 256, land: 256, spills: 1, caveBorder: 1, springs: 1 };
-    for (const contacts of [true, false]) {
-      expect(settleWindowHolds('coast', coast, contacts)).toBe(true);
-      expect(settleWindowHolds('streamOverPool', { ...none, streamOverPool: 1 }, contacts)).toBe(true);
-    }
+    for (const [f, holds] of rows) expect(settleWindowHolds('contact', { ...none, ...f }), JSON.stringify(f)).toBe(holds);
+    expect(settleWindowHolds('coast', { ...none, sea: 256, land: 256, spills: 1, caveBorder: 1, springs: 1 })).toBe(true);
+    expect(settleWindowHolds('streamOverPool', { ...none, streamOverPool: 1 })).toBe(true);
   });
 
   test('entry 0 is the cold coast and entry 3 the warm one: points that would freeze in the first, none in the second', () => {

@@ -24,7 +24,7 @@ const NEVER = () => false;
 const CTX = ctxFor('42');
 const SC: SurfaceContext = surfaceContextOf(CTX);
 /** The same world without SP8b1's ores and lakes, which come after the surface pass. */
-const PLAIN = ctxFor('42', {}, {});
+const PLAIN = ctxFor('42', { ores: { amount: 0 }, lavaLakes: { amount: 0 } });
 const P = CTX.params.surface;
 
 /**

@@ -12,7 +12,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { caveBiomeAtPoint, caveJitter, cavePickerOf } from '../../src/gen/biomes/cavePicker';
 import { newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
 import { createGenContext } from '../../src/gen/context';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, BEDROCK, COBBLESTONE, DEEPSLATE, ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import type { CarverPath } from '../../src/gen/caves/carvers';
@@ -2027,7 +2027,6 @@ describe('the seam measure on hand-built ledges (SP7f spec §8.2, Task 3)', () =
 });
 
 describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', () => {
-  const CONTACTS = { contacts: true } as const;
   const PARAMS = resolveProfile('default');
   const NO_SEAMS: SeamCounts = {
     columns: 0, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0,
@@ -2038,9 +2037,9 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
    * (−1338, 10, 1509), and a stream enters D's window of those columns from beyond it, so D's rock is not the whole region's.
    */
   const SITE: Site = { label: "rock on a spring's run", group: 'biomes', seed: '42', profile: 'default', cx0: -88, cz0: 90, size: 8 };
-  /** A site's T, in process, with the contacts for the D that follows. */
+  /** A site's T, in process. */
   const generated = async (s: Site): Promise<RegionView> => (await genRegion({
-    seed: s.seed, params: PARAMS, options: CONTACTS, cx0: s.cx0, cz0: s.cz0, w: s.size, h: s.size, upTo: 'T', order: 'spiral', threads: 1, debugTags: true,
+    seed: s.seed, params: PARAMS, cx0: s.cx0, cz0: s.cz0, w: s.size, h: s.size, upTo: 'T', order: 'spiral', threads: 1, debugTags: true,
   })).view;
   let view: RegionView;
   let springs: SpringList;
@@ -2052,7 +2051,7 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
   });
 
   test('F4 with rock on a spring\'s run: the replay runs over the whole region\'s rock, and counts the stream that D misses here', () => {
-    const f4 = measureRegionF4(view, SITE, PARAMS, CONTACTS);
+    const f4 = measureRegionF4(view, SITE, PARAMS);
     // Not 0: columns (−85, 93), (−85, 94) and (−86, 94), whose window that stream enters from beyond. Over the protos, 261.
     expect(f4).toMatchObject({
       arrivalMismatch: 18, standingAnimated: 14, finalBytes: 0, isolated: 0, springMisses: 0, springFalseHits: 0, truncatedColumns: 0,
@@ -2061,22 +2060,35 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
   });
 
   test('the stream that D misses there, and the rock it would make, are the seam measure\'s to count', () => {
-    const seams = measureRegionSeams(view, SITE, PARAMS, CONTACTS)!;
+    const seams = measureRegionSeams(view, SITE, PARAMS)!;
     expect(seams.missing).toBeGreaterThan(0);
     expect(seams.extra).toBeGreaterThan(0);
   });
 
   test('contact rock: the permanence counts read the flows that D left, fewer than the settle\'s, and every class agrees', () => {
-    const on = measureRegionPermanence(view, SITE, PARAMS, CONTACTS)!;
+    const on = measureRegionPermanence(view, SITE, PARAMS)!;
     // This small region ends inside some streams, whose flows then have no class (`flowMissing`): no mismatch.
     const mismatches = [on.spring, on.sea, on.river, on.tagged, on.flowPermanent, on.flowFinite, on.lava].map(([, m]) => m);
     expect([...mismatches, on.lavaMissing]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     expect(on.flowPermanent[0]).toBeGreaterThan(500);
-    const off = measureRegionPermanence(view, SITE, PARAMS, {})!;
-    expect(on.flowPermanent[0]).toBeLessThan(off.flowPermanent[0]);
-    expect(on.lava[0]).toBeLessThan(off.lava[0]);
-    // The sources are the protos' in both.
-    expect(on.tagged).toEqual(off.tagged);
+    // The settle alone, with no rock: its water flows and its lava on the interior.
+    const box = interiorOf(view)!;
+    const settled = wholeSettle(view).bytes;
+    let [flows, lava, tagged] = [0, 0, 0];
+    for (let z = box.z0; z < box.z1; z++) {
+      for (let x = box.x0; x < box.x1; x++) {
+        for (let y = -64; y < 320; y++) {
+          const [own, laid] = [view.fluid(x, y, z), settled.get(referenceSettleKey(view, x, y, z))];
+          if (laid !== undefined && fluidType(laid) === FLUID_WATER) flows++;
+          if (fluidType(laid ?? own) === FLUID_LAVA) lava++;
+          if (fluidType(own) === FLUID_WATER && view.tag(x, y, z) !== 0) tagged++;
+        }
+      }
+    }
+    expect(on.flowPermanent[0] + on.flowFinite[0] + on.flowMissing).toBeLessThan(flows);
+    expect(on.lava[0]).toBeLessThan(lava);
+    // The sources are the protos', rock or not.
+    expect(on.tagged[0]).toBe(tagged);
   });
 
   test('rockedReplay: the rock changes the run; a spring that turned to rock is left out, and one beside it stays out of the replay, as in D', () => {
@@ -2098,9 +2110,10 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
     const site: Site = { ...SITE, label: 'C1', seed: '1', cx0: 148, cz0: 25, size: 7 };
     const c1 = await generated(site);
     expect(wholeDecorate(c1).rocks.size).toBeGreaterThan(0);
-    expect(measureRegionSeams(c1, site, PARAMS, CONTACTS)).toEqual({ ...NO_SEAMS, columns: 9 });
+    expect(measureRegionSeams(c1, site, PARAMS)).toEqual({ ...NO_SEAMS, columns: 9 });
     // D's final sets are kept, so only the reference changes.
-    expect(measureRegionSeams(c1, site, PARAMS, {})!.wrongColumns).toBeGreaterThan(0);
+    const final = (x: number, y: number, z: number): number => c1.store.final(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15);
+    expect(seamCount(c1, interiorOf(c1)!, final, wholeSettle(c1)).wrongColumns).toBeGreaterThan(0);
   });
 
   const [W, H] = [6, 5];
@@ -2154,7 +2167,7 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
       new Map([[2, ice], [3, { blocks: new Uint16Array(4096).fill(ICE), fluid: new Uint8Array(4096) }]]),
     );
     expect([frozen.store.final(2, 2)!.sectionFluid(S), frozen.store.final(3, 2)!.sectionBlocks(S)]).toEqual([ice.fluid, ICE]);
-    expect(measureRegionSeams(frozen, FINISHED, PARAMS, CONTACTS)).toEqual({ ...NO_SEAMS, columns: 2 });
+    expect(measureRegionSeams(frozen, FINISHED, PARAMS)).toEqual({ ...NO_SEAMS, columns: 2 });
   });
 
   test('the seam measure reads the fronts over D\'s own rock, and over the reference\'s beyond the box', () => {
@@ -2167,7 +2180,7 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
     const dry: readonly [number, number] = [AIR, NO_FLUID];
     const air = (from: number, to: number): [number, readonly [number, number]][] => Array.from({ length: to - from + 1 }, (_, i) => [from + i, dry]);
     const rocksOf = (v: RegionView): (readonly [number, number, number])[] => [...wholeDecorate(v).rocks.keys()].map((k) => regionVoxelOf(v, k));
-    const measured = (v: RegionView): SeamCounts => measureRegionSeams(v, FINISHED, PARAMS, CONTACTS)!;
+    const measured = (v: RegionView): SeamCounts => measureRegionSeams(v, FINISHED, PARAMS)!;
 
     // D alone has a rock, at x 40, and no water past it: 40 and 41 are missing, and the water at 39 ends at that rock.
     const run = new Map([[37, water(0)], ...air(38, 41)]);
@@ -2194,7 +2207,7 @@ describe('F4 and the seam measure after the contacts (SP8b1 spec §4.8, §6)', (
       ([block, fluid], n) => [(5 << 8) | (5 << 4) | (4 + n), [block!, fluid!]]));
     const view = finished(new Map([[2, section(pair)]]), new Map([[2, section(pair)]]));
     expect(wholeDecorate(view).rocks.size).toBe(1);
-    expect(measureRegionSeams(view, FINISHED, PARAMS, CONTACTS)).toMatchObject({ wrongColumns: 1, extra: 1, missing: 0, waterFronts: 0, lavaFronts: 0 });
+    expect(measureRegionSeams(view, FINISHED, PARAMS)).toMatchObject({ wrongColumns: 1, extra: 1, missing: 0, waterFronts: 0, lavaFronts: 0 });
   });
 });
 

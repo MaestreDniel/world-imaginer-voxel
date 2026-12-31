@@ -31,10 +31,10 @@ const DIR = 'test/metrics';
  *
  * SP8b1's Task ci (its spec §8) split `regionSettle` and `dt2` off `region` and moved three files, by each job's worst
  * reading on a 7763 in 28 green runs (`region-params` 5:28, `persist-render` 5:04, `terrain-surface-default` 4:54), its
- * vitest part times what the laptop reads for the new table over the old (the job on four of its CPUs). The times "with the
- * options on" (`SP8B1=1`) below are those, good to about 15 s. A full job runs about 3.6 of its four CPUs, and there a file
- * goes by its CPU time and not to a free worker; one that runs fewer waits for its longest file, and splitting that file
- * helps (`region-params`: 2.9 before `dt2` left `region`, 3.5 since).
+ * vitest part times what the laptop reads for the new table over the old (the job on four of its CPUs). The times
+ * "projected" below are those, of SP8b1's world, good to about 15 s. A full job runs about 3.6 of its four CPUs, and
+ * there a file goes by its CPU time and not to a free worker; one that runs fewer waits for its longest file, and
+ * splitting that file helps (`region-params`: 2.9 before `dt2` left `region`, 3.5 since).
  *
  * Earlier tables: SP6b's split by env (its spec §13 L1-L4) and folds (Task 58, the user's rulings U14 and U15: 20
  * parallel jobs, the column slices and their merge), SP7a's waterfalls in two halves (its spec §14, lever (0)), SP7b's
@@ -45,8 +45,7 @@ export const SHARDS = {
   // The default profile's T1-T5, B3, S1-S3, B4 and B2 (`METRICS_PROFILES`; terrain.metric.ts draws every profile's
   // columns and keeps its own, SP6b ruling P1) and `islandBranchOnGround` (surface.metric.ts, the default profile alone),
   // with two files that read neither variable: E1-E4 and E5's flush part (persist.metric.ts, one thread; in clipboard's
-  // place since SP8b1) and F2's quick flood (fluidSimF2.metric.ts, one serial run to rest). Projected 4:42 with the options
-  // on, the budget 5:00.
+  // place since SP8b1) and F2's quick flood (fluidSimF2.metric.ts, one serial run to rest). Projected 4:42, the budget 5:00.
   'terrain-surface-default': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`, `${DIR}/persist.metric.ts`, `${DIR}/fluidSimF2.metric.ts`],
     env: { METRICS_PROFILES: 'default' },
@@ -109,16 +108,16 @@ export const SHARDS = {
   // The biomes group (SP6b spec §12.2-§12.3, Task 27): `cave_heavy`'s two regions, the biome region and B5's lake windows
   // (SP7a Task 55b), with L3 and E5's session part (edit.metric.ts, one thread). It read 4:01-4:14 on four full
   // runs, 4:14 of them on an EPYC 7763 (SP7f §10); the budget 5:00. SP8b1's ores and lava lakes (features.metric.ts, one
-  // thread; its spec §8) take the job's third worker: 4:53 read, projected 4:58 with the options on. It takes nothing more.
+  // thread; its spec §8) take the job's third worker: 4:53 read, projected 4:58. It takes nothing more.
   'caves-biomes-edit': { files: [`${DIR}/caves.metric.ts`, `${DIR}/edit.metric.ts`, `${DIR}/features.metric.ts`], env: { METRICS_CAVE_GROUPS: 'biomes' } },
   // E6 and E7 (persistCopies.metric.ts, one thread; split off persist.metric.ts by SP7f §10), the renderer's metrics
   // (render.metric.ts: R1, R2, R4, R5), as long as the job, G1's static cells (g1.metric.ts, a JSON read; SP4a ruling P53)
-  // and DT1's sim part (dt1Sim.metric.ts), out of `rest` in the place of persist.metric.ts since SP8b1. Projected 4:50
-  // with the options on, the budget 5:00. It takes nothing more.
+  // and DT1's sim part (dt1Sim.metric.ts), out of `rest` in the place of persist.metric.ts since SP8b1. Projected 4:50,
+  // the budget 5:00. It takes nothing more.
   'persist-render': [`${DIR}/persistCopies.metric.ts`, `${DIR}/render.metric.ts`, `${DIR}/g1.metric.ts`, `${DIR}/dt1Sim.metric.ts`],
   // DT1 (region.metric.ts), its settle parts and `blocks` (regionSettle.metric.ts), then DT2 (dt2.metric.ts), both split off
   // it by SP8b1 and run one after the other on the job's third worker, with U2's leaf range 0/3 (104 leaves) and U4 (SP7b
-  // spec §2 item 1, SP7c spec §1 lever 1). Projected 4:53 with the options on, the budget 5:00 (6:25 before the splits and
+  // spec §2 item 1, SP7c spec §1 lever 1). Projected 4:53, the budget 5:00 (6:25 before the splits and
   // the faster reference). The three workers end within about 20 s of each other: it takes nothing more.
   'region-params': {
     files: [`${DIR}/region.metric.ts`, `${DIR}/regionSettle.metric.ts`, `${DIR}/dt2.metric.ts`, `${DIR}/params.metric.ts`],
@@ -126,7 +125,7 @@ export const SHARDS = {
   },
   // Noise (N2 cheaper since SP7d Task 27d), F1 and F3 (fluidSim.metric.ts), L3, E3 and E5's paste parts
   // (clipboard.metric.ts, one thread; in dt1Sim's place since SP8b1), biomes, blocks, presets, relief, water and any metric
-  // file added later. Projected 4:57 with the options on, the budget 5:00.
+  // file added later. Projected 4:57, the budget 5:00.
   rest: null,
 };
 

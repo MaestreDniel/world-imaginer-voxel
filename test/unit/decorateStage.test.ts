@@ -18,7 +18,7 @@
  * `decorateStatsInto` reports on `SETTLE_WINDOWS[0]`'s spring column, and no slot (`REC_REVEAL` −1) for a column with no
  * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
  * SP8a (spec §4.5): D writes `tintTH`, the bytes of T and H of the column sample.
- * SP8b1 (spec §4.5, §4.8): with the option, the voxels where water meets lava are rock in the final set and in the
+ * SP8b1 (spec §4.5, §4.8): the voxels where water meets lava are rock in the final set and in the
  * generated layers: the pairs that touch in the protos (inside a column, over a border, over two sections), the stops, a
  * record used again, and neighbours decorated in either order.
  */
@@ -56,9 +56,6 @@ const MiB = 1 << 20;
 const NEVER = () => false;
 /** Seed '42', the COAST column of terrainStage.test.ts (sea and land mixed) and its neighbours. */
 const ctx = ctxFor('42');
-/** The same with the contacts turned to rock (SP8b1), and with every SP8b1 step off whatever the ambient option. */
-const ctxRock = ctxFor('42', {}, { contacts: true });
-const ctxOff = ctxFor('42', {}, {});
 const CX = -1667;
 const CZ = -2000;
 
@@ -1057,7 +1054,7 @@ describe("D's contact rock (SP8b1 spec §4.5, §4.8)", () => {
     { name: 'border and below', voxels: BORDER_AND_BELOW, rock: { '15,50,4': ROCK } },
   ])('$name: the rock, and nothing else of K, changes in the final set and in the generated layers', ({ voxels, rock }) => {
     const s = synthetic(inStone(voxels));
-    const r = runD(s, null, ctxRock);
+    const r = runD(s);
     const proto = valuesOf(s, 'proto');
     expect(differing(valuesOf(s, 'final'), proto)).toEqual(rock);
     expect(differing(valuesOf(s, 'generated'), proto)).toEqual(rock);
@@ -1067,23 +1064,10 @@ describe("D's contact rock (SP8b1 spec §4.5, §4.8)", () => {
   test('an edit in a section with contact rock: the final set holds both, the generated layers the rock alone', () => {
     const s = synthetic(inStone(INSIDE));
     const [sy, idx] = [(50 + 64) >> 4, (((50 + 64) & 15) << 8) | (4 << 4)];
-    runD(s, { sy: Uint8Array.of(sy, sy), idx: Uint16Array.of(idx | 4, idx | 9), value: Uint32Array.of(AIR << 8, GLASS << 8) }, ctxRock);
+    runD(s, { sy: Uint8Array.of(sy, sy), idx: Uint16Array.of(idx | 4, idx | 9), value: Uint32Array.of(AIR << 8, GLASS << 8) });
     const proto = valuesOf(s, 'proto');
     expect(differing(valuesOf(s, 'final'), proto)).toEqual({ '4,50,4': AIR << 8, '9,50,4': GLASS << 8 });
     expect(differing(valuesOf(s, 'generated'), proto)).toEqual({ '4,50,4': ROCK });
-  });
-
-  test('the option off: the touching pair stays as T left it, no section takes a slot and no block mask is set', () => {
-    const s = synthetic(inStone(INSIDE));
-    const before = usedSlots(s);
-    const r = runD(s, null, ctxOff);
-    const proto = valuesOf(s, 'proto');
-    expect(differing(valuesOf(s, 'final'), proto)).toEqual({});
-    expect(differing(valuesOf(s, 'generated'), proto)).toEqual({});
-    // Aux A's slot, as every D takes.
-    expect(usedSlots(s)).toEqual([before[0], before[1]! + 1]);
-    expect(blockMask(s)).toBe(0);
-    expect([r.rounds, r.rocks]).toEqual([0, 0]);
   });
 
   /** 8 × 8 sources at y 80 over open air (over 1,024 visits), above a floor whose top layer holds rows of lava sources. */
@@ -1099,7 +1083,7 @@ describe("D's contact rock (SP8b1 spec §4.5, §4.8)", () => {
     const fresh = synthetic(world);
     const before = finalState(fresh);
     let polls = 0;
-    expect(fillColumnD(fresh, ctxRock, KX, KZ, () => { polls++; return false; })).toBe(true);
+    expect(fillColumnD(fresh, ctx, KX, KZ, () => { polls++; return false; })).toBe(true);
     const out = new Int32Array(9);
     decorateStatsInto(out);
     expect(out[8]).toBeGreaterThan(0);
@@ -1110,32 +1094,36 @@ describe("D's contact rock (SP8b1 spec §4.5, §4.8)", () => {
     expect(finalState(s)).toEqual(before);
     for (let k = 1; k <= polls; k++) {
       let n = 0;
-      expect(fillColumnD(s, ctxRock, KX, KZ, () => ++n === k), `stop at poll ${k}`).toBe(false);
+      expect(fillColumnD(s, ctx, KX, KZ, () => ++n === k), `stop at poll ${k}`).toBe(false);
       expect(finalState(s), `stop at poll ${k}`).toEqual(before);
       expect(blockMask(s), `stop at poll ${k}`).toBe(0);
       expect(statusOf(s, KX, KZ)).toBe(STATUS_PROTO);
     }
-    runD(s, null, ctxRock);
+    runD(s);
     for (const which of ['final', 'generated'] as const) expect(differing(valuesOf(s, which), valuesOf(fresh, which)), which).toEqual({});
     expect(blockMask(s)).toBe(blockMask(fresh));
     expect(usedSlots(s)).toEqual(usedSlots(fresh));
   }, 60_000);
 
   test('Review Focus 3: a record that held contact rock, decorated again without it, keeps no mask and no slot', () => {
-    const s = synthetic(inStone(BORDER_AND_BELOW));
+    const lava: Voxels = [[15, 50, 4, L]];
+    const s = synthetic(inStone([...lava, [16, 50, 4, W]]));
     // Written but not committed, so the column can be opened again.
-    expect(decorateStage(ctxRock, s.neighborhood(KX, KZ), s.reopenColumn(KX, KZ, 1), NEVER)).toBe(true);
+    expect(decorateStage(ctx, s.neighborhood(KX, KZ), s.reopenColumn(KX, KZ, 1), NEVER)).toBe(true);
     expect(blockMask(s)).toBe(1 << ((50 + 64) >> 4));
-    runD(s, null, ctxOff);
+    // The neighbour made again without its water: K's lava touches none.
+    s.freeColumn(KX + 1, KZ);
+    claimProto(s, inStone(lava), KX + 1, KZ);
+    runD(s);
     expect(blockMask(s)).toBe(0);
-    const fresh = synthetic(inStone(BORDER_AND_BELOW));
-    runD(fresh, null, ctxOff);
+    const fresh = synthetic(inStone(lava));
+    runD(fresh);
     expect(usedSlots(s)).toEqual(usedSlots(fresh));
     expect(differing(valuesOf(s, 'generated'), valuesOf(s, 'proto'))).toEqual({});
   });
 
   test('neighbours agree: the 3 × 3 columns round C1 (seed 1) decorated in row order and in reverse hold the same values', () => {
-    const c1 = ctxFor('1', {}, { contacts: true });
+    const c1 = ctxFor('1');
     const [cx, cz] = [151, 28];
     const cols: Array<readonly [number, number]> = [];
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) cols.push([cx + dx, cz + dz]);
@@ -1163,7 +1151,7 @@ describe("D's contact rock (SP8b1 spec §4.5, §4.8)", () => {
   test('no entry of the reveal table names a contact rock: a water and a lava spring of one rock face, run together', () => {
     // `rockFace`'s water spring at y 75, and a lava spring 5 below it in the same face.
     const s = synthetic((x, y, z) => (x === X0 + 8 && y === 70 && z === Z0 + 8 ? L : rockFace(x, y, z)));
-    const r = runD(s, null, ctxRock);
+    const r = runD(s);
     expect(r.springs).toBe(2);
     const g = s.generated(KX, KZ)!;
     const p = s.proto(KX, KZ)!;
@@ -1183,22 +1171,22 @@ describe("D's contact rock (SP8b1 spec §4.5, §4.8)", () => {
     const s = synthetic(inStone([[15, 50, 4, L], [16, 50, 4, W]]));
     resetSeedMemo();
     // Not committed, so K runs again.
-    expect(decorateStage(ctxRock, s.neighborhood(KX, KZ), s.reopenColumn(KX, KZ, 1), NEVER)).toBe(true);
+    expect(decorateStage(ctx, s.neighborhood(KX, KZ), s.reopenColumn(KX, KZ, 1), NEVER)).toBe(true);
     expect(blockMask(s)).not.toBe(0);
     s.freeColumn(KX + 1, KZ);
     claimProto(s, inStone([]), KX + 1, KZ);
-    expect(runD(s, null, ctxRock).rocks).toBe(0);
+    expect(runD(s).rocks).toBe(0);
     expect(s.final(KX, KZ)!.fluid(15, 50, 4)).toBe(LAVA_SOURCE);
   });
 
-  test("the memo's counts name the seed lists alone: 65 a run with the contacts on, 51 of them kept for the next column", () => {
+  test("the memo's counts name the seed lists alone: 65 a run, 51 of them kept for the next column", () => {
     const s = synthetic(inStone(BORDER_AND_BELOW), undefined, 1);
     resetSeedMemo();
     const out = new Int32Array(3);
-    runD(s, null, ctxRock);
+    runD(s);
     seedMemoStatsInto(out);
     expect([...out]).toEqual([0, 65, 25]);
-    expect(fillColumnD(s, ctxRock, KX + 1, KZ, NEVER)).toBe(true);
+    expect(fillColumnD(s, ctx, KX + 1, KZ, NEVER)).toBe(true);
     seedMemoStatsInto(out);
     expect([...out]).toEqual([51, 14, 30]);
   });

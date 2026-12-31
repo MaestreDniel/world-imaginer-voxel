@@ -2,7 +2,7 @@ import { CAVE_KIND, caveKindOf, ISLAND_RUN_MIN_BOTTOM, SEA_LEVEL } from '../../s
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { columnPoint, newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
-import { ambientGenOptions, createGenContext } from '../../src/gen/context';
+import { createGenContext } from '../../src/gen/context';
 import { newSpringList } from '../../src/gen/fluids/springs';
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 import { ringCandidates } from '../../src/metrics/sp3eGoldens';
@@ -38,7 +38,7 @@ import { genRegion, type RegionView } from './region';
  *   spills; the coast's scan then also skips a candidate whose interior's springs step accepts no water spring
  *   (`interiorSprings`, no region generated). Since the lava springs (SP7a Task 21, rulings P42) the contact window also
  *   holds flowing lava (`SettleFeatures.flowingLava`: lava steps or falls), the lava half of R1's and `mesh.section`'s
- *   flowing-fluid sites. SP8b1 (its spec §6): with the contacts on, D turns each contact to rock, so the contact window
+ *   flowing-fluid sites. SP8b1 (its spec §6): D turns each contact to rock, so the contact window
  *   holds that rock instead (`SettleFeatures.contactRock`); and with `warm` the coast's scan also skips a candidate where
  *   a point of the lattice is cold enough to freeze (`coastPoints`' `cold`), which gives the second coast, of open water.
  * - R5's water windows (`render.metric.ts`; SP7a spec §6.5, D27, Task 33): candidate V(a, b) of interior side n is the
@@ -406,12 +406,12 @@ export function interiorSprings(seed: string, a: number, b: number): number {
 }
 
 /**
- * Whether a settle window's interior holds `feature` (`SETTLE_FEATURES`) in a world with the `contacts` turned to rock or
- * without (SP8b1 spec §4.8; default this run's): with them no water is left touching lava, so rock is asked for.
+ * Whether a settle window's interior holds `feature` (`SETTLE_FEATURES`). No water is left touching lava (SP8b1 spec
+ * §4.8), so a contact window is asked for rock.
  */
-export function settleWindowHolds(feature: SettleFeature, f: SettleFeatures, contacts = ambientGenOptions().contacts): boolean {
+export function settleWindowHolds(feature: SettleFeature, f: SettleFeatures): boolean {
   if (feature === 'coast') return f.sea >= MIN_COAST_POSITIONS && f.land >= MIN_COAST_POSITIONS && f.spills >= 1 && f.caveBorder >= 1 && f.springs >= 1;
-  if (feature === 'contact') return (contacts ? f.contactRock : f.contacts) >= 1 && f.flowingLava >= 1;
+  if (feature === 'contact') return f.contactRock >= 1 && f.flowingLava >= 1;
   return f.streamOverPool >= 1;
 }
 

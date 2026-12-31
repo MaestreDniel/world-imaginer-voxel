@@ -521,19 +521,21 @@ function islandOverWaterOverGround(view: RegionView, x: number, z: number): numb
 
 describe('SP3e preset review slices on the real lines (spec §8): the committed window centres, each preset\'s params', () => {
   const lines = new Map<DraftPresetId, RegionView>();
+  /** The preset's params without SP8b1's ores and lava lakes: the committed slices were taken before them. */
+  const plainParams = (p: DraftPresetId): Params => {
+    const params = presetParams(p);
+    return { ...params, ores: { ...params.ores, amount: 0 }, lavaLakes: { ...params.lavaLakes, amount: 0 } };
+  };
   beforeAll(async () => {
     for (const p of DRAFT_PRESETS) {
-      // `generateLine`'s region, without SP8b1's ores and lakes: the committed slices were taken before them.
-      const site = presetSite(p);
-      const r = await genRegion({ seed: '42', params: presetParams(p), cx0: site.cx0, cz0: siteLine(site).z >> 4, w: site.w, h: 1, upTo: 'T', order: 'spiral', threads: 1, options: {} });
-      lines.set(p, r.view);
+      lines.set(p, await generateLine('42', plainParams(p), presetSite(p)));
     }
   }, 120_000);
   const summaryOf = (p: DraftPresetId): LineSummary => {
     const site = presetSite(p);
     const { z, x0, n } = siteLine(site);
     const view = lines.get(p)!;
-    return lineSummary(view, z, x0, n, kindReader(createGenContext(seedFromInput('42'), presetParams(p), {}), view, z));
+    return lineSummary(view, z, x0, n, kindReader(createGenContext(seedFromInput('42'), plainParams(p)), view, z));
   };
 
   test('the lines through the committed centres: archipelago (128, −128), amplified (−640, 0), floating_islands (−768, −1408)', () => {

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { hex64 } from '../../src/core/hash';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
-import { ambientGenOptions, createGenContext } from '../../src/gen/context';
+import { createGenContext } from '../../src/gen/context';
 import { settleFarOf } from '../../src/gen/fluids/springs';
 import { finalBlocksHash } from '../../src/metrics/region';
 import type { VoxelStore } from '../../src/world/store/store';
@@ -32,8 +32,7 @@ const SHUFFLE_SEED = integerEnv('DT1_SHUFFLE_SEED', 1);
  *   D's reader outside it (`settleFarOf`; SP7f spec §8.2, approval III: was the whole window's settle), counted over the
  *   five windows. A nonzero reading is a bug of the settle or of D (fixed before anything builds on them), never a
  *   tuning. That the window is wide enough is C7's seam parts' to say (`caves.metric.ts`). SP8b1 (its spec §6): the
- *   reference runs the rounds with the contacts under the options the windows are generated with (the ambient ones); with
- *   them off it is `windowedReference`.
+ *   reference runs the rounds with the contacts.
  * - `settleIsolated`: the interior column of the first window whose reference changes the most voxels (the first in
  *   row-major order on a tie), decorated alone (`isolatedColumn` with `upTo: 'D'`: its 5 × 5 to T on a fresh store, D on
  *   it), its `finalFluidHash` against the same column's in the window: 0 or 1.
@@ -42,10 +41,9 @@ const SHUFFLE_SEED = integerEnv('DT1_SHUFFLE_SEED', 1);
  * `windowedDecorate` differs from that whole one, with its seconds over the five windows. The plain test
  * "each SETTLE_WINDOWS entry still holds its feature" shares the measurement: a window that lost its feature
  * is re-scanned (`scanSettleWindow`) and its literal updated (Tasks 19-21, 27-28, 31, 32); the edge window holds its own
- * when its column settles otherwise without the edge rule (`edgeVoxels`). With SP8b1's ice on, the first coast must hold
- * ice; the warm one never does.
- * Written to `.out/DT1.settle.json`. `DT1.blocks` (below) reads the same regions: the measurement counts the voxels it
- * asks the reference about and keeps the regions' column hashes.
+ * when its column settles otherwise without the edge rule (`edgeVoxels`). The first coast must hold ice (SP8b1); the
+ * warm one never does. Written to `.out/DT1.settle.json`. `DT1.blocks` (below) reads the same regions: the measurement
+ * counts the voxels it asks the reference about and keeps the regions' column hashes.
  */
 interface SettleMeasurement {
   readonly values: Record<string, number>;
@@ -114,7 +112,7 @@ async function measureSettle(): Promise<SettleMeasurement> {
     const z0 = 16 * (r.cz0 + 2);
     const side = 16 * (r.size - 4);
     const r0 = performance.now();
-    const ref = referenceDecorate(view, { x0, z0, x1: x0 + side, z1: z0 + side }, ctx.options, null, null, ctx).bytes;
+    const ref = referenceDecorate(view, { x0, z0, x1: x0 + side, z1: z0 + side }, null, null, ctx).bytes;
     const ms = performance.now() - r0;
     referenceMs += ms;
     const S = 16 * r.size;
@@ -133,9 +131,9 @@ async function measureSettle(): Promise<SettleMeasurement> {
     let blocksReference = 0;
     for (let cz = z0 >> 4; cz < (z0 + side) >> 4; cz++) {
       for (let cx = x0 >> 4; cx < (x0 + side) >> 4; cx++) {
-        const settled = windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, far, ctx.options, ctx);
+        const settled = windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, far, ctx);
         const blind = w.name === 'edge' && cx === EDGE_SETTLE_WINDOW.column[0] && cz === EDGE_SETTLE_WINDOW.column[1]
-          ? windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, null, ctx.options, ctx)
+          ? windowedDecorate(view, cx, cz, HARNESS_SETTLE_RADIUS, null, ctx)
           : null;
         const final = view.store.final(cx, cz)!;
         for (let y = -64; y < 320; y++) {
@@ -218,7 +216,7 @@ metricTest('DT1', ['settleReference', 'settleIsolated'], async () => {
 
 /**
  * DT1's part over all that D writes (SP8b1 spec §6), exact (0), on every tier, gated from SP8b1, over the five settle
- * windows as `measureSettle` generated them, in the world of this run's ambient options. `blocks` is the sum of:
+ * windows as `measureSettle` generated them. `blocks` is the sum of:
  * - `reference`: the interior voxels whose final block or fluid differs from `windowedDecorate`'s, counted in
  *   `measureSettle`'s own loop;
  * - `order`: the region's columns whose `finalBlocksHash` differs in one more run of it, in shuffled order, with 1 thread
@@ -280,6 +278,6 @@ test('each SETTLE_WINDOWS entry still holds its feature (SP7a spec §13.4; re-sc
     expect.soft(settleWindowHolds(w.feature, m.features[i]!), `settle window ${i} S(${w.a}, ${w.b}) no longer holds '${w.feature}': ${JSON.stringify(m.features[i])}`).toBe(true);
   }
   expect.soft(m.features[3]!.ice, 'ice in the warm coast').toBe(0);
-  if (ambientGenOptions().ice) expect.soft(m.features[0]!.ice, "ice on the cold coast's sea").toBeGreaterThan(0);
+  expect.soft(m.features[0]!.ice, "ice on the cold coast's sea").toBeGreaterThan(0);
   expect.soft(m.edgeVoxels, `EDGE_SETTLE_WINDOW's column (${EDGE_SETTLE_WINDOW.column.join(', ')}) settles the same with rock outside its window`).toBeGreaterThan(0);
 }, 600_000);

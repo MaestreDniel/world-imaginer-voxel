@@ -772,10 +772,9 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
 
   test('contact rock (SP8b1 §4.8): round C1 (seed 1) the water beside it has the class of the reference, with no rule for the rock', async () => {
     const params = resolveProfile('default');
-    const options = { contacts: true };
-    const { view } = await genRegion({ seed: '1', params, options, cx0: 147, cz0: 24, w: 9, h: 9, upTo: 'D', order: 'spiral', threads: 1 });
+    const { view } = await genRegion({ seed: '1', params, cx0: 147, cz0: 24, w: 9, h: 9, upTo: 'D', order: 'spiral', threads: 1 });
     const { store } = view;
-    const ctx = createGenContext(seedFromInput('1'), params, options);
+    const ctx = createGenContext(seedFromInput('1'), params);
     const box: WaterBox = { x0: 16 * view.cx0, z0: 16 * view.cz0, x1: 16 * (view.cx0 + view.w), z1: 16 * (view.cz0 + view.h) };
     const fl = new Uint8Array(256 * view.w * view.h * 384);
     const rocks = new Map<number, number>();

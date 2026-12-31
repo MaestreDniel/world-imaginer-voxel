@@ -300,9 +300,10 @@ const ISLAND_SITES = [[-23886, 25643], [-7295, -23875], [-14100, 10493]] as cons
 
 describe('lava lakes in stage T (SP8b1 §4.7)', () => {
   const NEVER = (): boolean => false;
-  const ON = ctxFor('42', {}, { lavaLakes: true });
-  const [ISLANDS_ON, ISLANDS_OFF] = [{ lavaLakes: true }, {}]
-    .map((o) => createGenContext(seedFromInput('42'), resolveProfile('floating_islands'), o)) as [GenContext, GenContext];
+  const ON = ctxFor('42');
+  const ISLANDS = resolveProfile('floating_islands');
+  const [ISLANDS_ON, ISLANDS_OFF] = [ISLANDS, { ...ISLANDS, lavaLakes: { ...ISLANDS.lavaLakes, amount: 0 } }]
+    .map((params) => createGenContext(seedFromInput('42'), params)) as [GenContext, GenContext];
 
   const proto = (ctx: GenContext, cx: number, cz: number): ColumnView => {
     const store = createStore({ shared: false, maxBlockBytes: 4 << 20, maxByteBytes: 4 << 20 });
@@ -341,7 +342,7 @@ describe('lava lakes in stage T (SP8b1 §4.7)', () => {
     // Over every position and without the height term, so that no other outline finds a warm place.
     const warmest = Math.max(...Array.from({ length: 256 }, (_, p) => T(p)));
     // The parameter takes hundredths.
-    const at100 = (n: number): number[] => lakeOf(proto(ctxFor('42', { surface: { snowline: n / 100 } }, { lavaLakes: true }), cx, cz));
+    const at100 = (n: number): number[] => lakeOf(proto(ctxFor('42', { surface: { snowline: n / 100 } }), cx, cz));
     expect(at100(Math.floor(100 * coldest))).toEqual(lake);
     expect(at100(Math.ceil(100 * warmest))).toEqual([]);
     expect(Math.ceil(100 * warmest) - Math.floor(100 * coldest)).toBeLessThan(10);
@@ -385,17 +386,17 @@ describe('lava lakes in stage T (SP8b1 §4.7)', () => {
 
 describe('lavaLakes.amount in U2 (SP8b1 §4.9, §9)', () => {
   test('is live on its pinned column, in 24 checks or fewer: the chunk\'s draw lies between the chances at 0.85 and 1.15 of the biome at a centre', () => {
-    const path = 'lavaLakes.amount', off = ctxFor('42', {}, {});
+    const path = 'lavaLakes.amount';
     const [cx, cz] = [-11760, -5883];
     const via = `feature witness column (${cx}, ${cz})`;
-    const w = featureWitness(off, path);
+    const w = featureWitness(CTX, path);
     expect([w.via, w.draws <= 4096, w.checks >= 1 && w.checks <= 24]).toEqual([via, true, true]);
     // The class columns are passed by, the witness itself among them.
-    expect(leafLiveness(off, path, [{ cx, cz, cls: 'land' }])).toEqual({ path, live: true, via, cls: null });
-    const draw = lavaLakeDraw(off.seed, cx, cz), centres = lavaLakeCentres(off.seed, cx, cz, new Float64Array(16));
-    const s = buildColumnSample(off, cx, cz, newColumnSample());
+    expect(leafLiveness(CTX, path, [{ cx, cz, cls: 'land' }])).toEqual({ path, live: true, via, cls: null });
+    const draw = lavaLakeDraw(CTX.seed, cx, cz), centres = lavaLakeCentres(CTX.seed, cx, cz, new Float64Array(16));
+    const s = buildColumnSample(CTX, cx, cz, newColumnSample());
     const near = Array.from({ length: 8 }, (_, k) => {
-      const biome = biomeName(readBiome(s, off, 16 * cx + Math.floor(centres[2 * k]!), 16 * cz + Math.floor(centres[2 * k + 1]!)));
+      const biome = biomeName(readBiome(s, CTX, 16 * cx + Math.floor(centres[2 * k]!), 16 * cz + Math.floor(centres[2 * k + 1]!)));
       const chance = (LAVA_LAKE_CHANCE as Readonly<Record<string, number>>)[biome] ?? 0;
       return draw >= 0.85 * chance && draw < 1.15 * chance;
     });

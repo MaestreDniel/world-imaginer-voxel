@@ -235,7 +235,7 @@ export function spiralCells(n: number): Array<readonly [number, number]> {
  * (D's tint sampler alone: `writeTint` over `decorate.column`'s columns, gated only by the ratio) right after
  * `decorate.column`, where it is measured. SP8b1 §7 inserts `light.column.lake` (light.column's job on 48 columns with a
  * lava lake, recorded) right after `light.column.lava`,
- * and `decorate.column.contacts` (D with the contacts on, over 64 amplified columns full of lava and water, gated at
+ * and `decorate.column.contacts` (D over 64 amplified columns full of lava and water, whose contacts turn to rock, gated at
  * DECORATE_CONTACTS_P99_MAX_MS) right after `decorate.column`, where each is measured.
  */
 export const BENCH_ROWS = [

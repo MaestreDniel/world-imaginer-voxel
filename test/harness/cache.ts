@@ -1,7 +1,7 @@
 /**
  * The region cache (SP3a spec §6.1, SP4a spec §9.2): a dump of a generated region's columns under
  * `test/.cache/regions/<hex64 of the key>.bin`, keyed by `genKey + srcKey + REGION_CACHE_FORMAT + (cx0, cz0, w, h) +
- * upTo + features`. `srcKey` is the FNV-1a 64 of the sorted paths and bytes of the code the dump depends on, read at
+ * upTo`. `srcKey` is the FNV-1a 64 of the sorted paths and bytes of the code the dump depends on, read at
  * test time, so any code change is a miss without a hand-bumped constant; `REGION_CACHE_FORMAT` changes with the dump
  * layout. A dump holds the region's w × h columns at the status their `upTo` reaches (T Proto, D Decorated, L
  * Published; ruling P31), never the rings around it; upTo 'MESH' is never dumped (`genRegion` meshes the cached 'L'
@@ -15,8 +15,8 @@
  * `commit(2)`; then, at Published, `reopenColumn(2)`, `setLight` per section and `commit(3)`. A hit refreshes the
  * dump's mtime, so the prune grace below counts from its last use.
  *
- * Dump layout (little-endian): a 48-byte header (magic `WIRC`, format u32, genKey lo/hi u32, srcKey lo/hi u32, cx0, cz0
- * i32, w, h u32, upTo as 4 ASCII bytes padded with 0, features u32), then per column, cz outer and cx inner: record
+ * Dump layout (little-endian): a 44-byte header (magic `WIRC`, format u32, genKey lo/hi u32, srcKey lo/hi u32, cx0, cz0
+ * i32, w, h u32, upTo as 4 ASCII bytes padded with 0), then per column, cz outer and cx inner: record
  * ints 0-15 (i32), the 24 proto descriptors (blocks, fluid, cave: 24 × `PROTO_INTS` = 72 i32), the dense slots they
  * reference in descriptor order (8192 bytes per block slot, 4096 per fluid or cave slot); at Decorated or above, for
  * each section the generated-fluid mask (record int 13, `REC_GEN_FLUID_MASK`) holds, in section order, the final fluid
@@ -38,7 +38,7 @@
  * format 4 adds the proto cave channel (SP6a spec §3.3); format 5 adds the settled final fluid of the masked sections
  * (SP7a D23, rulings P1, P10); format 6 adds the reveal slot's words (SP7b spec §3.5, D19), so a hit never hands the
  * mesh parts a missing or foreign table, and `REC_REVEAL`'s presence joins the rebuild check; format 7 adds the
- * generated-block layer's sections and the header's features word (SP8b1 spec §4.5). Anything that disagrees with the
+ * generated-block layer's sections (SP8b1 spec §4.5). Anything that disagrees with the
  * expected header, the layout or the checksum is a miss (a damaged dump is never rebuilt); the caller regenerates and
  * overwrites.
  *
@@ -98,12 +98,10 @@ export interface RegionCacheHeader {
   readonly w: number;
   readonly h: number;
   readonly upTo: RegionUpTo;
-  /** The generator options the region was made with, one bit each (SP8b1); 0 with all of them off. */
-  readonly features: number;
 }
 
 const MAGIC = 'WIRC';
-const HEADER_BYTES = 48;
+const HEADER_BYTES = 44;
 const RECORD_HEAD = 16;
 /** The 24 proto descriptors: blocks, fluid and cave per section (SP6a spec §3.3). */
 const DESCRIPTORS = 24 * PROTO_INTS;
@@ -156,7 +154,7 @@ export function srcKey(): Hash64 {
 }
 
 export function regionCacheKey(h: RegionCacheHeader): Hash64 {
-  return fnv1a64(`${hex64(h.genKey)}|${hex64(h.srcKey)}|${REGION_CACHE_FORMAT}|${h.cx0}|${h.cz0}|${h.w}|${h.h}|${h.upTo}|${h.features}`);
+  return fnv1a64(`${hex64(h.genKey)}|${hex64(h.srcKey)}|${REGION_CACHE_FORMAT}|${h.cx0}|${h.cz0}|${h.w}|${h.h}|${h.upTo}`);
 }
 
 export function regionCachePath(h: RegionCacheHeader, dir: string = REGION_CACHE_DIR): string {
@@ -179,7 +177,6 @@ function writeHeader(b: Buffer, h: RegionCacheHeader): void {
   b.writeUInt32LE(h.w, 32);
   b.writeUInt32LE(h.h, 36);
   b.write(h.upTo.padEnd(4, '\0'), 40, 'latin1');
-  b.writeUInt32LE(h.features, 44);
 }
 
 /**

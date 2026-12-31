@@ -217,9 +217,10 @@ describe('ore veins (SP8b1 §4.1, §4.2)', () => {
 
   test('ores.amount and ores.tries.* (§4.9): the defaults are the table, 0 is the column without ores, 0.5 places fewer than 1', () => {
     expect(DEFAULTS.ores).toEqual(ORE_AMOUNTS);
-    const without = blocksOfT(ctxFor('42', {}, { ores: false })), at = (ores: object) => blocksOfT(ctxFor('42', { ores }, { ores: true }));
-    expect(at({ amount: 0 })).toEqual(without);
-    expect(at({})).not.toEqual(without);
+    const at = (ores: object): Uint16Array => blocksOfT(ctxFor('42', { ores }));
+    const isOre = (b: number): boolean => STONE_ORES.includes(b) || DEEPSLATE_ORES.includes(b);
+    expect(at({ amount: 0 }).some(isOre)).toBe(false);
+    expect(at({}).some(isOre)).toBe(true);
     const placed = (ores: object): number => {
       const plan = orePlanOf(ctxFor('42', { ores })), state = rock(STONE);
       let n = 0;
@@ -246,8 +247,7 @@ const WITNESS: Readonly<Record<string, readonly [cx: number, cz: number]>> = {
 };
 
 describe('the ores\' leaves in U2 (SP8b1 §4.9, §9)', () => {
-  /** A context without the steps: U2 decides these leaves on a base of its own. */
-  const CTX = ctxFor('42', {}, {});
+  const CTX = ctxFor('42');
   const ROWS = Object.entries(WITNESS).map(([path, [cx, cz]]) => ({ path, cx, cz, via: `feature witness column (${cx}, ${cz})` }));
 
   test('each of the ten is live on its pinned column, in 24 checks or fewer', () => {

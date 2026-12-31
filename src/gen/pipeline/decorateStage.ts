@@ -17,10 +17,10 @@
  *   among the seeds (`findSprings`, SP7b spec §3.4) go to the settle as its spring seeds, so it runs in two phases (the
  *   springs withheld, then added; the same bytes, SP7b D17) and reports K's spring flow; a window with no spring runs
  *   the one phase (the same fixed point).
- * - Step 2, the contacts (SP8b1 spec §4.8; with `ctx.options.contacts`): the settle runs in rounds that turn the voxels
- *   where water and lava touch to rock (`SettleContacts`), so no byte has bit 6. The pairs that touch in the protos are the
- *   caller's to find, since the settle never visits them: each column's are kept beside its seeds (`presetPairs`). K's
- *   rock goes into the final blocks with fluid 0 (`place`).
+ * - Step 2, the contacts (SP8b1 spec §4.8): the settle runs in rounds that turn the voxels
+ *   where water and lava touch to rock (`SettleContacts`), so no byte has bit 6. The pairs that touch in the protos are
+ *   the caller's to find, since the settle never visits them: each column's are kept beside its seeds (`presetPairs`).
+ *   K's rock goes into the final blocks with fluid 0 (`place`).
  * - The writes: `w.clearGeneratedFluid()` (a stopped earlier D's layers released), then for each section
  *   `w.shareFinal(sy, ZERO_LIGHT)` (the final blocks, fluid and cave share the proto slots; the all-zero light is
  *   uniform and stores no slot, SP4a spec §2.5), then for each section the settle changed `w.replaceFluid` (copy-on-
@@ -45,7 +45,7 @@
  *   and MOTION_BLOCKING count the waterfalls. No proto is freed.
  * - The tint of aux A (`writeTint`, SP8a spec §4.5): `tintTH` holds temperature and humidity per block column, the third
  *   byte 0, with a diff or without. It moves no block and is saved nowhere, so `decorate` keeps its stage version.
- * - The ice (SP8b1 spec §4.4; with `ctx.options.ice`), after the tint, whose temperatures it reads, and before the sections
+ * - The ice (SP8b1 spec §4.4), after the tint, whose temperatures it reads, and before the sections
  *   are written: the open water of K that T placed and that is cold enough turns to ice, `freeze`. It reads the settled
  *   fluids with the contact rock laid and never the diff, so a player's build changes no generated value.
  * `resetSeedMemo` (it empties the far memo too) and `seedMemoStatsInto` are the seed memo's test hooks.
@@ -250,7 +250,7 @@ function addSeed(x: number, y: number, z: number): void {
  * scan it once. A column's own list is good while its proto's stamp is (`protoStamp`), a border's while both columns' are,
  * so a column freed and made again, or another store's, is scanned anew. Each list keeps its scan's order, so the settle
  * gets the same seeds in the same order with and without the memo. The lists of touching pairs (SP8b1 spec §4.8) are kept
- * in the same way, made only by a run with the contacts on and not counted by the memo's stats.
+ * in the same way, and not counted by the memo's stats.
  */
 interface ColumnSeeds {
   /** The column's stamp: a different one drops all its lists. */
@@ -719,8 +719,8 @@ function source(nb: NeighborhoodReaderT, dx: number, dz: number): ColumnViewT {
 /**
  * Step 2, the settle (SP7a spec §4.2): the window's sections, the seeds, the springs among them (SP7b spec §3.4), then
  * `settleWindow` with K as the box into SETTLED/CHANGED, two-phase with the springs (K's spring flow into FLOW), in rounds
- * with the contacts on (SP8b1 spec §4.8), whose rock stays in CONTACTS. False when `stop()` returned true (nothing written
- * anywhere). Records the stats.
+ * that turn contacts to rock (SP8b1 spec §4.8), whose rock stays in CONTACTS. False when `stop()` returned true
+ * (nothing written anywhere). Records the stats.
  */
 function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): boolean {
   wx0 = 16 * (nb.cx - R);
@@ -736,7 +736,6 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   // `findSprings` reads the protos through SOURCE: no rock may lie in it yet.
   CONTACTS.rocks.clear();
   CONTACTS.preset.length = 0;
-  const contacts = ctx.options.contacts ? CONTACTS : null;
   for (let col = 0; col < SIDE * SIDE; col++) {
     // The stamp before the sections: if the column is made again between the two reads, its new sections are kept under
     // the old stamp, which no later read matches, and never old sections under the new stamp.
@@ -757,7 +756,7 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
       boundarySeeds(k * SIDE + row, (k + 1) * SIDE + row, false);
     }
   }
-  if (contacts !== null) presetPairs();
+  presetPairs();
   BOX[0] = kx0;
   BOX[1] = kz0;
   BOX[2] = kx0 + 16;
@@ -765,7 +764,7 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   if (springs.length < nSeeds) springs = new Int32Array(seeds.length);
   nSprings = FIND_SPRINGS(SOURCE, seeds, nSeeds, springs);
   nFlow = 0;
-  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop, MODES, nSprings > 0 ? springs : null, nSprings, FLOW, farOutside(ctx), contacts);
+  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop, MODES, nSprings > 0 ? springs : null, nSprings, FLOW, farOutside(ctx), CONTACTS);
   if (visits < 0) return false;
   if (CONTACTS.rocks.size > 0) {
     // A spring that turned to rock is none.
@@ -779,7 +778,7 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   STATS[1] = nSeeds;
   STATS[2] = changed;
   STATS[5] = SCRATCH.farReads;
-  STATS[7] = contacts === null ? 0 : contacts.rounds;
+  STATS[7] = CONTACTS.rounds;
   return true;
 }
 
@@ -809,7 +808,7 @@ function reveal(w: ColumnWriterT): void {
  * dropped, rounds, rocks, ice, open] into `out[0 … 10]` (the settle's pops, the seeds it was given, K's sections it
  * changed, contact rock and ice not counted, the springs found among the seeds, the entries of K's reveal table: 0 without
  * one or when truncated, the voxels it read outside its window: 0 unless they could change K, K's spring-flow voxels the
- * table may not name, SP7f spec §6.4, the rounds with the contacts on, 0 with them off, K's contact rocks, SP8b1 spec §4.8,
+ * table may not name, SP7f spec §6.4, the settle's rounds, K's contact rocks, SP8b1 spec §4.8,
  * its ice, and its sources cold enough for ice that were left open since they feed a flow, §4.4); a shorter `out` takes the
  * first values.
  */
@@ -873,10 +872,10 @@ export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: Colum
     for (let sy = 0; sy < 24; sy++) if (CHANGED[sy] === 1) SECTION_FLUID[sy] = SETTLED[sy]!;
     PLACED_IN.fill(0);
     placeRocks();
-    WRITE_TINT(ctx, nb.cx, nb.cz, w.aux().tintTH, ctx.options.ice ? COLUMN_T : null);
+    WRITE_TINT(ctx, nb.cx, nb.cz, w.aux().tintTH, COLUMN_T);
     STATS[9] = 0;
     STATS[10] = 0;
-    if (ctx.options.ice) freeze(ctx);
+    freeze(ctx);
     for (let sy = 0; sy < 24; sy++) {
       if (PLACED_IN[sy] === 1) {
         w.replaceBlocks(sy, PLACED[sy]!, SETTLED[sy]!);

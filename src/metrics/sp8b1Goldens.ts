@@ -4,7 +4,7 @@
  * - `sp8b1.registry`: SP3a §6.4's registry byte stream over the 14 ores, states 71 to 84, a fixed range as
  *   `sp7e.registry`'s (`sp7eGoldens.ts`), so states appended later never change it.
  * - `sp8b1.region.D`: D's final blocks and fluid over the three windows of `SP8B1_D_WINDOWS`, world seed '42', default
- *   profile, every step of SP8b1 on: ice, rock where water met lava, and a lava lake, with ore veins across chunk borders
+ *   profile: ice, rock where water met lava, and a lava lake, with ore veins across chunk borders
  *   (`goldens.sp8b1.test.ts` checks that they hold them). Each window's interior plus `SETTLE_RADIUS` rings is generated
  *   to T on a fresh `ArrayBuffer` store of its own, the interior decorated (`genRegionDInProcess`), and the digest is the
  *   FNV-1a 64 of the windows' `finalBlocksHash`es in order, each as two u32 little-endian, low word first. It can be
@@ -15,7 +15,7 @@ import { SETTLE_RADIUS } from '../core/constants';
 import { createFnv64, hex64 } from '../core/hash';
 import { resolveProfile } from '../core/params/profiles';
 import { seedFromInput } from '../core/seed';
-import { createGenContext, GEN_OPTIONS_ON } from '../gen/context';
+import { createGenContext } from '../gen/context';
 import { REGISTRY } from '../world/blocks/index';
 import type { BlockRegistry as BlockRegistryT } from '../world/blocks/registry';
 import { createStore } from '../world/store/store';
@@ -29,7 +29,6 @@ const HEX64 = hex64;
 const RESOLVE = resolveProfile;
 const SEED = seedFromInput;
 const CREATE_CTX = createGenContext;
-const ALL_ON = GEN_OPTIONS_ON;
 const CREATE_STORE = createStore;
 const GEN_REGION_D = genRegionDInProcess;
 const FINAL_BLOCKS_HASH = finalBlocksHash;
@@ -58,7 +57,7 @@ const MiB = 1048576;
 
 /** `sp8b1.region.D` (module comment). */
 export function regionDBlocksDigest(): string {
-  const ctx = CREATE_CTX(SEED('42'), RESOLVE('default'), ALL_ON);
+  const ctx = CREATE_CTX(SEED('42'), RESOLVE('default'));
   const fnv = CREATE_FNV();
   for (const [cx0, cz0] of SP8B1_D_WINDOWS) {
     const store = CREATE_STORE({ shared: false, maxBlockBytes: 32 * MiB, maxByteBytes: 16 * MiB });

@@ -2,13 +2,12 @@
  * The SP8b1 goldens (SP8b1 spec §6), chained last into `allGoldenKeys` after SP7e's:
  * - `sp8b1.registry` is SP3a §6.4's registry byte stream over the 14 ores, states 71 to 84, written out here (a fixed
  *   range, as `sp7e.registry`'s, so states appended later never change it). The key matches `test/goldens.json`.
- * - `sp8b1.region.D` hashes D's final blocks and fluid (`finalBlocksHash`) over `SP8B1_D_WINDOWS`, with every new step
- *   on. It is computed here and not in `sp8b1GoldenKeys` until the switch-on (Task 23b) records it.
+ * - `sp8b1.region.D` hashes D's final blocks and fluid (`finalBlocksHash`) over `SP8B1_D_WINDOWS`; it is computed here
+ *   and not in `sp8b1GoldenKeys` until the switch-on (Task 23b) records it.
  */
 import { describe, expect, test } from 'vitest';
 import { fnv1a64Bytes, hex64 } from '../../src/core/hash';
 import { LAVA_LAKE_CHANCE } from '../../src/core/params/featureTables';
-import { GEN_OPTIONS_ON } from '../../src/gen/context';
 import { DEEPSLATE_ORES, STONE_ORES } from '../../src/gen/features/ores';
 import { lavaLakeDraw } from '../../src/gen/fluids/lavaLakes';
 import { fillColumnT, finalBlocksHash, genRegionDInProcess } from '../../src/metrics/region';
@@ -138,7 +137,7 @@ describe('sp8b1.region.D (§6)', () => {
   });
 
   test('its windows hold ice, contact rock, a lava lake\'s lava, and one ore on both sides of a chunk border', () => {
-    const ctx = ctxFor('42', {}, GEN_OPTIONS_ON);
+    const ctx = ctxFor('42');
     const ores: ReadonlySet<number> = new Set([...STONE_ORES, ...DEEPSLATE_ORES]);
     let ice = 0, rock = 0, pairs = 0;
     /** The last window's store: the lava lake's. */
@@ -170,12 +169,12 @@ describe('sp8b1.region.D (§6)', () => {
     expect(rock).toBeGreaterThan(0);
     expect(pairs).toBeGreaterThan(0);
 
-    // The lake: the third window's first chunk, whose lava T lays with the lakes on alone, and D leaves in place.
+    // The lake: the third window's first chunk, whose lava T does not lay without the lakes, and D leaves in place.
     const [cx, cz] = SP8B1_D_WINDOWS[2]!;
     expect(lavaLakeDraw(ctx.seed, cx, cz)).toBeLessThan(Math.max(...Object.values(LAVA_LAKE_CHANCE)));
-    const lava = [{}, { lavaLakes: true }].map((options) => {
+    const lava = [{ lavaLakes: { amount: 0 } }, {}].map((patch) => {
       const s = createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB });
-      fillColumnT(s, ctxFor('42', {}, options), cx, cz, () => false);
+      fillColumnT(s, ctxFor('42', patch), cx, cz, () => false);
       const v = s.proto(cx, cz)!;
       const at = new Set<number>();
       for (let y = -64; y < 320; y++) for (let p = 0; p < 256; p++) if (v.fluid(p & 15, y, p >> 4) === LAVA_SOURCE) at.add((y + 64) * 256 + p);

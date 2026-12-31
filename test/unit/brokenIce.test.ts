@@ -39,7 +39,7 @@ const generatedOf = (s: VoxelStore, x: number, y: number, z: number): number => 
 const iceRun = (seed: string, cx: number, cz: number, w: number, diff?: ReadonlyMap<number, ColumnDiff>): Promise<StoreSimRun> =>
   storeSimRunOf({
     seed, profile: 'default', cx0: cx - (w >> 1), cz0: cz - (w >> 1), w, h: w, workerDir: 'brokenIceWorker', disc: null, threads: 1, cache: false,
-    options: { ice: true }, ...(diff === undefined ? {} : { diff }),
+    ...(diff === undefined ? {} : { diff }),
   });
 /** The entry of voxel (x, y, z). */
 const entryOf = (run: StoreSimRun, x: number, y: number, z: number): number =>
@@ -393,15 +393,14 @@ describe('the small pond (seed 7, column (111, −301), 7 × 7 columns)', () => 
 test('a small pond\'s broken ice (seed 7, column (111, −301)): the audit and the empty bucket read it as small water', async () => {
   const [CX, CZ] = [111, -301];
   const params = resolveProfile('default');
-  const options = { ice: true };
   const { view } = await genRegion({
-    seed: '7', params, options, cx0: CX - 1, cz0: CZ - 1, w: 3, h: 3, upTo: 'L', order: 'spiral', threads: 1, shared: true,
+    seed: '7', params, cx0: CX - 1, cz0: CZ - 1, w: 3, h: 3, upTo: 'L', order: 'spiral', threads: 1, shared: true,
   });
   const { store } = view;
   // The first ice of each class, by a classifier as the handler's.
   const perm = createPermanence({
     proto: (cx, cz) => store.proto(cx, cz), hasProto: (cx, cz) => store.hasProto(cx, cz), generated: (cx, cz) => store.generated(cx, cz),
-    decorated: (cx, cz) => store.hasFinal(cx, cz), sample: createSimSampler(createGenContext(seedFromInput('7'), params, options)),
+    decorated: (cx, cz) => store.hasFinal(cx, cz), sample: createSimSampler(createGenContext(seedFromInput('7'), params)),
   });
   const iceOf = (cls: number): [number, number, number] => {
     const g = store.generated(CX, CZ)!;

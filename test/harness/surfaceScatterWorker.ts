@@ -15,7 +15,6 @@
  * `regionWorker.ts`' 'scatter' message builds them, and `take` also answers `scattered`, the `Scattered` since the last
  * take (`seconds` 0).
  */
-import './genOptionsSetup';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { cavePickerOf, newCaveColumnPass } from '../../src/gen/biomes/cavePicker';

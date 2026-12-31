@@ -36,9 +36,9 @@
  *   (`springProbesOf`) for the voxels outside the column; each accepted spring becomes air plus a source (water; lava
  *   for the lava kind) with cave byte 0 in the solidity and fluid scratches, so the voxels around it keep the skin of a
  *   solid run and the seed sections see it. `top` and the heightmaps are unchanged (a spring lies at or below `top` − 2).
- * - Ores (SP8b1 spec §4.2), where the context's options have them: right after the springs (`featureColumn` runs every
+ * - Ores (SP8b1 spec §4.2): right after the springs (`featureColumn` runs every
  *   step), the veins turn solid stone and deepslate of the state scratch into their ores; nothing else changes.
- * - The lava lake (SP8b1 spec §4.7), where the options have lakes: at most one, of sources with cave byte 0 in the
+ * - The lava lake (SP8b1 spec §4.7): at most one, of sources with cave byte 0 in the
  *   ground's own top layers, its rim and bed rock; it moves `top` and the highest fluid voxel, so aux A sees it.
  * - Seed sections (SP7a spec §1.7): after the feature steps (so springs seed too), `seedSectionsOf` over the solidity
  *   and the fluid scratch, the sections holding an in-column seed, for aux B (T writes no bit in the fluid byte: the
@@ -146,7 +146,7 @@ const DEBUG_PASS = NEW_PASS();
 const QUART_BIOMES = new Uint8Array(16 * 1536);
 /** The springs step's accepted springs (SP7a §3; `springsColumn`'s list). */
 const SPRINGS = NEW_SPRING_LIST();
-/** Per column index `lz·16 + lx`: the surface scan's `T`; stale unless the options have lava lakes, its only reader. */
+/** Per column index `lz·16 + lx`: the surface scan's `T`, which the lava lakes alone read. */
 const TEMPERATURE = new Float64Array(256);
 /** The stage's scratches as the feature steps take them (SP8b1 spec §3). */
 const FEATURES: FeatureColumn = {
@@ -299,7 +299,7 @@ export function terrainStage(ctx: GenContext, cx: number, cz: number, w: Terrain
   SURFACE_BIOMES(s, ctx, BIOMES);
   if (stop()) return false;
   SURFACE_PASS(sc, s, SOLID, WATER_V, BIOMES, STATE, undefined, TAG, caveScan);
-  if (ctx.options.lavaLakes) fillTemperature(s);
+  fillTemperature(s);
   FEATURE_COLUMN(ctx, FEATURES, SPRINGS, null);
   const seeds = SEED_SECTIONS(SOLID, FLUID_V);
   for (let sy = 0; sy < 24; sy++) {

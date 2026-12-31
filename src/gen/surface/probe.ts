@@ -8,11 +8,11 @@
  * per-block surface biome buffer and the §3.2 scan), reusing the SurfaceContext's one-column cache while
  * the probes stay in one column, then walks the reference evaluator, never the fast path (a fast-path voxel such as
  * deepslate at y −30 still reports its rule).
- * Where the context's options have ores or lava lakes (SP8b1 spec §4.10), the probe also runs T's feature steps, through
- * `featureColumn`, on a copy of the column: a voxel they wrote answers its step instead of a rule, `ores.<row>` or
- * `lavaLake`, and a spring's is air. The rebuilt column itself stays as it was before them.
- * `path` is [] for air and fluid (state air), at y −64 (the stage's bedrock) and for a solid voxel no rule matches
- * (stone; a barrier is solid and walks the tree as any rock). Follows the gen determinism rules.
+ * The probe also runs T's feature steps (SP8b1 spec §4.10), through `featureColumn`, on a copy of the column: a voxel
+ * they wrote answers its step instead of a rule, `ores.<row>` or `lavaLake`, and a spring's is air. The rebuilt column
+ * itself stays as it was before them. `path` is [] for air and fluid (state air), at y −64 (the stage's bedrock) and
+ * for a solid voxel no rule matches (stone; a barrier is solid and walks the tree as any rock). Follows the gen
+ * determinism rules.
  */
 import { inWindow } from '../../core/coords';
 import { MARK_LAVA_LAKE, ORE_ROW_NAMES } from '../../core/params/featureTables';
@@ -139,13 +139,10 @@ export function surfaceProbe(sc: SurfaceContext, x: number, y: number, z: number
   const c = surfaceProbeColumn(sc, cx, cz);
   const p = ((z - 16 * cz) << 4) | (x - 16 * cx);
   const j = ((y + 64) << 8) | p;
-  const { ores, lavaLakes } = sc.ctx.options;
-  if (ores || lavaLakes) {
-    const f = probeFeatures(sc, c);
-    const { solid, state } = f.column;
-    const mark = f.marks[j]!;
-    if (mark !== 0) return { state: solid[j] === 0 ? AIR_ : state[j]!, path: mark === LAVA_LAKE ? LAVA_LAKE_PATH : ORE_PATHS[mark - 1]! };
-    if (solid[j] === 0) return { state: AIR_, path: EMPTY };
-  } else if (c.solid[j] === 0) return { state: AIR_, path: EMPTY };
+  const f = probeFeatures(sc, c);
+  const { solid, state } = f.column;
+  const mark = f.marks[j]!;
+  if (mark !== 0) return { state: solid[j] === 0 ? AIR_ : state[j]!, path: mark === LAVA_LAKE ? LAVA_LAKE_PATH : ORE_PATHS[mark - 1]! };
+  if (solid[j] === 0) return { state: AIR_, path: EMPTY };
   return sc.reference.evaluate(c.scan, sc.settings, p, y);
 }

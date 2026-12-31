@@ -34,12 +34,12 @@ export interface SeamPins { readonly fast?: ByGroup<ExtraPin>; readonly quick?: 
  * counts are not independent: seed 4's default group reads 31 columns, 20 distinct places (and `extraVoxels` 0).
  * SP8b1 (the user, 2026-12-31; its spec §6): the presets' fronts on quick 6 → 7, the reading with contact rock itself; the
  * other groups read within their pins with it (quick 9 / 7 / 10, full 12 / 46 / 22).
- * `extra` (the user, 2026-12-31, "Vamos con a": one bound per tier; SP8b1 spec §6): the voxels with fluid they
- * should not hold that contact rock leaves, each group's own reading with every step of SP8b1 on. The worst group of each
- * tier is the user's figure: fast 152, quick 189, full 326. Full is higher because it is a sum over nine regions; the worst single region is still 152. The
- * presets group does not run on fast and has no pin there. With the contacts off every one counts as 0 (`seams.ts`'
- * `extraOverPin`). A reading above its pin is a regression and goes back to the user.
- * Under the lock as the rows are: raising or removing one is a LOOSEN, and so is adding an `extra`.
+ * `extra` (the user, 2026-12-31, "Vamos con a": one bound per tier; SP8b1 spec §6): the voxels with fluid they should
+ * not hold that contact rock leaves, each group's own reading. The worst group of each tier is the user's figure: fast
+ * 152, quick 189, full 326. Full is higher because it is a sum over nine regions; the worst single region is still 152.
+ * The presets group does not run on fast and has no pin there (`seams.ts`' `extraOverPin`). A reading above its pin is
+ * a regression and goes back to the user. Under the lock as the rows are: raising or removing one is a LOOSEN, and so
+ * is adding an `extra`.
  */
 export const SEAM_PINS: SeamPins = {
   fast: { default: { extra: 0 }, biomes: { extra: 152 } },
@@ -196,7 +196,7 @@ export const THRESHOLDS: ThresholdTable = {
     waterWall: { max: 0, activeFrom: 'SP7f' },
     // SP7f spec §8.2 (Task 18; `.out/C7.seam.json`): D's output against the settle of the whole region. `extraVoxels`, the
     // water or lava that should not be there, every tier: the voxels above the group's and tier's pin (`SEAM_PINS`' `extra`,
-    // the user's, 2026-12-31; SP8b1 spec §6), all of them with the contacts off; the seams, each count over its pin, on
+    // the user's, 2026-12-31; SP8b1 spec §6); the seams, each count over its pin, on
     // quick and full.
     extraVoxels: { max: 0, activeFrom: 'SP7f' }, seamColumns: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
     seamVoxels: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] }, seamFronts: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
@@ -409,7 +409,7 @@ export const THRESHOLDS: ThresholdTable = {
   F4: {
     // SP8b1 spec §6 (the user, 2026-12-31): 0 → 18 and 0 → 14, what contact rock leaves where D's 5 × 5 cannot see the
     // region's rock: in the biome region alone, on every tier. `caves.metric.ts`' `contactSeamsMax` keeps every
-    // other group at 0, and every group with the contacts off.
+    // other group at 0.
     arrivalMismatch: { max: 18, activeFrom: 'SP7b' }, standingAnimated: { max: 14, activeFrom: 'SP7b' }, finalBytes: { max: 0, activeFrom: 'SP7b' },
     isolated: { max: 0, activeFrom: 'SP7b' }, springMisses: { max: 0, activeFrom: 'SP7b' }, springFalseHits: { max: 0, activeFrom: 'SP7b' },
     truncatedColumns: { max: 0, activeFrom: 'SP7b' }, endFaces: { max: 0, activeFrom: 'SP7b' }, capOverlap: { max: 0, activeFrom: 'SP7b' },

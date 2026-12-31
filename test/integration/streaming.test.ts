@@ -34,7 +34,6 @@ import { COBBLESTONE, ICE, OBSIDIAN, STONE } from '../../src/world/blocks/index'
 import type { ColumnView } from '../../src/world/store/api';
 import { REC_GEN_BLOCK_MASK, REC_GEN_FLUID_MASK } from '../../src/world/store/columnTable';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
-import { SP8B1_ON } from '../harness/genOptions';
 import { buildNodeTaskWorker } from '../harness/nodeWorker';
 import { genRegion, litRegionHash } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
@@ -103,9 +102,9 @@ function sectionArray(v: ColumnView, sy: number, what: 'blocks' | 'fluid'): Uint
  * The first section where column (cx, cz)'s proto and final set differ, or null when they are equal; the fluid of a
  * section D's settle changed (the generated-fluid mask, SP7a D23) is the settled one, so only its blocks are compared, and
  * in a section whose blocks D changed (the generated-block mask, SP8b1 spec §4.5) a voxel may differ where the final set
- * holds what D lays, contact rock or ice (`LAID`); with the option off D lays nothing.
+ * holds what D lays, contact rock or ice (`LAID`).
  */
-const LAID: readonly number[] = SP8B1_ON ? [ICE, OBSIDIAN, COBBLESTONE, STONE] : [];
+const LAID: readonly number[] = [ICE, OBSIDIAN, COBBLESTONE, STONE];
 function protoVersusFinal(store: VoxelStore, cx: number, cz: number): string | null {
   store.enterRead();
   try {

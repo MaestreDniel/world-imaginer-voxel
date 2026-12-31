@@ -30,7 +30,7 @@ import { surfaceProbe, surfaceProbeColumn } from '../../src/gen/surface/probe';
 import { newSurfaceScan, runAt, type SurfaceScan } from '../../src/gen/surface/scan';
 import { seedFromInput } from '../../src/core/seed';
 import { resolveProfile } from '../../src/core/params/profiles';
-import { createGenContext, GEN_OPTIONS_OFF, GEN_OPTIONS_ON } from '../../src/gen/context';
+import { createGenContext } from '../../src/gen/context';
 import { caveBiomeAt } from '../../src/gen/biomes/cavePicker';
 import { FLUID_LAVA, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, BEDROCK, COLLIDE, DEEPSLATE, GRASS_BLOCK, REGISTRY, STONE } from '../../src/world/blocks/index';
@@ -41,7 +41,6 @@ import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { genRegionInProcess, regionHash } from '../../src/metrics/region';
 import { CARVERS_OFF } from '../harness/carverParams';
 import { ctxFor, paramsWith } from '../harness/gen';
-import { pick } from '../harness/genOptions';
 import { isolatedColumn } from '../harness/region';
 import { cavesMuted } from '../harness/sp5cTrees';
 import { topDownHeightmaps } from '../harness/heightmaps';
@@ -82,9 +81,9 @@ const ctx40 = ctxFor('42', { shape: { sigma: flat(40) } });
 const REDUCED: ParamsPatch = { ...CARVERS_OFF, shape: { sigma: flat(0), jag: flat(0) }, density: { detailAmpLo: 0, detailAmpHi: 0, defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue } };
 const ctxReduced = ctxFor('42', REDUCED);
 /** The default world without SP6a's carving cave taps and carvers (the terrain body and detail only), nor SP8b1's ores and lakes. */
-const ctxNoCaves = ctxFor('42', { ...CARVERS_OFF, density: { defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue } }, {});
+const ctxNoCaves = ctxFor('42', { ...CARVERS_OFF, density: { defs: cavesMuted(DEFAULT_DENSITY_TREE) as JsonValue }, ores: { amount: 0 }, lavaLakes: { amount: 0 } });
 /** The default world without SP8b1's ores and lakes: its rock is the surface tree's alone. */
-const ctxPlain = ctxFor('42', {}, {});
+const ctxPlain = ctxFor('42', { ores: { amount: 0 }, lavaLakes: { amount: 0 } });
 
 const DCS = new Map<GenContext, DensityContext>();
 const dcOf = (c: GenContext): DensityContext => {
@@ -1053,7 +1052,7 @@ describe('T\'s aquifer step (SP7a §1.7, D17-D20)', () => {
     ['abyss', ctx, [-3000, -1182]], ['floating_islands island', FLOATING, ISLAND],
   ];
   /** Rule 1-4's rock states a barrier can take (the surface pass skins it as rock): stone, deepslate, rule 4's; and SP8b1's ores in the first two. */
-  const BARRIER_STATES: ReadonlySet<number> = new Set([STONE, DEEPSLATE, ...RULE4_STATES, ...pick<readonly number[]>([], [...STONE_ORES, ...DEEPSLATE_ORES])]);
+  const BARRIER_STATES: ReadonlySet<number> = new Set([STONE, DEEPSLATE, ...RULE4_STATES, ...STONE_ORES, ...DEEPSLATE_ORES]);
 
   test.each(COLUMNS)('%s: fluid = fluidAt at every non-solid voxel, solidity = terrainSolidAt at every voxel; barriers hold cave byte 0 and rock; tagged water keeps its kind and nibble; the heightmaps are the top-down scan\'s; caveBiomeQ counts no barrier', (name, c, [cx, cz]) => {
     const aq: AquiferInputs = aquiferOf(c);
@@ -1201,13 +1200,9 @@ describe('T\'s aquifer step (SP7a §1.7, D17-D20)', () => {
   });
 });
 
-describe('the feature steps behind the option (SP8b1 §3, §4.11)', () => {
-  test('the option: absent is off (all on under SP8B1=1), a partial one leaves the rest off (SP8b1 §4.11)', () => {
-    expect(ctxFor('42').options).toEqual(pick(GEN_OPTIONS_OFF, GEN_OPTIONS_ON));
-    expect(ctxFor('42', {}, { ores: true }).options).toEqual({ ores: true, lavaLakes: false, contacts: false, ice: false });
-  });
+describe('the feature steps (SP8b1 §3)', () => {
   test.each([[-1963, -2000], [-2000, -2000]])('ores in T at (%i, %i): only stone and deepslate change, to their own ores', (cx, cz) => {
-    const [off, on] = [{}, { ores: true }].map((o) => generate(ctxFor('42', {}, o), cx, cz).view);
+    const [off, on] = [ctxPlain, ctxFor('42', { lavaLakes: { amount: 0 } })].map((c) => generate(c, cx, cz).view);
     let n = 0, other = 0;
     for (let y = -64; y < 320; y++) for (let p = 0; p < 256; p++) {
       const at = [p & 15, y, p >> 4] as const, a = off!.block(...at), b = on!.block(...at);
