@@ -30,13 +30,13 @@ import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { coastPoints, settleFeatures, settleWindowAt, settleWindowHolds, type SettleBox, type SettleFeatures } from '../harness/windowScans';
 
-test('3 SP7a keys, chained into allGoldenKeys after SP6b\'s (SP7e\'s 1 and SP8b1\'s 1 follow): 70 goldens', () => {
+test('3 SP7a keys, chained into allGoldenKeys after SP6b\'s (SP7e\'s 1 and SP8b1\'s 2 follow): 71 goldens', () => {
   const keys = ['sp7a.aquifer.points', 'sp7a.springs', 'sp7a.region.D.water'];
   expect(sp7aGoldenKeys()).toEqual(keys);
-  expect(allGoldenKeys().slice(-5, -2)).toEqual(keys);
-  expect(allGoldenKeys().slice(-8, -5)).toEqual(['sp6b.registry', 'sp6b.caveBiome.points', 'sp6b.region.T.biomes']);
-  expect(allGoldenKeys()).toHaveLength(70);
-  expect(new Set(allGoldenKeys()).size).toBe(70);
+  expect(allGoldenKeys().slice(-6, -3)).toEqual(keys);
+  expect(allGoldenKeys().slice(-9, -6)).toEqual(['sp6b.registry', 'sp6b.caveBiome.points', 'sp6b.region.T.biomes']);
+  expect(allGoldenKeys()).toHaveLength(71);
+  expect(new Set(allGoldenKeys()).size).toBe(71);
   for (const bad of [
     'sp7a.aquifer', 'sp7a.aquifer.points.x', 'sp7a.springs.x', 'sp7a.region.D', 'sp7a.region.D.water.x', 'sp7a.region.T.water', 'sp7a.nope',
   ]) {

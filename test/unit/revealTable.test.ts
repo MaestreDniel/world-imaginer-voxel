@@ -1,11 +1,10 @@
 /**
  * The reveal table (SP7b spec §3.3, §3.5, D19): D's step 2b packs each spring-flow voxel's arrival into one byte-pool
  * slot referenced by the column record's int 14 (`REC_REVEAL`), and nothing generated changes. Pinned here:
- * - `GENERATOR_VERSION` stays 10, `test/goldens.json` keeps its keys (68; 69 since SP7e's obsidian, 70 since SP8b1's ores), and
- *   the stage registry's terrain 6 and decorate 2 are unchanged (§15.3);
+ * - SP7b left `GENERATOR_VERSION`, the keys of `test/goldens.json` and the stage versions as they were (§15.3); the later
+ *   SPs that raised them moved the numbers here (12, 71 keys, terrain 8 and decorate 4 since SP8b1);
  * - no golden reads the table: `sp7a.region.D.water`'s digest over `SETTLE_WINDOW_GOLDEN`'s interior, recomputed with
- *   every `REC_REVEAL` of the region set to −1, is the digest with the tables in place (§3.5's second pin), which
- *   `goldens.sp7a.test.ts` holds to the committed value;
+ *   every `REC_REVEAL` of the region set to −1, is the committed value (§3.5's second pin);
  * - the slot of `SETTLE_WINDOWS[0]`'s spring column (the interior column whose springs step accepts the window's water
  *   spring): its header count is its entries', sorted by index, each entry's voxel holding fluid in the final set and
  *   none in the proto (a spring-flow voxel);
@@ -72,21 +71,21 @@ beforeAll(() => {
 
 describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7b spec §3.5, §15.3)', () => {
   // SP7f's one push (its spec §6.7): `GENERATOR_VERSION` 11, terrain 7 and decorate 3, the 68 goldens re-recorded once.
-  // SP7e's `sp7e.registry` (its spec §11) is the 69th, SP8b1's `sp8b1.registry` (its spec §6) the 70th.
-  test('GENERATOR_VERSION is 11; test/goldens.json holds 70 keys at generator version 11 (SP7f spec §6.7, SP7e spec §11, SP8b1 spec §6)', () => {
-    expect(GENERATOR_VERSION).toBe(11);
-    expect(goldens.generatorVersion).toBe(11);
-    expect(Object.keys(goldens.entries)).toHaveLength(70);
+  // SP7e's `sp7e.registry` (its spec §11) is the 69th. SP8b1's one push (its spec §4.11, §6): 12, terrain 8 and decorate 4,
+  // `sp8b1.registry` and `sp8b1.region.D` the 70th and 71st.
+  test('GENERATOR_VERSION is 12; test/goldens.json holds 71 keys at generator version 12 (SP7e spec §11, SP8b1 spec §4.11, §6)', () => {
+    expect(GENERATOR_VERSION).toBe(12);
+    expect(goldens.generatorVersion).toBe(12);
+    expect(Object.keys(goldens.entries)).toHaveLength(71);
   });
 
-  test("the stage registry's terrain 7 and decorate 3 (SP7f spec §6.7)", () => {
-    expect(STAGES.find((d) => d.id === 'terrain')!.version).toBe(7);
-    expect(STAGES.find((d) => d.id === 'decorate')!.version).toBe(3);
+  test("the stage registry's terrain 8 and decorate 4 (SP7f spec §6.7, SP8b1 spec §4.11)", () => {
+    expect(STAGES.find((d) => d.id === 'terrain')!.version).toBe(8);
+    expect(STAGES.find((d) => d.id === 'decorate')!.version).toBe(4);
   });
 
-  test("sp7a.region.D.water's digest, recomputed with every REC_REVEAL of the region set to −1, is the one with the tables in place", () => {
+  test("sp7a.region.D.water's digest, recomputed with every REC_REVEAL of the region set to −1, is the committed value", () => {
     const ints = store.table.ints;
-    const withTables = hex64(finalFluidHash(store, CX0, CZ0, 6, 6));
     const held: Array<[number, number]> = [];
     for (let cz = CZ0 - 2; cz < CZ0 + 8; cz++) {
       for (let cx = CX0 - 2; cx < CX0 + 8; cx++) {
@@ -97,7 +96,7 @@ describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7
     }
     try {
       expect(held.length, 'the coast window holds a spring column with a slot').toBeGreaterThan(0);
-      expect(hex64(finalFluidHash(store, CX0, CZ0, 6, 6))).toBe(withTables);
+      expect(hex64(finalFluidHash(store, CX0, CZ0, 6, 6))).toBe(goldens.entries['sp7a.region.D.water']);
     } finally {
       for (const [base, slot] of held) ints[base + REC_REVEAL] = slot;
     }

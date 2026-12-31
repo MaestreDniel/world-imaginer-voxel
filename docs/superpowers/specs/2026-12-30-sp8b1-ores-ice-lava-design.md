@@ -403,3 +403,4 @@ In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIG
 - 2026-12-31 — SP8b1 Task ans: F4 arrivalMismatch max 0 → 18, standingAnimated max 0 → 14, every tier (LOOSEN; the user, §1, §6): the biome region's readings with contact rock, the same on the three tiers; the other groups are held at 0 in the metric.
 - 2026-12-31 — SP8b1 Task ans: SEAM_PINS quick presets fronts 6 → 7 (LOOSEN; the user, §1, §6): the reading with contact rock.
 - 2026-12-31 — SP8b1 Task c7: SEAM_PINS extra added (LOOSEN; the user, §1, §6): fast 0 / – / 152, quick 99 / 40 / 189, full 138 / 41 / 326 (default / presets / biomes), the readings with every step on. C7 extraVoxels stays max 0 in its row, now over these pins.
+- 2026-12-31 — SP8b1 Task 23b: 'SP8b1' joins `STARTED_SPS`, so O1, A6, S3's `iceNoSky`, `iceShare` and `iceBiomeWet`, A2 `contacts`, DT1 `blocks` and R4 gate from here (TIGHTEN, §6); no bound changes.

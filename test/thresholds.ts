@@ -127,7 +127,7 @@ export const THRESHOLDS: ThresholdTable = {
     settleReference: { max: 0, activeFrom: 'SP7a' }, settleIsolated: { max: 0, activeFrom: 'SP7a' },
     simDiffs: { max: 0, activeFrom: 'SP7c' },
     simLavaDiffs: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
-    // SP8b1 spec §6: D's final blocks and fluid over orders, threads and columns alone, parked until SP8b1 starts.
+    // SP8b1 spec §6: D's final blocks and fluid over orders, threads and columns alone.
     blocks: { max: 0, activeFrom: 'SP8b1' },
   },
   T1: {
@@ -246,7 +246,7 @@ export const THRESHOLDS: ThresholdTable = {
     farSeaCaveShare: { max: 0, activeFrom: 'SP7d', tiers: ['quick', 'full'] },
     flowClass: { max: 0, activeFrom: 'SP7f' },
     permanenceLava: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
-    // SP8b1 spec §6: the lava voxels that touch water in D's output, parked until SP8b1 starts.
+    // SP8b1 spec §6: the lava voxels that touch water in D's output.
     contacts: { max: 0, activeFrom: 'SP8b1', tiers: Q },
   },
   // A3: the tagged proto lava above y −10 (`.out/A3.json`), 0 by construction (springs are untagged; rulings P19), gated
@@ -279,7 +279,7 @@ export const THRESHOLDS: ThresholdTable = {
     lavaFalls: { min: 0.6, activeFrom: 'SP7a' },
     borderRatio: { min: 0.8, max: 1.25, activeFrom: 'SP7a', tiers: ['full'] },
   },
-  // SP8b1 spec §6: the surface lava lakes, parked until SP8b1 starts: `misplaced`, the lake lava unsealed, touching water or
+  // SP8b1 spec §6: the surface lava lakes: `misplaced`, the lake lava unsealed, touching water or
   // off the five biomes; `perKm2`, the lakes per km² of those biomes.
   A6: { misplaced: { max: 0, activeFrom: 'SP8b1', tiers: Q }, perKm2: { min: 14, max: 28, activeFrom: 'SP8b1', tiers: Q } },
   // SP4a spec §9.1 (D26): `grassSky0`, the master's grass at sky 0, recorded from SP4a (`light.metric.ts`), gated by SP6a.
@@ -290,13 +290,13 @@ export const THRESHOLDS: ThresholdTable = {
   S2: { deepslateBelow0: { min: 0.95, activeFrom: 'SP3c' }, deepslateAbove8: { max: 0.01, activeFrom: 'SP3c' }, bedrockFloor: { min: 1, activeFrom: 'SP3c' } },
   S3: {
     snowAboveLine: { min: 0.9, activeFrom: 'SP3c' }, snowNoSky: { max: 0, activeFrom: 'SP3c' },
-    // SP8b1 spec §6: the ice parts, parked until SP8b1 starts. `iceBiomeWet` is the user's of 2026-12-31: over the
+    // SP8b1 spec §6: the ice parts. `iceBiomeWet` is the user's of 2026-12-31: over the
     // positions of the frozen biomes that T tops with source water (read 1.000); the share over the whole biome (`iceBiome`,
     // 0.877: the rest are dry snow banks of the frozen river) is recorded.
     iceNoSky: { max: 0, activeFrom: 'SP8b1', tiers: Q }, iceShare: { min: 0.95, activeFrom: 'SP8b1', tiers: Q },
     iceBiomeWet: { min: 0.9, activeFrom: 'SP8b1', tiers: Q },
   },
-  // SP8b1 spec §6: the ores, parked until SP8b1 starts.
+  // SP8b1 spec §6: the ores.
   O1: {
     present: { min: 0.95, activeFrom: 'SP8b1', tiers: Q }, iron: { min: 30, activeFrom: 'SP8b1', tiers: Q },
     outOfBand: { max: 0, activeFrom: 'SP8b1', tiers: Q }, diamondBelow16: { min: 1, activeFrom: 'SP8b1', tiers: Q },

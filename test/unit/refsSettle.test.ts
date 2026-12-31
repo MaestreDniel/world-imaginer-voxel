@@ -409,7 +409,7 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     expect(want.origins.size).toBeGreaterThan(0);
     referenceSettle(view, ALL);
     windowedReference(view, -1, -1, 1);
-    windowedDecorate(view, -1, -1, 1, null);
+    windowedDecorate(view, -1, -1, 1, null, null);
     expect(originsOf(none)).toEqual(want);
 
     // With a spring (two phases) the replay reads the slot alone: it throws when the call between took it.
@@ -420,7 +420,7 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     const wantOne = originsOf(one);
     referenceSettle(view, ALL, one);
     windowedReference(view, -1, -1, 1);
-    windowedDecorate(view, -1, -1, 1, null);
+    windowedDecorate(view, -1, -1, 1, null, null);
     expect(referenceReveal(view, ALL, one)).toEqual(replay);
     expect(originsOf(one)).toEqual(wantOne);
   });
@@ -488,7 +488,7 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
     h.fluid.set(key(4, 2, 0), WATER_SOURCE).set(key(3, 2, 0), LAVA_SOURCE).set(key(-1, 2, 0), WATER_SOURCE);
     const view = viewOf(h);
     const at = (x: number): number => referenceSettleKey(view, x, 2, 0);
-    const r = referenceDecorate(view, ALL);
+    const r = referenceDecorate(view, ALL, null, null, null);
     expect(r.blocks).toEqual(new Map([[at(3), OBSIDIAN]]));
     expect(r.bytes).toEqual(new Map([[at(0), water(1)], [at(1), water(2)], [at(2), water(3)], [at(3), NO_FLUID]]));
     const whole = wholeDecorate(view);
@@ -503,14 +503,14 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
       .set(key(0, 2, 12), WATER_SOURCE).set(key(0, 4, 12), LAVA_SOURCE).set(key(1, 3, 12), WATER_SOURCE);
     const view = viewOf(h);
     const at = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
-    const r = referenceDecorate(view, ALL);
+    const r = referenceDecorate(view, ALL, null, null, null);
     expect(r.blocks).toEqual(new Map([[at(0, 2, 0), OBSIDIAN], [at(2, 2, 4), COBBLESTONE], [at(0, 2, 8), STONE], [at(0, 3, 12), COBBLESTONE]]));
     expect(r.bytes).toEqual(new Map([
       [at(0, 2, 0), NO_FLUID], [at(0, 3, 0), water(0, true)], [at(1, 2, 4), lava(2)], [at(0, 2, 8), NO_FLUID], [at(0, 3, 8), lava(0, true)],
     ]));
     const whole = wholeDecorate(view);
     expect([whole.rocks, whole.bytes, whole.rounds]).toEqual([r.blocks, r.bytes, 2]);
-    const cut = referenceDecorate(view, { x0: 0, z0: 4, x1: 2, z1: 5 });
+    const cut = referenceDecorate(view, { x0: 0, z0: 4, x1: 2, z1: 5 }, null, null, null);
     expect(cut).toEqual({ bytes: new Map([[at(1, 2, 4), lava(2)]]), blocks: new Map() });
   });
 
@@ -522,14 +522,14 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
     const dry = viewOf(h);
     const falls = springOf(dry, 0, 4, 0);
     const fall = referenceSettleKey(dry, 0, 3, 0);
-    expect(referenceDecorate(dry, ALL, falls)).toEqual({ bytes: new Map([[fall, water(0, true)]]), blocks: new Map() });
+    expect(referenceDecorate(dry, ALL, falls, null, null)).toEqual({ bytes: new Map([[fall, water(0, true)]]), blocks: new Map() });
     expect(referenceReveal(dry, ALL, falls).hops).toEqual(new Map([[fall, 1]]));
     // The same fall on a spring of lava, which nothing touches before the water runs.
     h.fluid.set(key(0, 2, 0), LAVA_SOURCE);
     const view = viewOf(h);
     const spring = springOf(view, 0, 2, 0);
     const at = referenceSettleKey(view, 0, 2, 0);
-    expect(referenceDecorate(view, ALL, spring)).toEqual({ bytes: new Map([[at, NO_FLUID], [fall, water(0, true)]]), blocks: new Map([[at, OBSIDIAN]]) });
+    expect(referenceDecorate(view, ALL, spring, null, null)).toEqual({ bytes: new Map([[at, NO_FLUID], [fall, water(0, true)]]), blocks: new Map([[at, OBSIDIAN]]) });
     expect(() => referenceReveal(view, ALL, spring)).toThrow(/not two-phase on this view/);
   });
 
@@ -574,8 +574,8 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
     h.fluid.set(key(2, 2, 8), LAVA_SOURCE).set(key(3, 2, 8), WATER_SOURCE).set(key(13, 2, 0), WATER_SOURCE).set(key(7, 2, 0), LAVA_SOURCE);
     const view = viewOf(h);
     const far: SettleFar = { solid: (x, y, z) => view.block(x, y, z) !== AIR, fluid: (x, y, z) => view.fluid(x, y, z) };
-    const open = windowedDecorate(view, 0, 0, 0, far);
-    const shut = windowedDecorate(view, 0, 0, 0, null);
+    const open = windowedDecorate(view, 0, 0, 0, far, null);
+    const shut = windowedDecorate(view, 0, 0, 0, null, null);
     for (const at of [open, shut]) expect(at(2, 2, 8)).toBe(OBSIDIAN << 8);
     expect([open(12, 2, 0), open(11, 2, 0), open(10, 2, 0)]).toEqual([AIR << 8, AIR << 8, (AIR << 8) | lava(6)]);
     expect([shut(12, 2, 0), shut(11, 2, 0), shut(10, 2, 0)]).toEqual([(AIR << 8) | water(1), (AIR << 8) | water(2), COBBLESTONE << 8]);
@@ -640,7 +640,7 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
     expect(whole.rocks.size).toBeGreaterThan(0);
     expect(touching(view, whole.bytes)).toEqual([]);
     expect(whole.contacts.size).toBe(0);
-    const ref = referenceDecorate(view, boxOf(view));
+    const ref = referenceDecorate(view, boxOf(view), null, null, null);
     expect(whole.rocks).toEqual(ref.blocks);
     expect(whole.bytes).toEqual(ref.bytes);
   });
@@ -652,7 +652,7 @@ describe('referenceDecorate and wholeDecorate: the contacts turned to rock (SP8b
       const view = viewOf(randomHand(seed));
       const whole = wholeDecorate(view);
       expect(touching(view, whole.bytes), `seed ${seed}`).toEqual([]);
-      const ref = referenceDecorate(view, ALL);
+      const ref = referenceDecorate(view, ALL, null, null, null);
       expect(whole.rocks, `seed ${seed}`).toEqual(ref.blocks);
       expect(whole.bytes, `seed ${seed}`).toEqual(ref.bytes);
       for (const state of whole.rocks.values()) states.add(state);

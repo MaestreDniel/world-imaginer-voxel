@@ -1,5 +1,5 @@
 /**
- * The SP7e golden (SP7e spec §11), chained into `allGoldenKeys` after SP7a's (SP8b1's follows): `sp7e.registry` is SP3a §6.4's
+ * The SP7e golden (SP7e spec §11), chained into `allGoldenKeys` after SP7a's (SP8b1's follow): `sp7e.registry` is SP3a §6.4's
  * registry byte stream over obsidian, state 65, written out here (a fixed range, as `sp6b.registry`'s, so states
  * appended later never change it). The key matches `test/goldens.json`.
  */
@@ -19,10 +19,10 @@ const u16 = (v: number): number[] => [v & 255, v >> 8];
  *  EMIT 0, CARVABLE 0, REPLACEABLE 0, COLLIDE 1, FLUID_MODE 0, TINT 0, SOUND stone 1, FACE_TEX 12 × 0. */
 const BYTES = new Uint8Array([...ascii('obsidian'), 0, ...u16(57), 15, 1, 1, 63, 0, 0, 0, 1, 0, 0, 1, ...Array<number>(12).fill(0)]);
 
-test('one SP7e key, chained into allGoldenKeys after SP7a\'s (SP8b1\'s 1 follows): 70 goldens', () => {
+test('one SP7e key, chained into allGoldenKeys after SP7a\'s (SP8b1\'s 2 follow): 71 goldens', () => {
   expect(sp7eGoldenKeys()).toEqual(['sp7e.registry']);
-  expect(allGoldenKeys().slice(-2, -1)).toEqual(['sp7e.registry']);
-  expect(allGoldenKeys()).toHaveLength(70);
+  expect(allGoldenKeys().slice(-3, -2)).toEqual(['sp7e.registry']);
+  expect(allGoldenKeys()).toHaveLength(71);
   for (const bad of ['sp7e.registry.x', 'sp7e.nope']) {
     expect(() => computeSp7eGolden(bad)).toThrow(/unknown golden/);
     expect(() => computeAnyGolden(bad)).toThrow(/unknown golden/);
