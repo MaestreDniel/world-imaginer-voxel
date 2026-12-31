@@ -21,7 +21,9 @@
  * points (no second global settle); the replay shares no code with `gen/fluids/reveal.ts` (D's arrival BFS). SP7b (spec
  * §13.1, Task 15): `revealFinalFaces`, a reveal mesh's faces in its final state (every listed show quad on, every front
  * cap off), `F4.endFaces`' side against `bruteFaces`. SP7f: `windowedReference`, `referenceSettle` of one column over
- * the columns within the settle's radius of it.
+ * the columns within the settle's radius of it. SP8b1 (its spec §4.8, §6): `referenceDecorate`, `referenceSettle` in
+ * rounds, each contact of water and lava turned to rock (`rockedView`) and settled again, and `windowedDecorate`, the same
+ * of one column over its window; the contact rule is written here from the design and shares no code with `gen/`.
  */
 import {
   CARVER_WINDOW_R, CAVE_FILM_KIND, CAVE_KIND, CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_NEVER, caveBiomeOf, caveKindOf,
@@ -31,7 +33,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { carveTest, densityTopOf, floorYAt, wetAt } from '../../src/gen/caves/carve';
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
 import { buildColumnSample, newColumnSample } from '../../src/gen/column/columnStage';
-import { createGenContext, noiseFor } from '../../src/gen/context';
+import { createGenContext, noiseFor, type GenContext, type GenOptions } from '../../src/gen/context';
 import { createSettleScratch, type SettleFar } from '../../src/gen/fluids/settle';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
@@ -42,9 +44,10 @@ import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight,
   type FluidRuleReader,
 } from '../../src/world/blocks/fluidRules';
-import { AIR, BEDROCK, GLASS, ICE, SHAPE } from '../../src/world/blocks/index';
+import { AIR, BEDROCK, COBBLESTONE, GLASS, ICE, OBSIDIAN, SHAPE, STONE } from '../../src/world/blocks/index';
 import { ALL_FACES, FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_CUTOUT, PASS_OPAQUE, SHAPE_CROSS } from '../../src/world/blocks/kinds';
 import { DEFAULT_LIGHT_TABLES, effEmit, effOpacity, fallBlocked, type LightTables } from '../../src/world/blocks/light';
+import type { ColumnView, VoxelStore } from '../../src/world/store/store';
 import type { RegionView } from './region';
 import { HARNESS_SETTLE_RADIUS } from './regionView';
 import { ORIGIN_AQUIFER, ORIGIN_SKY_OPEN, ORIGIN_SPRING, springFront } from './water';
@@ -1139,6 +1142,180 @@ export function windowedReference(
   return (x, y, z) => {
     if (x >> 4 !== cx || z >> 4 !== cz) throw new RangeError(`windowedReference: (${x}, ${y}, ${z}) outside column (${cx}, ${cz})`);
     return settled.get(referenceSettleKey(cut, x, y, z)) ?? proto.fluid(x & 15, y, z & 15);
+  };
+}
+
+/**
+ * `view` with the rocks of `rocks` (`referenceSettleKey(view, …)` → state) laid in its protos: `store.proto` answers the
+ * rock's state and no fluid at their voxels, by voxel and by section, and the store's own proto everywhere else. Every
+ * other reader of the store, and the view's own (`block`, `fluid`), are the ones they were. The sections with a rock are
+ * copied at the first read of their column.
+ */
+export function rockedView(view: RegionView, rocks: ReadonlyMap<number, number>): RegionView {
+  const W = 16 * view.w;
+  const D = 16 * view.h;
+  /** Per column of the view: the voxel index `((y + 64)·16 + lz)·16 + lx` → state of its rocks. */
+  const byColumn = new Map<number, Map<number, number>>();
+  for (const [k, state] of rocks) {
+    const x = k % W;
+    const z = Math.floor(k / W) % D;
+    const c = (z >> 4) * view.w + (x >> 4);
+    let own = byColumn.get(c);
+    if (own === undefined) byColumn.set(c, own = new Map());
+    own.set((Math.floor(k / (W * D)) * 16 + (z & 15)) * 16 + (x & 15), state);
+  }
+  const laid = new Map<number, ColumnView>();
+  const lay = (base: ColumnView, own: ReadonlyMap<number, number>): ColumnView => {
+    const blocks = new Map<number, Uint16Array>();
+    const fluids = new Map<number, Uint8Array>();
+    for (const [i, state] of own) {
+      const sy = i >> 12;
+      if (!blocks.has(sy)) {
+        const b = base.sectionBlocks(sy);
+        const f = base.sectionFluid(sy);
+        blocks.set(sy, typeof b === 'number' ? new Uint16Array(4096).fill(b) : b.slice());
+        fluids.set(sy, typeof f === 'number' ? new Uint8Array(4096).fill(f) : f.slice());
+      }
+      blocks.get(sy)![i & 4095] = state;
+      fluids.get(sy)![i & 4095] = NO_FLUID;
+    }
+    const column = Object.create(base) as { -readonly [K in keyof ColumnView]: ColumnView[K] };
+    const indexOf = (lx: number, y: number, lz: number): number => ((y + 64) * 16 + lz) * 16 + lx;
+    column.block = (lx, y, lz) => own.get(indexOf(lx, y, lz)) ?? base.block(lx, y, lz);
+    column.fluid = (lx, y, lz) => (own.has(indexOf(lx, y, lz)) ? NO_FLUID : base.fluid(lx, y, lz));
+    column.sectionBlocks = (sy) => blocks.get(sy) ?? base.sectionBlocks(sy);
+    column.sectionFluid = (sy) => fluids.get(sy) ?? base.sectionFluid(sy);
+    return column;
+  };
+  const store = Object.create(view.store) as { -readonly [K in keyof VoxelStore]: VoxelStore[K] };
+  store.proto = (cx, cz) => {
+    const base = view.store.proto(cx, cz);
+    if (base === null || cx < view.cx0 || cx >= view.cx0 + view.w || cz < view.cz0 || cz >= view.cz0 + view.h) return base;
+    const c = (cz - view.cz0) * view.w + (cx - view.cx0);
+    const own = byColumn.get(c);
+    if (own === undefined) return base;
+    let column = laid.get(c);
+    if (column === undefined) laid.set(c, column = lay(base, own));
+    return column;
+  };
+  return { ...view, store };
+}
+
+/** `referenceDecorate`'s result, keyed `referenceSettleKey(view, …)`: only the voxels of the box that differ from the proto. */
+export interface ReferenceDecorated {
+  /** The final fluid byte: 0 at a rock whose voxel held fluid. */
+  readonly bytes: Map<number, number>;
+  /** The final block. */
+  readonly blocks: Map<number, number>;
+}
+
+/**
+ * The contact rule (SP8b1 spec §4.8's table) at every voxel of a W × D region, every one decided on the same bytes
+ * (`bytes[((y + 64)·D + z)·W + x]`, from y −64 up to the highest layer with fluid), what lies outside read as dry:
+ * - a lava source with water beside or above it: obsidian;
+ * - other lava with water beside or above it: cobblestone;
+ * - water right below lava that does not turn itself: stone.
+ */
+function referenceContacts(bytes: Uint8Array, W: number, D: number): Map<number, number> {
+  const layers = bytes.length / (W * D);
+  const typeAt = (x: number, l: number, z: number): number =>
+    (x < 0 || x >= W || z < 0 || z >= D || l < 0 || l >= layers ? FLUID_NONE : fluidType(bytes[(l * D + z) * W + x]!));
+  const waterBesideOrAbove = (x: number, l: number, z: number): boolean =>
+    typeAt(x, l + 1, z) === FLUID_WATER || typeAt(x - 1, l, z) === FLUID_WATER || typeAt(x + 1, l, z) === FLUID_WATER
+    || typeAt(x, l, z - 1) === FLUID_WATER || typeAt(x, l, z + 1) === FLUID_WATER;
+  const rocks = new Map<number, number>();
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i]!;
+    if (!hasFluid(byte)) continue;
+    const x = i % W;
+    const z = Math.floor(i / W) % D;
+    const l = Math.floor(i / (W * D));
+    if (fluidType(byte) === FLUID_LAVA) {
+      if (waterBesideOrAbove(x, l, z)) rocks.set(i, !fluidFalling(byte) && fluidLevel(byte) === 0 ? OBSIDIAN : COBBLESTONE);
+    } else if (typeAt(x, l + 1, z) === FLUID_LAVA && !waterBesideOrAbove(x, l + 1, z)) rocks.set(i, STONE);
+  }
+  return rocks;
+}
+
+/**
+ * What D makes of the fluids of `box` (SP8b1 spec §4.8, §6), slow and plain: `referenceSettle` in rounds over the whole
+ * view, not the box alone, since a rock far off can cut a flow that reaches it.
+ * - **Round 0:** `referenceContacts` over the protos alone; those rocks are laid before anything runs.
+ * - **Each round:** `referenceSettle` over `rockedView(view, rocks)`, from nothing, then `referenceContacts` over the settled
+ *   bytes of every voxel. The new rocks are laid and the next round runs; a round that finds none is the last. A rock is
+ *   never taken out, so it ends.
+ * `springs` and `far` are `referenceSettle`'s. Contacts read what lies outside the view as dry, `far` or not: fluid that
+ * stands out there turns nothing (§4.8 step 4). With `options.contacts` off it is one `referenceSettle` and no block. The
+ * ice (`options.ice`, which needs `ctx`) is not in yet: Task 15's.
+ * The slot `referenceReveal` and `referenceSettleOrigins` read holds `view`'s fixed points when no rock was laid; else the
+ * last rocked view's, which no caller holds: a reader settles `rockedView(view, blocks)` itself.
+ */
+export function referenceDecorate(
+  view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, options: GenOptions, springs: SpringList | null = null,
+  far: SettleFar | null = null, ctx: GenContext | null = null,
+): ReferenceDecorated {
+  if (!options.contacts) return { bytes: referenceSettle(view, box, springs, null, far), blocks: new Map() };
+  const W = 16 * view.w;
+  const D = 16 * view.h;
+  const x0 = 16 * view.cx0;
+  const z0 = 16 * view.cz0;
+  const all = { x0, z0, x1: x0 + W, z1: z0 + D };
+  const proto = new Uint8Array(W * D * fluidLayers(view));
+  for (let i = 0; i < proto.length; i += 16) {
+    const x = i % W;
+    const z = Math.floor(i / W) % D;
+    const l = Math.floor(i / (W * D));
+    const f = view.store.proto(view.cx0 + (x >> 4), view.cz0 + (z >> 4))!.sectionFluid(l >> 4);
+    const row = ((l & 15) * 16 + (z & 15)) * 16;
+    if (typeof f === 'number') proto.fill(f, i, i + 16);
+    else proto.set(f.subarray(row, row + 16), i);
+  }
+  const rocks = referenceContacts(proto, W, D);
+  for (;;) {
+    const settled = referenceSettle(rocks.size === 0 ? view : rockedView(view, rocks), all, springs, null, far);
+    const now = proto.slice();
+    for (const k of rocks.keys()) now[k] = NO_FLUID;
+    for (const [k, byte] of settled) now[k] = byte;
+    const more = referenceContacts(now, W, D);
+    if (more.size > 0) {
+      for (const [k, state] of more) rocks.set(k, state);
+      continue;
+    }
+    const inBox = (k: number): boolean => {
+      const x = x0 + (k % W);
+      const z = z0 + (Math.floor(k / W) % D);
+      return x >= box.x0 && x < box.x1 && z >= box.z0 && z < box.z1;
+    };
+    const bytes = new Map([...settled].filter(([k]) => inBox(k)));
+    const blocks = new Map([...rocks].filter(([k]) => inBox(k)));
+    for (const k of blocks.keys()) if (hasFluid(proto[k]!)) bytes.set(k, NO_FLUID);
+    return { bytes, blocks };
+  }
+}
+
+/**
+ * The final `(block << 8) | fluid` of each voxel of column (cx, cz) (world x, y, z) by `referenceDecorate` over the window D
+ * decorates it from: the (2·`radius` + 1)² columns round it, each with its proto set in the view's store, `far` answering
+ * outside, as `windowedReference` settles them. The reader throws outside the column. The last `referenceSettle`'s fixed
+ * points stay in their slot.
+ */
+export function windowedDecorate(
+  view: RegionView, cx: number, cz: number, radius: number, far: SettleFar | null, options: GenOptions, ctx: GenContext | null = null,
+): (x: number, y: number, z: number) => number {
+  const cut: RegionView = { ...view, cx0: cx - radius, cz0: cz - radius, w: 2 * radius + 1, h: 2 * radius + 1 };
+  const kept = lastFixedPoints;
+  let decorated: ReferenceDecorated;
+  try {
+    decorated = referenceDecorate(cut, { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 }, options, null, far, ctx);
+  } finally {
+    lastFixedPoints = kept;
+  }
+  const { bytes, blocks } = decorated;
+  const proto = view.store.proto(cx, cz)!;
+  return (x, y, z) => {
+    if (x >> 4 !== cx || z >> 4 !== cz) throw new RangeError(`windowedDecorate: (${x}, ${y}, ${z}) outside column (${cx}, ${cz})`);
+    const k = referenceSettleKey(cut, x, y, z);
+    return ((blocks.get(k) ?? proto.block(x & 15, y, z & 15)) << 8) | (bytes.get(k) ?? proto.fluid(x & 15, y, z & 15));
   };
 }
 
