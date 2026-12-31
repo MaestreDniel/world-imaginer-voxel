@@ -132,7 +132,7 @@
  * plain objects of numbers, strings, number arrays and typed arrays that each own their whole buffer, so a structured
  * clone carries them and `countsTransfer` lists the buffers to move.
  */
-import { CARVER_WINDOW_R, CAVE_BIOME_NAMES, CAVE_KIND, caveBiomeOf, caveKindOf } from '../../src/core/constants';
+import * as constants from '../../src/core/constants';
 import { fnv1a32 } from '../../src/core/hash';
 import type { Params } from '../../src/core/params/schema';
 import { Xoshiro128 } from '../../src/core/rng';
@@ -143,11 +143,16 @@ import { buildColumnSample, nearestCornerIndex, newColumnSample } from '../../sr
 import { createGenContext, noiseFor } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf, barrierAt } from '../../src/gen/fluids/aquifer';
-import { FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID } from '../../src/world/blocks/fluid';
+import * as fluids from '../../src/world/blocks/fluid';
 import { lastLevelOf, nearestDropDirsFor, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
-import { AIR, BEDROCK, REGISTRY } from '../../src/world/blocks/index';
+import * as blockStates from '../../src/world/blocks/index';
 import { components3d, type Components3d } from './flood';
 import type { RegionView } from './region';
+
+// Read voxel by voxel, so as this module's own: vitest turns each read of an imported name into a getter's call.
+const { CARVER_WINDOW_R, CAVE_BIOME_NAMES, CAVE_KIND, caveBiomeOf, caveKindOf } = constants;
+const { FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID } = fluids;
+const { AIR, BEDROCK, REGISTRY } = blockStates;
 
 /** The grid's y range: the world's, −64 … 319. */
 export const GRID_Y0 = -64;

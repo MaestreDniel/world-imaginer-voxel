@@ -160,6 +160,11 @@ const DIR = 'test/unit';
  * its 9V74 ones times 1.29; four workers in the sequencer's order plus each job's own overhead), before and after:
  * heavy-a 4:34 and 4:52, heavy-b 5:17 and 4:52, heavy-c 4:42, liveness 4:36, rest 4:37 and 4:43. The five average 4:45:
  * no placement brings one under 4:30 and leaves the others at 4:40.
+ * SP8b1 Task cheap (its spec §7; rulings R49): `cavesMetric` generates its two regions once in place of three times, and
+ * the harness reads its imported names once (`refs`, `seams`, `water`, `caveMetrics`): 0.65 of its time on the laptop, and
+ * `water`, `refsReveal` and `refsSettle` 0.75 to 0.85. `heavy-b` then has the least summed FILE_COST, so `impactMap` and
+ * `select` move there from `rest`. Projected as above, before and after: heavy-a 4:52 and 4:44, heavy-b 4:52 and 4:48,
+ * heavy-c 4:42 and 4:35, liveness 4:36, rest 4:43 and 4:40. `surfaceFuzz` alone (264 s there) now sets `heavy-b`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -170,7 +175,7 @@ export const SHARDS = {
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
-    'lavaLakes', 'freeze', 'brokenIce'),
+    'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
