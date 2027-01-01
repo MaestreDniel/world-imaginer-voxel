@@ -1,7 +1,7 @@
 # SP8c, part 1: effects and ambience (Design)
 
 Date: 2027-01-01
-Status: **Draft, not yet approved.** The sounds, the approach and the scope are the user's decisions (§2). Three questions wait for the user (§13); the other calls made here are in §14.
+Status: **Approved by the user, 2027-01-01** ("Apruebo el diseño con las opciones recomendadas"): §13's three questions are answered a, a, a. The sounds, the approach and the scope are the user's decisions too (§2); the calls made here are in §14, told to the user with no objection.
 Size: L, 25 tasks (§10), one merge. Branch `sp8c1/sound`, from `main` after SP8b1's merge. The generated world, the saves and `GENERATOR_VERSION` do not change.
 Parent: the master, `2026-09-26-architecture-design.md` ("M:n" is its line n at e59d2622), D10, §4.18 and the SP8c entry.
 Code read at e59d2622; SP8b1's later changes to `src/`, all in edits, at 408d21b0 (§5.1), and its CI table at 90c830a5 (§9).
@@ -131,7 +131,7 @@ The table is keyed by the block's `SOUND` group, with a few exceptions by block.
 2. **Night:** `1 - dayFactor(t)`, in the woods alone.
 3. **High ground:** the mountain's wind takes the biome's place as the **ground** under the eye goes from y 110 to 150 [g]. On land only; the eye's own height does not count, so flying over a plain brings no storm.
 4. **Sea and river:** by the straight distance, height included, to the nearest open water: 0 at 64 blocks and full at 8 [g]. The sea takes the land's place; the river adds to it. The deep ocean falls 4 dB as the nearest land goes from 32 to 64 blocks away.
-5. **Flying high** (the pick of §13, question 1): from 24 to 96 blocks above the ground or the water, the place below fades out and a soft, steady wind takes over, the mountain's lowest wind loop, 4 dB fainter [g].
+5. **Flying high** (§13, answer 1a): from 24 to 96 blocks above the ground or the water, the place below fades out and a soft, steady wind takes over, the mountain's lowest wind loop, 4 dB fainter [g].
 6. **Roof:** the outdoor beds fall gradually with the light and the walls, to 15 dB less in a closed house [g] and to nothing in a cave, whose own bed rises. **Under water** the last place goes on, muffled (§5.5).
 7. At most three places sound at once; the weakest is left out.
 
@@ -168,7 +168,7 @@ With the eye in a fluid, the steps, blocks and ambience pass a low-pass at about
 
 **The echo**
 - **How much:** (1 − sky / 15) × the share of rays blocked, smoothed over 0.7 s. At full, both sizes lie 13 dB under the dry sound, eco-3's level [r]: the tunnel was heard at 8, before the user asked for less. An open field gives 0, a house with its door open 0.25, a hall 0.74, a deep cave 1 [m]. Torches and night do not change it.
-- **How large:** the mean length of the rays. Two echoes cross on it: the narrow tunnel the user heard (0.5 s) at 2 blocks or less, and eco-3's cave (2.2 s) at 8 or more. The great cavern's own, 4 s, is question 2 of §13. **The blend itself has not been heard.**
+- **How large:** the mean length of the rays. Two echoes cross on it: the narrow tunnel the user heard (0.5 s) at 2 blocks or less, and eco-3's cave (2.2 s) at 8 or more. The great cavern's own, 4 s, is left out (§13, answer 2a). **The blend itself has not been heard.**
 - **What goes in:** blocks, steps and loose cave sounds, dry. Not the beds. The abyss's far sounds and the furnace's bounces carry their own echo in the samples. The lush cave's drops had a duller echo (1,600 Hz against 3,800); the drops themselves are already dulled from 1,500 Hz, so the shared one should add little [e].
 - **`echo.air`** is a third, for §5.3's outdoor loose sounds alone; blocks outdoors stay dry. In the samples it would take 3 MB [e], as an echo 0.4.
 
@@ -313,10 +313,10 @@ The pins in `masterSpec.test.ts` that read these lines change with them, in the 
 - **To SP8c2:** waterfalls and lava falls, near lava, currents; a short capped list of hardened lava from the sim; sounds muffled by rock; left and right for blocks; a fall heard as it is revealed; AU2's scene. Creatures will own a source of the same kind.
 - **To SP8c3:** the music's bus, volume and frequency; packs and their store; files in place of any key; AU4's gaps; about 7.4 MB less what SP8c2 takes. **To SP8d:** the ground under slabs and stairs. **To SP8b2:** try the "shut in" rule under a dense wood, which may read as a roof.
 
-## 13. For the user, before approval
-1. **Flying high, what do you want to hear?** (a) The biome below fades with height and a soft wind takes its place; (b) the biome sounds the same at any height; (c) it fades almost to silence. The sea goes the same way. **Pick: a,** written in §5.3; b or c only changes that rule, and the high wind is not made.
-2. **A third echo for huge caves?** You heard the narrow tunnel and the great cavern (4 s) apart. The design has the tunnel and the cave you chose, eco 3 (2.2 s), which also serves the largest caves. Adding the cavern costs 1.5 MB, leaving 5.9 for music and placed sounds (the master asks 6 for music alone), and some processor. **Pick: two,** judged on the walk.
-3. **Lava, when you fall in or fill a bucket:** (a) made from the water you chose, lower and thicker, and judged by ear at midway; (b) a sound of its own, nearer to your volcano. The risk of (a) is the "retro" bubble you disliked. **Pick: a,** and b if it fails your ear.
+## 13. The user's answers (2027-01-01): 1a, 2a, 3a
+1. **Flying high, what do you want to hear?** (a) The biome below fades with height and a soft wind takes its place; (b) the biome sounds the same at any height; (c) it fades almost to silence. The sea goes the same way. **Answer: a,** as §5.3 has it.
+2. **A third echo for huge caves?** You heard the narrow tunnel and the great cavern (4 s) apart. The design has the tunnel and the cave you chose, eco 3 (2.2 s), which also serves the largest caves. Adding the cavern costs 1.5 MB, leaving 5.9 for music and placed sounds (the master asks 6 for music alone), and some processor. **Answer: two sizes,** judged on the walk.
+3. **Lava, when you fall in or fill a bucket:** (a) made from the water you chose, lower and thicker, and judged by ear at midway; (b) a sound of its own, nearer to your volcano. The risk of (a) is the "retro" bubble you disliked. **Answer: a,** and b if it fails the user's ear.
 
 ## 14. Calls made here, for the user to check
 1. **The layered places will not be identical** to the clips (§8.1). You compare them midway.
