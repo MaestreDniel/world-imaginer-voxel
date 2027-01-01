@@ -1,6 +1,6 @@
 /**
  * The in-process sim worker (SP5a spec §6.1, E5): the real sim handler behind the `SimWorkerLike` surface
- * `createSimClient` spawns, so `edit.metric.ts` runs the sim's protocol without a thread, as `inProcessPool.ts` does for
+ * `createSimClient` spawns, so `editSession.metric.ts` runs the sim's protocol without a thread, as `inProcessPool.ts` does for
  * the pool. Each message is handed to the handler after the injected delay (`delayMs()`, read at its post), in the order
  * posted: a message waits for the one before it, as the sim handles messages in order (§2.1). Each reply is delivered
  * when the handler posts it (SP5b spec §3.3: at once, or when a `load`'s transaction settles). The reply's arrays are

@@ -85,7 +85,7 @@ const D_SET = { cx0: WIN.cx0 - 1, cz0: WIN.cz0 - 1, w: WIN.w + 2, h: WIN.h + 2 }
 /** The camera, held at seed 42's spawn column (the spill's case moves it 640 columns east and back). */
 const CAM: StreamCamera = { x: 0, z: 0, yawDeg: 45 };
 let cam: StreamCamera = CAM;
-/** The spill's case's teleport, in columns (as E5's, `edit.metric.ts`). */
+/** The spill's case's teleport, in columns (as E5's, `editSession.metric.ts`). */
 const TELEPORT_COLUMNS = 640;
 /** The leaf of the terrain Apply and its value (spec §6.3); 1.5 is the default profile's. */
 const AMP = 'density.detailAmpHi';

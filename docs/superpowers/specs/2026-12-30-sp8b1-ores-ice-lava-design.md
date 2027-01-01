@@ -311,6 +311,8 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 
 Every job in the table is projected under 5:00. `region-params` was held by its longest file until DT2 left it; its three workers now end nearly together, so it has no room left.
 
+**After the push (run 53175487607).** `caves-biomes-edit` read 309 s on an EPYC 7763, over 5:00: `caves` 282 s, `edit` 281 (L3 212, then E5's session part 69) and `features` 228. E5's session part is now `editSession.metric.ts`, run whole on the idle third worker of `terrain-surface-large-slice-1`. Projected from the laptop, each job on four of its CPUs before and after: `caves-biomes-edit` **5:02, still about 2 s over**, since `caves` alone is as long (172.1 s against 176.2, two runs each); `terrain-surface-large-slice-1` 4:12 from 4:07, 4:25 at worst, of its 4:40. `OPEN:` the reading on CI, and a further lever for `caves-biomes-edit` if it stays over.
+
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
 ## 9. Tasks
@@ -500,7 +502,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 | §4.3 the card | nothing | A card with fewer than 258 texture layers is told so at the start, and keeps the map |
 | §6 references | as they were | The permanence one follows lava's own rule, and a flow that is fuller in D than in the reference counts as permanent |
 | §10 links | 16 | 17: rubies near a cave mouth |
-| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00 |
+| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00; after the push E5's session part too (`editSession`), out of `caves-biomes-edit` |
 
 **Dropped:** nothing. The three things on the cut line (the fourth deepslate variant, the hover names, the X-ray's film over ice) were made.
 

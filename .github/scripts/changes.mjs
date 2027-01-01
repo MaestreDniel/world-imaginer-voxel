@@ -228,11 +228,12 @@ function selfTest() {
   check('sim-only: no terrain.metric.ts in quick', Array.isArray(sim.quick) && !sim.quick.includes('test/metrics/terrain.metric.ts'), true);
   check('sim-only: fast = quick', sim.fast, sim.quick);
   // Its caves.metric.ts runs the default group in two parts (SP7d Task 11c): part 1/2 rides `waterfalls-caves-slice-1`
-  // (Task 27e), which runs that file alone here, and the merge decides the group's gates; no other slice shard runs.
+  // (Task 27e), which runs that file alone here, and the merge decides the group's gates. E5's session part, which the sim
+  // selects too, rides `terrain-surface-large-slice-1` whole (SP8b1 §8) and runs alone there; no slice of the terrain runs.
   check('sim-only: caves.metric.ts selected', Array.isArray(sim.quick) && sim.quick.includes('test/metrics/caves.metric.ts'), true);
-  check('sim-only: the quick slice shards run caves.metric.ts alone',
+  check('sim-only: the quick slice shards run caves.metric.ts and editSession.metric.ts alone',
     selectedShards(METRIC_SHARDS, sim.quick, onDisk).filter((n) => n.includes('-slice-')).map((n) => [n, selectedArgs(METRIC_SHARDS, n, sim.quick)]),
-    [['waterfalls-caves-slice-1', ['test/metrics/caves.metric.ts']]]);
+    [['terrain-surface-large-slice-1', ['test/metrics/editSession.metric.ts']], ['waterfalls-caves-slice-1', ['test/metrics/caves.metric.ts']]]);
   check('sim-only: the merge runs (the caves\' parts)', sim.quickMerge, true);
   const fluid = pushed('M\ttest/metrics/fluidSim.metric.ts\n');
   check('a metric file in no split shard: no merge', [fluid.full, fluid.quick, fluid.quickMerge], [null, ['test/metrics/fluidSim.metric.ts'], false]);
