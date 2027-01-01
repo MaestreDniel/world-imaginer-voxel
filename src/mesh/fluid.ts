@@ -2,15 +2,15 @@
  * The water and lava mesher (SP4a spec §5.2, §5.5, §5.6; master §4.4; rulings P24, P25; SP5a spec §1.3; SP7a spec
  * §6.1-§6.3, D9, D26), over one section's 18³ padded view, water into the translucent pass (2):
  * - **visibility:** a water voxel (fluid type water) draws a face against a neighbour that does not occlude it (PASS
- *   opaque with the facing bit in `fullFaces`) and is not water, so also against glass and the box states, whose
- *   own faces toward the water are the ones culled (`greedy.ts`, `boxes.ts`; SP5a spec §1.3); against ice only a lowered
- *   up face, below the plane they share: ice is drawn opaque, so it is solid towards fluids and draws the face between
- *   (`iceCovers`, SP8b1 spec §4.4), until SP8d makes it see-through; against lava its up face,
- *   and its down face unless that lava is drawn full (its top on the shared plane at all four corners); its up face
- *   even under an occluder when its top is lowered (not drawn full: below the shared plane, SP7a spec §6.2; rulings
- *   R27 item 3), as lava's; a source under an occluder (PASS opaque with its down face full) is drawn full instead
- *   (ceiling-full, SP7b spec §9.2, D11), so its top is culled as a falling top's and a flooded cave meets its rock;
- *   lowered flowing tops under rock stay drawn;
+ *   opaque with the facing bit in `fullFaces`) and is not water, so also against glass and the box states, whose own
+ *   faces toward the water are the ones culled (`greedy.ts`, `boxes.ts`; SP5a spec §1.3); against ice only a lowered up
+ *   face, below the plane they share: ice is drawn opaque, so it is solid towards fluids and draws the face between
+ *   (`iceCovers`, SP8b1 spec §4.4), until SP8d makes it see-through; against lava its up face, and its down face unless
+ *   that lava is drawn full (its top on the shared plane at all four corners); its up face even under an occluder when
+ *   its top is lowered (not drawn full: below the shared plane, SP7a spec §6.2; rulings R27 item 3), as lava's; a
+ *   source under an occluder (PASS opaque with its down face full) is drawn full instead (ceiling-full, SP7b spec §9.2,
+ *   D11), so its top is culled as a falling top's and a flooded cave meets its rock; lowered flowing tops under rock
+ *   stay drawn;
  * - **side strips** (SP7a spec §6.2): a water voxel's side toward water or lava is a strip where the neighbour's top
  *   corners on the shared edge are lower than this voxel's drawn top there: its bottom vertices at the neighbour's
  *   corner drops (this voxel's where the neighbour's is higher), its top vertices at this voxel's, all four positions at
@@ -61,13 +61,13 @@
  *
  * Lava (SP5a spec §1.3; SP7a spec §6.3, D9, D26): a lava voxel draws a face against a neighbour that does not occlude
  * it and is not lava (so also against glass and the box states, whose faces toward it are culled; against ice as water;
- * against water from its bottom to its corners), and toward lava a side strip as water's, into the opaque pass (0) with the solid
- * word: `LAVA_LAYER` and its variants, water's smooth light, AO and tint 0, and in `flags` each vertex's corner drop
- * (0 … 8 ninths below the voxel's top, by the same §6.1 rule for lava: a source among sources at 8/9, drop 1), which the
- * terrain vertex shader subtracts for that layer as the water shader does `cornerDrop`. Positions stay at full height;
- * flat tops merge greedily, sloped tops only where coplanar, with water's split (as water's). Its block light 15 makes
- * it bright through the lightmap. The face tables, the corner light, the merge loop and the corner positions are
- * `mesh/faces.ts`'s, shared with `mesh/greedy.ts`.
+ * against water from its bottom to its corners), and toward lava a side strip as water's, into the opaque pass (0) with
+ * the solid word: `LAVA_LAYER` and its variants, water's smooth light, AO and tint 0, and in `flags` each vertex's
+ * corner drop (0 … 8 ninths below the voxel's top, by the same §6.1 rule for lava: a source among sources at 8/9, drop
+ * 1), which the terrain vertex shader subtracts for that layer as the water shader does `cornerDrop`. Positions stay at
+ * full height; flat tops merge greedily, sloped tops only where coplanar, with water's split (as water's). Its block
+ * light 15 makes it bright through the lightmap. The face tables, the corner light, the merge loop and the corner
+ * positions are `mesh/faces.ts`'s, shared with `mesh/greedy.ts`.
  *
  * Front caps (SP7b spec §4.2, D9; reveal meshes only): same-fluid faces are culled, so where a keyed voxel's neighbour
  * of one fluid arrives later, the face between is missing while it is hidden. For every voxel u of the section and

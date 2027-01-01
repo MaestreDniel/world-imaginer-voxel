@@ -2816,8 +2816,13 @@ export const SP8B1_READINGS: Readonly<Record<Sp8b1PoseId, readonly Sp7eReading[]
   ],
 };
 
-/** The seconds of the links shot twice: the hole in the ice at once and later; the rim whole, and the lava down the hill. */
-export const SP8B1_SEQUENCES: Readonly<Partial<Record<Sp8b1PoseId, readonly number[]>>> = { seaBreak: [1, 5], lavaHills: [0, 20] };
+/**
+ * The seconds of the links shot twice: the hole in the ice at once and later; the rim whole, and the lava down the hill.
+ * The page's clock moves only with the simulation's posts, and running lava posts every 30 ticks, at 5, 35, 65 … after the
+ * edit: the later time is that of a post (tick 425), so that a slow capture, which lets the next one in, is 1.5 s late and
+ * no more (`SHOT_LATE_MAX_S`).
+ */
+export const SP8B1_SEQUENCES: Readonly<Partial<Record<Sp8b1PoseId, readonly number[]>>> = { seaBreak: [1, 5], lavaHills: [0, 21.25] };
 
 /** The links shot with night vision: the caves without daylight. */
 export const SP8B1_NIGHT_VISION: readonly Sp8b1PoseId[] = ['oreCave', 'oreDeep', 'rubies', 'contactRock'];
@@ -2840,7 +2845,7 @@ export function sp8b1ShotQuery(id: Sp8b1PoseId): string {
   return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1&shot=1&time=12`, profileHash(pose.profile));
 }
 
-/** A shot's file, `sp7eShotFile`'s rule: `review-<link in kebab case>[-<t>s].png` (`review-lava-hills-20s.png`). */
+/** A shot's file, `sp7eShotFile`'s rule: `review-<link in kebab case>[-<t>s].png` (`review-lava-hills-21.25s.png`). */
 export function sp8b1ShotFile(id: Sp8b1PoseId, t: number | null = null): string {
   return `review-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}${t === null ? '' : `-${t}s`}.png`;
 }

@@ -117,7 +117,7 @@ export const THRESHOLDS: ThresholdTable = {
   // region, and a column generated alone (`isolatedColumn`), each against the cold region (`region.metric.ts`).
   // SP7a spec §13.4 (D30; Task 17): D's settled fluid against the slow settle reference over the settle windows (since
   // SP7f, approval III, over each column's own 5 × 5, with a fourth window for its edge rule), and a column decorated
-  // alone against the window (`region.metric.ts`, `.out/DT1.settle.json`).
+  // alone against the window (`regionSettle.metric.ts`, `.out/DT1.settle.json`).
   // SP7c spec §12.1, §10 (Task 41): `simDiffs`, the sim's DiffStore and pending ticks after a scripted edit list and 400
   // ticks, over orders, threads, warmth and a save and reload at tick 200, runs whose hash differs from the first's
   // (`dt1Sim.metric.ts`, out of `region.metric.ts` since Task 41b; `.out/DT1.sim.json`).

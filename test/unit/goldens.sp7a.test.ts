@@ -1,10 +1,10 @@
 /**
  * The SP7a goldens (SP7a spec §15.3, D33), chained into `allGoldenKeys` after SP6b's (SP7e's and SP8b1's follow). The
- * generator push adds `sp7a.aquifer.points` (Task 14: the aquifer's point functions `fluidAt` and `barrierAt` at 256 fixed 3D points,
- * recomputed here from the module comment), `sp7a.springs` (Task 21: the springs of 16 fixed chunks per kind,
- * recomputed here from the module comment) and `sp7a.region.D.water` (Task 32: the final fluid of the 6 × 6 interior of
- * DT1's first settle window, its literal pinned to `SETTLE_WINDOWS[0]` and its hash recomputed here over the region
- * harness's D). The keys match `test/goldens.json`.
+ * generator push adds `sp7a.aquifer.points` (Task 14: the aquifer's point functions `fluidAt` and `barrierAt` at 256
+ * fixed 3D points, recomputed here from the module comment), `sp7a.springs` (Task 21: the springs of 16 fixed chunks
+ * per kind, recomputed here from the module comment) and `sp7a.region.D.water` (Task 32: the final fluid of the 6 × 6
+ * interior of DT1's first settle window, its literal pinned to `SETTLE_WINDOWS[0]` and its hash recomputed here over
+ * the region harness's D). The keys match `test/goldens.json`.
  */
 import { describe, expect, test } from 'vitest';
 import { fnv1a32, fnv1a64Bytes, hex64 } from '../../src/core/hash';

@@ -496,7 +496,7 @@
       "profile": "default",
       "at": [-297, 9],
       "from": "the first lava lake, going out from the spawn, in the windswept hills, chunk (-19, 0)",
-      "shows": "at 0 s a lava lake at the top of a slope; then one block of its rim is broken, and at 20 s the lava runs out through the gap and down the hillside, while the lake stays full. By hand: break any block of the rim on the downhill side",
+      "shows": "at 0 s a lava lake at the top of a slope; then one block of its rim is broken, and at 21.25 s the lava runs out through the gap and down the hillside, while the lake stays full. By hand: break any block of the rim on the downhill side",
       "action": [
         {
           "at": [-293, 128, 7],
@@ -528,11 +528,11 @@
           "max": 24
         }
       ],
-      "sequence": [0, 20],
+      "sequence": [0, 21.25],
       "nightVision": false,
       "shots": [
         "review-lava-hills-0s.png",
-        "review-lava-hills-20s.png"
+        "review-lava-hills-21.25s.png"
       ]
     },
     "contactRock": {
