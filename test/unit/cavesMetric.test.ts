@@ -37,8 +37,8 @@ import {
   interiorOf, measureCaveRegion, measureRegionF4, measureRegionPermanence, measureRegionSeams, rockedReplay, settleRegion, type CaveRegionResult, type SettleOrigins,
 } from '../harness/caveRegionWorker';
 import {
-  BIOME_REGION, biomeTiles, CAVE_PART_SHARES, CAVE_REGION_COST, caveGroupOf, cavePartOf, cavePartSites, caveSites, measureCaveRegions, readCaveParts,
-  seamSitesOf, writeCavePart,
+  BIOME_REGION, biomeTiles, CAVE_PART_SHARES, CAVE_REGION_COST, caveGroupOf, cavePartOf, cavePartSites, caveSites, caveZoneGridThreaded, measureCaveRegions,
+  readCaveParts, seamSitesOf, writeCavePart,
   type Site,
 } from '../harness/caveSites';
 import {
@@ -2435,6 +2435,18 @@ describe('B3 IV: abyssRockStraight and the regular-grid check (SP6b spec §12.2,
     expect(seen.size).toBeGreaterThan(1);
     // The default grid: 64 × 64 km of a 64-block lattice centred on the origin.
     expect([ZONE_CELLS, ZONE_STEP, ZONE_ORIGIN]).toEqual([1024, 64, -32_768]);
+  });
+
+  test('caveZoneGridThreaded is caveZoneGrid, whatever the strips: each row in its place, and a worker\'s error thrown', async () => {
+    const params = resolveProfile('default');
+    // 50 rows in 32 strips (1 or 2 rows each), and fewer rows than threads.
+    for (const o of [{ n: 50, step: 1024, x0: -25_600, z0: -25_600 }, { n: 3, step: 4096, x0: 0, z0: 8192, depths: [0.6] }]) {
+      const whole = caveZoneGrid('42', params, o);
+      expect(await caveZoneGridThreaded('cavesMetricZoneWorker', '42', params, o)).toEqual(whole);
+      // Not vacuous: the first and the last row differ, so a row out of its place would show.
+      expect(whole.biomes.some((b) => !Buffer.from(b.subarray(0, o.n)).equals(Buffer.from(b.subarray(o.n * (o.n - 1)))))).toBe(true);
+    }
+    await expect(caveZoneGridThreaded('cavesMetricZoneWorker', '42', {} as typeof params, { n: 3 })).rejects.toThrow(/^job \d of .*cavesMetricZoneWorker/);
   });
 
   test('caveZoneParts: per biome and depth the indicator\'s values; an empty indicator is left out of the parts', () => {

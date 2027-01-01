@@ -107,6 +107,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP8b1's split of `edit`, from the same run as on quick, `rest` on an EPYC 9V74: L3's and E5's tests 30.9 and 54.0 s
     // (the file was 94.4). Its split of `caves`: B5's test in `caves-clipboard-dt1`, 4.4 s on a 9V45;
     // `caves` keeps its entry, which still counts them, as they do not change the order.
+    // SP8b1's shared terrain (its spec §8): `persistCopies`, `persist` and `clipboard` take about a quarter less on the
+    // laptop, `caves` about a tenth. Not read on CI yet, and the order stays, so they keep their entries, here and on quick.
     terrain: 268.7, caves: 195, lakeWindows: 4.4, persistCopies: 173.6, persist: 117.3, edit: 30.9, editSession: 54, clipboard: 92.3,
     region: 46.6, regionSettle: 79.8, dt2: 4.2, dt1Sim: 63, render: 64.3, fluidSim: 15, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
     noise: 17.9, biomes: 15,
@@ -212,6 +214,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
   // SP7e Task 82 leaves `caveSavedWorld` and `loadRun` as they are: these seconds order the files of `check` only, and on a
   // full pass both now run alone, after a quick shard (61.1 and 57.6 s, 51.9 and 39.8 s in the two runs named there). In
   // `check`, beside the others, they read 120 and 101 s on an EPYC 7763 (run 51783628768, SP7e's spec §16.1).
+  // SP8b1: `caveSavedWorld` takes 0.55 of its time since its opens share their terrain (69.4 to 38.3 s alone on the laptop).
+  // It keeps its entry, and so its early start, until `check` is read again.
   ...costs('integration', 'test/integration', '.test.ts', {
     apply: 168.9, streaming: 137, edit: 105.2, caveSavedWorld: 90.7, loadRun: 88.7, region: 86, twoWorkers: 26.1,
     worldJobs: 12, slabFuzz: 7.8, columnTableFuzz: 3.1, spikeStore: 0.8,

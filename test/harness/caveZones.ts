@@ -73,6 +73,18 @@ export interface ZoneGridOptions {
 /** The picker over the lattice (the header's grid) for `seed` and `params`. */
 export function caveZoneGrid(seed: string, params: Params, o: ZoneGridOptions = {}): ZoneGrid {
   const n = o.n ?? ZONE_CELLS;
+  return {
+    n, step: o.step ?? ZONE_STEP, x0: o.x0 ?? ZONE_ORIGIN, z0: o.z0 ?? ZONE_ORIGIN, depths: o.depths ?? ZONE_DEPTHS,
+    biomes: caveZoneRows(seed, params, o, 0, n),
+  };
+}
+
+/**
+ * `caveZoneGrid`'s lattice rows j0 … j1 − 1 alone: per depth, their points (index (j − j0)·n + i). Each point is read by
+ * itself, so the rows of a grid can be read on several threads (`caveZoneGridThreaded`, caveSites.ts).
+ */
+export function caveZoneRows(seed: string, params: Params, o: ZoneGridOptions, j0: number, j1: number): Uint8Array[] {
+  const n = o.n ?? ZONE_CELLS;
   const step = o.step ?? ZONE_STEP;
   const x0 = o.x0 ?? ZONE_ORIGIN;
   const z0 = o.z0 ?? ZONE_ORIGIN;
@@ -83,8 +95,8 @@ export function caveZoneGrid(seed: string, params: Params, o: ZoneGridOptions = 
   const rec = newPointRecord();
   const noise = new Float64Array(4);
   const nb: [number, number, number] = [0, 0, 0];
-  const biomes = depths.map(() => new Uint8Array(n * n));
-  for (let j = 0; j < n; j++) {
+  const biomes = depths.map(() => new Uint8Array((j1 - j0) * n));
+  for (let j = j0; j < j1; j++) {
     const z = z0 + step * j;
     for (let i = 0; i < n; i++) {
       const x = x0 + step * i;
@@ -95,11 +107,11 @@ export function caveZoneGrid(seed: string, params: Params, o: ZoneGridOptions = 
       nb[2] = noise[2]!;
       const y0 = caveY0(b, p.surfaceEst, noise[3]!);
       for (let k = 0; k < depths.length; k++) {
-        biomes[k]![j * n + i] = caveBiomePoint(b, p.C, p.E, p.H, p.surfaceEst, nb, noise[3]!, y0 - b.depthScale * depths[k]!).biome;
+        biomes[k]![(j - j0) * n + i] = caveBiomePoint(b, p.C, p.E, p.H, p.surfaceEst, nb, noise[3]!, y0 - b.depthScale * depths[k]!).biome;
       }
     }
   }
-  return { n, step, x0, z0, depths, biomes };
+  return biomes;
 }
 
 /** One (axis, lag) ratio of an indicator (the header's). */

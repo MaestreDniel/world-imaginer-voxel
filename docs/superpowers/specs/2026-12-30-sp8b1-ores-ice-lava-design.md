@@ -317,7 +317,22 @@ Every job in the table was projected under 5:00 before the push; `caves-biomes-e
 
 Two other places for the lake windows were dropped. In `waterfalls-caves-slice-1`, which already read 4:35 on a 7763 with its `loadRun` step, they bring 5:02, over its 4:40, and `metrics-merge` waits for it: it has an idle worker but no idle CPU (138.8 s against 121.5). Taking `loadRun` (about 54 s) out of that job first leaves `loadRun` without a place: no other job has 54 s to spare under its limit, by its worst reading or its projection on a 7763 (the unit shards stand at 4:35 to 4:48 there).
 
-`OPEN:` both jobs' readings on a 7763, on the next push. 4:38 leaves 2 s, less than the projection's error (about 15 s).
+**The cold pair on 8714bb5b.** Both green: **380 s** (run 53192346343, over the limit of 360) and **327 s** (run 53193485013). `caves-biomes-edit` read 259 and 264 s on a 7763, and `terrain-surface-large-slice-1` at most 230 s, on other machines. Three jobs held the first run:
+
+| Job | Read | Projected after the changes below |
+|---|---|---|
+| `caves` (limit 4:40) | 311 s, a Xeon 8370C | 264 s |
+| fast `caves-clipboard-dt1` | 301 s, an EPYC 7763 | 274 s |
+| fast `rest` | 302 s, a Xeon 8370C | 276 s |
+
+The projection is the job's reading times the laptop's ratio after over before (two runs or more each, on four CPUs, cold cache), set-up apart; good to about 15 s. No case, sample, seed or threshold changed:
+- **Shared terrain** (`test/harness/terrainMemo.ts`). A file that saves a world and opens it again ran the same T jobs at every open: 42 of `caveSavedWorld.test.ts`' 56 s of jobs. An open's first fill now takes each column from the file's earlier opens; one in 16 is generated again and must be equal. The regions those worlds are compared with are still generated on their own. `caveSavedWorld` 69 to 38 s on the laptop; `persist`, `persistCopies` and `clipboard` gain too.
+- **The version 10 world's ticks** come 20 times as fast once the run only waits for the water to rest: the same 145 ticks.
+- **Threads in `caves.metric.ts`.** C7's 900,000 carver paths and B3's million grid points ran on one thread each; now on four, with the same values. The defaults' paths, made twice, are made once.
+
+Left: `caveSavedWorld` beside the metric instead of after it, about 27 s less in `caves`. `shards.test.ts` holds that step to come after the record's upload, so that rule would have to change first.
+
+`OPEN:` the three jobs' readings on the next cold pair, and `terrain-surface-large-slice-1`'s on a 7763: 4:38 leaves 2 s there, less than the projection's error.
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 

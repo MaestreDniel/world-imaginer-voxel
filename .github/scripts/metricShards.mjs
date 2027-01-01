@@ -95,8 +95,9 @@ export const SHARDS = {
   // (C1-C6, its C7-C9 and their `carverReference`) in two parts (`METRICS_CAVE_PART`, `cavePartSites` in
   // test/harness/caveSites.ts): part 0/2, the four costliest by their measured cost, here, part 1/2 above; each part
   // gates nothing, `MERGES` below reads both and gates (SP7d Tasks 11c, 11d). The job then runs caveSavedWorld.test.ts, an
-  // integration file of `check`, as a step of its own (SP7f §10, Task 26b): 2:59 read on a 7763, projected 4:04 with it,
-  // the budget 4:40; its version 11 world (SP8b1) adds about 20 s there.
+  // integration file of `check`, as a step of its own (SP7f §10, Task 26b), the budget 4:40. It read 5:11 on a Xeon 8370C
+  // (run 53192346343: 3:01 here, 1:46 for that file with SP8b1's version 11 world); since then the file's opens share their
+  // terrain (test/harness/terrainMemo.ts), which projects to 4:24 there. The two side by side would save about 27 s more.
   caves: { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
   // The three preset regions (their C7-C9 groups and `carverReference`, `islandCapAir`) and the pure parts
   // (`reachOverflow`, `endTaper`), with U2's leaf range 1/3 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in
@@ -107,6 +108,7 @@ export const SHARDS = {
   // 3:41 read on a 7763, projected 4:16 with them, the budget 5:00. DT1's lava case (dt1Lava.metric.ts, neither variable
   // too) joined it from `rest` (rulings R52): the files' times added up pass the budget there, 5:13, but one of the job's
   // three workers is idle, and a model of vitest's sequencer gives 3:21 of files. It has to read 5:00 at most on a 7763.
+  // The pure parts run on worker threads since SP8b1 (`scanCarverPathsThreaded`, test/harness/caveSites.ts).
   'caves-presets-params': {
     files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`, `${DIR}/lavaSim.metric.ts`, `${DIR}/dt1Lava.metric.ts`],
     env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },

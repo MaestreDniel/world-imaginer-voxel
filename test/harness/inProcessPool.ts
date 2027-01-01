@@ -7,10 +7,10 @@
  * nothing more is handled or replied.
  */
 import type { WorkerLike } from '../../src/engine/workerPool';
-import { createTaskHandler, drainAfterReply } from '../../src/workers/taskHandler';
+import { createTaskHandler, drainAfterReply, type TaskHandler } from '../../src/workers/taskHandler';
 
-export function inProcessWorker(): WorkerLike {
-  const h = createTaskHandler();
+/** `h`: the handler behind the worker, a fresh one by default (`persistWorld.ts` wraps it, `terrainMemo.ts`). */
+export function inProcessWorker(h: TaskHandler = createTaskHandler()): WorkerLike {
   let terminated = false;
   const w: WorkerLike = {
     onmessage: null,
