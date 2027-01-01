@@ -14,7 +14,8 @@
 
 | What | Where |
 |---|---|
-| Fast kit, places' beds, player | `$S/trials/layers-pOQP/`: `k2.src.mjs`; `amb.src.mjs` (furnace, jungle, river, cave), `rest.src.mjs` (the others); `play.mjs`; `det.mjs` (`log`, `pow`, `tan`, `tanh`); `an.mjs`, `orig.mjs`, `sweep.mjs` (measures) |
+| Fast kit, places' beds, player | `$S/trials/layers-pOQP/`: `k2.src.mjs`; `amb.src.mjs` (furnace, jungle, cave), `rest.src.mjs` (the others); `play.mjs`; `det.mjs` (`log`, `pow`, `tan`, `tanh`); `an.mjs`, `orig.mjs`, `sweep.mjs` (measures) |
+| The river, clear again (the user's choice) | `$S/samples/ronda7/final/`: `NOTE.md`, `trial/rio.det.mjs`; its measures in `../judge/lib.mjs` |
 | The chosen blocks | `$S/samples/`: `ronda2/blocks-1.mjs` (stone 2, sand 3, snow 2), `ronda2/blocks-2.mjs` (wood 2, glass 3), `blocks/sounds.mjs` (grass 1, water 1: its `A`) |
 | The chosen places: figures, loose sounds | `$S/samples/ronda3/{open,wet,deep}.mjs`, `ronda5/horno.mjs` (`horno-a`); `kit.mjs` |
 | Browser trials; readings | `$S/trials/audiolab.lzxo/`; `$MAIN/.superpowers/sp8c1/{layers,seams,browser}.md` |
@@ -23,6 +24,7 @@
 - §4.2: −19.5 dB holds at Ambience 50, so the bus is −7.5 dB at 100 (§7.2's "100 is 12 dB more").
 - §5.1: the old and new block come from the reply's entries (`prev`, `next`), and from the generated value where an entry is `NO_ENTRY`. So the three exceptions come out right; they stay as tests.
 - §5.3: the high wind is the mountain's lowest loop at a place's loudness, −20 LUFS, less 4 dB. Nobody has heard it: it is in the midway clips.
+- §4.2: the user heard four places by layers. Jungle, volcano and cave stay as they were; the river had lost its clarity, and its mended version was accepted. So a bed may have two channels (`stereo`), and the river has three such beds, 2.27 MB. The second voice of a one-channel bed plays at pitch 1, as in what was accepted, not at 0.97.
 - §5.3: the first answer, in a world or after a teleport, asks for its places at once. The 0.5 s of waiting, half of §9's 1 s, are for borders.
 - §8.1, §9: every new unit file goes to **`heavy-b`**, the lock's too (no arch test). `shards.test.ts` sends a file of unknown cost to the shard with the least cost. That is `heavy-b`: 4:44 on an EPYC 7763, set by `surfaceFuzz` alone, with about 40 s idle on its other workers.
 - §9: the two metric files go to **`waterfalls-light-slice-0`** (4:26 at most on a 7763, about 6 s more, of 4:40). As SP8b1 leaves the table, `terrain-surface-large-slice-1` and `region-params` take nothing more.
@@ -134,7 +136,7 @@ function soundSeed(key: SoundKey, variant: number, draw: number): number; // der
 **Shapes** · `src/audio/types.ts` · 2 → all
 ```ts
 type Rate = 8000 | 12000 | 16000 | 24000 | 48000; interface SoundRef { key: SoundKey; variant: number } // variant from 0
-/** Two channels for echoes and the abyss, else one. Blocks are at their final level; beds and loose sounds take `level`. */
+/** Two channels for echoes, the abyss and `stereo` beds, else one. Blocks are at their final level; beds and loose sounds take `level`. */
 interface MadeSound { rate: Rate; channels: readonly Float32Array[] }
 interface SoundAsk { key: SoundKey; gainDb: number; delayS: number; cutS: number /* fades out there in 30 ms; 0: whole */ } // the engine picks variant, pitch and ±2 dB
 interface Rand { (): number; range(a: number, b: number): number; log(a: number, b: number): number;
@@ -149,7 +151,8 @@ type Span = readonly [number, number]; type At = (x: number, y: number, z: numbe
 interface BedSpec {
   layer: string; rate: Rate; seconds: number; // the lap
   level: number; // gain on the samples, before AMBIENCE_DB (D §4.2)
-  width: number; // 0…1: of the two voices
+  width: number; // 0…1: of the two voices; 0 and not used with `stereo`
+  stereo?: true; // both voices play both channels, and neither is panned
   movement: Movement; depth: number; // dB, top to bottom
   hop: boolean; warmNights?: true; // silent in taiga
 }
@@ -175,7 +178,8 @@ function createRand(seed: number): Rand; // Xoshiro128; fork(name) is seeded by 
 function kitAt(rate: Rate): Kit; // the trial's, without its global rate
 interface Kit { rate: Rate; secs(s: number): number; /* samples */
   white(n: number, r: Rand): Float32Array; /* … */
-  limit(x: Float32Array, o: { ceiling: number /* dBFS */; ms?: number /* 5 */; loop?: boolean }): Float32Array } // look-ahead, samples/kit.mjs:424
+  limit(x: Float32Array, o: { ceiling: number /* dBFS */; ms?: number /* 5 */; loop?: boolean }): Float32Array; // look-ahead, samples/kit.mjs:424
+  limitPair(x: readonly [Float32Array, Float32Array], o: { ceiling: number; ms?: number /* 4 */; loop?: boolean }): [Float32Array, Float32Array] } // both turned down together: `press` in rio.det.mjs
 const db: (d: number) => number; // dB to a factor, by detExp
 ```
 
@@ -409,7 +413,9 @@ sound?: { asked: number; played: number; p95Ms: number; worstMs: number }; // pl
 - **In the tables,** unless a row says otherwise: beds have `hop`, width 0.9 and `drift` 0.03–0.12 Hz with `apart`; loose sounds have `vary` [−2, 2], pan 0.6 and no run. [g]: nobody has heard it.
 
 - **Learnt from the first layered clips** (`$S/samples/ronda6/trial/play.mjs`, marks `R6`: port that one, not `layers-pOQP`'s): a loose sound levelled in mono and then panned comes out 3 dB low, so `level` is measured **after** the pan; the ember's level follows the ember's size, not chance; the jungle's drops lie at −25 LUFS.
-- **A lap may be heard coming round** inside one long piece: at worst the river's `small` (5.8 s) and the furnace's `breath` (3.8 s). If the user hears it, that layer's lap is made longer, within `PLACES_MAX_BYTES`.
+- **A lap may be heard coming round** inside one long piece: at worst the furnace's `breath` (3.8 s), then the river's `run` and `small` (4.9 and 5.0 s). If the user hears it, that layer's lap is made longer, within `PLACES_MAX_BYTES`.
+
+- **What blurs small sounds:** one channel played from two points gives each ear its own stream, so single bubbles get lost (the first river: 8.6 a second stood out, against 16.4 in the chosen one). A bed made of small sounds that one can tell apart needs `stereo`. `bubbles` and the ears' likeness of `$S/samples/ronda7/judge/lib.mjs` show it; the thirds do not.
 
 **The steps of a place** (11 to 15b), which its task does not repeat:
 1. `node $S/tools/figures.mjs --repo <root> --key place.<id>` (also `loose.<id>.` and `layer.<id>.`) into `soundFigures.ts`; the rows in the data file and in `PLACE_SPECS`. See `soundPlaces.test.ts` fail: `RangeError` on the first layer.
@@ -463,7 +469,7 @@ test.each(['lp', 'hp', 'bp', 'onePole'])('%s on a lap: the seam is no larger tha
 test('lp 1,000 Hz: −3 dB ±0.3 at 1,000, under −22 at 4,000', …);
 test('a moving cutoff equal to a fixed one gives the same within 1e-6; modal leaves out a mode over 0.45 of the rate; no NaN at 0.49', …);
 test('drift stays in lo…hi and closes; place wraps, put cuts; moments keep minGap', …);
-test('limit: no sample over the ceiling, a quiet signal untouched, a lap still closed', …);
+test('limit: no sample over the ceiling, a quiet signal untouched, a lap still closed; limitPair: the same gain on both channels', …);
 ```
 - [ ] **Port `k2.src.mjs`.** `kitAt(rate)` returns one frozen object a rate, made once: `SR` becomes its `rate`. The short warm-ups and the 16-sample step of the coefficients stay: they are the speed. `createRand`: `nextFloat` of `Xoshiro128`; `fork(name)` is seeded by `fnv1a32('<path>/<name>')`, the root's path being its seed in decimals.
 
@@ -575,6 +581,7 @@ expect(unitRefs('blocks').findIndex((r) => !r.key.endsWith('.step'))).toBe(4 * S
 // All four held: needed gets null, and the next unit of the list goes on
 // A place dropped while one of its sounds is being made: after stored() it comes out of takeDropped() again
 // The mountain dropped while 'sky' is held: takeDropped() leaves wind0 out, and 'sky' stays ready
+// unitBytes: a `stereo` bed counts twice what the same bed does without it
 ```
 - [ ] **Write.** A place's bytes count whole from its first `next()`. When room is needed, a place not finished and no longer wished goes first. `'sky'` is the one ref `ambient.mountain.wind0`, counted once. A unit without refs is ready.
 - [ ] **Browser map:** `src/audio/`, `src/sound/` (8a's; the page reaches it in 22a), `sounds.worker.ts` and `soundHandler.ts` into `NO_BROWSER_ROW`, reason "the bench is silent by default".
@@ -617,7 +624,7 @@ expect(volumeGain(50)).toBe(0.25);
 **Files:** *Create:* `src/sound/beds.ts`. *Modify:* `src/sound/engine.ts`, `test/harness/falseAudio.ts`. *Test:* `test/unit/soundBeds.test.ts`.
 **Interfaces:** Engine, part 3; Pieces, movements, moments; Shapes (`Scene`); Stock (`PLACE_SPECS`).
 - [ ] **Tests,** with `specs` made up (one hopping bed, one loose sound of 6 a minute):
-  - weight 1: two sources a bed, panned −width and +width, the right one at pitch 0.97 (`play.mjs:18`); weight 0: after 1 s no source of that place is left;
+  - weight 1: two sources a bed, panned −width and +width, both at pitch 1; with `stereo`, two sources of both channels, no panner, the second at pitch 0.97; weight 0: after 1 s no source of that place is left;
   - pieces cross with equal power for `CROSS_S`; a stall of 2 s over a piece's end leaves no hole;
   - `hop: false` loops one lap; with two channels it is one source, straight to the bus (a file);
   - starts lie 0.3 s ahead or more, the first 20 ms; a stall of 250 ms moves none;
@@ -650,7 +657,7 @@ expect(volumeGain(50)).toBe(0.25);
   - every layer has its recipe and every ambient recipe its row; rate, seconds (±1 sample) and variants agree
   - const MISSES: Readonly<Record<string, readonly [db: number, why: string]>> = {}; // '<place>@<Hz>'; the miss stays within 0.5 dB of its number
   On a made-up place: the same seed, the same bytes; `coldNight` silences `warmNights`; an echo sounds after its shot.
-- [ ] **The mixer.** As 8c plays: the right voice at pitch 0.97, equal-power crosses, straight lines between samples; a mover's gain each 10 ms, a line between. Shots: pitch, `level` + `db`, pan. Echoes: **convolve each variant once** (`samples/kit.mjs:337`), at pitch 1, and add that at every shot; `'air'` at `echo.db + ECHO_DB.air`; `'place'` at `echo.db + ECHO_DB.cave`, through the 300 Hz high-pass.
+- [ ] **The mixer.** As 8c plays: the second voice of a `stereo` bed at pitch 0.97, equal-power crosses, straight lines between samples; a mover's gain each 10 ms, a line between. Shots: pitch, `level` + `db`, pan. Echoes: **convolve each variant once** (`samples/kit.mjs:337`), at pitch 1, and add that at every shot; `'air'` at `echo.db + ECHO_DB.air`; `'place'` at `echo.db + ECHO_DB.cave`, through the 300 Hz high-pass.
 - [ ] **`levels` for `ambient.`** also prints each `level`, from `mixLayer` against the `layer.` figure, else against `loose.…loudest`; then what the whole place lacks goes evenly to all its levels.
 - [ ] **`clips`:** 16-bit WAV, each place at its own loudness, with `forest-night-cold.wav` and, once the mountain is there, `sky.wav`. `--blocks`: a file a set, and water and lava: four steps 0.35 s apart, a break, a place. When `git -C <dir> rev-parse --is-inside-work-tree` says true it exits 2 and writes nothing.
 - [ ] **The cave,** by the steps of a place. `cueva` in `amb.src.mjs`, `cueva()` in `deep.mjs:89`.
@@ -720,7 +727,7 @@ Loose, snow only: `snow`, 24 k, 3 × 2.2 s, 1.5 a minute, `minGap` 12, loudest �
 **Files:** *Create:* `src/audio/places/wet.ts`, `src/audio/synth/places/wet.ts`. *Modify:* the place five. *Test:* `test/unit/soundPlaces.test.ts` (run, not changed).
 **Interfaces:** as 11.
 
-`selva-con` and `rio` in `amb.src.mjs`, `pantano-sin` in `rest.src.mjs`.
+`selva-con` in `amb.src.mjs`, `rio` in `$S/samples/ronda7/final/trial/rio.det.mjs`, `pantano-sin` in `rest.src.mjs`.
 
 | Bed | Rate | Lap s | LUFS | Width | Movement, depth dB |
 |---|---|---|---|---|---|
@@ -729,16 +736,17 @@ Loose, snow only: `snow`, 24 k, 3 × 2.2 s, 1.5 a minute, `minGap` 12, loudest �
 | jungle `insect0…2` | 24 k | 3.2, 3.7, 4.4 | −33.8 each | 0.9 | drift 0.025–0.12 Hz, not `apart`, 16 |
 | swamp `still`, `reeds` | 8 k, 16 k | 5.0, 5.3 | −27.5, −28 | 0.9 | drift, 3 / 9 |
 | swamp `water0`, `water1`, `small` | 12 k, 12 k, 16 k | 5.5, 4.6, 5.8 | −26.5, −26.5, −30.5 | 0.9 | still |
-| river `low`, `high` | 16 k, 24 k | 6.2, 5.2 | −23.6, −25.3 | 0.6 | still |
-| river `small`, `big` | 24 k, 12 k | 5.8, 7.0 | −22.5, −25.5 | 0.75, 0.7 | still |
+| river `run`, `small`, `big`, all **`stereo`** | 24 k, 24 k, 8 k | 4.9, 5.0, 5.8 | −21.5, −24.1, −28.1, after the pressing | – | still |
 
 | Loose, 8 variants | A minute, least gap | Level, `vary` | Pan | Echo | Run |
 |---|---|---|---|---|---|
 | jungle `pat`, 24 k | 20; 1.2 s | −25 LUFS; [−9, 0] | 0.9 | air −6 | 2–4, gap 0.11–0.42, fall [−5, 0]; `end`: `puddle`, 3 variants, chance 0.3, −3 dB |
 | swamp `bubble`, 16 k | 12 families; 2 s [g] | −23.7 LUFS; [0, 0] | 0.7 [g] | air −7 | 1–4, gap 0.2–0.62, fall [−6, 0] |
 
-- [ ] **The steps of a place.** The engine has no limiter a layer, so `limit` works in the samples: river `small` and `big` (`loop`) at 10.5 and 14.5 dB over the lap's own loudness, jungle `pat` so that it peaks at −8 dBFS in the mix. Level river's `low` and `high` together: they keep their 1.7 dB.
-- [ ] **Known:** jungle within 0.8 dB, river 1.9. `unitBytes('jungle')` at most 2.5 MB.
+- [ ] **The steps of a place.** The engine has no limiter a layer, so `limit` works in the samples: river `small` and `big` (`limitPair`, `loop`) at 13.5 and 14.3 dB over the unpressed lap's own loudness, jungle `pat` so that it peaks at −8 dBFS in the mix. `wet.ts` gains `rim`, `edge` and `calm` of `rio.det.mjs`.
+- [ ] **The river's draw.** `seeds` compares thirds and cannot see clarity. For `small`, try 16 draws and take the one nearest to 17.8 bubbles a second over 12 dB and 3.6 over 15 in the mixed place (`bubbles` of `judge/lib.mjs`), then the nearest thirds. The mixed river keeps the ears' likeness at 1–3 kHz at 0.45 or more (chosen 0.52–0.57, the blurred one 0.16).
+- [ ] **The swamp,** whose `water0`, `water1` and `small` are small sounds too: the same two measures against the chosen clip. If either falls as the first river's did, those beds become `stereo`; report the bytes.
+- [ ] **Known:** jungle within 0.8 dB, river about 1. `unitBytes('jungle')` at most 2.5 MB.
 
 ### Task 15a: Coast and volcano
 **Files:** *Create:* `src/audio/places/shore.ts`, `src/audio/synth/places/shore.ts`. *Modify:* the place five. *Test:* `test/unit/soundPlaces.test.ts`.
@@ -778,7 +786,7 @@ Loose, snow only: `snow`, 24 k, 3 × 2.2 s, 1.5 a minute, `minGap` 12, loudest �
   - the horn slides: its loudest third at g over 0.9 lies above that at g under 0.1
   - mixPlace('sky'): −20 LUFS ±0.5
   - PLACE_SPECS has the 16, and only 'abyss' has no bed
-  - soundStock: unitBytes add up to 24.5 MB at most; any three places and 'sky' fit in PLACES_MAX_BYTES
+  - soundStock: unitBytes add up to 24.5 MB at most (by these tables about 24.5 with the new river: if it is missed, report it, and the controller decides); any three places and 'sky' fit in PLACES_MAX_BYTES
 - [ ] **The steps of a place.** The winds keep their natural difference, as the surf's.
 - [ ] **The sixteen.** One run of all the sound unit files, with their seconds in the report. Bound: 10 s together. If it is missed, no clip is shortened and no figure loosened: the user chooses.
 
