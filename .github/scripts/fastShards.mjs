@@ -31,15 +31,18 @@ export const SHARDS = {
   // beside clipboard.metric.ts (one region thread; SP7b Task 38's lever, rulings R42), DT1 (region.metric.ts), its settle
   // part (regionSettle.metric.ts) and DT2 (dt2.metric.ts), both split off it by SP8b1's Task ci, and its sim part
   // (dt1Sim.metric.ts; SP7c Task 41b, rulings R40, out of `rest`, which ran 5:53 in CI run 48134738565). It read 5:01 on a
-  // 7763 (run 53192346343), held by caves.metric.ts from its first second to its last: its parts that ran on one thread
-  // (C7's 900,000 paths, B3's regular grid) run on four since, and clipboard's worlds share their terrain. Projected 4:34.
+  // 7763 (run 53192346343), held by caves.metric.ts from its first second to its last. Since then clipboard's worlds share
+  // their terrain, the clearest drop (that file 170-176 to 133-134 s on the laptop), and caves.metric.ts makes C7's default
+  // paths once and runs C7's scan and B3's grid on four threads (177-184 to 169-172 s; the grid alone gained nothing, as
+  // the four CPUs are already busy here). Projected 4:46, good to about 15 s, so it can still reach the limit of 5:00: the
+  // job to watch on the next cold pair.
   'caves-clipboard-dt1': [`${DIR}/caves.metric.ts`, `${DIR}/lakeWindows.metric.ts`, `${DIR}/clipboard.metric.ts`, `${DIR}/region.metric.ts`,
     `${DIR}/regionSettle.metric.ts`, `${DIR}/dt2.metric.ts`, `${DIR}/dt1Sim.metric.ts`],
   // persistCopies.metric.ts and persist.metric.ts (one region thread each; one file until SP7f §10) first by their cost,
   // edit.metric.ts (L3), editSession.metric.ts (E5's session part, split off it by SP8b1) and the single-threaded files
   // beside them. Both stay here: run 53175487607 read 215 s of vitest on an EPYC 9V74, L3 31 s and E5 54 s of them, and
   // its file times placed by cost on three workers end within 2 s of each other with one file or two. It read 5:02 on a
-  // Xeon 8370C (run 53192346343); the persist files' worlds share their terrain since: projected 4:36.
+  // Xeon 8370C (run 53193485013); the persist files' worlds share their terrain since: projected 4:36.
   rest: null,
 };
 
