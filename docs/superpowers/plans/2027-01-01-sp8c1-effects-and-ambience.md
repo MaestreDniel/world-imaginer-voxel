@@ -10,7 +10,7 @@
 
 **Before task 1:** `main` takes SP8b1 (the controller, at the user's word), then `sp8c1/sound` takes `main`. Nobody starts before both.
 
-**Sources, read only.** `$MAIN` is the main checkout (first line of `git worktree list`), `$S` its sibling folder `wiv-sp8c1-samples`. Port the recipe and its numbers; never the file.
+**Sources, read only.** `$MAIN` is the main checkout (first line of `git worktree list`), `$WORK` the folder outside the projects' one where all that is generated goes (the controller gives its path), and `$S` is `$WORK/wiv-sp8c1-samples`. Port the recipe and its numbers; never the file.
 
 | What | Where |
 |---|---|
@@ -49,7 +49,7 @@ D's numbers; thirteen of its tasks are cut in two or three. Lanes: **A** synthes
 **A task needs** the makers of what it uses from its interface blocks, and the task before it in its lane. Besides: 8a 3a, 8b 4b, 15b all the places, 18b 20a, 21b 18b, 22a 7, 24b 17. **S** runs only if `check` asks for it.
 
 - **Battery** after every fifth merge, on the merged branch, whatever the wave: eight, the last in 25.
-- **A lane:** `git worktree add ../wiv-sp8c1-t<n> -b sp8c1/t<n> sp8c1/sound`, `node_modules` linked to the main checkout's. Within a wave the lists of files meet only in the shared files.
+- **A lane:** `git worktree add $WORK/wiv-sp8c1-t<n> -b sp8c1/t<n> sp8c1/sound`, `node_modules` linked to the main checkout's. Within a wave the lists of files meet only in the shared files.
 - **Shared files.** `unitShards.mjs`, `metricShards.mjs`, `shards.test.ts`: keep both sides' names, then correct the counts. **The place five** (`src/audio/places/index.ts`, `src/audio/synth/index.ts`, `src/audio/synth/draws.ts`, `test/harness/soundFigures.ts`, `test/sounds.lock.json`): one row a sound, keep both. The two lock files are written by their commands alone: at a merge take a side and accept again.
 - **Merging and pushing.** The controller merges one lane at a time, reruns its tests, **pushes `sp8c1/sound` after each merge** (never a lane's branch) and reads its CI run before it merges a task that needs that one. **No push while a cold pair of CI runs is measured.** 4a, 7, 16a, 23a and 24b change a file that selects every test; 1a, 2 and 18a select about half.
 - **Jobs the controller reads,** with the processor each log names; the limits are for an EPYC 7763:
