@@ -1,6 +1,6 @@
 /**
  * A saved world opened in process on the real stack (SP5b spec §6.1, `persist.metric.ts` and `persistCopies.metric.ts`;
- * as `edit.metric.ts`'s E5): the page's open of `/?world=<id>` (§3.4), its edit path, block history, hotbar, places, apply control with the
+ * as `editSession.metric.ts`'s E5): the page's open of `/?world=<id>` (§3.4), its edit path, block history, hotbar, places, apply control with the
  * modification mode and its backup, and its autosave, over a `MemoryKV` the caller owns, so E2-E7 save, reload, abort
  * and copy worlds through the code the page runs.
  *

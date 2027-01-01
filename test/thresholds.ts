@@ -434,7 +434,7 @@ export const THRESHOLDS: ThresholdTable = {
     lostAfterRetry: { max: 0, activeFrom: 'SP5b' },
   },
   // SP5a spec §6.1 (D26): E5's session part, the edits back at their latest value and light after an unload, a race and a
-  // regenerated neighbour (`edit.metric.ts`, `.out/E5.session.json`). SP5b spec §6.1: the flush part, the session torn
+  // regenerated neighbour (`editSession.metric.ts`, `.out/E5.session.json`). SP5b spec §6.1: the flush part, the session torn
   // down within a flush window and reopened from the KV (`persist.metric.ts`, `.out/E5.flush.json`). SP5c spec §10.1
   // (D27): the paste part, maximum pastes back at their values and light after a teleport of 640 columns, one with its
   // reply pending through it (`clipboard.metric.ts`, `.out/E5.paste.json`).

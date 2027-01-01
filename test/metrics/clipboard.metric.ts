@@ -98,7 +98,7 @@ import { testRng } from '../harness/stats';
  *   before the change and the crashed cut in `clipboardReloadMismatches`; the leave in `pasteLeaveMismatches`.
  * - **`E5.paste`** (`pasteStale`): a world at RD 4, a maximum paste across column borders; a teleport of 640 columns
  *   until the pasted columns' 3 × 3s are freed (`published` false), back until filled: every pasted cell at its latest
- *   value and the 3 × 3s' light against a fresh `lightRegion` (E5.session's script, `edit.metric.ts`). Review Focus 1: a
+ *   value and the 3 × 3s' light against a fresh `lightRegion` (E5.session's script, `editSession.metric.ts`). Review Focus 1: a
  *   second maximum paste on top of the first with its `edits` reply delayed 1,500 ms; 100 ms after its post a teleport
  *   of 640 columns: every frame until the reply, each column of the pasted 3 × 3s still pinned (`pinned`) and not freed
  *   (`published`); after the reply the columns are freed; back: both pastes' cells at their values and their light.

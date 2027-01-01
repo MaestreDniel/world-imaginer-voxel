@@ -309,7 +309,15 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 | `rest` | 4:24 | 4:57 |
 | `caves-biomes-edit` | 4:53 | 4:58 |
 
-Every job in the table is projected under 5:00. `region-params` was held by its longest file until DT2 left it; its three workers now end nearly together, so it has no room left.
+Every job in the table was projected under 5:00 before the push; `caves-biomes-edit` then read over it (below). `region-params` was held by its longest file until DT2 left it; its three workers now end nearly together, so it has no room left.
+
+**After the push (run 53175487607).** `caves-biomes-edit` read 309 s on an EPYC 7763, over 5:00: `caves` 282 s, `edit` 281 and `features` 228. Two parts left it, unchanged, each in a file of its own. The times are projected from the laptop, each job on four of its CPUs before and after, two runs each:
+- **E5's session part** (69 s of `edit`), now `editSession.metric.ts`, runs whole in `terrain-surface-large-slice-1`: 4:12 from 4:07, 4:25 at worst, of its 4:40. `caves-biomes-edit` stayed at 5:02, as `caves` alone is as long.
+- **B5's lake windows** (33 s of `caves`), now `lakeWindows.metric.ts`, run whole in `terrain-surface-large-slice-1` too on quick, and in `caves-clipboard-dt1` on fast. `caves-biomes-edit` comes to **4:32**, under its 5:00, and `terrain-surface-large-slice-1` to **4:38** of its 4:40 (175.0 s against 157.3 on the laptop), 4:51 at worst.
+
+Two other places for the lake windows were dropped. In `waterfalls-caves-slice-1`, which already read 4:35 on a 7763 with its `loadRun` step, they bring 5:02, over its 4:40, and `metrics-merge` waits for it: it has an idle worker but no idle CPU (138.8 s against 121.5). Taking `loadRun` (about 54 s) out of that job first leaves `loadRun` without a place: no other job has 54 s to spare under its limit, by its worst reading or its projection on a 7763 (the unit shards stand at 4:35 to 4:48 there).
+
+`OPEN:` both jobs' readings on a 7763, on the next push. 4:38 leaves 2 s, less than the projection's error (about 15 s).
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
@@ -482,7 +490,7 @@ The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load
 ### 14.4 CI
 The limit is 360 s. The last pushed run (99613157, the new steps still off) was green in 5:46. Nothing has been pushed since; the jobs' projected times are in §8 and in `.github/scripts/`.
 - `OPEN:` the two cold full passes on CI, their wall time.
-- `OPEN:` every job's time on the push.
+- `OPEN:` every job's time on the next push; `caves-biomes-edit` is projected at 4:32 of its 5:00, `terrain-surface-large-slice-1` at 4:38 of its 4:40, 4:51 at worst (§8).
 
 ### 14.5 What differs from the design
 | Where | Designed | Built, and why |
@@ -500,7 +508,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 | §4.3 the card | nothing | A card with fewer than 258 texture layers is told so at the start, and keeps the map |
 | §6 references | as they were | The permanence one follows lava's own rule, and a flow that is fuller in D than in the reference counts as permanent |
 | §10 links | 16 | 17: rubies near a cave mouth |
-| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00 |
+| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00; after the push E5's session part (`editSession`) and B5's lake windows (`lakeWindows`) too, out of `caves-biomes-edit` (§8) |
 
 **Dropped:** nothing. The three things on the cut line (the fourth deepslate variant, the hover names, the X-ray's film over ice) were made.
 

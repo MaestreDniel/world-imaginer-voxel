@@ -15,7 +15,7 @@ import { BENCH_UNITS, browserRowsHit, bundleFiles, cellProvenance, COMMITTED_CEL
 import { srcKeyOf } from '../harness/cache';
 import {
   buildImpactMap, changedNewLines, DATA_EDGES, isDocPath, mapProblems, scanBundleEntries, scanDataReads, selectRows, srcFingerprint,
-  thresholdIdRanges, thresholdIdsOfLines, type ChangedFile,
+  RECORDED_METRIC_FILES, thresholdIdRanges, thresholdIdsOfLines, type ChangedFile,
 } from '../harness/impactMap';
 import { findMetricCalls as viaMetric } from '../harness/metric';
 import { findMetricCalls } from '../harness/metricCalls';
@@ -51,7 +51,21 @@ describe('the map on the repo', () => {
     ]) expect(keys.has(key), key).toBe(true);
     expect([...keys].filter((k) => k.endsWith('test/harness/goldens.ts'))).toEqual([]);
     const pairs = new Set(findMetricCalls(ROOT).map((c) => `${c.file}#${c.id}`));
-    expect(map.rows.filter((r) => r.kind === 'metric').length).toBe(pairs.size);
+    expect(map.rows.filter((r) => r.kind === 'metric' && r.id !== null).length).toBe(pairs.size);
+  });
+
+  test('a metric file that only records has one row, the whole file\'s: a change under it selects it (SP8b1 §8, B5\'s lake windows)', () => {
+    expect(map.rows.filter((r) => r.kind === 'metric' && r.id === null).map((r) => r.file)).toEqual(RECORDED_METRIC_FILES);
+    const calls = new Set(findMetricCalls(ROOT).map((c) => c.file));
+    for (const f of RECORDED_METRIC_FILES) {
+      expect(calls.has(f), f).toBe(false);
+      for (const path of [f, 'src/gen/column/lakes.ts', 'test/harness/regionWorker.ts']) {
+        const s = selectRows(map, [M(path)]);
+        expect(s.full, path).toBeNull();
+        expect(s.rows.some((r) => r.row.key === `metric:${f}`), path).toBe(true);
+        expect(s.metricIds.get(f), path).toBeNull();
+      }
+    }
   });
 
   test('the cut hub edges stay out of the closures (SP7d D18)', () => {
