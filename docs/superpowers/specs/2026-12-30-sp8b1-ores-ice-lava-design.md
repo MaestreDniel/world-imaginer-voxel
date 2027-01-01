@@ -1,7 +1,7 @@
 # SP8b, part 1: ores, ice and surface lava lakes (Design)
 
 Date: 2026-12-30
-Status: **Approved by the user (2026-12-30)**, with the ruby's place as written: "Apruebo el diseño, con el rubí bajo tierras cálidas y secas".
+Status: **Complete on the branch (2027-01-01) and not merged** (§14). Approved by the user (2026-12-30), with the ruby's place as written: "Apruebo el diseño, con el rubí bajo tierras cálidas y secas".
 Mended with the plan (2026-12-30), in details only: §4.4, §4.5, §8, §9 and §10.
 Size: L, 26 tasks (§9), one merge. Branch `sp8b1/ores-ice-lava`, from `main` 1a5fde88. The generated world changes: `GENERATOR_VERSION` 11 → 12.
 
@@ -400,12 +400,119 @@ With them: the `SP…` patterns in `masterSpec.test.ts`, which do not accept a d
 13. The names SP8b1, SP8b2 and SP8b3 (§11).
 
 ## 13. Not established
+As written with the design; what has been answered since is in §14.7.
+
 - Ores, lakes, ice and contacts together: the ores were tried in one build, the rest in another. Ice and contacts were timed without the clock check, off against on in the same run.
 - Whether the rounds can be made fast in the heavy window; how they do with the reveal table, `DT1` and the permanence parts.
 - The other voxels the random edits leave short: whether they share the traced fault.
 - The real density of lava lakes. How the veins look in the 3D world: nobody has looked yet.
 - What a frozen sea costs in quads, frame time and GPU memory.
 - Old worlds against the new generation: read in the code, not run.
+
+## 14. As built
+Written on 2027-01-01, before the push, on `sp8b1/ores-ice-lava`. **Complete on the branch and not merged: the merge needs the user's word.** Figures of the full pass are of 62da0d38; `src/` has not changed since. What is not known yet says `OPEN`.
+
+### 14.1 What was made
+- Seven ores in stone and seven in deepslate (ids 71 to 84; 77 block types, 85 states), coal, iron, copper, gold, lapis, diamond and ruby, each with its tile and a palette group of their own; 258 texture layers.
+- Ice on cold water under open sky, with ragged floes; broken, it leaves its water.
+- Small lava lakes in desert, savanna, badlands, windswept hills and stony peaks.
+- Rock where generated water and lava meet, and the streams worked out again round it.
+- The generated-block layer, for SP8b2 and SP8b3 to use as it is; 11 new parameters (U2's 224 leaves).
+- `GENERATOR_VERSION` 12 (terrain 8, decorate 4), `SCHEMA_VERSION` 9, 71 goldens, the same under Bun (71 of 71).
+
+### 14.2 The figures of §6
+On the full tier, unless the row says another. Source: the metrics' own records (`test/metrics/.out/`), not committed.
+
+| Part | Bound | Read |
+|---|---|---|
+| `O1.present` / `iron` | ≥ 95 % / ≥ 30 | 100 % / 68.4 |
+| `O1.outOfBand` / `diamondBelow16` | 0 / 100 % | 0 / 100 % |
+| `O1.pattern` | p ≥ 0.001 | 0.0065 (gold, the lowest) |
+| `O1.visible` | 5 to 10 | 7.78 (1,091 land columns of 2,688) |
+| `S3.iceNoSky` / `iceShare` | 0 / ≥ 95 % | 0 / 99.8 % |
+| `S3.iceBiomeWet`, over the water | ≥ 90 % | 100 % (3,822 of 3,822) |
+| `S3.iceBiome`, over the two biomes whole | recorded | 87.7 % (3,822 of 4,358) |
+| `A2.contacts` | 0 | 0 (the old count, `contactMarks`, 1,802) |
+| `A6.misplaced` / `perKm2` | 0 / 14 to 28 | 0 / 22.4 (114 lakes; 100.7 expected) |
+| `DT1.blocks`, `DT1`, `DT1.settleReference` | 0 | 0 |
+| `R4` median / p95, full | 2,000 / 4,000 | 1,479 / 3,565 |
+| `R4`, quick / fast | 2,000 / 4,229 and 2,000 / 4,000 | 1,564 / 4,229 and 1,293 / 3,191 |
+| `R5.waterQuadsPerFace` | ≤ 0.31 | 0.3048 |
+| `F4.arrivalMismatch` / `standingAnimated` / `finalBytes` | 18 / 14 / 0 | 18 / 14 / 0 |
+| `C7.extraVoxels`: fast, quick, full | 152, 189, 326 | 152, 189, 326 (the biome group) |
+| `C7.seamFronts`, presets on quick | 7 | 7 |
+| `R1`, `F1.restState` | 0 | 0 |
+| `R2` with / without AO | 0.85 / 0.55 | 0.809 / 0.513 |
+
+`R4`'s p95 on quick, `F4`'s two parts and `C7.extraVoxels` stand at their bounds: each bound is its reading, by the user's answer of 2026-12-31.
+
+### 14.3 The figures of §7
+The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load-cost.json` (5c3a0775 against `main`). Chrome: `assets/sp8b1/`.
+
+| Row | Bound | Read |
+|---|---|---|
+| `terrain.real` p50 / p99 | 13 / 20 ms | 10.10 to 10.12 / 15.3 to 15.5 |
+| `decorate.column` p50 | 1.60 ms (1.47 as designed) | 1.14 to 1.17 |
+| `decorate.column.contacts` p99 | 20 ms (the goal was 8) | 13.5 |
+| `light.column` p50 / p99 | 4 / 8 ms | 3.07 to 3.11 / 4.7 to 4.8 |
+| `light.column.lava` p50 / p99 | 4 / 8 ms | 3.47 to 3.48 / 3.9 to 4.0 |
+| `light.column.lake` p50 / p99 | recorded | 3.73 to 3.76 / 5.1 |
+| Loading, CPU at RD 12 | +7 % | +6.3, +6.9, +5.4 % (wall 5.84 → 6.11 s in the first) |
+| Loading, CPU at RD 16 | +5 % | +4.9 % (one reading) |
+| Store at RD 12 / 16 | 135 / 208 MiB | 131.5 / 202.6 (`main` 114.5 / 176.3) |
+| Store round a frozen sea, RD 12 | recorded | 89.0 MiB; 81.3 without ice, 74.6 on `main` |
+| That view: GPU, draw calls | none | 70.4 MB, 18 (`main` 69.1, 13) |
+| GPU memory while streaming (L3) | 150 MB | 144.8 |
+| L3: stream p95, frames over 33 ms | G1 | 4.17 ms, none |
+| L3: an edit seen, p95 | 50 ms | 29.4 |
+| L4, 4 workers: first view | 7,000 ms | 6,518 |
+| L5, flight: p95, longest, over 33 ms | G1 | 4.17 ms, 8.3 ms, none of 14,398 |
+| L6, entering a saved world over a new one | ≤ 1.10 | 1.006 (5,920 ms against 5,885) |
+
+**The whole pass:** unit, arch and fast 10,079 passed, 1 expected fail, 31 skipped; quick and full green; the smoke 648 of 648; the links 125 of 125 (SP7e), 108 of 108 (SP8a) and 129 of 129 (SP8b1). SP8a's build refuses both worlds saved by this one and leaves the database equal (`older-bundle.json`).
+
+**L3's first run was red** (2026-12-31, 710601b9): frames of 145.8, 41.7 and 154.1 ms, and three gates with them. The two long ones have the length of a read from the drive's deepest sleep (`docs/backlog.md`, "Frames of about 150 ms"); that cause is inferred, not traced. The repeat with the drive kept awake (2027-01-01, 681b5eb4) is clean and is the committed cell. **The frame of 41.7 ms stays unexplained;** it did not come back.
+
+**L4 to L6 were read on 710601b9, before the ice got its sides, and not again.** What changed in `src/` since: the two meshers (`src/mesh/greedy.ts`, `fluid.ts`) draw more faces where ice meets water, the start checks the card's texture layers, and the rest is types and comments. Generation, store, simulation and loading order are the same. So L6 and L4 stand for loading. L5's frames stand by inference: L3, read with the sides, streams as before (144.8 MB against 144.7, no frame over 33 ms). None of the three has a reading of its own with them.
+
+### 14.4 CI
+The limit is 360 s. The last pushed run (99613157, the new steps still off) was green in 5:46. Nothing has been pushed since; the jobs' projected times are in §8 and in `.github/scripts/`.
+- `OPEN:` the two cold full passes on CI, their wall time.
+- `OPEN:` every job's time on the push.
+
+### 14.5 What differs from the design
+| Where | Designed | Built, and why |
+|---|---|---|
+| §4.8 contacts | p99 8 ms in the heavy window | Bound 20 ms: the user's answer, 2026-12-31 |
+| §4.8 rounds | the window's edge looked at once | Every round: new rock can turn a stream towards the edge |
+| §6 `C7`, `F4` | bounds as they were | Their readings: a 5 × 5 window does not see rock made farther away; the user's answer, 2026-12-31 |
+| §6 `S3` | one share of the frozen biomes | Gated over their water, recorded over the whole: the rest is dry bank; the user's answer, 2026-12-31 |
+| §6 `R5`, `R4` on quick | 0.30; p95 4,000 | 0.31; 4,229: the user's answers, 2026-12-31 |
+| §7 loading | +5 % CPU | +7 % at RD 12 alone: the user's answer, 2027-01-01 |
+| §7 `decorate.column` | 1.47 ms | 1.60: its baseline was recorded again |
+| §4.3 tiles | deepslate as in SP8a | A little softer, no chip that comes back in every block: the user's answer, 2026-12-31 |
+| §4.4 ice | SP5a's rule for glass | Its own sides and underside: a floe's edge looked into an empty block. Its tile was painted again, calmer on a large surface |
+| §4.6 a move's source | always leaves water | Only where the block taken is the ice itself |
+| §4.3 the card | nothing | A card with fewer than 258 texture layers is told so at the start, and keeps the map |
+| §6 references | as they were | The permanence one follows lava's own rule, and a flow that is fuller in D than in the reference counts as permanent |
+| §10 links | 16 | 17: rubies near a cave mouth |
+| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00 |
+
+**Dropped:** nothing. The three things on the cut line (the fourth deepslate variant, the hover names, the X-ray's film over ice) were made.
+
+### 14.6 Known limits
+- A weak stream beside a frozen lake spreads wider once it is touched (§4.6).
+- In an older world, a canal dug from a cold sea whose mouth is now ice can dry; breaking that ice fills it (§4.11).
+- Stone moved from under a frozen sea leaves a dry hole until ice beside it breaks; ice put in a drained pond's dry hole breaks into full water (§4.6).
+- Some deep water or lava stops at a chunk's border, where rock was made beyond the 5 × 5 window (§6). Lava can still touch water there without rock: a study of 17 regions (13,328 columns) found one such pair, seed 5, at (−128, −45, 148), against 332 with the contacts off.
+- SP7f §7.2's limit in running water is not mended here (§12, item 12).
+
+### 14.7 Still open
+- `OPEN:` the user's walk through the links, one of their own older worlds, `?selftest=1` in Firefox, and §12's thirteen calls.
+- `OPEN:` whether the committed pictures that show the slate from before it was softened are shot again: `review-ore-deep.png`, `review-contact-rock.png` and `review-rubies.png` here, `gallery-wall.png` and `review-textures-dripstone.png` in `assets/sp8a/`.
+- `OPEN:` the user's word for the merge.
+
+Of §13, answered since: the features together (§14.2, §14.3), the rounds' cost, the lakes' density, the frozen sea, and older worlds (`v11World`, in Node).
 
 ## Threshold log
 In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIGHTEN or LOOSEN and its approval.
