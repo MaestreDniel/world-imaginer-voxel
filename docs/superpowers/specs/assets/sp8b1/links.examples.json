@@ -2,7 +2,7 @@
   "id": "sp8b1.links.examples",
   "seed": "42",
   "head": "f937f1ce00053e6912ff602baa56ffef8d52b827",
-  "source": "SP8b1 task 21: scratch scans at f937f1ce00053e6912ff602baa56ffef8d52b827, never committed, over regions generated and decorated in Node with every option of SP8b1 on (GEN_OPTIONS_ON); what each eye sees was read by rays through the generated blocks, then looked at in the page, headless on the laptop's Iris Xe with the options on. The lava lakes are each biome's first chunk, counted in square rings from (0, 0), whose draw passes and whose ground holds a lake. seen: the generated world at each action's voxel (block state, fluid byte). Every reading of a link without an action already holds in the generated world. The two actions are played in the real sim in Node, their readings green (test/unit/uiSmoke.test.ts); seaBreak's is a cut of one block (tool), which leaves the water under the ice as a click's break does (spec §4.6). xray: the links shot with the X-ray on. cutLine: the line that cutOres' second picture draws on the map, its view and its ends.",
+  "source": "SP8b1 task 21: scratch scans at f937f1ce00053e6912ff602baa56ffef8d52b827, never committed, over regions generated and decorated in Node with every option of SP8b1 on (GEN_OPTIONS_ON); what each eye sees was read by rays through the generated blocks, then looked at in the page, headless on the laptop's Iris Xe with the options on. The lava lakes are each biome's first chunk, counted in square rings from (0, 0), whose draw passes and whose ground holds a lake. seen: the generated world at each action's voxel (block state, fluid byte). Every reading of a link without an action already holds in the generated world. The two actions are played in the real sim in Node, their readings green (test/unit/uiSmoke.test.ts); seaBreak's is a plain edit that writes the water itself, the value a click's break leaves there (a cut of the selection tool would leave dry air: spec §4.6). xray: the links shot with the X-ray on. cutLine: the line that cutOres' second picture draws on the map, its view and its ends.",
   "xray": [
     "xraySea"
   ],
@@ -249,14 +249,13 @@
       "profile": "default",
       "at": [2092, -1260],
       "from": "the ice a few steps in from seaEdge's edge",
-      "shows": "at 1 s one block of ice is gone and there is water in the hole, level with the ice around it; at 5 s nothing has changed: the sea stays full and nothing runs. By hand: break any block of the ice and wait",
+      "shows": "at 1 s one block of ice is gone and there is water in the hole, level with the ice around it; at 5 s nothing has changed: the sea stays full and nothing runs. By hand: break any block of the ice with a click and wait (a cut of the selection tool leaves a dry hole)",
       "action": [
         {
           "at": [2096, 63, -1265],
           "state": 0,
-          "fluid": 0,
-          "afterS": 0,
-          "tool": "cut"
+          "fluid": 16,
+          "afterS": 0
         }
       ],
       "seen": [
