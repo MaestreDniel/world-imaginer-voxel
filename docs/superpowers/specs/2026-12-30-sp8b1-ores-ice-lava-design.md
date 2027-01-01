@@ -278,10 +278,12 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | `decorate.column.contacts` (new; the amplified window of §4.8) | p99 20 ms, the user's (2026-12-31); the goal was 8 | 16.6 to 16.7 as built, clocks checked (§4.8); 17.5 in one later filtered run whose clocks were not checked; 98.8 before task 11 [t] |
 | `light.column`, `light.column.lava` | 4 / 8 ms | unchanged |
 | `light.column.lake` (new; 48 columns with a lake) | recorded | 4.04 ms p50 [t] |
-| Loading, CPU at RD 12 / 16 | +5 % | +2.4 / +1.4 % for ores (one run each) [t] |
+| Loading, CPU at RD 12 / 16 | +7 / +5 %, the user's (2027-01-01); +5 % for both as designed | +2.4 / +1.4 % for ores (one run each) [t]; as built, all four features on: +6.3, +6.9 and +5.4 % at RD 12, +4.9 % at RD 16 |
 | Store at RD 12 / 16 round (0, 0) | ≤ 135 / 208 MiB | 131.2 / 202.3 with ores alone [t] |
 | Store round a frozen sea | recorded | up to 8.3 / 13.4 MiB more [e] |
 | GPU memory while streaming | 150 MB | 144.4 today, plus about 0.3 of tiles |
+
+**The Chrome bench with 6 workers took two runs.** The first (2026-12-31, 710601b9) had three frames over 33 ms besides L0's first hover frame: 145.8 ms on L1, 41.7 on L12 and 154.1 on L14, each with a main thread of 1.6 to 3.0 ms, and three gates of G1 and G2 were red. The second (2027-01-01, 681b5eb4, with the ice's sides) ran with the drive kept awake as in SP7e's spec, §24.6 (1,584 reads, the longest 8.9 ms) and is the committed cell: every gate green; outside the gated windows one frame of 33.3 ms on L14. The two long frames are of the length of a read from the drive's deepest sleep (`docs/backlog.md`, "Performance"); the one of 41.7 ms is not explained.
 
 SP7f accepted +20 MB for loading. **This part asks for its own:** for ores, about +17 MiB at RD 12 and +26 at RD 16 everywhere; round a frozen sea, up to about 25 and 39 in all.
 
