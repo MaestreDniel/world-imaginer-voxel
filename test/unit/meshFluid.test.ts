@@ -1,11 +1,12 @@
 /**
  * The fluid mesher and the water depth (SP4a spec §5.5, §5.6; rulings P11, P24, P25; SP7a spec §6.1-§6.3, D9, D26):
- * faces against non-occluders that are not the same fluid, full-height positions with each top corner's drop from the
- * 4 voxels around it (a still source among stone keeps drop 1), sloped tops with the fixed split, merged only where
+ * faces against non-occluders that are not the same fluid, full-height positions with each top corner's drop from the 4
+ * voxels around it (a still source among stone keeps drop 1), sloped tops with the fixed split, merged only where
  * coplanar (L1, SP7b spec §9.3, D12), falls at full height, side strips between levels of one fluid and between water
  * and lava, the column's `depth` in every water word and key, water in the translucent pass; lava in the opaque pass
  * with its drops in the solid word's `flags`; a source under an occluder drawn full (ceiling-full, SP7b spec §9.2,
- * D11); no face towards ice but a lowered top (SP8b1 spec §4.4); R1's brute force in lockstep on a hand-built view; and `fluidDepths` on a hand-built store.
+ * D11); no face towards ice but a lowered top (SP8b1 spec §4.4); R1's brute force in lockstep on a hand-built view; and
+ * `fluidDepths` on a hand-built store.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
@@ -472,6 +473,16 @@ describe('ice is solid towards fluids until SP8d (SP8b1 spec §4.4)', () => {
     expect(m.fluid).toEqual(ALL);
     expect(m.cutout).toContain('8,8,8,1');
     expect(m.cutout).not.toContain('9,8,8,3');
+  });
+
+  test('water held by a box state (a ladder) gives its face to the ice, as open water does', () => {
+    for (const f of [FACE_EAST, FACE_DOWN]) {
+      const [nx, ny, nz] = NORMAL[f]!;
+      const m = beside(WATER_SOURCE, f, ICE, LADDER);
+      expect(m.fluid, `ice on side ${f}`).toEqual(ALL.filter((_k, g) => g !== f));
+      expect(m.cutout, `ice on side ${f}`).toEqual([0, 1, 2, 3, 4, 5].map((g) => `${8 + nx},${8 + ny},${8 + nz},${g}`));
+      expect(beside(WATER_SOURCE, f, GLASS, LADDER).fluid, `glass on side ${f}`).toEqual(ALL);
+    }
   });
 });
 

@@ -4409,7 +4409,7 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
     }
     expect(SP8B1_SHOTS).toEqual([...LINKS.flatMap((id) => file.poses[id]!.shots), 'review-cut-ores-line.png']);
     expect(new Set(SP8B1_SHOTS).size).toBe(SP8B1_SHOTS.length);
-    expect([sp8b1ShotFile('oreCave'), sp8b1ShotFile('lavaHills', 20)]).toEqual(['review-ore-cave.png', 'review-lava-hills-20s.png']);
+    expect([sp8b1ShotFile('oreCave'), sp8b1ShotFile('lavaHills', 21.25)]).toEqual(['review-ore-cave.png', 'review-lava-hills-21.25s.png']);
   });
 
   test('the states are the registry\'s; every link reads, the two that edit after their edit; the set runs them', () => {

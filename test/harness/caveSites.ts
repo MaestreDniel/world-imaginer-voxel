@@ -476,7 +476,8 @@ export interface CaveRegionsOptions {
   readonly cacheDir?: string;
   /**
    * Whether a region runs the permanence pass (`measureCaveRegion`'s `permanence`; default every region, as the metric
-   * needs; SP7c Task 29b: the unit test runs it on one region).
+   * needs; SP7c Task 29b: the unit test runs it on one region). Called once a region, as the region is posted to a
+   * worker; `cavesMetric.test.ts` counts the calls to know which regions the workers have.
    */
   readonly permanence?: (site: Site) => boolean;
 }

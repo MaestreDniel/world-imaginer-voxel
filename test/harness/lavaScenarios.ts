@@ -462,7 +462,10 @@ const firstLava = (run: Pick<StoreSimRun, 'view'>, is: VoxelTest): readonly [num
   (value, x, y, z) => fluidType(value(x, y, z) & 0xFF) === FLUID_LAVA && is(value, x, y, z),
 );
 
-/** Whether voxel (x, y, z) of `run`'s region is rock that D laid where water met lava: obsidian or cobblestone, air in T. Inside a read section. */
+/**
+ * Whether voxel (x, y, z) of `run`'s region is rock that D laid where water met lava: obsidian or cobblestone, air in T.
+ * It opens no read section, and needs one only while something writes the region.
+ */
 export function contactRockAt(run: Pick<StoreSimRun, 'view'>, x: number, y: number, z: number): boolean {
   const block = generatedOf(run)(x, y, z) >> 8;
   return (block === OBSIDIAN || block === COBBLESTONE) && run.view.store.proto(x >> 4, z >> 4)!.block(x & 15, y, z & 15) === AIR;

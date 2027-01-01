@@ -3903,7 +3903,7 @@ describe('master spec amendments (SP7a §16)', () => {
 
   test('§4.4\'s face visibility: a lowered fluid top is drawn under an occluder, a source drawn full (SP7a spec §6.2; rulings R27 item 3; SP7b\'s ceiling-full)', () => {
     const s44 = text.slice(text.indexOf('### 4.4 '), text.indexOf('**Fluid mesh:**')).split('\n');
-    const at = s44.indexOf('- translucent faces against a non-same-fluid neighbour that does not occlude them;');
+    const at = s44.indexOf('- translucent faces against a non-same-fluid neighbour that does not occlude them, except towards ice, which is drawn opaque until SP8d: it draws the face between, and of the fluid\'s faces there only a lowered top stays, unless a leaf holds the fluid (water or lava; amended by SP8b1, its spec §4.4);');
     expect(at, 'the translucent bullet, now followed by the lowered top\'s').toBeGreaterThan(0);
     expect(s44[at + 1]).toBe('- a fluid\'s up face (water\'s and lava\'s) whose top is lowered (below the voxel\'s top at any corner: a source at 8/9, a flowing level; the fluid mesh below) is drawn under an occluder too unless it is a source, which is drawn full (ceiling-full, SP7b), since it never reaches the plane it shares with the block above; a top drawn full (falling) is culled by an occluder as any face; such a lowered top takes its smooth light in its own voxel\'s plane, since the occluder holds none (amended by SP7a, its spec §6.2; rulings R27 item 3).');
   });
@@ -7213,6 +7213,7 @@ describe('master spec amendments (SP8b1 §11)', () => {
 
   test('SP8d receives the snow layers and the see-through ice (its spec §11)', () => {
     expect(spEntry('SP8d', 'SP9')).toContain('- Received from SP8b1 (its spec §11; amended by SP8b1): snow layers on open-sky ground (§3.11, rule 5), and see-through ice');
+    for (const rule of ['`iceCovers`', '`bruteFaces`']) expect(spEntry('SP8d', 'SP9'), rule).toContain(rule);
   });
 
   test('a bare SP8b is left only where the text tells of the past, in the master and in the backlog', () => {

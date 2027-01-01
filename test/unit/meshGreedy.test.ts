@@ -1,11 +1,11 @@
 /**
  * The padded greedy mesher (SP4a spec §5.2-§5.5; master §4.4): face visibility and passes, AO with 09's flip rule,
  * smooth light's integer rounding, the two-key greedy merge, the real padding below and above the world, and the
- * builder's growable buffers. SP5a (spec §1.3): box states are left to `meshBoxes`, and glass is culled
- * against water, lava and ice. SP8b1 (spec §4.4): ice keeps its faces against water and lava. SP7b (spec §4.2, D30; Spec correction 7): with a reveal mesh's listed
- * mask, a cutout face (and a box face) toward a listed fluid voxel is kept. SP8a (spec §4.6): leaves draw one face
- * between two, all six towards a fluid, and glass and ice none towards them. Sections are hand-built with
- * `fixtures/padded.ts`; one test copies them from a store.
+ * builder's growable buffers. SP5a (spec §1.3): box states are left to `meshBoxes`, and glass is culled against water,
+ * lava and ice. SP8b1 (spec §4.4): ice keeps its faces against water and lava. SP7b (spec §4.2, D30; Spec correction
+ * 7): with a reveal mesh's listed mask, a cutout face (and a box face) toward a listed fluid voxel is kept. SP8a (spec
+ * §4.6): leaves draw one face between two, all six towards a fluid, and glass and ice none towards them. Sections are
+ * hand-built with `fixtures/padded.ts`; one test copies them from a store.
  */
 import { describe, expect, test } from 'vitest';
 import { TILE_ID, TILE_NAMES, type TileName } from '../../src/core/tiles';

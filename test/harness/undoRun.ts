@@ -47,7 +47,8 @@ export interface UndoRun {
 /**
  * The region: 16 × 16 chunks of seed '42', the default profile, every column inside the simulation distance. `cx0` is the
  * first of −8, 8, 24 … 744 whose region has a place for each of the four cases and no ice (SP8b1 spec §6: the sea of 216,
- * the first with the places, freezes). The places are the same with SP8b1's steps and without them.
+ * the first with the places, freezes). For 488 … 632 "no" rests on the sea's temperature at sampled points, not on
+ * generated regions, so only the word "first" depends on it. The places are the same with SP8b1's steps and without them.
  */
 export const UNDO_REGION: StoreSimOptions = {
   seed: '42', profile: 'default', cx0: 744, cz0: -8, w: 16, h: 16, workerDir: 'undoRunRegionWorker', disc: null,

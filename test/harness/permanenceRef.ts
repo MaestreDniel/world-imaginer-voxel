@@ -22,24 +22,25 @@
  *   rest of C's tagged and lake water is finite. Plain bitsets over the region and a window-local visited array, no
  *   cache. The interior columns' components are counted, and each permanent one unjoined under its first reason of
  *   R-A′ (in the order joined, bound, size, footprint, as the runtime's stats count them): bound hits, size, footprint.
- * - **Non-proto water** (a generated flow; SP7f spec §7.2): permanent when `permanentFlowCodes`, the settle of the proto
- *   sources the window search leaves permanent (`withheld` names the others) and of the **orphans**, through generated
- *   water only, gives it the value of its settled byte or a fuller one; else finite. Fuller is the window's doing: D sees
- *   5 × 5 columns, and a source farther off, which the reference sees, can feed the flow more (C7's seams). An orphan is a flow no generated water gives its
- *   value, its feeder past the window it was settled in; one whose feeder a lava contact took is none.
+ * - **Non-proto water** (a generated flow; SP7f spec §7.2): permanent when `permanentFlowCodes`, the settle of the
+ *   proto sources the window search leaves permanent (`withheld` names the others) and of the **orphans**, through
+ *   generated water only, gives it the value of its settled byte or a fuller one; else finite. Fuller is the window's
+ *   doing: D sees 5 × 5 columns, and a source farther off, which the reference sees, can feed the flow more (C7's
+ *   seams). An orphan is a flow no generated water gives its value, its feeder past the window it was settled in; one
+ *   whose feeder a lava contact took is none.
  * - **The global flood** (`farSeaCaveShare`): one breadth-first search per body over the whole region, through tagged
  *   and lake water alike (the window searches' path, SP7d spec D12), joined when a voxel of it is a 6-neighbour of open
  *   water anywhere in the region. Under R-A′ a finite body lies inside every window it occupies with its 6-neighbours,
  *   so the flood joins none (SP7d spec §9.2).
  * - **Lava** (SP7e spec §9.1, §15; Task 33): the bodies of standing tagged lava, 6-connected over the whole region, are
- *   **small** when they hold at most `PERMANENT_BODY_VOXELS` voxels and lie strictly inside the 3 × 3 columns round every
- *   column they occupy (a body at that square's outermost blocks may go on past it), else endless; open water beside them
- *   changes nothing. Untagged lava is a spring's, endless. A generated flow of lava is endless by the same rule as water's
- *   (SP7e spec §9.1: SP7f spec §7.2): when the settle of the endless sources and of the orphans gives it the value of its
- *   settled byte or a fuller one, else small. A contact takes no lava flow's feeder, since it stays lava, so an orphan of lava has no
- *   exception. A region's whole settle feeds every lava flow; D's bytes can leave an orphan (below). A body the region's
- *   edge cuts is judged by what is inside, as water's: one that reaches the interior from there is longer than the 3 × 3,
- *   so endless either way.
+ *   **small** when they hold at most `PERMANENT_BODY_VOXELS` voxels and lie strictly inside the 3 × 3 columns round
+ *   every column they occupy (a body at that square's outermost blocks may go on past it), else endless; open water
+ *   beside them changes nothing. Untagged lava is a spring's, endless. A generated flow of lava is endless by the same
+ *   rule as water's (SP7e spec §9.1: SP7f spec §7.2): when the settle of the endless sources and of the orphans gives
+ *   it the value of its settled byte or a fuller one, else small. A contact takes no lava flow's feeder, since it stays
+ *   lava, so an orphan of lava has no exception. A region's whole settle feeds every lava flow; D's bytes can leave an
+ *   orphan (below). A body the region's edge cuts is judged by what is inside, as water's: one that reaches the
+ *   interior from there is longer than the 3 × 3, so endless either way.
  * - **Contact rock** (SP8b1 spec §4.5, §6): the sources' classes are read in the protos as T left them, as the runtime reads
  *   them. The flows are the ones that D left: `permanentFlowCodes` takes D's bytes and the view with its rock laid
  *   (`generatedInto`, `rockedView`), so a source under rock feeds nothing. Where two columns' windows disagree (C7's seams),

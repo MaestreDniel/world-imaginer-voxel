@@ -24,12 +24,13 @@
  *   edit: `idleTicks` the updates summed, `idleDiffEntries` the DiffStore's entries after, `idleUnsettledChanged` the
  *   interior's voxels (the region less its outer 2 rings of columns) whose fluid byte had bit 6 before and whose value
  *   differs after (since SP8b1 D leaves no contact, so none has the bit and it can only read 0; `idleDiffEntries` and
- *   `idleChangedAll` see every change); `ticksOutsideFront` the distinct voxels pending after some tick outside the allowed set, summed over
- *   two woken fronts, each run through its scenario's edits until nothing is pending: the long staircase
- *   (`longSpringStair`, its stream cut and let run again) and the seam (`seamStair`, whose stream runs on past the place
- *   the generator stopped it). Allowed: the front's water at each edit, the edited voxel with its 6 neighbours, each
- *   voxel the run changes with its 6 neighbours (§3.3 rule 4), and what the edit and every standing source that changed
- *   wake (SP7f spec §7.4, `wokenBy`). Every other scheduled tick counts, dry or not (approval II, rulings R22-R23).
+ *   `idleChangedAll` see every change); `ticksOutsideFront` the distinct voxels pending after some tick outside the
+ *   allowed set, summed over two woken fronts, each run through its scenario's edits until nothing is pending: the long
+ *   staircase (`longSpringStair`, its stream cut and let run again) and the seam (`seamStair`, whose stream runs on
+ *   past the place the generator stopped it). Allowed: the front's water at each edit, the edited voxel with its 6
+ *   neighbours, each voxel the run changes with its 6 neighbours (§3.3 rule 4), and what the edit and every standing
+ *   source that changed wake (SP7f spec §7.4, `wokenBy`). Every other scheduled tick counts, dry or not (approval II,
+ *   rulings R22-R23).
  * - **Recorded** (`.out/F3.recorded.json`): `restChanges`, the voxels beside the edited one that `REST_LAKE_EDIT`
  *   changes in the unbroken lake rim run to rest; `pendingAtLoad`; the idle run's `idleChangedAll` (every interior voxel
  *   changed) with its population (unsettled and water voxels); the coast window's idle run (`idleCoastWorld`); each
