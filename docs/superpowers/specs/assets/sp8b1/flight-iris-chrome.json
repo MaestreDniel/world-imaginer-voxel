@@ -18,23 +18,23 @@
   "pixelRatio": 1,
   "displayIntervalMs": 4.164999999999964,
   "load": {
-    "revealMs": 4835.57500000298,
+    "revealMs": 4796.5250000059605,
     "stageMs": {
-      "T": 4333.670000001788,
-      "D": 4337.880000002682,
-      "L": 4342.015000000596,
-      "MESH": 4346.140000000596
+      "T": 4273.125,
+      "D": 4273.135000005364,
+      "L": 4277.194999992847,
+      "MESH": 4285.554999992251
     },
-    "mergeMs": 116.21000001579523,
+    "mergeMs": 116.4100000411272,
     "longTasks": {
-      "count": 2,
-      "maxMs": 74
+      "count": 3,
+      "maxMs": 77
     },
-    "first120MaxMs": 4.204999999999927,
-    "paintMs": 484.20499999821186
+    "first120MaxMs": 4.194999999999709,
+    "paintMs": 451.6149999946356
   },
   "frames": {
-    "count": 14398,
+    "count": 14396,
     "p50": 4.164999999999964,
     "p95": 4.164999999999964,
     "p99": 4.164999999999964,
@@ -42,23 +42,23 @@
     "over33": 0
   },
   "main": {
-    "p50": 1.0150000005960464,
-    "p95": 1.4700000025331974,
-    "max": 2.550000000745058
+    "p50": 1.0199999958276749,
+    "p95": 1.395000010728836,
+    "max": 2.709999993443489
   },
   "gpuMs": {
-    "p50": 1.921822,
-    "p95": 2.891666,
-    "samples": 13416
+    "p50": 1.902864,
+    "p95": 2.92401,
+    "samples": 13468
   },
   "drawCalls": {
     "max": 18,
-    "mean": 11.085845256285594
+    "mean": 11.085857182550708
   },
   "triangles": {
-    "max": 432383
+    "max": 432385
   },
-  "heapMB": 203.8717565536499,
+  "heapMB": 210.43987655639648,
   "sabMB": 137.17601013183594,
   "longFrames": [],
   "durationMs": 60000,
@@ -115,12 +115,12 @@
     35
   ],
   "measuredBy": "measureChrome",
-  "loadAvg1Before": 0.93,
-  "loadAvg1After": 1.29,
+  "loadAvg1Before": 0.98,
+  "loadAvg1After": 1.54,
   "chromeVersion": "Chrome/158.0.8127.107",
   "shaderCache": "cold",
   "ozonePlatform": "wayland",
-  "paceProbeMs": 4.199999999999989,
+  "paceProbeMs": 4.199999999999932,
   "window": {
     "left": 0,
     "top": 0,
@@ -135,10 +135,10 @@
   },
   "consoleErrors": [],
   "provenance": {
-    "gitSha": "710601b9e1ed3bedbe144eca36671f6ff5a1d6f0",
-    "dirty": true,
+    "gitSha": "ffa90ad36981d2ec8b901b3b604b5fa55a19a251",
+    "dirty": false,
     "srcFingerprint": {
-      "flight": "71d5fb350d8d7039"
+      "flight": "29dcd805769e307f"
     },
     "env": {
       "kernel": "7.0.0-48-generic",
