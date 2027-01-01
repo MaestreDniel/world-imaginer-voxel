@@ -26,12 +26,13 @@ export const SHARDS = {
   // for `rest`, the budget 5:00 (before: `terrain-edit` 4:37-4:41, `surface` 4:01-4:02, `rest` 4:13-4:22). No region
   // cache: T4's regions run with `cache: false`.
   'terrain-surface': [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`],
-  // The caves' metrics (caves.metric.ts, every group in one process, with B5's lake windows; SP6a spec §11, D26) beside
-  // clipboard.metric.ts (one region thread; SP7b Task 38's lever, rulings R42), DT1 (region.metric.ts), its settle part
-  // (regionSettle.metric.ts) and DT2 (dt2.metric.ts), both split off it by SP8b1's Task ci, and its sim part
+  // The caves' metrics (caves.metric.ts, every group in one process; SP6a spec §11, D26), B5's lake windows
+  // (lakeWindows.metric.ts, split off it by SP8b1: 4.4 s in run 53175487607, on an EPYC 9V45, so the job's time stays)
+  // beside clipboard.metric.ts (one region thread; SP7b Task 38's lever, rulings R42), DT1 (region.metric.ts), its settle
+  // part (regionSettle.metric.ts) and DT2 (dt2.metric.ts), both split off it by SP8b1's Task ci, and its sim part
   // (dt1Sim.metric.ts; SP7c Task 41b, rulings R40, out of `rest`, which ran 5:53 in CI run 48134738565).
-  'caves-clipboard-dt1': [`${DIR}/caves.metric.ts`, `${DIR}/clipboard.metric.ts`, `${DIR}/region.metric.ts`, `${DIR}/regionSettle.metric.ts`,
-    `${DIR}/dt2.metric.ts`, `${DIR}/dt1Sim.metric.ts`],
+  'caves-clipboard-dt1': [`${DIR}/caves.metric.ts`, `${DIR}/lakeWindows.metric.ts`, `${DIR}/clipboard.metric.ts`, `${DIR}/region.metric.ts`,
+    `${DIR}/regionSettle.metric.ts`, `${DIR}/dt2.metric.ts`, `${DIR}/dt1Sim.metric.ts`],
   // persistCopies.metric.ts and persist.metric.ts (one region thread each; one file until SP7f §10) first by their cost,
   // edit.metric.ts (L3), editSession.metric.ts (E5's session part, split off it by SP8b1) and the single-threaded files
   // beside them. Both stay here: run 53175487607 read 215 s of vitest on an EPYC 9V74, L3 31 s and E5 54 s of them, and

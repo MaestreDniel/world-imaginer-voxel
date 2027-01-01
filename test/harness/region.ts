@@ -241,8 +241,8 @@ export function dt1WorkerDir(tier: 'fast' | 'quick' | 'full'): string {
 }
 
 /**
- * B5's lake windows' worker directory for a metrics tier (`caves.metric.ts`; SP7b rulings R14): not DT1's, because a
- * local `npm test` runs `caves.metric.ts` and `region.metric.ts` in two vitest processes at once, and each process
+ * B5's lake windows' worker directory for a metrics tier (`lakeWindows.metric.ts`; SP7b rulings R14): not DT1's, because
+ * a local `npm test` runs `lakeWindows.metric.ts` and `region.metric.ts` in two vitest processes at once, and each process
  * builds its own bundle, emptying the directory the other may be loading from.
  */
 export function b5WorkerDir(tier: 'fast' | 'quick' | 'full'): string {

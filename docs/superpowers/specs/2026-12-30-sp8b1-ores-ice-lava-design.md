@@ -311,7 +311,11 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 
 Every job in the table was projected under 5:00 before the push; `caves-biomes-edit` then read over it (below). `region-params` was held by its longest file until DT2 left it; its three workers now end nearly together, so it has no room left.
 
-**After the push (run 53175487607).** `caves-biomes-edit` read 309 s on an EPYC 7763, over 5:00: `caves` 282 s, `edit` 281 (L3 212, then E5's session part 69) and `features` 228. E5's session part is now `editSession.metric.ts`, run whole on the idle third worker of `terrain-surface-large-slice-1`. Projected from the laptop, each job on four of its CPUs before and after: `caves-biomes-edit` **5:02, still about 2 s over**, since `caves` alone is as long (172.1 s against 176.2, two runs each); `terrain-surface-large-slice-1` 4:12 from 4:07, 4:25 at worst, of its 4:40. So **under 5:00 is not reached** for `caves-biomes-edit`. `OPEN:` its reading on a 7763, or a further lever decided without waiting for it: `R3` (32 s in that run) or B5's lake windows (33 s), both in `caves.metric.ts`, out of the job.
+**After the push (run 53175487607).** `caves-biomes-edit` read 309 s on an EPYC 7763, over 5:00: `caves` 282 s, `edit` 281 and `features` 228. Two parts left it, unchanged, each in a file of its own. The times are projected from the laptop, each job on four of its CPUs before and after, two runs each:
+- **E5's session part** (69 s of `edit`), now `editSession.metric.ts`, runs whole in `terrain-surface-large-slice-1`: 4:12 from 4:07, 4:25 at worst, of its 4:40. `caves-biomes-edit` stayed at 5:02, as `caves` alone is as long.
+- **B5's lake windows** (33 s of `caves`), now `lakeWindows.metric.ts`, run whole in `waterfalls-caves-slice-1` on quick and in `caves-clipboard-dt1` on fast. `caves-biomes-edit` comes to **4:32**, under its 5:00. But `waterfalls-caves-slice-1` comes to **5:02, over its 4:40**: it already read 4:35 on a 7763 with its `loadRun` step, and it had an idle worker but no idle CPU (138.8 s against 121.5).
+
+`OPEN:` both jobs' readings on a 7763, on the next push, and where B5's lake windows stay. In `terrain-surface-large-slice-1` the laptop reads 175.0 s with them against 157.3, so about 4:38 of its 4:40 (4:51 at worst).
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
@@ -484,7 +488,7 @@ The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load
 ### 14.4 CI
 The limit is 360 s. The last pushed run (99613157, the new steps still off) was green in 5:46. Nothing has been pushed since; the jobs' projected times are in §8 and in `.github/scripts/`.
 - `OPEN:` the two cold full passes on CI, their wall time.
-- `OPEN:` every job's time on the push; `caves-biomes-edit` is projected at 5:02, over its 5:00 (§8).
+- `OPEN:` every job's time on the next push; `caves-biomes-edit` is projected at 4:32 of its 5:00, `waterfalls-caves-slice-1` at 5:02, over its 4:40 (§8).
 
 ### 14.5 What differs from the design
 | Where | Designed | Built, and why |
@@ -502,7 +506,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 | §4.3 the card | nothing | A card with fewer than 258 texture layers is told so at the start, and keeps the map |
 | §6 references | as they were | The permanence one follows lava's own rule, and a flow that is fuller in D than in the reference counts as permanent |
 | §10 links | 16 | 17: rubies near a cave mouth |
-| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00; after the push E5's session part too (`editSession`), out of `caves-biomes-edit`, which is still projected about 2 s over |
+| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00; after the push E5's session part (`editSession`) and B5's lake windows (`lakeWindows`) too, out of `caves-biomes-edit` (§8) |
 
 **Dropped:** nothing. The three things on the cut line (the fourth deepslate variant, the hover names, the X-ray's film over ice) were made.
 

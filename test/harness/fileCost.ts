@@ -79,8 +79,9 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // 173.0 s (the file was 264.9), DT2's 55.8 and 56.7, the rest of the file 75.8 and 75.4. `features`, whole: 142.3 s on
     // a Xeon 6975P-C, 176.3 on a 9V74 and 221.6 on a 7763 (runs 52915496955, 52917362913 and 52922066893).
     // SP8b1's split of `edit` (its spec §8): L3's and E5's tests in `caves-biomes-edit` of CI run 53175487607, on an EPYC
-    // 7763: 212.5 and 69.0 s (the file was 230.1).
-    caves: 226.5, edit: 212.5, editSession: 69, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
+    // 7763: 212.5 and 69.0 s (the file was 230.1). Its split of `caves`: B5's test there, 32.6 s. `caves` keeps its entry,
+    // the presets group's, which never held B5.
+    caves: 226.5, edit: 212.5, editSession: 69, lakeWindows: 32.6, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
     region: 172.1, regionSettle: 75.6, dt2: 56.3, features: 176.3, apply: 199.4,
     waterfalls: 187.5, surface: 12.5, params: 246.4, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 102.8,
     noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, dt1Lava: 103.1, water: 26.9, relief: 20.5, lavaSim: 64.6, g1: 0.2,
@@ -104,8 +105,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP8b1 Task ci: `regionSettle` and `dt2` split off `region` as on quick, the medians of runs 52900008057, 52915496955,
     // 52917362913 and 52922066893: `region`'s own test 46.6 s (the file was 81.1), DT2's 4.2, the rest of the file 79.8.
     // SP8b1's split of `edit`, from the same run as on quick, `rest` on an EPYC 9V74: L3's and E5's tests 30.9 and 54.0 s
-    // (the file was 94.4).
-    terrain: 268.7, caves: 195, persistCopies: 173.6, persist: 117.3, edit: 30.9, editSession: 54, clipboard: 92.3,
+    // (the file was 94.4). Its split of `caves`: B5's test in `caves-clipboard-dt1`, 4.4 s on a 9V45.
+    terrain: 268.7, caves: 195, lakeWindows: 4.4, persistCopies: 173.6, persist: 117.3, edit: 30.9, editSession: 54, clipboard: 92.3,
     region: 46.6, regionSettle: 79.8, dt2: 4.2, dt1Sim: 63, render: 64.3, fluidSim: 15, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
     noise: 17.9, biomes: 15,
     water: 8.9, relief: 6.4, surface: 2.8, params: 0.3, g1: 0.2, fluidSimF2: 0, lavaSim: 0, dt1Lava: 0, blocks: 0,
