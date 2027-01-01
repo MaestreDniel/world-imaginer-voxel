@@ -264,6 +264,12 @@ export const DECORATE_P99_MAX_MS = 8;
  */
 export const DECORATE_CONTACTS_P99_MAX_MS = 20;
 
+/**
+ * SP8b1 §7: `decorate.column` p50 in ms, the limit the design set (1.3 × 1.1285, the baseline before SP8b1). Absolute,
+ * since the row's ratio gate went up to 1.60 ms when `test/baselines.json` was recorded again with contact rock.
+ */
+export const DECORATE_P50_MAX_MS = 1.47;
+
 /** One region's `decorate.heavy` line: its columns, the nearest-rank p50 and p99 and the worst D in ms, p99 against `DECORATE_P99_MAX_MS`. */
 export function decorateHeavyLine(label: string, ms: readonly number[]): string {
   const sorted = Float64Array.from(ms).sort();
@@ -484,6 +490,8 @@ export interface AbsoluteLatencies {
   /** SP7a §13.5 (D14, D32): `light.column.lava` p50 and p99, gated at LIGHT_P50_MAX_MS and LIGHT_P99_MAX_MS. */
   readonly lightLavaP50: number;
   readonly lightLavaP99: number;
+  /** SP8b1 §7: `decorate.column` p50, gated at DECORATE_P50_MAX_MS. */
+  readonly decorateP50: number;
   /** SP8b1 §4.8: `decorate.column.contacts` p99, gated at DECORATE_CONTACTS_P99_MAX_MS. */
   readonly decorateContactsP99: number;
   readonly meshP50: number;
@@ -532,6 +540,7 @@ export function absoluteGateFailures(l: AbsoluteLatencies): string[] {
   if (l.lightP99 > LIGHT_P99_MAX_MS) out.push(`light.column p99 ${l.lightP99.toFixed(3)} ms > ${LIGHT_P99_MAX_MS} ms`);
   if (l.lightLavaP50 > LIGHT_P50_MAX_MS) out.push(`light.column.lava p50 ${l.lightLavaP50.toFixed(3)} ms > ${LIGHT_P50_MAX_MS} ms`);
   if (l.lightLavaP99 > LIGHT_P99_MAX_MS) out.push(`light.column.lava p99 ${l.lightLavaP99.toFixed(3)} ms > ${LIGHT_P99_MAX_MS} ms`);
+  if (l.decorateP50 > DECORATE_P50_MAX_MS) out.push(`decorate.column p50 ${l.decorateP50.toFixed(3)} ms > ${DECORATE_P50_MAX_MS} ms`);
   if (l.decorateContactsP99 > DECORATE_CONTACTS_P99_MAX_MS) out.push(`decorate.column.contacts p99 ${l.decorateContactsP99.toFixed(3)} ms > ${DECORATE_CONTACTS_P99_MAX_MS} ms`);
   if (l.meshP50 > MESH_P50_MAX_MS) out.push(`mesh.section p50 ${l.meshP50.toFixed(3)} ms > ${MESH_P50_MAX_MS} ms`);
   if (l.meshP99 > MESH_P99_MAX_MS) out.push(`mesh.section p99 ${l.meshP99.toFixed(3)} ms > ${MESH_P99_MAX_MS} ms`);

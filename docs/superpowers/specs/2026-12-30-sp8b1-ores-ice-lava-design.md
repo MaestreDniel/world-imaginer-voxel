@@ -274,7 +274,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 | Row | Bound | Expected |
 |---|---|---|
 | `terrain.real` p50 / p99 | 13 / 20 ms | about 10.0 ms p50 [t] |
-| `decorate.column` p50 | 1.47 ms (1.3 × 1.1285) as designed; 1.60 (1.3 × 1.231) since it was recorded again | up to about 1.35 [e]: SP8a's exit read up to 1.236, and the trial adds up to 9 % |
+| `decorate.column` p50 | 1.47 ms (1.3 × 1.1285), absolute (`DECORATE_P50_MAX_MS`) since the row was recorded again at 1.231 | up to about 1.35 [e]: SP8a's exit read up to 1.236, and the trial adds up to 9 % |
 | `decorate.column.contacts` (new; the amplified window of §4.8) | p99 20 ms, the user's (2026-12-31); the goal was 8 | 16.6 to 16.7 as built, clocks checked (§4.8); 17.5 in one later filtered run whose clocks were not checked; 98.8 before task 11 [t] |
 | `light.column`, `light.column.lava` | 4 / 8 ms | unchanged |
 | `light.column.lake` (new; 48 columns with a lake) | recorded | 4.04 ms p50 [t] |
@@ -452,9 +452,9 @@ The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load
 | Row | Bound | Read |
 |---|---|---|
 | `terrain.real` p50 / p99 | 13 / 20 ms | 10.10 to 10.12 / 15.3 to 15.5 |
-| `decorate.column` p50 | 1.60 ms (1.47 as designed) | 1.14 to 1.17 |
+| `decorate.column` p50 | 1.47 ms | 1.14 to 1.17 |
 | `decorate.column.contacts` p99 | 20 ms (the goal was 8) | 13.5 |
-| `light.column` p50 / p99 | 4 / 8 ms | 3.07 to 3.11 / 4.7 to 4.8 |
+| `light.column` p50 / p99 | 4 / 8 ms | 3.07 to 3.11 / 4.7 |
 | `light.column.lava` p50 / p99 | 4 / 8 ms | 3.47 to 3.48 / 3.9 to 4.0 |
 | `light.column.lake` p50 / p99 | recorded | 3.73 to 3.76 / 5.1 |
 | Loading, CPU at RD 12 | +7 % | +6.3, +6.9, +5.4 % (wall 5.84 → 6.11 s in the first) |
@@ -468,15 +468,15 @@ The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load
 | L4, 4 workers: first view | 7,000 ms | 6,518 |
 | L5, flight, first run: p95, longest, over 33 ms | p95: G1; the long frames are not gated | 4.17 ms, 154.1 ms, one of 14,361 |
 | L5, flight, second run (the committed cell) | the same | 4.17 ms, 8.3 ms, none of 14,398 |
-| L6, entering a saved world over a new one | ≤ 1.10 | 1.006 (5,920 ms against 5,885) |
+| L6, entering a saved world over a new one | ≤ 1.10 | 1.006 (5,920 ms against 5,885); an earlier run 1.016 |
 
 **The whole pass:** unit, arch and fast 10,079 passed, 1 expected fail, 31 skipped; quick and full green; the smoke 648 of 648; the links 125 of 125 (SP7e), 108 of 108 (SP8a) and 129 of 129 (SP8b1). SP8a's build refuses both worlds saved by this one and leaves the database equal (`older-bundle.json`).
 
-**L3's first run was red** (2026-12-31, 710601b9): frames of 145.8, 41.7 and 154.1 ms, and three gates with them. The two long ones have the length of a read from the drive's deepest sleep (`docs/backlog.md`, "Frames of about 150 ms"); that cause is inferred, not traced. The repeat with the drive kept awake (2027-01-01, 681b5eb4) is clean and is the committed cell. **The frame of 41.7 ms stays unexplained;** it did not come back.
+**L3's first run was red** (2026-12-31, 710601b9): frames of 145.8, 41.7 and 154.1 ms, and three gates with them. The two long ones have the length of a read from the drive's deepest sleep (`docs/backlog.md`, "Frames of about 150 ms"); that cause is inferred, not traced. The repeat with the drive kept awake (2027-01-01, 681b5eb4) is clean in the gated windows (one frame of 33.3 ms on L14, outside them) and is the committed cell. **The frame of 41.7 ms stays unexplained;** it did not come back.
 
 **L5 was read twice, and its first run had a long frame** (both 2026-12-31, 710601b9): one of 154.1 ms, with 1.6 ms of main thread. It has the length of L3's two and was not traced either. The second run, 38 minutes later on the same commit, had none and is the committed cell. No gate reads the flight's long frames, so neither run was red.
 
-**L4 to L6 were read on 710601b9, before the ice got its sides, and not again.** What changed in `src/` since: the two meshers (`src/mesh/greedy.ts`, `fluid.ts`) draw more faces where ice meets water, the start checks the card's texture layers, and the rest is types and comments. Generation, store, simulation and loading order are the same. So L6 and L4 stand for loading. L5's frames, the long one of its first run among them, stand by inference: L3, read with the sides, streams as before (144.8 MB against 144.7, no frame over 33 ms). None of the three has a reading of its own with them.
+**L4 to L6 were read on 710601b9, before the ice got its sides, and not again.** What changed in `src/` since: the two meshers (`src/mesh/greedy.ts`, `fluid.ts`) draw more faces where ice meets water, the start checks the card's texture layers, and the rest is types and comments. Generation, store, simulation and loading order are the same. So L6 and L4 stand for loading. L5's frames, the long one of its first run among them, stand by inference: L3, read with the sides, streams as before (144.8 MB against 144.7, no frame over 33 ms in the gated windows). None of the three has a reading of its own with them, nor has the frozen sea's row above (5c3a0775), the view with the most ice.
 
 ### 14.4 CI
 The limit is 360 s. The last pushed run (99613157, the new steps still off) was green in 5:46. Nothing has been pushed since; the jobs' projected times are in §8 and in `.github/scripts/`.
@@ -492,7 +492,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 | §6 `S3` | one share of the frozen biomes | Gated over their water, recorded over the whole: the rest is dry bank; the user's answer, 2026-12-31 |
 | §6 `R5`, `R4` on quick | 0.30; p95 4,000 | 0.31; 4,229: the user's answers, 2026-12-31 |
 | §7 loading | +5 % CPU | +7 % at RD 12 alone: the user's answer, 2027-01-01 |
-| §7 `decorate.column` | 1.47 ms | 1.60: its baseline was recorded again |
+| §7 `decorate.column` | 1.47 ms by its baseline | 1.47 ms as an absolute gate: the baseline, recorded again, would have let it reach 1.60 |
 | §4.3 tiles | deepslate as in SP8a | A little softer, no chip that comes back in every block: the user's answer, 2026-12-31 |
 | §4.4 ice | SP5a's rule for glass | Its own sides and underside: a floe's edge looked into an empty block. Its tile was painted again, calmer on a large surface |
 | §4.6 a move's source | always leaves water | Only where the block taken is the ice itself |
