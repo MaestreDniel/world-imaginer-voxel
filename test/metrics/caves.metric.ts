@@ -3,11 +3,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test as vitestTest } from 'vitest';
 import { CARVER_WINDOW_R, CAVE_BIOME_NAMES } from '../../src/core/constants';
-import { fnv1a32 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
-import { Xoshiro128 } from '../../src/core/rng';
 import { seedFromInput } from '../../src/core/seed';
-import { carverPath, type CarverKind, type CarverParams, type CarverPath } from '../../src/gen/caves/carvers';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import {
@@ -16,12 +13,12 @@ import {
   type C1C6Part, type C7C9Part, type CaveBottomParts, type CaveC7C9Counts, type CavePose, type CaveRegionCounts,
 } from '../harness/caveMetrics';
 import { f4Parts, measureRegionSeams, type CaveRegionResult } from '../harness/caveRegionWorker';
-import { CARVER_DEFAULTS, CARVER_MAXIMA } from '../harness/carverParams';
+import { SOURCES } from '../harness/carverPathScan';
 import {
-  BIOME_REGION, biomeTiles, CAVE_PART_SHARES, caveGroupOf, cavePartOf, cavePartSites, caveSites, firstBiomeTile, measureCaveRegions, readCaveParts,
-  permanenceLavaGated, seamSitesOf, writeCavePart, type CaveGroup, type Site,
+  BIOME_REGION, biomeTiles, CAVE_PART_SHARES, caveGroupOf, cavePartOf, cavePartSites, caveSites, caveZoneGridThreaded, firstBiomeTile, measureCaveRegions,
+  permanenceLavaGated, readCaveParts, scanCarverPathsThreaded, seamSitesOf, writeCavePart, type CaveGroup, type Site,
 } from '../harness/caveSites';
-import { caveZoneGrid, caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
+import { caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
 import { r3PathCounts, r3Paths, r3PoseCounts, r3Poses, r3Region, R3_POSE_COUNTS, type CaveRegion, type R3PathCounts, type R3PoseCounts } from '../harness/cull';
 import { metricTest as registerMetric, type MetricEnv } from '../harness/metric';
 import { permanenceParts } from '../harness/permanenceRef';
@@ -202,159 +199,8 @@ const sites = (): Site[] => (sitesMemo ??= caveSites(TIER, GROUP));
 
 // ---------------------------------------------------------------- the pure parts
 
-const KINDS: readonly CarverKind[] = ['worm', 'ravine', 'undergroundWorm'];
-const SOURCES = 100_000;
-const SOURCE_SPAN = 65_536;
-const WORLD_SEED = seedFromInput('42');
-
-/** `SOURCES` source chunks in [−65,536, 65,536)², the same for every kind and case. */
-function sourceChunks(): Int32Array {
-  const rng = new Xoshiro128(fnv1a32('C7.sources'));
-  const out = new Int32Array(2 * SOURCES);
-  for (let i = 0; i < out.length; i++) out[i] = rng.nextInt(2 * SOURCE_SPAN) - SOURCE_SPAN;
-  return out;
-}
-
-/** `p` with the three chances at 1: every source has its path. */
-function always(p: CarverParams): CarverParams {
-  return {
-    ...p,
-    worms: { ...p.worms, chance: 1 },
-    undergroundWorms: { ...p.undergroundWorms, chance: 1 },
-    ravines: { ...p.ravines, chance: 1 },
-  };
-}
-
-/** The maxima with no turning and no branch: each path runs straight and level (Task 25's straightest case). */
-const STRAIGHT: CarverParams = {
-  ...CARVER_MAXIMA,
-  worms: {
-    ...CARVER_MAXIMA.worms, branchChance: 0, lengthVar: 0,
-    shape: { ...CARVER_MAXIMA.worms.shape, pitchKeep: 0, yawStep: 0, pitchStep: 0 },
-  },
-  ravines: { ...CARVER_MAXIMA.ravines, vRotation: 0 },
-};
-
-const finite = (a: Float64Array | null): boolean => {
-  if (a === null) return true;
-  for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i]!)) return false;
-  return true;
-};
-
-/** Paths whose box leaves the chunks within R of the source chunk, or with a value that is not finite. */
-function reachOverflow(src: Int32Array): { overflow: number; paths: number; deepest: number; examples: string[] } {
-  const R = CARVER_WINDOW_R;
-  let overflow = 0;
-  let paths = 0;
-  let deepest = 0;
-  const examples: string[] = [];
-  for (const [name, p] of [['defaults', CARVER_DEFAULTS], ['maxima', CARVER_MAXIMA], ['straightest', STRAIGHT]] as const) {
-    const q = always(p);
-    for (const kind of KINDS) {
-      for (let i = 0; i < SOURCES; i++) {
-        const sx = src[2 * i]!;
-        const sz = src[2 * i + 1]!;
-        const path = carverPath(WORLD_SEED, kind, sx, sz, q);
-        if (path === null) continue;
-        paths++;
-        const b = path.box;
-        const inside = b[0]! >= 16 * (sx - R) && b[3]! <= 16 * (sx + R + 1) && b[2]! >= 16 * (sz - R) && b[5]! <= 16 * (sz + R + 1);
-        if (!inside || !finite(path.ell) || !finite(path.box) || !finite(path.widthSq)) {
-          overflow++;
-          if (examples.length < 10) examples.push(`${name} ${kind} (${sx}, ${sz}) box ${Array.from(b).join(', ')}`);
-          continue;
-        }
-        deepest = Math.max(deepest, 16 * sx + 16 - b[0]!, b[3]! - 16 * sx, 16 * sz + 16 - b[2]!, b[5]! - 16 * sz);
-      }
-    }
-  }
-  return { overflow, paths, deepest, examples };
-}
-
-/** Whether ellipsoids i and j of `path` share their centre. */
-function sameCentre(path: CarverPath, i: number, j: number): boolean {
-  const e = path.ell;
-  return e[6 * i] === e[6 * j] && e[6 * i + 1] === e[6 * j + 1] && e[6 * i + 2] === e[6 * j + 2];
-}
-
-/**
- * A path's segments as [from, to) ellipsoid ranges, the room excluded: the trunk alone, or the trunk then its two
- * branches; null when `ell` does not read as `carvers.ts`' layout.
- */
-function segmentsOf(path: CarverPath): Array<[number, number]> | null {
-  const n = path.count;
-  // A room is the first ellipsoid at the first step's centre (consecutive steps move one block, so never share one).
-  const r = path.kind !== 'ravine' && n >= 2 && sameCentre(path, 0, 1) ? 1 : 0;
-  let fork = -1;
-  for (let j = r; j + 1 < n; j++) {
-    if (sameCentre(path, j, j + 1)) {
-      fork = j;
-      break;
-    }
-  }
-  if (fork < 0) return [[r, n]];
-  const rest = n - (fork + 1);
-  if (path.kind === 'ravine' || rest % 2 !== 0) return null;
-  const b = rest / 2;
-  if (!sameCentre(path, fork, fork + 1 + b)) return null;
-  return [[r, fork + 1], [fork + 1, fork + 1 + b], [fork + 1 + b, n]];
-}
-
-function median(values: Float64Array): number {
-  const s = values.slice().sort();
-  const m = s.length >> 1;
-  return s.length % 2 === 1 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
-}
-
-/** Path ends that are not tapered (§10.1's `endTaper`; the start room and the branch points excluded). */
-function endTaper(src: Int32Array): { bad: number; ends: number; rooms: number; branched: number; examples: string[] } {
-  const q = always(CARVER_DEFAULTS);
-  let bad = 0;
-  let ends = 0;
-  let rooms = 0;
-  let branched = 0;
-  const examples: string[] = [];
-  for (const kind of KINDS) {
-    for (let i = 0; i < SOURCES; i++) {
-      const sx = src[2 * i]!;
-      const sz = src[2 * i + 1]!;
-      const path = carverPath(WORLD_SEED, kind, sx, sz, q)!;
-      const segs = segmentsOf(path);
-      if (segs === null) {
-        bad++;
-        if (examples.length < 10) examples.push(`${kind} (${sx}, ${sz}): ell does not read as a trunk and two branches`);
-        continue;
-      }
-      if (segs[0]![0] === 1) rooms++;
-      if (segs.length === 3) branched++;
-      const first = segs[0]![0];
-      for (const col of [3, 4]) {
-        const steps = new Float64Array(path.count - first);
-        for (let k = first; k < path.count; k++) steps[k - first] = path.ell[6 * k + col]!;
-        const med = median(steps);
-        /** The end `end` against the up to 4 ellipsoids of [from, to) next to it inward (`dir`) and the median. */
-        const check = (end: number, from: number, to: number, dir: 1 | -1): void => {
-          ends++;
-          const v = path.ell[6 * end + col]!;
-          let tapered = v <= med;
-          for (let k = 1; k <= 4 && tapered; k++) {
-            const j = end + dir * k;
-            if (j >= from && j < to && v > path.ell[6 * j + col]!) tapered = false;
-          }
-          if (!tapered) {
-            bad++;
-            if (examples.length < 10) examples.push(`${kind} (${sx}, ${sz}) end ${end} col ${col}`);
-          }
-        };
-        const [t0, t1] = segs[0]!;
-        check(t0, t0, t1, 1);
-        if (segs.length === 1) check(t1 - 1, t0, t1, -1);
-        for (const [b0, b1] of segs.slice(1)) check(b1 - 1, b0, b1, -1);
-      }
-    }
-  }
-  return { bad, ends, rooms, branched, examples };
-}
+/** C7's carver paths' worker bundle (`scanCarverPathsThreaded`; the scan itself is `carverPathScan.ts`'). */
+const PATH_WORKER_DIR = `cavesPathWorker-${TIER}`;
 
 // ---------------------------------------------------------------- the region parts
 
@@ -401,14 +247,12 @@ if (C1_C9_GROUPS) {
 // The pure parts and the island cap, with the presets group (or every group).
 if (PRESETS_GROUP) {
   metricTest('C7', ['reachOverflow', 'endTaper', 'islandCapAir'], async () => {
-    const src = sourceChunks();
-    const reach = reachOverflow(src);
+    const { reach, taper } = await scanCarverPathsThreaded(PATH_WORKER_DIR);
     expect(reach.examples, 'C7.reachOverflow').toEqual([]);
     // Every source of the three cases has its path (the chances at 1): 3 cases × 3 kinds × 100,000.
     expect(reach.paths).toBe(9 * SOURCES);
     // The straightest paths reach into the window's outermost ring of chunks, so a window of R − 1 would fail.
     expect(reach.deepest).toBeGreaterThan(16 * CARVER_WINDOW_R);
-    const taper = endTaper(src);
     expect(taper.examples, 'C7.endTaper').toEqual([]);
     // The defaults' room and branch chances (0.25 each) put rooms and branches among the worms' 200,000 paths.
     expect(taper.rooms).toBeGreaterThan(20_000);
@@ -453,6 +297,8 @@ async function measureRegions(): Promise<Measured[]> {
 
 /** `measureCaveRegions`' options (C7.switchWall's stride, the tier's worker bundles). */
 const MEASURE = { stride: SWITCH_STRIDE, regionWorkerDir: `cavesRegionWorker-${TIER}`, workerDir: `cavesMeasureWorker-${TIER}` };
+/** B3's regular grid's worker bundle (`caveZoneGridThreaded`). */
+const ZONE_WORKER_DIR = `cavesZoneWorker-${TIER}`;
 /** The part records' name, and the run's constants the merge run checks each record against (the regions and the split). */
 const PART_NAME = `caves-${TIER}-default`;
 const partMeta = (): unknown => ({
@@ -1596,9 +1442,9 @@ interface Zones {
 
 let zonesRun: Promise<Zones> | null = null;
 /** B3's regular-grid check, computed once (the first test to ask). */
-const zones = (): Promise<Zones> => (zonesRun ??= Promise.resolve().then(() => {
+const zones = (): Promise<Zones> => (zonesRun ??= Promise.resolve().then(async () => {
   const t0 = performance.now();
-  const grid = caveZoneGrid('42', resolveProfile('default'));
+  const grid = await caveZoneGridThreaded(ZONE_WORKER_DIR, '42', resolveProfile('default'));
   const t1 = performance.now();
   const parts = caveZoneParts(grid);
   return { parts, gridMs: Math.round(t1 - t0), partsMs: Math.round(performance.now() - t1) };

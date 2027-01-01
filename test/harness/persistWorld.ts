@@ -5,7 +5,8 @@
  * and copy worlds through the code the page runs.
  *
  * - **The open** (§3.4 steps 1-6): `openSavedWorld` (a lock manager that always grants, the KV as the page's connection,
- *   `STATE_BOUNDS`), then the store and the pool (`createWorkerPool(2, inProcessWorker)`), the sim through
+ *   `STATE_BOUNDS`), then the store and the pool (`createWorkerPool(2, inProcessWorker)`, whose T jobs of the first fill
+ *   share their columns with the file's other opens, `terrainMemo.ts`, SP8b1 spec §8), the sim through
  *   `inProcessSimWorker(createSimHandler({ openKV: async () => kv }), delayMs)` attached as thread 15 with the open's
  *   `load` posted right after the attach (the page's `startSim`) and awaited with it before the first update (with
  *   `simResume: true`, the page's first `simResume`, with the session's seed text and params, at the reveal, rulings
@@ -90,13 +91,16 @@ import {
   appliedRecord, countAccepted, createPageAutosave, createSelectActions, hotbarStorage, NO_GHOST, openOlderGenerator,
   openSavedWorld, pageKeyName, restoredStart, revealOlderGenerator, SAVES_DB, startSim, type SelectActions,
 } from '../../src/ui/world/worldPage';
+import type { SimClock } from '../../src/sim/fluidSim';
 import type { BackedUpMsg, CopiedMsg, Edit, FlushedMsg, LoadedMsg, TickedMsg } from '../../src/workers/protocol';
 import { createSimHandler } from '../../src/workers/simHandler';
+import { createTaskHandler } from '../../src/workers/taskHandler';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { installDom } from '../unit/fixtures/domShim';
 import { inProcessWorker } from './inProcessPool';
 import { inProcessSimWorker } from './inProcessSim';
 import { litRegionHash } from './region';
+import { withTerrainMemo, type TerrainMemo } from './terrainMemo';
 
 const MiB = 1 << 20;
 /**
@@ -106,6 +110,8 @@ const MiB = 1 << 20;
  */
 const FRAMES_MAX = 50_000;
 const STALL_MS = 10_000;
+/** The terrain of every first fill of this test file's opens, by genKey and column (`terrainMemo.ts`). */
+const TERRAIN: TerrainMemo = new Map();
 
 export interface PersistWorld {
   /** Posts a batch through the page's action post (recorded in the block history when accepted); frames until its outcome. */
@@ -240,6 +246,8 @@ export async function openPersistWorld(o: {
    * and version 11 worlds' runs, `clipboard.metric.ts`, `persist.metric.ts`, `persistCopies.metric.ts`).
    */
   simResume?: boolean;
+  /** The sim's tick loop's clock (`SimHandlerOptions.clock`); default the real timers. */
+  simClock?: SimClock;
 }): Promise<PersistWorld> {
   const { kv, worldId, rd } = o;
   if (typeof (globalThis as { document?: unknown }).document === 'undefined') installDom();
@@ -259,7 +267,8 @@ export async function openPersistWorld(o: {
 
     // 3. The store, the pool and the sim; `load` right after the attach, awaited with it before the first update.
     const store = createStore({ shared: true, maxBlockBytes: 256 * MiB, maxByteBytes: 256 * MiB });
-    const pool = createWorkerPool(2, inProcessWorker, { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
+    let filling = true;
+    const pool = createWorkerPool(2, () => inProcessWorker(withTerrainMemo(createTaskHandler(), { store, memo: TERRAIN, filling: () => filling })), { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
     teardown.push(() => pool.terminate());
     let simFailure: Error | null = null;
     const delay = o.delayMs ?? (() => 0);
@@ -267,7 +276,7 @@ export async function openPersistWorld(o: {
     const postedByType = new Map<string, number>();
     const spawnSim = () => {
       let next = 0;
-      const w = inProcessSimWorker(createSimHandler({ openKV: async () => kv }), () => next);
+      const w = inProcessSimWorker(createSimHandler({ openKV: async () => kv, ...(o.simClock === undefined ? {} : { clock: o.simClock }) }), () => next);
       const post = w.postMessage.bind(w);
       w.postMessage = (m, transfer) => {
         const type = String((m as { type?: unknown }).type);
@@ -364,6 +373,7 @@ export async function openPersistWorld(o: {
     };
 
     await until(() => coordinator.firstFill(), 'the first fill');
+    filling = false;
     const fillFrames = frames;
     const tickedAtReveal = tickedPosts;
     const simIssuedAtReveal = simIssued;

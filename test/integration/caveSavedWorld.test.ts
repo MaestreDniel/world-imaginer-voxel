@@ -62,7 +62,7 @@ import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
 import { createSaves, historyOps, loadParams, newState, NO_VALUE, wholeWrite, type StateRecord, type WorldDump } from '../../src/persist/saves';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import { generatedAt } from '../../src/sim/edits';
-import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
+import { createFluidSim, type FluidSim, type SimClock } from '../../src/sim/fluidSim';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { newWorldRecord, OLDER_GENERATOR_NOTICE } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_NONE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -604,6 +604,24 @@ function tick200(sim: FluidSim): void {
   }
   expect(sim.failed).toBe(false);
 }
+/** The real timers, `rate` times as fast from the moment it is raised: the same ticks, less waiting between them. */
+function paced(): SimClock & { rate: number } {
+  let rate = 1;
+  let from = performance.now();
+  let base = from;
+  const now = (): number => base + rate * (performance.now() - from);
+  return {
+    now,
+    set: (fn, ms) => setTimeout(fn, ms / rate),
+    clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    get rate() { return rate; },
+    set rate(r) {
+      base = now();
+      from = performance.now();
+      rate = r;
+    },
+  };
+}
 const olderNotices = (w: PersistWorld): number => w.notices.filter((t) => t === OLDER_GENERATOR_NOTICE).length;
 
 test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, finite residue, ticks', async () => {
@@ -640,8 +658,9 @@ test('the version 10 world runs on (SP7f §9)', async () => {
   const ticks = v.dump.cols.reduce((n, c) => n + decodeColumnDiff(c.bytes, world.stateTable.length).ticks.length, 0);
   type Pos = readonly [number, number, number];
   const open = async () => {
-    const w = await openPersistWorld({ kv, worldId: world.id, rd: 4, simResume: true });
-    return { w, sim: vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim };
+    const clock = paced();
+    const w = await openPersistWorld({ kv, worldId: world.id, rd: 4, simResume: true, simClock: clock });
+    return { w, clock, sim: vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim };
   };
   const at = (w: PersistWorld, p: Pos): number => {
     w.store.enterRead();
@@ -691,7 +710,7 @@ test('the version 10 world runs on (SP7f §9)', async () => {
   }
 
   // Opened again with nothing saved in between: the same ticks.
-  const { w, sim } = await open();
+  const { w, sim, clock } = await open();
   try {
     atOpen(w, sim);
     const finite = eighths(w);
@@ -704,8 +723,9 @@ test('the version 10 world runs on (SP7f §9)', async () => {
       const out = await w.edit([{ x: south[0], y: south[1], z: south[2], op: 'set', value: state << 8, expect: at(w, south), looseFluid: true }]);
       expect(out.ok).toBe(true);
     }
-    // At rest: the loop has nothing left, parked water included. It ticks in real time, so `until`'s stall counts from
-    // the last 20 ticks.
+    // At rest: the loop has nothing left, parked water included. Nothing but the ticks happens until then, so they come
+    // 20 times as fast as the page's 20 a second; `until`'s stall counts from the last 20 ticks.
+    clock.rate = 20;
     while (sim.nextDue() !== -1 && sim.simTick < 2_000) {
       const t = sim.simTick + 20;
       await w.until(() => sim.nextDue() === -1 || sim.simTick >= t, 'the water at rest');

@@ -95,7 +95,7 @@ import { testRng } from '../harness/stats';
  *   worlds (`flushesOf`; E6's and E7's are in `.out/persistCopies.json`), the frames to the first fill with an
  *   empty and a heavy save on `MemoryKV` (every column of the RD 4 + 3 disc with 64 sparse entries, 16 of them with a
  *   dense section), the heavy save's `decodeMs`, its backup's time, the DiffStore's heap estimate with it (D19, D26),
- *   and E1's own time.
+ *   and E1's own time. Since SP8b1 (its spec §8) two of them do not compare with older records, see the last test.
  */
 const TIER = currentTier();
 const FAST = TIER === 'fast';
@@ -978,6 +978,11 @@ metricTest('E5', ['flushStale', 'flushLightMismatches'], async () => {
  * Recorded, not gated (spec §6.2's last paragraph, D19, D26): the frames to the first fill with an empty and a heavy
  * save, the heavy save's decode, its backup's time and the DiffStore's heap estimate, `flushSyncP95Ms` over the committed
  * flushes of E2's, E3's and E5's worlds (they run above, in file order) and E1's time, in `.out/persist.json`.
+ *
+ * Not to compare with records older than SP8b1's shared terrain (`terrainMemo.ts`): `fillFramesEmpty` and
+ * `fillFramesHeavy` count first fills that take most of their T columns from the file's earlier opens. Nor is
+ * `heavyDiffStoreMB` exact: it is a difference of two `heapUsed` with no collection forced, so one in between can make it
+ * negative (4.2 before that change, -59.3 and 4.2 in two runs after it).
  */
 test('persist: the recorded values (not gated)', async () => {
   const kv = createMemoryKV();

@@ -3,12 +3,17 @@ import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { Worker } from 'node:worker_threads';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
+import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { columnPoint, newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
 import { createGenContext } from '../../src/gen/context';
 import { ringCandidates } from '../../src/metrics/sp3eGoldens';
 import { biomeTileMasks, caveGridOf } from './caveMetrics';
 import type { CaveRegionMsg, CaveRegionReply, CaveRegionResult } from './caveRegionWorker';
+import { KINDS, mergePathScans, PATH_CASES, SOURCES, type PathScan } from './carverPathScan';
+import type { PathsMsg, PathsReply } from './carverPathWorker';
+import type { ZoneRowsMsg, ZoneRowsReply } from './caveZoneWorker';
+import { ZONE_CELLS, ZONE_DEPTHS, ZONE_ORIGIN, ZONE_STEP, type ZoneGrid, type ZoneGridOptions } from './caveZones';
 import { SLICES_DIR } from './columnSlices';
 import { ask, buildNodeTaskWorker } from './nodeWorker';
 import { genRegion } from './region';
@@ -548,4 +553,57 @@ export async function measureCaveRegions(sites: readonly Site[], o: CaveRegionsO
   const missing = out.findIndex((r) => r === undefined);
   if (missing >= 0) throw new Error(`measureCaveRegions: ${sites[missing]!.label} not measured`);
   return out as CaveRegionResult[];
+}
+
+/** The threads of `caveZoneGridThreaded` and `scanCarverPathsThreaded`. */
+const PURE_THREADS = 4;
+
+/**
+ * `jobs` through `script`'s worker (`buildNodeTaskWorker`), on `PURE_THREADS` threads: an idle one takes the next. The replies in the jobs' order, so they do not depend on who answered what. Throws on a worker's error,
+ * after terminating every worker.
+ */
+async function askThreads<M, R extends { readonly type: string }>(script: string, jobs: readonly M[]): Promise<Array<Exclude<R, { type: 'error' }>>> {
+  const workers = Array.from({ length: Math.min(PURE_THREADS, jobs.length) }, () => new Worker(script));
+  const out: Array<Exclude<R, { type: 'error' }>> = [];
+  let next = 0;
+  try {
+    await Promise.all(workers.map(async (w) => {
+      while (next < jobs.length) {
+        const k = next++;
+        const r = await ask<R | { readonly type: 'error'; readonly message: string }>(w, jobs[k]);
+        if (r.type === 'error') throw new Error(`job ${k} of ${script}: ${(r as { message: string }).message}`);
+        out[k] = r as Exclude<R, { type: 'error' }>;
+      }
+    }));
+  } finally {
+    await Promise.all(workers.map((w) => w.terminate()));
+  }
+  return out;
+}
+
+/** `caveZoneGrid(seed, params, o)` with its rows read on worker threads, in 32 strips (`caveZoneWorker.ts`). */
+export async function caveZoneGridThreaded(workerDir: string, seed: string, params: Params, o: ZoneGridOptions = {}): Promise<ZoneGrid> {
+  const n = o.n ?? ZONE_CELLS;
+  const depths = o.depths ?? ZONE_DEPTHS;
+  const strips = Math.min(32, n);
+  const jobs = Array.from({ length: strips }, (_, s): ZoneRowsMsg => (
+    { type: 'rows', seed, params, options: o, j0: Math.floor((s * n) / strips), j1: Math.floor(((s + 1) * n) / strips) }));
+  const biomes = depths.map(() => new Uint8Array(n * n));
+  const script = await buildNodeTaskWorker(workerDir, { entry: 'test/harness/caveZoneWorker.ts' });
+  for (const [s, r] of (await askThreads<ZoneRowsMsg, ZoneRowsReply>(script, jobs)).entries()) {
+    for (const [k, b] of r.biomes.entries()) biomes[k]!.set(b, jobs[s]!.j0 * n);
+  }
+  return { n, step: o.step ?? ZONE_STEP, x0: o.x0 ?? ZONE_ORIGIN, z0: o.z0 ?? ZONE_ORIGIN, depths, biomes };
+}
+
+/** C7's carver paths, every case and kind over the first `n` sources, in slices of `slice` on worker threads (`carverPathWorker.ts`). */
+export async function scanCarverPathsThreaded(workerDir: string, n = SOURCES, slice = 10_000): Promise<PathScan> {
+  const jobs: PathsMsg[] = [];
+  for (const c of PATH_CASES.keys()) {
+    for (const kind of KINDS) {
+      for (let i0 = 0; i0 < n; i0 += slice) jobs.push({ type: 'paths', c, kind, i0, i1: Math.min(n, i0 + slice) });
+    }
+  }
+  const script = await buildNodeTaskWorker(workerDir, { entry: 'test/harness/carverPathWorker.ts' });
+  return mergePathScans((await askThreads<PathsMsg, PathsReply>(script, jobs)).map((r) => r.scan));
 }

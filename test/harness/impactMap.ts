@@ -213,7 +213,7 @@ export const RECORDED_METRIC_FILES: readonly string[] = ['test/metrics/lakeWindo
  */
 const TASK_HANDLER = 'src/workers/taskHandler.ts';
 export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
-  'test/harness/caveSites.ts': ['test/harness/caveRegionWorker.ts'],
+  'test/harness/caveSites.ts': ['test/harness/carverPathWorker.ts', 'test/harness/caveRegionWorker.ts', 'test/harness/caveZoneWorker.ts'],
   'test/harness/loadRun.ts': [TASK_HANDLER],
   'test/harness/region.ts': ['test/harness/regionWorker.ts'],
   'test/harness/surfaceAnalysis.ts': ['test/harness/surfaceScatterWorker.ts'],
