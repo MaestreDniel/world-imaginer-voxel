@@ -466,14 +466,17 @@ The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load
 | L3: stream p95, frames over 33 ms | G1 | 4.17 ms, none |
 | L3: an edit seen, p95 | 50 ms | 29.4 |
 | L4, 4 workers: first view | 7,000 ms | 6,518 |
-| L5, flight: p95, longest, over 33 ms | G1 | 4.17 ms, 8.3 ms, none of 14,398 |
+| L5, flight, first run: p95, longest, over 33 ms | p95: G1; the long frames are not gated | 4.17 ms, 154.1 ms, one of 14,361 |
+| L5, flight, second run (the committed cell) | the same | 4.17 ms, 8.3 ms, none of 14,398 |
 | L6, entering a saved world over a new one | ≤ 1.10 | 1.006 (5,920 ms against 5,885) |
 
 **The whole pass:** unit, arch and fast 10,079 passed, 1 expected fail, 31 skipped; quick and full green; the smoke 648 of 648; the links 125 of 125 (SP7e), 108 of 108 (SP8a) and 129 of 129 (SP8b1). SP8a's build refuses both worlds saved by this one and leaves the database equal (`older-bundle.json`).
 
 **L3's first run was red** (2026-12-31, 710601b9): frames of 145.8, 41.7 and 154.1 ms, and three gates with them. The two long ones have the length of a read from the drive's deepest sleep (`docs/backlog.md`, "Frames of about 150 ms"); that cause is inferred, not traced. The repeat with the drive kept awake (2027-01-01, 681b5eb4) is clean and is the committed cell. **The frame of 41.7 ms stays unexplained;** it did not come back.
 
-**L4 to L6 were read on 710601b9, before the ice got its sides, and not again.** What changed in `src/` since: the two meshers (`src/mesh/greedy.ts`, `fluid.ts`) draw more faces where ice meets water, the start checks the card's texture layers, and the rest is types and comments. Generation, store, simulation and loading order are the same. So L6 and L4 stand for loading. L5's frames stand by inference: L3, read with the sides, streams as before (144.8 MB against 144.7, no frame over 33 ms). None of the three has a reading of its own with them.
+**L5 was read twice, and its first run had a long frame** (both 2026-12-31, 710601b9): one of 154.1 ms, with 1.6 ms of main thread. It has the length of L3's two and was not traced either. The second run, 38 minutes later on the same commit, had none and is the committed cell. No gate reads the flight's long frames, so neither run was red.
+
+**L4 to L6 were read on 710601b9, before the ice got its sides, and not again.** What changed in `src/` since: the two meshers (`src/mesh/greedy.ts`, `fluid.ts`) draw more faces where ice meets water, the start checks the card's texture layers, and the rest is types and comments. Generation, store, simulation and loading order are the same. So L6 and L4 stand for loading. L5's frames, the long one of its first run among them, stand by inference: L3, read with the sides, streams as before (144.8 MB against 144.7, no frame over 33 ms). None of the three has a reading of its own with them.
 
 ### 14.4 CI
 The limit is 360 s. The last pushed run (99613157, the new steps still off) was green in 5:46. Nothing has been pushed since; the jobs' projected times are in §8 and in `.github/scripts/`.
