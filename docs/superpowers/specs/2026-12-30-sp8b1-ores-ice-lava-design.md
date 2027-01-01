@@ -513,7 +513,9 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 
 ### 14.7 Still open
 - **The walk (the user, 2027-01-01):** all 17 links, "un resultado satisfactorio". Two notes for later, both in the backlog: the huge flat frozen seas, and the slate's tile, which may change again ("el actual ya me sirve").
-- `OPEN:` one of the user's own older worlds, `?selftest=1` in Firefox, and §12's thirteen calls.
+- **`?selftest=1` in Firefox 161 (the user, 2027-01-01):** 71 keys, all equal to `test/goldens.json`; IndexedDB 10 of 10.
+- **An older world of the user's own was not opened:** they have none at the local address the walk was served from. Older worlds are checked in Node (`v11World`).
+- `OPEN:` §12's thirteen calls.
 - **The five committed pictures with the slate from before it was softened stay** (`review-ore-deep.png`, `review-contact-rock.png` and `review-rubies.png` here, `gallery-wall.png` and `review-textures-dripstone.png` in `assets/sp8a/`): the tile may change again, and they are shot then (backlog).
 - `OPEN:` the user's word for the merge.
 
