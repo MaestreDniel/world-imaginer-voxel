@@ -130,18 +130,18 @@ By touch. The mark (bit 6) misses 266 of the 420 lava voxels that touch water, a
 - **Memory [e]:** about 12 KiB a frozen column; at most 8.3 MiB at RD 12 and 13.4 at RD 16, if every column freezes.
 
 ### 4.6 Broken ice
-Taking generated ice away leaves the water it froze, stored as a normal edit. It must then behave as if the ice had never been there: a small lake drains, a sea stays full.
+Breaking generated ice with a click leaves the water it froze, stored as a normal edit. It must then behave as if the ice had never been there: a small lake drains, a sea stays full.
 
 **The sim learns it once, where it reads.** `SimAccess.generated` and `generatedLayer` answer T's fluid in air wherever the generated block is ice over T's fluid. `standingProto`, `classAt`, `marked` and the drain map are then right together. The trial patched only the first two. Without the rest, the drain map takes a small lake's water for endless [t], and endless water that runs in becomes small [d].
 
 The raw generated value stays for the saves (`entryFor`). Two readers outside `SimAccess` use the same helper: `sim/edits.ts` (`validate`, `returnRules`, `generatedRead`) and `workers/simHandler.ts` (`currentClass`, the bucket's).
 
-**Which edits:** a click's break, and `still` edits (cut, clear, a move's source) (*my call*). Undo and redo write their history exactly, so an undo back to a dry hole gives a dry hole. Putting ice back removes the entry.
+**Which edits** (amended 2027-01-01)**:** a click's break alone. The selection tool (`still` edits: a cut, a clear, a paste of air, a move's source) takes the ice and leaves dry air, the user's answer: "yo ajustaría lo del hielo para que no deje agua en el caso de tocarlo con las herramientas". Nothing in the edit itself brings water back there; water beside the hole still runs in by the ticks, as into any hole beside the sea. Undo and redo write their history exactly, so a cut's undo gives the ice back with no entry. Putting ice back removes the entry.
 
 **Known limits,** all three in the backlog, under Water:
 - **A weak stream beside a frozen lake spreads wider once it is touched.** A stream at level 4 to 6 that stops short of the lake was steered by the drop over its water; D settles before the ice is laid, and the sim then sees ice, no drop. Built by hand at column (170, −185); a search of about 8,900 columns found none in the generated world.
-- **Ice put into a dry hole of a drained pond breaks into full water.** It equals the generated value, so its entry goes and nothing tells it from the ice that was there.
-- **Stone moved from under a sea frozen on all sides leaves a dry hole** until ice beside it breaks: the cell under the stone has no water next to it that runs.
+- **Ice put into a dry hole where ice was generated** (a drained pond's, or one that a tool left) **breaks into full water.** It equals the generated value, so its entry goes and nothing tells it from the ice that was there.
+- **Stone moved from where ice was broken, in a sea frozen on all sides, leaves a dry hole** until ice beside it breaks, as a cut of the ice does: no water next to it runs in, and the water below does not rise.
 
 ### 4.7 Lava lakes (`src/gen/fluids/lavaLakes.ts`)
 - **At most one a chunk,** from one draw. An outline counts only if the draw is under the chance of the biome at its own centre:
@@ -223,7 +223,7 @@ Eleven new leaves, all numbers, scope Terrain: `ores.amount` (1 = the table, 0 =
 - Veins: equal to a direct reference with no bounding box, in any column order; only stone and deepslate change; hot tries place nothing outside hot land.
 - Lakes: sealed, no air opened, no water changed, cells 1 to 14, right heightmaps, the spawn rule.
 - Layer: share, release, reopen; the store's two fuzz tests.
-- Ice: break, cut, fill, reload; a small frozen lake drains to rest, a frozen sea does not; undo back to a dry hole; `drainCell` over broken ice; endless water let into a small frozen lake.
+- Ice: break (water), cut, clear and move (dry air), fill, reload; a closed hole in a frozen sea stays dry, one beside broken ice fills; a small frozen lake drains to rest, a frozen sea does not; undo back to a dry hole; `drainCell` over broken ice; endless water let into a small frozen lake.
 - Contact rock: pairs that touch in the protos; the rounds in any order; dug where T has a source; the reveal table names none.
 - The region cache: a column with ice and contact rock dumped and loaded.
 
@@ -390,7 +390,7 @@ With them: the `SP…` patterns in `masterSpec.test.ts`, which do not accept a d
 3. Memory: about +17 MiB at RD 12 and +26 at RD 16 for ores, everywhere; round a frozen sea up to about 25 and 39 in all (§7).
 4. Lava lakes are usually 5 to 8 wide, not 14; "mountains" means windswept hills and stony peaks, not the snowy ones (jagged peaks among them) nor the volcano (§4.7).
 5. Ice floes: a ragged edge, with open water about 20 blocks into the cold side, more in places (§4.4).
-6. Cutting, moving or clearing generated ice leaves water too; undo gives back exactly what was there (§4.6).
+6. Cutting, moving or clearing generated ice left water too. **The user's answer (2027-01-01): dry air;** only a click's break leaves water. Undo gives back exactly what was there (§4.6).
 7. The abyss's rock has no ores until part 3 (§4.1).
 8. Ores have their own palette group, and none glows (§4.3).
 9. The amounts are sliders; heights and vein sizes are not. An ore slider regenerates the terrain (§2.1, §4.9).
@@ -496,7 +496,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 | §7 `decorate.column` | 1.47 ms by its baseline | 1.47 ms as an absolute gate: the baseline, recorded again, would have let it reach 1.60 |
 | §4.3 tiles | deepslate as in SP8a | A little softer, no chip that comes back in every block: the user's answer, 2026-12-31 |
 | §4.4 ice | SP5a's rule for glass | Its own sides and underside: a floe's edge looked into an empty block. Its tile was painted again, calmer on a large surface |
-| §4.6 a move's source | always leaves water | Only where the block taken is the ice itself |
+| §4.6 the selection tool | a cut, a clear and a move's source leave water too | Dry air: the user's answer, 2027-01-01 |
 | §4.3 the card | nothing | A card with fewer than 258 texture layers is told so at the start, and keeps the map |
 | §6 references | as they were | The permanence one follows lava's own rule, and a flow that is fuller in D than in the reference counts as permanent |
 | §10 links | 16 | 17: rubies near a cave mouth |
@@ -507,13 +507,15 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 ### 14.6 Known limits
 - A weak stream beside a frozen lake spreads wider once it is touched (§4.6).
 - In an older world, a canal dug from a cold sea whose mouth is now ice can dry; breaking that ice fills it (§4.11).
-- Stone moved from under a frozen sea leaves a dry hole until ice beside it breaks; ice put in a drained pond's dry hole breaks into full water (§4.6).
+- Stone moved from where a frozen sea's ice was broken leaves a dry hole until ice beside it breaks; ice put in a dry hole where ice was generated breaks into full water (§4.6).
 - Some deep water or lava stops at a chunk's border, where rock was made beyond the 5 × 5 window (§6). Lava can still touch water there without rock: a study of 17 regions (13,328 columns) found one such pair, seed 5, at (−128, −45, 148), against 332 with the contacts off.
 - SP7f §7.2's limit in running water is not mended here (§12, item 12).
 
 ### 14.7 Still open
 - **The walk (the user, 2027-01-01):** all 17 links, "un resultado satisfactorio". Two notes for later, both in the backlog: the huge flat frozen seas, and the slate's tile, which may change again ("el actual ya me sirve").
-- `OPEN:` one of the user's own older worlds, `?selftest=1` in Firefox, and §12's thirteen calls.
+- **`?selftest=1` in Firefox 161 (the user, 2027-01-01):** 71 keys, all equal to `test/goldens.json`; IndexedDB 10 of 10.
+- **An older world of the user's own was not opened:** they have none at the local address the walk was served from. Older worlds are checked in Node (`v11World`).
+- `OPEN:` §12's thirteen calls.
 - **The five committed pictures with the slate from before it was softened stay** (`review-ore-deep.png`, `review-contact-rock.png` and `review-rubies.png` here, `gallery-wall.png` and `review-textures-dripstone.png` in `assets/sp8a/`): the tile may change again, and they are shot then (backlog).
 - `OPEN:` the user's word for the merge.
 

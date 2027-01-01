@@ -2726,12 +2726,12 @@ export const SP8B1_POSE_IDS = Object.keys(SP8B1_POSES) as readonly Sp8b1PoseId[]
 export const SP8B1_STATE = { ice: 41, coal: 71, iron: 72, copper: 73, ruby: 77, deepGold: 81, deepLapis: 82, deepDiamond: 83 } as const;
 
 /**
- * What the two links that edit do: a block of ice taken, and a block of a lava lake's rim. The ice goes by a cut of that
- * one block, which leaves the water it froze as a player's click does; the hook's plain edit writes the dry air it names,
- * as an undo does (SP8b1 spec §4.6).
+ * What the two links that edit do: a block of ice broken, and a block of a lava lake's rim. The hook's plain edit writes
+ * just the value it names, as an undo does, so the ice's names the water that a player's click leaves there; a cut would
+ * leave dry air (SP8b1 spec §4.6).
  */
 export const SP8B1_ACTIONS: Readonly<Partial<Record<Sp8b1PoseId, readonly Sp7eAction[]>>> = {
-  seaBreak: [{ at: [2096, 63, -1265], state: SMOKE_STATE.air, fluid: 0, afterS: 0, tool: 'cut' }],
+  seaBreak: [{ at: [2096, 63, -1265], state: SMOKE_STATE.air, fluid: SMOKE_WATER_SOURCE, afterS: 0 }],
   lavaHills: [{ at: [-293, 128, 7], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
 };
 
