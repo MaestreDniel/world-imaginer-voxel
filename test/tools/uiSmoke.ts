@@ -2819,8 +2819,8 @@ export const SP8B1_READINGS: Readonly<Record<Sp8b1PoseId, readonly Sp7eReading[]
 /**
  * The seconds of the links shot twice: the hole in the ice at once and later; the rim whole, and the lava down the hill.
  * The page's clock moves only with the simulation's posts, and running lava posts every 30 ticks, at 5, 35, 65 … after the
- * edit: the later time is that of a post (tick 425), so that a slow capture, which lets the next one in, is 1.5 s late and
- * no more (`SHOT_LATE_MAX_S`).
+ * edit: the later time is that of a post (tick 425). One more post during a slow capture reads 1.5 s late and passes
+ * (`SHOT_LATE_MAX_S`); two do not.
  */
 export const SP8B1_SEQUENCES: Readonly<Partial<Record<Sp8b1PoseId, readonly number[]>>> = { seaBreak: [1, 5], lavaHills: [0, 21.25] };
 
