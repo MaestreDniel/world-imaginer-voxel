@@ -105,7 +105,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP8b1 Task ci: `regionSettle` and `dt2` split off `region` as on quick, the medians of runs 52900008057, 52915496955,
     // 52917362913 and 52922066893: `region`'s own test 46.6 s (the file was 81.1), DT2's 4.2, the rest of the file 79.8.
     // SP8b1's split of `edit`, from the same run as on quick, `rest` on an EPYC 9V74: L3's and E5's tests 30.9 and 54.0 s
-    // (the file was 94.4). Its split of `caves`: B5's test in `caves-clipboard-dt1`, 4.4 s on a 9V45.
+    // (the file was 94.4). Its split of `caves`: B5's test in `caves-clipboard-dt1`, 4.4 s on a 9V45;
+    // `caves` keeps its entry, which still counts them, as they do not change the order.
     terrain: 268.7, caves: 195, lakeWindows: 4.4, persistCopies: 173.6, persist: 117.3, edit: 30.9, editSession: 54, clipboard: 92.3,
     region: 46.6, regionSettle: 79.8, dt2: 4.2, dt1Sim: 63, render: 64.3, fluidSim: 15, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
     noise: 17.9, biomes: 15,

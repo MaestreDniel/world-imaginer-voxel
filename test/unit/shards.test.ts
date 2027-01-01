@@ -30,8 +30,8 @@
  * in `check`. SP7e Task 6 (its spec §16.1) moves twenty of U2's leaves from `caves-presets-params` to
  * `terrain-surface-large-slice-0`: three leaf ranges (`METRICS_U2_PART` k/3). Its Task 67: two integration files
  * of `check` run in `heavy-a` and `heavy-b` on a push whose matrix does not hold their quick shards. SP8b1 (its spec §8)
- * moves E5's session part out of `edit`, in `caves-biomes-edit`, to `editSession`, in `terrain-surface-large-slice-1`, and
- * B5's lake windows out of `caves`' biomes group, in the same job, to `lakeWindows`, in `waterfalls-caves-slice-1`.
+ * moves E5's session part out of `edit`, in `caves-biomes-edit`, to `editSession`, and B5's lake windows out of `caves`'
+ * biomes group, in the same job, to `lakeWindows`, both in `terrain-surface-large-slice-1`.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -169,13 +169,13 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       // SP7d Task 27d: terrain.metric.ts reads S1-S3, B4 and B2 on T1-T5's columns, so a large slice is one file; R7's
       // two files ride the two slices whole (they read no split variable), and U2's part 2/3 the first (SP7e Task 6).
       'terrain-surface-large-slice-0': { files: [T, STREAM, PARAMS], env: { ...large('0/2'), METRICS_U2_PART: '2/3' }, whole: [STREAM, PARAMS] },
-      // SP8b1 (its spec §8): E5's session part, out of `caves-biomes-edit`, on this job's idle third worker.
-      'terrain-surface-large-slice-1': { files: [T, APPLY, SESSION], env: large('1/2'), whole: [APPLY, SESSION] },
+      // SP8b1 (its spec §8): E5's session part and B5's lake windows, out of `caves-biomes-edit`, on this job's third
+      // worker. Its CPUs are not idle: the lake windows add about 26 s, to 4:38 of its 4:40.
+      'terrain-surface-large-slice-1': { files: [T, APPLY, SESSION, LAKES], env: large('1/2'), whole: [APPLY, SESSION, LAKES] },
       // SP7a Task 55's lever (0): A5.waterfalls' sample in two halves, summed by the merge.
       'waterfalls-light-slice-0': { files: [W, LIGHT], env: large('0/2'), whole: [LIGHT] },
-      // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides a slice. SP8b1 (its spec §8): B5's lake
-      // windows, out of the biomes group, on the job's idle third worker.
-      'waterfalls-caves-slice-1': { files: [W, C, LAKES], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' }, whole: [LAKES] },
+      // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides a slice.
+      'waterfalls-caves-slice-1': { files: [W, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
       caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
       // SP7c spec §1 (lever 1), SP7e Task 6: U2's leaf range 1/3 (`METRICS_U2_PART`); 0/3, with U4, in `region-params`.
       // SP7e Task 44: its sim cases (lavaSim), over the budget in `persist-render`; DT1's lava case beside them (R52).
@@ -207,7 +207,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // An env shard selects its files and sets its env; a plain shard sets none.
     expect(shardArgs(METRIC_SHARDS, 'terrain-surface-default')).toEqual([T, S, m('persist'), F2]);
     expect(shardEnv(METRIC_SHARDS, 'terrain-surface-default')).toEqual({ METRICS_PROFILES: 'default' });
-    expect(shardArgs(METRIC_SHARDS, 'waterfalls-caves-slice-1')).toEqual([W, C, LAKES]);
+    expect(shardArgs(METRIC_SHARDS, 'waterfalls-caves-slice-1')).toEqual([W, C]);
     expect(shardEnv(METRIC_SHARDS, 'persist-render')).toEqual({});
     expect(shardEnv(METRIC_SHARDS, 'rest')).toEqual({});
     // A slice shard's split files are its sliced file alone; a whole file writes no record.
@@ -239,7 +239,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       return m === null ? [] : [{ name, k: Number(m[1]), n: Number(m[2]), files: shardArgs(METRIC_SHARDS, name) }];
     });
     expect(holders.map((h) => [h.name, h.k, h.n, h.files])).toEqual([
-      ['waterfalls-caves-slice-1', 1, 2, ['test/metrics/waterfalls.metric.ts', C, 'test/metrics/lakeWindows.metric.ts']], ['caves', 0, 2, [C]],
+      ['waterfalls-caves-slice-1', 1, 2, ['test/metrics/waterfalls.metric.ts', C]], ['caves', 0, 2, [C]],
     ]);
     expect(parts.map((p) => p.length)).toEqual([4, 2]);
     for (const h of holders) {
@@ -248,7 +248,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     }
   });
 
-  test('B5\'s lake windows run whole in waterfalls-caves-slice-1 (SP8b1 §8; in caves.metric.ts\'s biomes group from SP7a\'s rulings P53): their test sits in lakeWindows.metric.ts alone, in no group\'s block', () => {
+  test('B5\'s lake windows run whole in terrain-surface-large-slice-1 (SP8b1 §8; in caves.metric.ts\'s biomes group from SP7a\'s rulings P53): their test sits in lakeWindows.metric.ts alone, in no group\'s block', () => {
     const title = 'B5 lakeAirAdjacent on T and B5.lakeSpill after settle over the lake windows';
     const LAKES = 'test/metrics/lakeWindows.metric.ts';
     const holders = readdirSync(`${ROOT}test/metrics`).filter((f) => f.endsWith('.metric.ts') && readFileSync(`${ROOT}test/metrics/${f}`, 'utf8').includes(title));
@@ -261,7 +261,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       expect(Object.keys(shards).filter((n) => shards[n] !== null && shardArgs(shards, n).includes(LAKES))).toHaveLength(1);
       expect(shardArgs(shards, 'rest').filter((a) => a === LAKES)).toHaveLength(1);
     }
-    expect(splitFilesOf(METRIC_SHARDS['waterfalls-caves-slice-1']!)).not.toContain(LAKES);
+    expect(splitFilesOf(METRIC_SHARDS['terrain-surface-large-slice-1']!)).not.toContain(LAKES);
   });
 
   test('node .github/scripts/metricShards.mjs check passes (vitest list: every metrics-quick file in its shards exactly as the table says)', () => {
@@ -270,9 +270,9 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // SP7d Task 27e's table, with SP8b1 Task ci's moves.
     expect(r.stdout).toMatch(/^terrain-surface-default: test\/metrics\/fluidSimF2\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^terrain-surface-large-slice-0: test\/metrics\/params\.metric\.ts test\/metrics\/stream\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^terrain-surface-large-slice-1: test\/metrics\/apply\.metric\.ts test\/metrics\/editSession\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^terrain-surface-large-slice-1: test\/metrics\/apply\.metric\.ts test\/metrics\/editSession\.metric\.ts test\/metrics\/lakeWindows\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^waterfalls-light-slice-0: test\/metrics\/light\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/lakeWindows\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/dt1Lava\.metric\.ts test\/metrics\/lavaSim\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts test\/metrics\/features\.metric\.ts$/m);
@@ -714,10 +714,10 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(selectedShards(METRIC_SHARDS, session, onDiskMetrics)).toEqual(['terrain-surface-large-slice-1']);
     expect(runsSplit(METRIC_SHARDS, 'terrain-surface-large-slice-1', session)).toBe(false);
     expect(selectedShards(METRIC_SHARDS, ['test/metrics/edit.metric.ts'], onDiskMetrics)).toEqual(['caves-biomes-edit']);
-    // And B5's lake windows, in the caves' rider's job (SP8b1).
+    // And B5's lake windows, in the same job (SP8b1).
     const lakes = ['test/metrics/lakeWindows.metric.ts'];
-    expect(selectedShards(METRIC_SHARDS, lakes, onDiskMetrics)).toEqual(['waterfalls-caves-slice-1']);
-    expect(runsSplit(METRIC_SHARDS, 'waterfalls-caves-slice-1', lakes)).toBe(false);
+    expect(selectedShards(METRIC_SHARDS, lakes, onDiskMetrics)).toEqual(['terrain-surface-large-slice-1']);
+    expect(runsSplit(METRIC_SHARDS, 'terrain-surface-large-slice-1', lakes)).toBe(false);
     expect(runsSplit(METRIC_SHARDS, 'waterfalls-caves-slice-1', quick)).toBe(true);
     const terrain = selectedShards(METRIC_SHARDS, ['test/metrics/terrain.metric.ts'], onDiskMetrics);
     expect(terrain).toEqual(['terrain-surface-default', 'terrain-surface-large-slice-0', 'terrain-surface-large-slice-1']);
