@@ -249,14 +249,13 @@
       "profile": "default",
       "at": [2092, -1260],
       "from": "the ice a few steps in from seaEdge's edge",
-      "shows": "at 1 s one block of ice is gone and there is water in the hole, level with the ice around it; at 5 s nothing has changed: the sea stays full and nothing runs. By hand: break any block of the ice and wait",
+      "shows": "at 1 s one block of ice is gone and there is water in the hole, level with the ice around it; at 5 s nothing has changed: the sea stays full and nothing runs. By hand: break any block of the ice with a click and wait (a cut of the selection tool leaves a dry hole)",
       "action": [
         {
           "at": [2096, 63, -1265],
           "state": 0,
-          "fluid": 0,
-          "afterS": 0,
-          "tool": "cut"
+          "fluid": 16,
+          "afterS": 0
         }
       ],
       "seen": [
