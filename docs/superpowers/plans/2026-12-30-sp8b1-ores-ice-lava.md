@@ -868,6 +868,8 @@ expect(underIce(-1, WATER_SOURCE)).toBe(-1);
 
 **Interfaces:** Consumes `underIce` (16a), `StoreSimOptions.options` (13).
 
+**Superseded in part, 2027-01-01 (D §4.6):** the selection tool's edits (a cut, a clear, a move's source) leave dry air; only a click's break leaves `W`. The rows "cut", "a move's source" and "the move's batch" and Step 3's `still` rule below are the old one.
+
 - [ ] **Step 1: The world tests.** Port `test/unit/m2ice.test.ts` of the ice trial (seed 42 (170, −185) sea; seed 7 (143, −219) lake) without its log, with `options: { ice: true }`; its assertions stay. Add:
 
 | Test | Edit | Expected |

@@ -14,12 +14,12 @@ import { createGenContext } from '../../src/gen/context';
 import { createMemoryKV } from '../../src/persist/memory';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { drainCell } from '../../src/sim/drainMap';
-import { applyEdits, createEditScratch, generatedAt, readVolume, type Edit, type EditResult } from '../../src/sim/edits';
+import { applyEdits, createEditScratch, generatedAt, readVolume, SUB_BATCH, type Edit, type EditResult } from '../../src/sim/edits';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler } from '../../src/sim/permanence';
 import { standingProto } from '../../src/sim/simReader';
 import { underIce } from '../../src/sim/underIce';
 import { cutBatch, moveBatch, type Box, type Refusal } from '../../src/ui/world/pasteBatch';
-import type { EditedMsg, FromSim } from '../../src/workers/protocol';
+import { packEdits, unpackEdits, type EditedMsg, type FromSim } from '../../src/workers/protocol';
 import { createSimHandler } from '../../src/workers/simHandler';
 import { FLUID_WATER, fluidType, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, ICE, STONE } from '../../src/world/blocks/index';
@@ -106,14 +106,16 @@ const stateOf = (run: StoreSimRun, ...boxes: Box[]): number[][] => {
   }
   return out;
 };
-/** The step, then its undo and redo: both give back every value and entry of `boxes`. Leaves the step made. */
+/** A tool's batch as the simulation gets it: packed by the client, unpacked by the worker. */
+const posted = (edits: readonly Edit[]): Edit[] => unpackEdits(packEdits(edits));
+/** The step, then its undo and redo, each `posted`: both give back every value and entry of `boxes`. Leaves the step made. */
 const thereAndBack = (run: StoreSimRun, edits: readonly Edit[], ...boxes: Box[]): void => {
   const before = stateOf(run, ...boxes);
-  const { prev, next } = applied(run, edits);
+  const { prev, next } = applied(run, posted(edits));
   const after = stateOf(run, ...boxes);
-  applied(run, travel(edits, next, prev));
+  applied(run, posted(travel(edits, next, prev)));
   expect(stateOf(run, ...boxes), 'undone').toEqual(before);
-  applied(run, travel(edits, prev, next));
+  applied(run, posted(travel(edits, prev, next)));
   expect(stateOf(run, ...boxes), 'redone').toEqual(after);
 };
 /** The entries of the 3 × 3 columns round (cx, cz), as a save keeps them. */
@@ -313,6 +315,38 @@ describe('the frozen sea (seed 42, column (170, −185))', () => {
     restWithin(run, 4000);
     expect(broken.map((v) => valueAt(store, ...v))).toEqual(broken.map(() => W));
     expectNoFault();
+  });
+
+  test('a clear of the ice of three columns, more than one sub-batch: all dry, its undo and redo exact', () => {
+    const b: Box = { x0: 16 * (CX - 1), y0: y, z0: 16 * (CZ + 1), w: 48, h: 1, d: 16 };
+    expect(stateOf(run, b)).toEqual(Array.from({ length: 768 }, () => [FROZEN, NO_ENTRY]));
+    const edits = cut(store, b);
+    expect(edits.length).toBe(768);
+    expect(edits.length).toBeGreaterThan(SUB_BATCH);
+    thereAndBack(run, edits, b);
+    expect(stateOf(run, b)).toEqual(Array.from({ length: 768 }, () => [DRY, DRY]));
+  });
+
+  test('a turned move over its own source: dry where the source is left, ice as generated where ice lands on ice, its undo and redo exact', () => {
+    const src: Box = { x0: X - 3, y0: y - 1, z0: 16 * CZ - 10, w: 4, h: 2, d: 3 };
+    const at: Box = { x0: src.x0 + 1, y0: y - 1, z0: src.z0 + 1, w: 3, h: 2, d: 4 };
+    const all: Box = { ...src, d: 5 };
+    /** Both boxes, the water's layer and then the ice's: a row a z. */
+    const drawn = (): string[] => {
+      const kind = ([value, entry]: number[]): string => {
+        if (entry === NO_ENTRY) return value === FROZEN ? 'i' : value === W ? 'w' : '?';
+        if (entry !== value) return '?';
+        return value === DRY ? '.' : value === STONE << 8 ? 's' : '?';
+      };
+      const cells = stateOf(run, all).map(kind).join('');
+      return Array.from({ length: 10 }, (_, i) => cells.slice(4 * i, 4 * i + 4));
+    };
+    // Stone at the source's corner and a hole in its middle, to see the turn.
+    applied(run, [exact(store, [src.x0, y, src.z0], STONE << 8), tool(exact(store, [src.x0 + 1, y, src.z0 + 1], DRY))]);
+    expect(drawn()).toEqual(['wwww', 'wwww', 'wwww', 'wwww', 'wwww', 'siii', 'i.ii', 'iiii', 'iiii', 'iiii']);
+    const { now, gen } = readBox(store, src);
+    thereAndBack(run, batch(moveBatch(1, src, now, gen, at, readBox(store, at).now)), all);
+    expect(drawn()).toEqual(['....', '.www', '.www', 'wwww', 'wwww', '....', '.iis', '.i.i', 'iiii', 'iiii']);
   });
 });
 

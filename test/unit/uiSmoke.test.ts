@@ -4456,12 +4456,21 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
       return Promise.resolve({ ok: true, prev: none, next: none, gathered: new Int32Array(0), gatheredPrev: none, gatheredNext: none, takenFluid: 0, takenEighths: 0 });
     };
     const edit = createHookEdit(post, valueAt);
+    const hole = (AIR << 8) | WATER_SOURCE;
+    if (id === 'seaBreak') {
+      // The action writes its value as it is: it must name what a player's click leaves there (SP8b1 spec §4.6).
+      const ice = valueAt(ax, ay, az);
+      run.edit([{ x: ax, y: ay, z: az, op: 'set', value: AIR << 8, expect: ice, looseFluid: true }]);
+      expect(valueAt(ax, ay, az), 'a click\'s break').toBe(hole);
+      expect((actions[0]!.state << 8) | actions[0]!.fluid, 'the action\'s value').toBe(hole);
+      run.edit([{ x: ax, y: ay, z: az, op: 'revert', value: 0, expect: hole }]);
+      expect(valueAt(ax, ay, az), 'the ice back').toBe(ice);
+    }
     for (const a of actions) {
       expect([a.afterS, a.take, a.undo, a.tool], 'an edit, at once').toEqual([0, undefined, undefined, undefined]);
       expect(await edit(...a.at, a.state, a.fluid)).toBe('ok');
     }
     // The hole in the ice is full in the first picture too.
-    const hole = (AIR << 8) | WATER_SOURCE;
     if (id === 'seaBreak') expect(valueAt(ax, ay, az), 'at once').toBe(hole);
     let ticks = 0;
     for (const r of SP8B1_READINGS[id]) {
