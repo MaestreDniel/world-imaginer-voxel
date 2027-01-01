@@ -6944,8 +6944,8 @@ describe('master spec amendments (SP8a §13)', () => {
   });
 
   test('§2.6 and §7: the array at 32 px, and Medium\'s textures and tint', () => {
-    expect(line('| texture array (')).toBe('| texture array (32 px, ≈ 210 layers incl. variants, mips; amended by SP8a) | ≈ 1.1 MB |');
-    expect(line('| textures + tint + masks |')).toBe('| textures + tint + masks | ≈ 5.6 MB (SP8a: array 1.1, tint texture 4, two colour maps 0.5) | ≈ 10 MB | ≈ 40 MB |');
+    expect(line('| texture array (')).toBe('| texture array (32 px, 258 layers incl. variants, mips; amended by SP8a and SP8b1) | ≈ 1.4 MB |');
+    expect(line('| textures + tint + masks |')).toBe('| textures + tint + masks | ≈ 5.9 MB (SP8b1: array 1.4; SP8a: tint texture 4, two colour maps 0.5) | ≈ 10 MB | ≈ 40 MB |');
   });
 
   test('D writes `tintTH` with its own sampler, and the override byte stays 0', () => {
@@ -7066,7 +7066,7 @@ describe('master spec amendments (SP8b1 §11)', () => {
     expect(line('type SubProjectId =')).not.toContain("'SP8b'|");
     expect(line('SP8b was split on ')).toContain('SP8b1 (ores, ice and surface lava lakes), SP8b2 (trees and plants) and SP8b3 (decorated caves)');
     expect(line('Critical path: ')).toContain('SP7a → SP8b1 → SP8b2 → SP8b3 → SP9');
-    expect(line('| SP8b1 |')).toBe('| SP8b1 | 1. the decoration stage with ores, ice and lava lakes |');
+    expect(line('| SP8b1 |')).toBe('| SP8b1 | 1. the decoration stage with ores, ice and lava lakes (complete on its branch, 2027-01-01; not merged) |');
     expect(line('| SP8b2 |')).toBe('| SP8b2 | 1. trees and plants |');
     expect(line('| SP8b3 |')).toBe('| SP8b3 | 1. decorated caves |');
     expect(line('- **Order:** ')).toContain('SP8b1 needs SP8a, SP8b2 needs SP8b1 and SP8b3 needs SP8b2, and from SP9 on each follows the one before.');

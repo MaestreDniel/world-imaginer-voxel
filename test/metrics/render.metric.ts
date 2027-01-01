@@ -253,15 +253,15 @@ const FIXTURE_FLOWS = [9, 2] as const;
 /**
  * R1's hand-built fixture (SP8a spec §8): a 3 × 3 of columns around K = (0, 0), stone to y 60, and on it, over K's +x
  * border:
- * - two flows of one shape (`FIXTURE_FLOWS`): a spring at x 11 whose water runs east to x 18 (levels 1 … 7), a glass wall
- *   on its north side (at x 13 its lower block is ice, so ice stands beside a listed flow and beside one that is not) and a
- *   leaf wall on its south side, two blocks high, with a doorway at x 16 the water enters, so K's last glass and leaf also
- *   look east at water in the neighbour; and a glass and a leaf over the water. The first flow is listed in K's table and
- *   in its neighbour's, the second in no table;
+ * - two flows of one shape (`FIXTURE_FLOWS`): a spring at x 11 whose water runs east to x 18 (levels 1 … 7), a glass
+ *   wall on its north side (at x 13 its lower block is ice, so ice stands beside a listed flow and beside one that is
+ *   not) and a leaf wall on its south side, two blocks high, with a doorway at x 16 the water enters, so K's last glass
+ *   and leaf also look east at water in the neighbour; and a glass and a leaf over the water. The first flow is listed
+ *   in K's table and in its neighbour's, the second in no table;
  * - ice beside glass, inside K and over the border both ways, and one over the other;
  * - the four crossed plants, one in K's corner;
- * - a frozen patch of 4 × 3, x 2 … 5 and z 4 … 6, for the X-ray's film (SP8b1 spec §4.10), glass on one of its voxels: 11
- *   of the patch's 12 take a film face.
+ * - a frozen patch of 4 × 3, x 2 … 5 and z 4 … 6, for the X-ray's film (SP8b1 spec §4.10), glass on one of its voxels:
+ *   11 of the patch's 12 take a film face.
  * `tabled` holds the listed voxels (`x,y,z`), all of K's own spring offset.
  */
 function glassFixture(): { readonly view: RegionView; readonly tabled: ReadonlySet<string> } {

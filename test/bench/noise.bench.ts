@@ -2246,7 +2246,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     sliceV128P50: vRun.latency.p50, slicePartP50: wRun.latency.p50, sessionCommitP50: commitRun.latency.p50,
     islandsP50: islandsRun.latency.p50, islandsP99: islandsRun.latency.p99,
     lightP50: lightRun.latency.p50, lightP99: lightRun.latency.p99, lightLavaP50: lightLavaRun.latency.p50, lightLavaP99: lightLavaRun.latency.p99,
-    decorateContactsP99: contactsRun!.latency.p99,
+    decorateP50: decorateRun.latency.p50, decorateContactsP99: contactsRun!.latency.p99,
     meshP50: meshRun.latency.p50, meshP99: meshRun.latency.p99, revealFrameP95: revealFrameRun.latency.p99,
     relightP95: relightRun.latency.p99, persistFlushP99: persistRun.latency.p99,
     pasteMaxP99: pasteMax.run.latency.p99, pasteLitP99: pasteLit.run.latency.p99, simTickP95: sim.tickRun.latency.p99,

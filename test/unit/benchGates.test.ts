@@ -7,7 +7,7 @@ import {
   LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, LIGHT_RUN, MESH_P50_MAX_MS, MESH_P99_MAX_MS, MESH_RUN, measureBracketed, P1_MAX_REGRESSION, parseBenchExempt,
   parseSimBenchEnv, PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
   CARVER_PATH_SOURCES, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
-  DECORATE_CONTACTS_P99_MAX_MS, DECORATE_P99_MAX_MS, decorateHeavyLine, LIGHT_LAKE_RUN, parseBenchOnly, sentinelLine,
+  DECORATE_CONTACTS_P99_MAX_MS, DECORATE_P50_MAX_MS, DECORATE_P99_MAX_MS, decorateHeavyLine, LIGHT_LAKE_RUN, parseBenchOnly, sentinelLine,
 } from '../bench/gates';
 import { SENTINEL_BENCH_ROW } from '../harness/sentinels';
 
@@ -45,13 +45,15 @@ test('constants', () => {
   expect([D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS]).toEqual([1500, 800]);
   // SP8b1 §4.8 (the user's, 2026-12-31): D with contact rock over its heavy window, p99 ≤ 20 ms.
   expect(DECORATE_CONTACTS_P99_MAX_MS).toBe(20);
+  // SP8b1 §7: D on ordinary columns, p50 ≤ 1.47 ms, whatever the recorded baseline.
+  expect(DECORATE_P50_MAX_MS).toBe(1.47);
 });
 
 /** Latencies within every absolute gate, at their bounds. */
 const AT_GATES = {
   columnP50: 0.7, columnP95: 1.2, terrainP50: 13, terrainP99: 20, aquiferP50: 1.0, aquiferP99: 2.5, sliceV128P50: 300, slicePartP50: 250, sessionCommitP50: 4, islandsP50: 14.5, islandsP99: 26.5,
   lightP50: 4, lightP99: 8, lightLavaP50: 4, lightLavaP99: 8, meshP50: 1.0, meshP99: 2.5, revealFrameP95: 0.25, relightP95: 3, persistFlushP99: 2, pasteMaxP99: 800, pasteLitP99: 1600, simTickP95: 4,
-  persistFlushFloodP99: 2, sliceCaves128P50: 300, sliceBiome3d128P50: 300, decorateContactsP99: 20,
+  persistFlushFloodP99: 2, sliceCaves128P50: 300, sliceBiome3d128P50: 300, decorateP50: 1.47, decorateContactsP99: 20,
 };
 
 test('absolute gates: column p50 / p95 (P1, SP2a) and the real T column p50 (SP3b §10; 10 ms since SP6a, 13 ms since R14), inclusive', () => {
@@ -176,6 +178,14 @@ test('absolute gates (SP7a §13.5, D14, D32): light.column.lava at light.column\
     'light.column.lava p50 4.100 ms > 4 ms',
     'light.column.lava p99 8.100 ms > 8 ms',
     'mesh.section p50 1.010 ms > 1 ms',
+  ]);
+});
+
+test('absolute gate (SP8b1 §7): decorate.column p50 ≤ 1.47 ms, inclusive, just before decorate.column.contacts', () => {
+  expect(absoluteGateFailures({ ...AT_GATES, decorateP50: 1.47 })).toEqual([]);
+  expect(absoluteGateFailures({ ...AT_GATES, decorateP50: 1.48, decorateContactsP99: 21 })).toEqual([
+    'decorate.column p50 1.480 ms > 1.47 ms',
+    'decorate.column.contacts p99 21.000 ms > 20 ms',
   ]);
 });
 
