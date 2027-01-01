@@ -1,0 +1,340 @@
+# SP8c, part 1: effects and ambience (Design)
+
+Date: 2027-01-01
+Status: **Draft, not yet approved.** The sounds, the approach and the scope are the user's decisions (§2). Three questions wait for the user (§13); the other calls made here are in §14.
+Size: L, 25 tasks (§10), one merge. Branch `sp8c1/sound`, from `main` after SP8b1's merge. The generated world, the saves and `GENERATOR_VERSION` do not change.
+Parent: the master, `2026-09-26-architecture-design.md` ("M:n" is its line n at e59d2622), D10, §4.18 and the SP8c entry.
+Code read at e59d2622; SP8b1's later changes to `src/`, all in edits, at 408d21b0 (§5.1), and its CI table at 90c830a5 (§9).
+Inputs, untracked, in the main checkout's `.superpowers/sp8c1/`: `notes.md` (the user's words), `layers.md`, `seams.md`, `browser.md` (the trials, with their conditions). The chosen recipes are outside the repository, in `wiv-sp8c1-samples/samples`.
+Labels: **[m]** measured in a trial, **[r]** read in the code or a document, **[e]** estimated or scaled from a measure, **[g]** a guess that waits for the user's ear.
+
+## 1. Intent
+Today the game is silent. The user (2026-12-30): "El mundo presentaría sonidos ambientales tenues característicos de cada tipo de bioma [...] para que no distraigan mucho respecto a la música de fondo ni a los sonidos de las interacciones". And: "cada tipo de sonido sería configurable por el jugador, un volumen master junto a otros".
+
+- G1. Breaking, placing, walking and water sound as the user chose by ear.
+- G2. Each biome and kind of cave has its own faint ambience. It changes smoothly, and nobody hears it come round.
+- G3. Caves and closed rooms have a soft echo. Narrow and wide places differ.
+- G4. A volume for all, one for effects, one for ambience, and a mute key.
+- G5. The player side takes a sound by its key. It does not know whether the samples came from our code or from a file.
+- G6. Sound never delays the load, drops a frame, ends a world or stops one from opening.
+
+**Non-goals:** sounds from a place in the world (SP8c2, next); music and sound packs (SP8c3); animals, which will be entities with sounds of their own; weather; HRTF (SP11).
+
+**It is a failure if** an ambience no longer sounds like the one the user chose, has an animal in it, or covers a footstep; if one hears a loop, a beat, a click or an old-game bleep; if the abyss stops being "oscuro y silencioso"; or if a bed goes on playing with no game behind it.
+
+## 2. What the user decided
+- **Character:** natural. "No retro" in sounds. Softer wind and rarer creaks, but for the high mountain, whose strong wind comes and goes. **Level:** faint, option b: the ambience 12 dB under the loudest moment of a step on grass [r].
+- **Blocks:** "piedra 2, hierba 1, arena 3, madera 2, nieve 2, cristal 3, agua 1, eco 3".
+- **Ambiences:** the 16 of §5.4. No animals: "que se escuchen gaviotas en la playa solo si hay gaviotas realmente". Insects stay in the night wood, the jungle and the savanna.
+- **"1a y 2a" (2027-01-01):** ambiences by layers, with a page to compare; and this part is blocks, steps, water, ambiences, echo and volumes.
+- **Told, with no objection:** menus and map keep a lower ambience; another tab stops the sound; refused actions are silent; undo and redo sound; a large paste is a few sounds together; a mute key.
+- **Real files later:** "quiero reservarme la posibilidad de introducir assets reales al proyecto". Hence G5. None is added here.
+
+## 3. Approaches
+| | **A. Layers (the user's)** | B. As heard | C. Live synthesis |
+|---|---|---|---|
+| What | short beds in a loop, and loose sounds at random moments | the 40 s laps of the pages | filters and noise running all the time |
+| To make / memory, all 16 | 0.43 to 0.6 s / 24 MB [m] | 128 to 133 s / 232 MB [m] | nothing / nearly none |
+| Repeats | never in time [m] | each 40 s | never |
+| Price | very like what was heard, not identical | ten times the budget; the jungle alone takes 26 s | cost on the audio thread all the time, every recipe written again, no fingerprint to test [e] |
+
+## 4. Making the sounds
+### 4.1 Keys and modules
+**The keys,** which SP8c3's packs will use too; variants are numbered:
+- `block.<set>.<step|break|place>`, 12 sets: the `SOUND` groups stone, grass, sand, wood, snow, glass, dirt, gravel, abyss and wool, and two of our own, `mud` and `ash`. The group `leaves` takes grass; `metal`, which no block uses, stone. The master's `hit` is left out: nothing in the game makes it.
+- `fluid.<water|lava>.<splash|stroke>`; `echo.<tunnel|cave|air>`.
+- `ambient.<place>.<layer>`: meadow, forest, forest-night, jungle, swamp, savanna, desert, snow, mountain, coast, river, volcano, cave, lush-cave, dripstone-cave, abyss; the layers of `layers.md` §1.
+
+**The modules:** `src/audio/synth/`: pure recipes that return `Float32Array`. `src/audio/model/`: pure decisions (§5, §6). `src/sound/`: the only WebAudio. `src/engine/soundClient.ts` and `src/workers/sounds.worker.ts`: the worker. `src/ui/sounds/`: the page of §7.3.
+
+**What a key gives:** a bed is `{samples, rate, level, width, movement, depth, hop}`; a loose sound is `{variants, perMinute, minGap, level, pan, echo, run}`. A file would fill `samples` and nothing else would change.
+
+### 4.2 The recipes
+- The chosen recipes are ported, not invented again. What makes them fast [m]: short filter warm-ups, filter coefficients each 16 samples, small sounds taken from a bank of 16 to 64, and no loudness measured while making.
+- **Beds:** laps of 3 to 7 s (0.6 times the trial's), each layer of a place with its own length, closed on themselves. A bed holds nothing one could recognise; such things are loose sounds.
+- **Movement** slower than about 0.5 Hz is done by the player (§5.3); faster is inside the loop.
+- **Blocks:** 4 steps, 2 breaks and 2 places for each of the 12 sets, plus 6 of water and 3 of lava: 105 sounds [e]. Mono, 48 kHz, cut where they have fallen 50 dB. A step keeps its two contacts, heel and toe, as chosen.
+
+**Levels** are constants in the recipes, written by a tool; a test measures them again. Each target is the level the user heard [r]:
+- **Places:** −20 LUFS over the whole clip, so the mountain's calm and its strong wind count together; caves −22, −22 and dripstone −23; the abyss as its recipe leaves it, −34 with its loudest moment at −27. **One** constant, −19.5 dB, takes them all to the game: a place at −20 then lies 12 dB under a step on grass (−27.5), and caves and abyss stay as far below it as in the clips.
+- **Blocks:** the loudest 0.4 s, by the recipes' own tables: step −26, break −23, place −25, splash −23, stroke −27, less 0 to 1.5 by material. A relative takes its parent's level; plants and torches 6 dB less, wool 3 [g].
+
+### 4.3 Sample rates
+Chrome draws a straight line between samples when it changes the rate [m]. That dulls the treble and adds false tones. So each layer takes the lowest rate that does it no harm: with content up to 300 Hz, 1 kHz or 2.5 kHz, 8, 12 or 16 kHz; the rest 24 kHz, snow's two veils and the lush cave's leaves among them (§8.2); and the five bright ones (grass, crowns, sand, dry blades, small leaves) **48 kHz**. Beds play at their own pitch, where a 48 kHz copy is exact. At the trial's 32 kHz the grass loses 4 dB at 8 kHz, at 48 kHz 0.8 [m]. Blocks play at 0.94 to 1.06, where Chrome leaves a false tone 29 dB down at 8 kHz [m]: accepted.
+
+### 4.4 The worker, and the order
+- One worker of its own, which **stays alive**, asleep: unlike the textures' one, it makes places on arrival. The generation workers are not used. The page keeps the queue and asks for one sound at a time, so an urgent one never waits for more than one.
+- **While the loading screen is up:** the three echoes alone. Giving them to the browser blocks the page for about 3, 4 and 9 ms [e]. The load does not wait for them: if it ends first, they go one a frame right after the reveal, 9 ms once.
+- **After the first reveal, in this order:** the place where the player stands (0.13 s at most [m]); the blocks, steps first (about 1.4 s in all [e]); then places ahead of need: those within 64 blocks and the plain cave. Others on arrival.
+- Samples are transferred, then copied to the browser's buffers in slices of at most 1 MB a frame (0.42 ms at most [m]).
+
+### 4.5 Memory
+| Part | MB |
+|---|---|
+| Blocks, water, lava: 105 sounds / three stereo echoes, 0.5, 1.0 and 2.2 s | 7.2 / 1.4 [e] |
+| Places kept, **at most** | 8.0 |
+| **This part** | **16.6** |
+| Left for music and placed sounds, of the master's 24 | 7.4 |
+
+- Measured again with the laps and rates above: all 16 take 24.2 MB; the three dearest, jungle 2.5, savanna 2.3 and abyss 2.1, take 6.9 [m]. So three always fit, which is also the most that sound at once (§5.3), with the high wind's 0.2 beside them.
+- **Dropping:** a place that sounds, fades or is wanted by the director is never dropped. To make one that is needed, the one unheard for longest goes. A place ahead of need is made only if it fits with nothing dropped, so a border cannot make and drop places without end.
+
+## 5. What sounds, and when
+### 5.1 Blocks
+The table is keyed by the block's `SOUND` group, with a few exceptions by block. A test walks the whole registry, so a new block cannot be left without a sound.
+
+| Blocks | Set | |
+|---|---|---|
+| stone group, 14 ores, obsidian, rock left by lava; grass block, moss; the two sands; planks, log; snow block; glass | stone; grass; sand; wood; snow; glass | sure |
+| oak leaves; short grass, fern, flowers (break and place only) | grass; the same, short and quiet | near sure |
+| torches (break and place only); ladder | wood, quiet; climbing is its step, soft | near sure |
+| dirt, coarse dirt, podzol / mud, clay | dirt: grass, duller / mud: the same, lower | [g] |
+| gravel / abyss ash | gravel: sand, coarser and lower / ash: sand, lower | [g] |
+| abyss stone, veined, cracked, shale | abyss rock: stone, lower and duller | [g] |
+| ice, packed ice / the 16 wools | glass, its step softer / wool: snow, quieter | [g] |
+| lava: bucket, falling in | water, lower and thicker (§13) | [g] |
+
+**Edits.** One wrap round the edit path's `post`, put where the path is made, gives the sound the edits and the reply. Clicks, held buttons, buckets, tools, undo and redo all pass there. The bench makes a path of its own (`worldPage.ts:5362`, the game's at `:5887`): with `&sound=1` the same wrap goes there too.
+
+| Case | Sound |
+|---|---|
+| a block gone / a block put, by undo and redo too | `break` of the old one / `place` of the new one |
+| generated ice broken **by a click** | `break` of glass, then a small splash [g]: the sim leaves water there |
+| generated ice taken **by a tool** (cut, clear, paste of air, a move's source) | `break` of glass alone: the sim leaves dry air |
+| bucket filled, also from the sea (which answers "refused"); bucket poured; the same block with another fluid, as when a bucket is undone | water, or lava |
+| 3 edits or more at once | 3 or 4 sounds of the commonest materials in 0.15 s, from at most 256 cells looked at |
+| refused, or nothing changed (a pour that added nothing) | none |
+
+- Old and new block come from one pure function. Reading the edit's fields directly is wrong in three cases, each with a test: `generatedExpect`; `revert`, where a tool's (`still`) over generated ice gives air and not the ice; and a click's break of generated ice, which gives water [r, 408d21b0].
+- The sound waits for the sim's reply, as the picture does. Never the same variant twice running; pitch 0.94 to 1.06 and ±2 dB at random. Blocks sound in the centre: left and right come with SP8c2.
+
+### 5.2 Steps and water
+- A pure tracker in `audio/model/` is fed once a frame: feet, `onGround`, the highest y since leaving the ground, and two new fields of `WalkState`: `medium` (none, water, lava, ladder) and `placed`, a count that rises whenever the feet are put somewhere and not walked there. One frame can run 5 ticks, so the tracker uses the highest y and not the speed.
+- **A step** each 1.6 blocks walked, only while a movement key is held (a current pushes the body without legs). That is about 2.8 a second, 3.6 running [e].
+- **The ground** is the block half a block under the feet's centre; if it does not collide, the nearest other one under the body. **Landing** from over one block: a step, up to 6 dB louder with the height [g]. A jump is silent.
+- **Water:** a splash on entering by speed, a small one on leaving, strokes while swimming. At least 0.4 s between splashes, so that a shallow edge does not chatter. It follows the water one sees, not the water still hidden by the reveal.
+- **Not a step:** teleport, F, the late snap, the unstuck scan. All four raise `placed`, in `setFeet`, the snap and `unstuck`; the tracker starts afresh when it changes, and holds while `snapPending`. It never judges by distance: a fall passes 1.5 blocks a tick after about 20 blocks [e], and a long fall must land loudest.
+- **Flying** has no steps and no splashes, in or out of water; the low-pass of §5.5 alone.
+
+### 5.3 The ambience
+- **Beds.** Each bed is one mono buffer played twice, from different points, one voice to each side. Each voice plays a piece of 5 to 9 s from a random point, then crosses in 1.5 s to another. Likeness of the level with itself later: 0.08 to 0.10, against 0.78 for a plain loop of the furnace; chance alone gives 0.16 [m]. Read again in 60 s with these shorter laps, in four places: 0.13 to 0.20 at most, and not at a lap's own length [m]. A file has `hop` off and loops plainly. Each piece goes on until the next is scheduled, so a stall lengthens it and never leaves a hole.
+- **Slow movement,** one gain a layer: `drift` (most beds), `press` (the furnace: one drift for all its layers), `spell` (the mountain: strong wind, then calm), `wave` (the coast: surf in three colours led by one wave).
+
+**Loose sounds** (creaks, drops, embers, bubbles, falling leaves, snow falls):
+- The next one comes after a fixed least gap plus a random wait, at most three times the mean. It is never within 15 % of the gap before, so it keeps no beat and never piles up.
+- Where several belong together (embers, jungle drops, swamp bubbles), the group is one event. 4 to 8 variants, never the same twice running; pitch, level and side at random.
+- **Open air:** the chosen creaks, falling leaves, snow falls, jungle drops and swamp bubbles carry a soft echo of 1 s, each with its own share of it [r]. They send to `echo.air` (§6), so they stay as far away as they were heard.
+- They are put on the audio clock at least 0.3 s ahead, and then do not move even if the page stalls for 250 ms [m]. No `setTimeout`: the smoke's leak check counts timers.
+
+**The director** (pure, on an injected clock) turns the listener's answer (§6) into a weight for each place:
+1. **Land:** the share of each biome within 16 blocks, so a ragged border gives a mix and not a flicker.
+2. **Night:** `1 - dayFactor(t)`, in the woods alone.
+3. **High ground:** the mountain's wind takes the biome's place as the **ground** under the eye goes from y 110 to 150 [g]. On land only; the eye's own height does not count, so flying over a plain brings no storm.
+4. **Sea and river:** by the straight distance, height included, to the nearest open water: 0 at 64 blocks and full at 8 [g]. The sea takes the land's place; the river adds to it. The deep ocean falls 4 dB as the nearest land goes from 32 to 64 blocks away.
+5. **Flying high** (the pick of §13, question 1): from 24 to 96 blocks above the ground or the water, the place below fades out and a soft, steady wind takes over, the mountain's lowest wind loop, 4 dB fainter [g].
+6. **Roof:** the outdoor beds fall gradually with the light and the walls, to 15 dB less in a closed house [g] and to nothing in a cave, whose own bed rises. **Under water** the last place goes on, muffled (§5.5).
+7. At most three places sound at once; the weakest is left out.
+
+Weights move with equal power over 3 to 4 s. A teleport takes 1 s. A place is asked for once it has been wanted for 0.5 s, and dropped from the queue when it no longer is: at full speed one flies 384 blocks a second. **If a place is not made yet,** the old one stays for at most 3 s and then fades to silence, so the forest can never follow one into the abyss.
+
+### 5.4 Which place for each biome
+Share: of the ground, 6 × 6 km, seed 42 [m].
+
+| Biome | Share % | Place | |
+|---|---|---|---|
+| ocean, warm ocean; beach, stony shore | 25.0 | coast | sure near land |
+| deep ocean | 14.6 | coast, 4 dB fainter far from land | [g]: surf in the open sea |
+| frozen ocean, frozen river, snowy beach | 5.5 | snow, and the coast only by open water | [g] |
+| desert / badlands | 11.6 / 6.7 | desert | sure / [g] |
+| snowy taiga, snowy plains / snowy slopes | 10.2 / 2.3 | snow / snow, mountain on high ground | sure / [g] |
+| plains, meadow | 4.1 | meadow | day sure, night the same [g] |
+| forest, birch forest, dark forest | 2.7 | forest; at night the night wood | sure |
+| taiga | 4.6 | the same, **its night without crickets** | [g] |
+| windswept hills, stony, jagged and frozen peaks / volcano | 3.3 / 1.9 | mountain / the furnace, `horno-a` | sure |
+| jungle / savanna / swamp | 4.6 / 1.8 / 0.2 | jungle / savanna with insects / swamp, each alike day and night | sure, night [g] |
+| river | 1.2 | river, over the land beside it | sure |
+| caves: plain, lush, dripstone / abyss | – | cave, lush cave, dripstone cave / **abyss: no bed at all,** a far drop or knock about each 11 s | sure |
+
+"Near open water" means a sea or river biome **and** water at y 63, so a frozen, drained or covered one falls silent by itself [m].
+
+### 5.5 Under water
+With the eye in a fluid, the steps, blocks and ambience pass a low-pass at about 500 Hz and the ambience falls 4 dB [g]. It follows `eyeFluid`, which the frame already has.
+
+## 6. Where the listener is
+- `listen(...)` in `audio/model/`: pure, whole numbers, writes into a given array. It runs in the frame's second read section, two rays and one row of the biome grid a frame: **about 3 µs a frame** and no allocation of its own [m, Node, memory not shared]. **It reads:** 14 fixed rays of 24 blocks; light, fluid and cave byte at the eye; the height of the ground below; a grid of 33 × 33 points, 4 blocks apart. A full answer takes 7 frames, a full grid 33.
+- The store gains two point reads, `caveAt` and `surfaceBiomeAt`, about 6 lines each. Today's ways build a view at each call. **`lightAt` throws outside y −64 to 319** and flight reaches 400, so y is held in range first, as `eyeSkyLight` does, and `caveAt` answers "none" there.
+
+**The answer, in this order:** the column is not loaded, keep the last answer; the eye is in a fluid; **abyss,** if the cave byte says so, or if it is dark and over half of the rays end on abyss rock (a tunnel dug there); **shut in,** with sky light 11 or less and at least 0.7 of the rays blocked: below the natural ground it is a cave, at or above it a room; else **open.** The kind of cave is the cave byte's; in a tunnel the player dug, which has none, the last kind stays, else plain. It leaves "shut in" at sky light 14, or under 0.5 blocked. Two thresholds lower the changes near the abyss from 3.4 to 2.6 a minute [m]; the slow fades cover the rest.
+
+**The echo**
+- **How much:** (1 − sky / 15) × the share of rays blocked, smoothed over 0.7 s. At full, both sizes lie 13 dB under the dry sound, eco-3's level [r]: the tunnel was heard at 8, before the user asked for less. An open field gives 0, a house with its door open 0.25, a hall 0.74, a deep cave 1 [m]. Torches and night do not change it.
+- **How large:** the mean length of the rays. Two echoes cross on it: the narrow tunnel the user heard (0.5 s) at 2 blocks or less, and eco-3's cave (2.2 s) at 8 or more. The great cavern's own, 4 s, is question 2 of §13. **The blend itself has not been heard.**
+- **What goes in:** blocks, steps and loose cave sounds, dry. Not the beds. The abyss's far sounds and the furnace's bounces carry their own echo in the samples. The lush cave's drops had a duller echo (1,600 Hz against 3,800); the drops themselves are already dulled from 1,500 Hz, so the shared one should add little [e].
+- **`echo.air`** is a third, for §5.3's outdoor loose sounds alone; blocks outdoors stay dry. In the samples it would take 3 MB [e], as an echo 0.4.
+
+## 7. The player
+### 7.1 The engine
+```
+effects (blocks, steps, water) ─┬──────────────┬─► low-pass (under water) ─► master ─► limiter ─► out
+ambience: loose sounds ─────────┤              │
+ambience: beds ─────────────────┼──────────────┤
+effects and loose, sends ───────┴─► 3 echoes ──┘   (each send is taken after its own volume)
+```
+- One `AudioContext` at **48,000 Hz**, so that the echoes always fit. Made while the world loads: the first one blocks the page for 25 ms [m].
+- **Voices:** 24 at Medium (M:1324) for effects and loose sounds; beds are outside the count, as AU2 says. Over 24 the oldest loose sound goes first, then the oldest effect. At most 3 equal sounds in 50 ms.
+- **No clicks:** each voice has a second gain only for fades, set to 0 when made, started 20 ms ahead, 10 ms long. Without the 20 ms, a stall of 10 ms loses the fade in 40 of 40 tries [m].
+- Volumes move with `setTargetAtTime`, never by `.value`. **Limiter:** the browser's compressor at −3 dB, ratio 20, and a fixed −1.7 dB after it. Levels are set so that it rarely acts.
+- **Silent echoes cost nothing** once their tail is over and their send is exactly 0: with two beds 27 ms of audio thread a second in place of 69 to 88 [m]. `setTargetAtTime` never reaches 0, so a send under −80 dB is set to 0.
+
+### 7.2 Settings, first click, menus, ends
+- **A third tab, Audio:** Master, Effects ("Blocks, steps and water"), Ambience, and Mute. They come from one table of kinds, so weather and creatures get a slider the day they exist. No dead rows for them or for music. Stored in `wi.world.settings`; old settings take the defaults. A slider counts squared. Master and Effects start at 100. **Ambience starts at 50,** the faint level chosen; 100 is 12 dB more.
+- **One rule for start and stop:** the context runs only if the sound is not muted, the tab is visible and a click or key has been given. One function reads the three at every change, and again when a fade ends, so a late fade cannot suspend a tab that came back, nor a click wake a muted game. **Mute is the key K** (free, with J, O and U) and saves the setting, as L does for night vision.
+- **First click.** Chrome keeps the menu's click and can sound from the first frame. Firefox does not [m]. So `resume()` is tried at once and again at each click or key until the state is `running`. Until then, and only if not muted, a small sign says "Click to turn the sound on".
+- **Menus and map:** the ambience goes on, 6 dB lower [g]; the player stops, so steps stop. **Hidden tab:** a fade of 50 ms, then `suspend()`, called from the end of a silent source (a timer takes 1,000 ms there [m]). Loose sounds already scheduled are dropped first.
+- **Four ends, one `stop()`** that may be called twice: `dispose`; a failure **before** the reveal (`failBeforeReveal`'s list, as the worker and the context are made during the load); one after it; and a lost WebGL context, which releases nothing today. The listeners are added before the smoke's baseline and kept until `dispose`, or its leak check fails.
+
+### 7.3 The page `/?sounds`
+A route beside `/?textures`, with a link on the start screen, in the inventory and in the help. Public, in English. It makes its own sounds with the game's recipes and plays them with the game's engine, so it cannot differ. It says whether every fingerprint matches the recorded one, and names those that do not: this is the check for Firefox. One that does not match is a bug to mend before the exit: some function outside `detMath` has slipped in.
+- A card for each set of blocks (step, break, place, a walk at real pace) and each place (play, its layers one by one, day or night). Switches for echo size and amount, and for under water.
+- **Compare with a file:** the user picks a clip or the folder of approved clips from their disk; the page matches it to the place, sets both to one loudness and switches between them. No audio file enters the repository or the site. It also proves G5.
+- **For the phone:** the mixer's tool (§8.2) writes clips of the layered places to a folder outside the repository, and refuses one inside it. A private page, as in the earlier rounds, sets them beside the approved ones.
+
+### 7.4 When something fails
+- **Nothing in the sound may reach the frame's own guard,** which ends the world with a failure panel. So listener, director, tracker, edits and engine run inside one guard of their own: whatever throws turns the sound off, with one line in the notice row.
+- **A worker that dies** is started once more. If it dies again, the same line, and the game goes on with the sounds it has; a place that never comes ends in silence (§5.3). With no AudioContext, the line and silence. Sounds missed while suspended are dropped, never played in a burst.
+
+## 8. Determinism, tests, metrics
+### 8.1 The same sounds everywhere
+- `audio/` joins the determinism rules (`DET_DIRS`). With plain `Math` the river gave other bytes in Node than in Chrome; with `detMath` the four places tried gave the same [m].
+- `core/detMath` gains `log`, `pow`, `tan` and `tanh`, with tests. Making takes 6 % longer [m]. Core's `Xoshiro128` replaces the kit's generator. So the random draws change: same recipe, other samples than the ones heard. Seeds come from a fixed `AUDIO_SEED` and the key, never from the world; random moments in play use a generator given by `sound/`.
+- **`test/sounds.lock.json`** holds a fingerprint for each key and variant, with a command `test:accept-sounds`. It touches `LOCKS`, `NO_ROW_PATHS`, `DATA_EDGES` and `TEST_IMPORT_EXCEPTIONS`, as the textures' did.
+
+### 8.2 Testing without ears
+1. **Fingerprints** of the whole bank, made once in order; ten keys again in another order.
+2. **Each sound:** finite, peak at most −7 dBFS, its own level within 0.2 dB, no constant offset, silent ends; on the dull beds, where it can be seen, the step at the loop's seam against the largest inside. **Still what was chosen:** below.
+3. **The director** on a false clock, 10 simulated hours: the right number of loose sounds, none under the least gap, no beat; weights that add up; never more than three places. Canned scenes: a flight at 384 blocks a second, a climb to y 400, a worker that dies between two places.
+4. **The engine** on a false AudioContext: voices, stealing, resume, mute, hide, a context that throws, the four ends, no voice left.
+5. **Tables:** every block state, biome and cave biome has a row. **Edits:** each row of §5.1 and the three exceptions. **Steps:** walks, 5 ticks in a frame, a fall of 60 blocks, teleports, edges, ladders, currents. **The listener** at y 400 and −64.
+6. **In the browser** (smoke): `__wiTest` gives the live voices, sources, contexts and workers. They return to the baseline, and read 0 after each end, a failed load among them.
+
+**Still what was chosen: the rule.** The reference is a table of numbers, not audio. A tool outside the repository takes it once from the chosen recipes run again at 48 kHz, not from the MP3s. Only the thirds of an octave within 20 dB of the loudest one count, from 63 Hz to 5 kHz: the rest is not heard at this level [g].
+- **Places:** 120 s mixed in Node (beds, pieces, movements, loose sounds, echoes, Chrome's straight line between samples), always the same random moments. Each third that counts within **3 dB**; loose sounds a minute and their loudest moment as chosen. Mountain and coast are averaged over calm and wind, trough and wave, and their moving colour is held to 1.5 dB an octave against the moving filter, as in the trial [m].
+- **Blocks and loose sounds:** the **average** of the game's variants against the average of the approved ones, from 100 Hz: 2 dB in the mean and 5 at most. A tool picks the seeds: of 16 draws, the set whose average is nearest. Tried on the six chosen materials, that leaves 0.3 to 1.3 dB in the mean and 3.6 at most [m]. Draws not picked differ by 0.6 to 2.3 dB in the mean and 2.3 to 6.0 at most, and one approved step on grass by 10 from the average of its three [m].
+- **A miss** is retuned. If it stays, it is written down with its reason and told at midway, where the user's ear decides.
+- **What is known:** furnace 0.6, jungle 0.8, river 1.9 [m]. Snow misses by 6 dB at 4 kHz, and not for its loose sounds, which add nothing there: at 24 kHz by 4, so its low-pass is opened too. The lush cave's leaves go from 5 dB to 3 at 5 kHz with 24 kHz. The dripstone cave is within 2 [m].
+
+### 8.3 Metrics
+| | Here | Later |
+|---|---|---|
+| AU1 | whole: the same bytes, no NaN, no clipping | |
+| AU2 | the cap: at most 24 voices in the busiest hour of edits, steps and loose sounds | waterfalls, lava and clusters: SP8c2 |
+| AU3 | whole: 95 % right at 2,000 places in three windows, **with a new label** | |
+| AU4 | the sound under the feet for every state: 100 % | the music's gaps: SP8c3 |
+
+AU3's label for a cave becomes "sky light 0 under the surface", and cave mouths are left out. The master's "not connected to the sky" is wrong in the abyss, where 70 % of the places connect somewhere and are caves to the ear [m].
+
+## 9. Bounds, measurements and CI
+| | Bound | Expected |
+|---|---|---|
+| Sound's share of a frame on the main thread, p95 / worst | 0.3 / 3 ms (mine) | listener 0.003, a new voice 0.02 to 0.04, a slice of samples up to 0.42 ms [m] |
+| Frames over 33 ms with the sound on | 0 | 0 |
+| Allocation at rest | the bound of `zeroAlloc` as it is | none of its own |
+| Audio thread, Chrome | 160 ms a second (mine) | outdoors about 50; at worst, a jungle cave's mouth with all three echoes, 110 to 140 [e] from 69 to 88 with two beds and two echoes [m] |
+| Samples in memory | 17 MB | 16.6 [e] (§4.5) |
+| First ambience / all blocks, after the reveal | 1 s / 3 s (mine) | 0.2 / 1.6 s [e] |
+| World revealed, 4 workers | 7,000 ms, the gate of today | unchanged: before the reveal only the echoes are made |
+
+**Measuring.** The bench is silent by default and gains `&sound=1`: the streaming unit (L0 to L6) and the edit legs, muted in the browser, with and without it. Its edits sound through the wrap of §5.1, and as it flies, it throws a scripted step each 0.35 s. **It reports the voices it played;** a run with fewer than its script asks for does not count. Each run is a few minutes, after the clock check and with the user's yes to the window. Firefox is checked by hand on `/?sounds`.
+
+**CI wall time is an exit criterion: 360 s on two full passes, 20 jobs as now, every job under 5:00.** The last two whole runs read 5:46 and 5:33 [r]. Each new file is named in its job's table: unplaced, a metric file falls into `rest`, projected at 4:57. "There" is a slow machine (EPYC 7763); work takes about 1.6 times as long there as here [r].
+
+| New test | Goes to |
+|---|---|
+| The bank's fingerprints and §8.2's 2 (about 4 s here [e]) | `heavy-c`: 4:48 and 4:27 read in the last two whole runs, projected 4:35 there [r] |
+| The other unit files | `liveness`: 4:05 read, projected 4:36 there [r] |
+| `sound.metric.ts` (AU1, AU2, AU4; about 5 s here) and `listen.metric.ts` (AU3; about 8 s, one core) [e] | `terrain-surface-large-slice-1`, whole. SP8b1 puts `editSession` there: projected 4:12, 4:25 at worst, of its 4:40. These two add about 6 s: 4:31 at worst [e]. Task 18 reads SP8b1's table as merged; if the job has filled, they go to `region-params` (3:30 read). On `fast`, `sound.metric.ts` alone, in its `rest` |
+
+Two jobs have no room:
+- **`caves-biomes-edit`** read 5:09; SP8b1 projects 5:02 after taking `editSession` out. B5's lake windows, 33 s there, use none of the job's regions. SP8b1 is putting them in a file of their own, in `waterfalls-caves-slice-1` (3:13 read): seen in its working tree, not committed. If it merges without that, task 1 does it: about 4:30 to 4:50 [e].
+- **`check`** read 4:50. It gains no sound test, but it types, builds and runs the arch rules over the new code: a few seconds [g]. Over 4:55, `apply.test.ts`, 224 of its 259 s of tests, is split in two.
+- All sound unit tests stay under 10 s together here. Task 2 edits `core/detMath`, and task 4 `impactMap.ts` and `package.json`, so nearly the whole suite runs on those two pushes.
+
+## 10. Tasks
+Target 25 to 30 minutes each. Every push runs GitHub's tests; the laptop runs what the task touches. **Battery** = all fast tests, build and arch. Lane: tasks of different letters can go side by side, one heavy command at a time. The trials' scripts (`layers-pOQP`, `audiolab.lzxo`) are kept outside the repository, in `wiv-sp8c1-samples/trials/`.
+
+| # | Lane | Task | Proved by |
+|---|---|---|---|
+| 1 | – | The master's lines (§12), ids SP8c1 to SP8c3, `sp.ts`, the pins; `caves-biomes-edit` if still over 5:00 (§9) | `masterSpec`, `sp` |
+| 2 | A | `log`, `pow`, `tan`, `tanh` in `detMath`; `audio/` under the determinism rules | error bounds; a planted `Math.sin` is refused |
+| 3 | A | The synthesis core: noise, filters, ringing bodies, small sounds, drifts, closed loops | seams; the same bytes twice |
+| 4 | A | Keys, lock file (with the impact map), accept command, level tool | a changed sample fails; levels measured again |
+| 5 | A | The tool of chosen figures and seeds (§8.2); blocks: stone, wood, glass, water | the figures |
+| 6 | A | Blocks: grass, sand, snow, and the six relatives and lava. **Battery** | figures; order of brightness |
+| 7 | B | Worker, protocol, client, queue, memory rules (§4.5) | a false worker: order, failure, restart, late reply; a border makes no place twice |
+| 8 | B | The engine: context, buses, limiter, voices, fades, stealing; the three echoes and their sends | the false context; 13 dB under; sends at 0 |
+| 9 | A | Beds and loose sounds as pure rules: pieces, movements, moments | 10 simulated hours |
+| 10 | A | **The mixer in Node** and its clips tool, on the cave | the cave's figures; no file inside the repository |
+| 11 | A | Places: lush cave, dripstone cave, abyss | figures against the chosen |
+| 12 | A | Places: meadow, forest, night wood, with creaks and leaves | the same |
+| 13 | A | Places: desert, snow, savanna | the same |
+| 14 | A | Places: jungle, swamp, river | the same |
+| 15 | A | Places: coast, mountain, volcano. **Battery** | the same; the moving colour |
+| 16 | B | `/?sounds`: cards, switches, fingerprints, compare with a file | smoke; no file in the build |
+| 17 | – | **Midway: the clips and the private page, and the user listens.** What they change; the long metrics once | the user |
+| 18 | C | `caveAt`, `surfaceBiomeAt`, `listen`; AU3, its label and its place in CI | hand-made rooms; y 400; allocation; 95 % |
+| 19 | C | The director and the biome table | every biome has a row; canned scenes |
+| 20 | C | The block table, edits, buckets, tools, undo | §5.1's rows. AU4 |
+| 21 | C | Steps, landing, water, ladder; `medium`, `placed`. **Battery** | scripted walks, the long fall; the walk allocates nothing |
+| 22 | B | Settings tab, K, the sign, the rule of start and stop, hidden tab, menus | old settings load; smoke |
+| 23 | – | In the world: order of making, the four ends, the guard, failures | smoke's counts at 0; a planted throw leaves the world running |
+| 24 | – | Bench with sound; review links; the reviews' minors in one batch | §9's bounds; voices played |
+| 25 | – | Exit: two CI passes, full metrics, documents, the user's walk. **Battery** | §11 |
+
+- **If the user rejects a place at 17,** it goes round again: tuned, then with longer laps within the 8 MB, then back to the user. Lane C does not wait: it needs no recipe. Tasks 15, 18 and 23 are the likeliest to overrun: mountain and coast were never built whole in the trial. 17, 24 and 25 may pass the target by their readings.
+- **If it runs over, drop in this order:** the mountain's horn that slides in pitch (a fixed one stays); recipes of their own for the six relatives (the parent's sound at another pitch stays); making places ahead of need. The second cave echo only if the user says so. The chosen blocks, the 16 places, the echo and the volumes are not dropped.
+
+## 11. What the user checks at the end
+1. **At midway,** on the phone and on `/?sounds`: the 16 places beside the chosen ones. First the jungle (its drops may stand out more), the furnace (it trembles a little less) and the coast. Then the high wind, the lava and the [g] rows of §5.1, most of all dirt, the first thing one digs.
+2. **A walk by links:** a beach into a forest at dusk; a river; a frozen sea; the high mountain in wind and in calm; the volcano; open sea; a climb in flight; a house with its door open and shut; a narrow tunnel into a great cave; the abyss; under water.
+3. Break, place, undo, a large paste, a bucket in the sea, ice broken by hand and cut with the tool. The volumes, K, another tab and back, the map open. In Firefox: silence and the sign until the first click, then sound; and `/?sounds` says that all matches.
+
+## 12. The master's amendments, and what goes on
+| Lines | Change |
+|---|---|
+| M:416, M:2123-2134, M:2217 | SP8c becomes SP8c1 (this), SP8c2 (small: placed sounds, needs SP8c1) and SP8c3 (music and packs, needs SP8c1, after SP8c2); every "Received from" line shared out, none dropped |
+| M:1018-1058, M:1352 | no `AUDIO_SYNTH` in the pool for effects and ambience; a worker of its own; places made on arrival; rates by content |
+| M:1350-1364 | layers and loose sounds (§5.3, §6); no birds, no abyss drone, no rumbles; three echoes of 0.5, 1.0 (open air) and 2.2 s |
+| M:492, M:1366 | sources found by reading the store round the listener, not by mesh jobs (SP8c2) |
+| M:1370 | the keys of §4.1 |
+| M:1331, M:1407, M:1550; M:1636-1639; M:1793 | the audio row and the tab of §7.2; §8.3; §4.5 |
+| M:254-262 (Banned APIs) | `audio/` under the determinism rules |
+
+The pins in `masterSpec.test.ts` that read these lines change with them, in the same commit. What goes on:
+- **To SP8c2:** waterfalls and lava falls, near lava, currents; a short capped list of hardened lava from the sim; sounds muffled by rock; left and right for blocks; a fall heard as it is revealed; AU2's scene. Creatures will own a source of the same kind.
+- **To SP8c3:** the music's bus, volume and frequency; packs and their store; files in place of any key; AU4's gaps; about 7.4 MB less what SP8c2 takes. **To SP8d:** the ground under slabs and stairs. **To SP8b2:** try the "shut in" rule under a dense wood, which may read as a roof.
+
+## 13. For the user, before approval
+1. **Flying high, what do you want to hear?** (a) The biome below fades with height and a soft wind takes its place; (b) the biome sounds the same at any height; (c) it fades almost to silence. The sea goes the same way. **Pick: a,** written in §5.3; b or c only changes that rule, and the high wind is not made.
+2. **A third echo for huge caves?** You heard the narrow tunnel and the great cavern (4 s) apart. The design has the tunnel and the cave you chose, eco 3 (2.2 s), which also serves the largest caves. Adding the cavern costs 1.5 MB, leaving 5.9 for music and placed sounds (the master asks 6 for music alone), and some processor. **Pick: two,** judged on the walk.
+3. **Lava, when you fall in or fill a bucket:** (a) made from the water you chose, lower and thicker, and judged by ear at midway; (b) a sound of its own, nearer to your volcano. The risk of (a) is the "retro" bubble you disliked. **Pick: a,** and b if it fails your ear.
+
+## 14. Calls made here, for the user to check
+1. **The layered places will not be identical** to the clips (§8.1). You compare them midway.
+2. **Blocks with no sound of their own** take the nearest chosen one: dirt a duller grass, gravel a coarser sand, abyss rock a lower stone, wool a quieter snow, ice glass; leaves and plants grass, torches and ladders wood (§5.1).
+3. **The sea is heard a lot:** about 37 % of the ground is open sea, and it sounds like the coast. Only the deep part, 15 %, is fainter.
+4. **Frozen seas and rivers** sound like snow, without waves; **badlands** like the desert. **Only the woods change at night,** and the taiga's night has no crickets, because of the cold.
+5. **Storm wind is for high ground,** not for flying high over a plain.
+6. **Each place is as loud against the others** as in the clips: caves a little lower, the abyss far lower.
+7. **Inside a house** the outside is still heard, much fainter. A cellar counts as a cave. **Under water** everything is muffled.
+8. **Three volumes today:** Master, Effects (blocks, steps and water together) and Ambience. Weather and creatures get theirs when they exist. Ambience starts at 50 of 100, so you can also raise it. **The mute key is K.**
+9. **With a menu or the map open,** the ambience goes on, a step quieter.
+10. **Jumping makes no sound;** landing does, louder from higher. Flying into water makes no splash.
+11. **Ice broken by hand** gives glass and a small splash; taken with the tool, glass alone, as it leaves no water.
+12. **In Firefox** the game is silent until your first click or key: the browser's rule. A small sign says so.
+13. **The sounds page is public,** at `/?sounds`, like the textures' one.
+
+## 15. Not established
+- **Nobody has listened to a layered place.** All likeness is figures. Mountain and coast were not built whole, nor the creaks, leaves, snow falls and the abyss's sounds.
+- The blend of the two echoes, and every [g]. The same bytes in Firefox: it did not answer in the trial. The sound together with the running game: no trial had both. Nor a slow computer, a 44.1 kHz output, a phone or Safari.
+- The cost of three echoes at once, and of the listener on shared memory in a browser. The sizes and times of the 105 block sounds are scaled from 34.
+- The rule for "shut in" comes from three windows of one seed and hand-made rooms. Lakes have no biome of their own and stay silent. How often a walk crosses biome borders, and whether three places at once are enough there. Every time given for CI after this part is a projection.
