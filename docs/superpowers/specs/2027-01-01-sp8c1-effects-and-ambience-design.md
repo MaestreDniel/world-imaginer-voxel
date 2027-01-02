@@ -338,3 +338,7 @@ The pins in `masterSpec.test.ts` that read these lines change with them, in the 
 - The blend of the two echoes, and every [g]. The same bytes in Firefox: it did not answer in the trial. The sound together with the running game: no trial had both. Nor a slow computer, a 44.1 kHz output, a phone or Safari.
 - The cost of three echoes at once, and of the listener on shared memory in a browser. The sizes and times of the 105 block sounds are scaled from 34.
 - The rule for "shut in" comes from three windows of one seed and hand-made rooms. Lakes have no biome of their own and stay silent. How often a walk crosses biome borders, and whether three places at once are enough there. Every time given for CI after this part is a projection.
+
+## Threshold log
+One line per change of `test/thresholds.lock.json`, naming TIGHTEN or LOOSEN.
+- 2027-01-02 — SP8c1 Task 21b: 'SP8c1' joins `STARTED_SPS`, so AU1 to AU4 gate from here (TIGHTEN, §8.3); no bound changes. `CURRENT_SP` stays SP8b1, as SP8b2 has not started.
