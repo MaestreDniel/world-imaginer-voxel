@@ -433,11 +433,11 @@ As written with the design; what has been answered since is in §14.7.
 - Old worlds against the new generation: read in the code, not run.
 
 ## 14. As built
-Written on 2027-01-01, before the push, on `sp8b1/ores-ice-lava`. **Complete on the branch and not merged: the merge needs the user's word.** Figures of the full pass are of 62da0d38; `src/` has not changed since. What is not known yet says `OPEN`.
+Written on 2027-01-01, before the push, on `sp8b1/ores-ice-lava`. **Complete on the branch and not merged: the merge needs the user's word.** Figures of the full pass are of 62da0d38. `src/` has changed in one thing since, the selection tool on generated ice (44a7d938, §4.6): checked by its own tests, the whole local battery, the smoke (648 of 648) and the links (129 of 129). What is not known yet says `OPEN`.
 
 ### 14.1 What was made
 - Seven ores in stone and seven in deepslate (ids 71 to 84; 77 block types, 85 states), coal, iron, copper, gold, lapis, diamond and ruby, each with its tile and a palette group of their own; 258 texture layers.
-- Ice on cold water under open sky, with ragged floes; broken, it leaves its water.
+- Ice on cold water under open sky, with ragged floes; broken by hand, it leaves its water.
 - Small lava lakes in desert, savanna, badlands, windswept hills and stony peaks.
 - Rock where generated water and lava meet, and the streams worked out again round it.
 - The generated-block layer, for SP8b2 and SP8b3 to use as it is; 11 new parameters (U2's 224 leaves).
@@ -538,7 +538,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 - **The walk (the user, 2027-01-01):** all 17 links, "un resultado satisfactorio". Two notes for later, both in the backlog: the huge flat frozen seas, and the slate's tile, which may change again ("el actual ya me sirve").
 - **`?selftest=1` in Firefox 161 (the user, 2027-01-01):** 71 keys, all equal to `test/goldens.json`; IndexedDB 10 of 10.
 - **An older world of the user's own was not opened:** they have none at the local address the walk was served from. Older worlds are checked in Node (`v11World`).
-- `OPEN:` §12's thirteen calls.
+- **§12's thirteen calls (the user, 2027-01-01):** all stand but the sixth, which is changed: the selection tool leaves dry air (§4.6). On the fourth, leaving the lava lakes out of the volcano "me parece bien", and the volcano gets lava of its own later, in a form that suits it (backlog).
 - **The five committed pictures with the slate from before it was softened stay** (`review-ore-deep.png`, `review-contact-rock.png` and `review-rubies.png` here, `gallery-wall.png` and `review-textures-dripstone.png` in `assets/sp8a/`): the tile may change again, and they are shot then (backlog).
 - `OPEN:` the user's word for the merge.
 
