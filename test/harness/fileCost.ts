@@ -154,7 +154,9 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // `workerPool`, still among the first four of `heavy-c`.
     // SP8c1: `soundPlaces` and `soundBank` read 37.6 and 10.8 s on a 9V74 (run 53259447886), times 0.53 and 0.31, what
     // Task 15c left of each on the laptop.
-    surfaceFuzz: 193.7, cavesMetric: 120.3, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
+    // SP8c1 Task 24d: `surfaceFuzzFloors` split off `surfaceFuzz` (was 193.7), which read 250 s on an EPYC 7763 (run
+    // 53266917444), the moved fuzz 100 s of them: that share, 0.4, of the entry, and the rest stays `surfaceFuzz`'s.
+    surfaceFuzz: 116.2, surfaceFuzzFloors: 77.5, cavesMetric: 120.3, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 65, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
     fieldSlice: 65, workerPool: 64.8,
