@@ -73,7 +73,7 @@ The controller gives each agent its task, this section, the commands, the interf
 - **The main bundle holds no recipe:** nothing in `src/` but `soundHandler.ts` imports `audio/synth/`. `createRand` is outside it, in `src/audio/rand.ts`. A file the bundle does hold needs a browser row or a line in `NO_BROWSER_ROW` (`test/harness/browserMap.ts`), or arch is red.
 - **Nothing in the sound may end the world** (D §7.4), and nothing of it calls `setTimeout` or `setInterval`.
 - **At rest no allocation:** what runs each frame writes into arrays and objects made once. `zeroAlloc`'s bound stays.
-- **CI:** 360 s on two cold full passes, every job under 5:00, 20 jobs; none of the three is raised and **no job is added**. **A task that adds a unit file** names it in `heavy-b`, in `.github/scripts/unitShards.mjs` and in `test/unit/shards.test.ts` (its list and count), which its Files list does not repeat; if that test names another shard, in that one. It writes nothing in `test/harness/fileCost.ts`: a change there selects all 510 rows. The new unit files together stay under 20 s on the laptop (the user's ruling of 2027-01-02, D §9).
+- **CI:** 360 s on two cold full passes, every job under 5:00, 20 jobs; none of the three is raised and **no job is added**. **A task that adds a unit file** names it in `heavy-b`, in `.github/scripts/unitShards.mjs` and in `test/unit/shards.test.ts` (its list and count), which its Files list does not repeat; if that test names another shard, in that one. It writes nothing in `test/harness/fileCost.ts`: a change there selects all 510 rows. The new unit files together stay under 20 s on the laptop of waiting time, with six workers (the user's rulings of 2027-01-02, D §9).
 - **Laptop:** a task runs only the tests it touches, one heavy command at a time under `H`; the rest runs on GitHub. Never touch a process you did not start; start no system service; ports 5183, 4190, 4211 and 4173 are taken.
 - **Browser windows.** The smoke is headless. `laptopParts.ts` L3 to L6, LA and LS open Chrome: **no agent runs them,** but the controller or the user, after the user's yes.
 - **Git:** stage explicit paths; no force push; no merge into `main` without the user's word. No person's name, e-mail or home path in a file. Commits end with the session's attribution lines.
@@ -1110,6 +1110,49 @@ Not the sound's: since SP0 a slow connection makes the page refuse to start (`do
 - [ ] **Tests:** an answer after 12 s starts the page; none in 30 s gives `worker-timeout`, the worker stopped and no timer left; an error is told at once. Find who else counts on 5 s (`grep` in `src`, `test` and `CLAUDE.md`), the smoke's and the bench's own waits among them: none may give up before the page does without saying why.
 - [ ] **What is seen meanwhile:** the world page shows its loading panel during the probe. Check it in the code for the world and for the spike page, and report; add nothing.
 - [ ] The backlog's entry goes, but for what stays open (a button to try again). Commit `fix(engine): the first worker has 30 s to arrive`.
+
+### Task 24k: Landing after a swim plays the block
+The user, walking the world on 2027-01-02: "cuando salgo de nadar del agua y aterrizo en un bloque sólido, suena un chapuzón en vez del bloque en sí". Since Task 24g the leaving splash waits until the body is away, and the ground counted as away: it came late and in place of the block.
+**Files:** `src/audio/model/feet.ts`, `test/unit/soundFeet.test.ts`; D §5.2; Task 24g's line where it speaks of the ground.
+- [ ] **Out of a fluid onto the ground:** the first frame on the ground with the feet dry plays the block under the feet, once, and no splash: also where the drop is of a block or less, and where the body had already splashed in the air on its way (over 0.5 block away). A landing from over a block keeps its loudness by height. The next step comes 1.6 blocks on. Onto a ladder: the ladder's soft step, no splash.
+- [ ] **What stays:** the splash on the way in, and its loudness; the small one of a body that leaves in the air, over 0.5 block up or down (a waterfall, a jump well clear); no splash at each bob afloat, with Space held; strokes. Wading: walking out of shallow water plays the step where it used to play the splash; the feet still in water are in water. The same for lava.
+- [ ] **Tests** first, seen failing, by hand and fed by the real walk (the file has both): swimming to a bank and climbing it with Space and W; a shore that rises a block at a time; a jump out onto a bank one block up; in and out again in under 0.4 s; lava. Each: what sounds, how many, in which order. `zeroAlloc` stays as it is.
+- [ ] Commit `fix(sound): landing after a swim plays the block`.
+
+### Task 24l: How often the ambience sounds, the rule
+The user on 2027-01-02: between always and never "faltan algunas opciones intermedias". Chosen: the four steps of the master's music setting (D10), the place entered is heard, "Frequent" to start with, and the stretches shorter than first proposed.
+**Files:** *Create:* `src/audio/model/turns.ts`. *Test:* `test/unit/soundTurns.test.ts` (in `heavy-b`, and the list and count of `shards.test.ts`); `browserMap.ts` if arch asks for a row. D gains §5.6.
+**Interfaces:** Produces
+```ts
+/** How often the ambience sounds. */
+export type AmbienceTurns = 'always' | 'frequent' | 'standard' | 'never';
+/** Seconds of sound and of silence, drawn anew each time, evenly. */
+export const TURNS: Readonly<Record<'frequent' | 'standard', { readonly on: readonly [number, number]; readonly off: readonly [number, number] }>> = {
+  frequent: { on: [120, 180], off: [30, 60] },
+  standard: { on: [60, 120], off: [120, 180] },
+};
+export interface Turns {
+  /** Once a frame, after the director: multiplies the scene's weights by the turn's gain, in place. */
+  step(scene: Scene, dt: number, jumped: boolean): void;
+  set(often: AmbienceTurns): void;
+}
+export function createTurns(rand: Rand, often: AmbienceTurns): Turns;   // Rand as `createRand` gives it
+```
+- [ ] **The rule.** A world opens sounding. A stretch of sound, a fade out of 8 s, a silence, a fade in of 5 s, and again; the fades are outside the two stretches, and have no step of gain over 0.0183 in 10 ms.
+- [ ] **The place entered is heard.** The place is the strongest of the scene's weights before the gain, the river left out, `forest` and `forest-night` being one. Another one for 2 s on end, in a silence or a fade out, starts a new stretch of sound, with its fade in from where the gain is. In a stretch of sound it changes nothing: the director crosses them. A jump counts as entering. Nothing heard at all (every weight 0) is no place, and the last one stands.
+- [ ] **The setting changed:** to `always`, it fades in and stays; to `never`, it fades out and stays; from `never` to another, a new stretch of sound begins; between `frequent` and `standard`, what is left of the present stretch is cut to the new one's longest.
+- [ ] **What it leaves alone:** the two echo sends, `warmNight`, and `wanted`, so that what is silent stays made; but with `never`, once silent, `wanted` is 0 for all.
+- [ ] **Tests:** ten simulated hours at 60 and at 30 frames a second for each setting: every stretch in its range, no two neighbours alike by rule of the draw, the same seed the same turns; the place entered, at 1.9 s and at 2.1 s; to and fro over a border; each change of setting in each of the four states; the sends and `wanted`; NaN and dt 0 do no harm; no allocation in `step` (as `zeroAlloc` reads the others).
+- [ ] Commit `feat(sound): how often the ambience sounds`.
+
+### Task 24m: How often the ambience sounds, in the game
+**Files:** `src/ui/settings.ts`, `src/ui/settingsPanel.ts`, `src/ui/styles.css` if needed, `src/ui/world/worldSound.ts`, `src/ui/world/worldPage.ts` (the bench), their tests, `test/unit/help.test.ts` if it lists the tab, `test/tools/uiSmoke.ts` where it reads the Audio tab; D §5.6, §7.2, §14; `README.md`'s line on the sound; `docs/backlog.md`.
+**Interfaces:** Task 24l's.
+- [ ] **The setting** `ambienceTurns`, `'frequent'` to start with and for settings stored before it or with an unknown value. In the Audio tab, under the volumes, as the panel does its other choices of a few: "Ambience plays": Always, Frequent, Standard, Never, with a hint that says what the chosen one does ("2 to 3 min, then 30 to 60 s of silence"), its numbers taken from `TURNS`. A change is heard at once and saved.
+- [ ] **In the world:** `turns.step` after `director.step`, before the scene is given on. Beds and loose sounds fall silent together; blocks, steps, water and echoes go on. In a silence no bed plays on at gain 0 and none is made again when it ends. `worldSound`'s own 8 B a frame stand.
+- [ ] **The bench** with `&sound=1` and every metric or smoke that waits for a bed run with `always`, or they would measure a silence: find them all (`SETTINGS_DEFAULTS`, AU1, AU2, `benchSound`, the smoke's sound checks). `/?sounds` has no turns.
+- [ ] **Documents:** D §5.6 and §14 (the user's words and choice); the master's D10 keeps the music's setting for SP8c3, which takes the same four words: one line there says so, with its pins.
+- [ ] Commit `feat(sound): the ambience's turns in the Audio tab`.
 
 ### Task S: `apply.test.ts` in two, only if `check` passes 4:55
 **Files:** *Create:* `test/harness/applyWorld.ts`, `test/integration/applyFluids.test.ts`. *Modify:* `test/integration/apply.test.ts`, `test/harness/impactMap.ts` (`BUNDLE_EDGES`: the new harness file takes the entry), `test/harness/fileCost.ts`. *Test:* `test/unit/fileCost.test.ts` (its order of the longest).
