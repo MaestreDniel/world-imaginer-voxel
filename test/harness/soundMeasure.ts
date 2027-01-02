@@ -23,6 +23,9 @@ export function toRate(x: Float32Array, from: number, to: number): Float32Array 
   return y;
 }
 
+/** Nothing beside any sound: it keeps the filters' tails, in a long silence, out of the numbers near 0 that a CPU is slow at. */
+const HUSH = 1e-30;
+
 /**
  * Loudness by ITU-R BS.1770, in LUFS: the gated mean, and the loudest 0.4 s, which is a single sound's. One channel counts
  * as both speakers. A sound under 0.8 s is taken with 0.4 s of silence at each end. Silence is at about −121.
@@ -35,7 +38,7 @@ export function loudness(x: readonly Float32Array[], rate: number): { integrated
     let a1 = 0, a2 = 0, b1 = 0, b2 = 0, total = 0;
     for (let i = 0; i < whole; i++) {
       // The head's shelf, then the high-pass, at 48 kHz.
-      const s = (c[i - pad] ?? 0) + 1.69065929318241 * a1 - 0.73248077421585 * a2;
+      const s = (c[i - pad] ?? 0) + HUSH + 1.69065929318241 * a1 - 0.73248077421585 * a2;
       const u = 1.53512485958697 * s - 2.69169618940638 * a1 + 1.19839281085285 * a2;
       a2 = a1;
       a1 = s;

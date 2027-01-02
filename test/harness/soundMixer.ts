@@ -9,7 +9,7 @@ import { createMover, SKY_DB } from '../../src/audio/model/movement';
 import { CROSS_S, nextPiece, type Piece } from '../../src/audio/model/pieces';
 import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
-import { makeSound } from '../../src/audio/synth/index';
+import { makeSound, soundPrint } from '../../src/audio/synth/index';
 import { kitAt } from '../../src/audio/synth/kit';
 import type { LooseSpec, PlaceSpec, Rand } from '../../src/audio/types';
 import { ECHO_DB, SEND_HZ } from '../../src/sound/echoes';
@@ -125,14 +125,29 @@ function echoFor(id: EchoId, length: number): (x: Float32Array) => Stereo {
   };
 }
 
+/** What came back of each sound so far, by echo, transform and the sound's print: the places are mixed more than once. */
+const returned = new Map<string, Stereo>();
+const echoes = new Map<string, (x: Float32Array) => Stereo>();
+
+/** As `echoFor`, each echo made ready once and each sound sent once. */
+function echoOnce(id: EchoId, length: number, x: Float32Array): Stereo {
+  const echo = `${id}/${length}`, key = `${echo}/${soundPrint({ rate: RATE, channels: [x] })}`;
+  let y = returned.get(key);
+  if (y === undefined) {
+    let through = echoes.get(echo);
+    if (through === undefined) echoes.set(echo, through = echoFor(id, length));
+    returned.set(key, y = through(x));
+  }
+  return y;
+}
+
 /** One channel is panned; two are played as they are. An echo is fed after the pan, so that it keeps its distance from the dry sound. */
 function addLoose(out: Stereo, place: PlaceSpec['place'], l: LooseSpec, { seconds, seed }: MixOptions): void {
   const moments = createMoments(l, createRand(seed).fork(l.layer), 0), { echo } = l, longest = Math.max(l.seconds, l.run?.end?.seconds ?? 0);
   const id: EchoId = echo?.to === 'place' ? 'cave' : 'air', high = kitAt(RATE), share = echo === null ? 0 : dbGain(echo.db + ECHO_DB[id]);
-  const through = echo === null ? null : echoFor(id, Math.ceil(longest * RATE) + 1);
   const sent = (x: Float32Array, rate: number): Stereo => {
     const y = toRate(x, rate, RATE);
-    return through!(echo!.to === 'place' ? high.hp(y, SEND_HZ) : y);
+    return echoOnce(id, Math.ceil(longest * RATE) + 1, id === 'cave' ? high.hp(y, SEND_HZ) : y);
   };
   const made = new Map<string, { rate: number; channels: readonly Float32Array[]; wet: Stereo | null }>();
   const soundOf = ({ layer, variant }: Shot): { rate: number; channels: readonly Float32Array[]; wet: Stereo | null } => {
@@ -140,7 +155,7 @@ function addLoose(out: Stereo, place: PlaceSpec['place'], l: LooseSpec, { second
     let s = made.get(name);
     if (s === undefined) {
       const { rate, channels } = makeSound({ key, variant }), [a, b] = channels;
-      const wet: Stereo | null = through === null ? null : b === undefined ? sent(a!, rate) : [sent(a!, rate)[0], sent(b, rate)[1]];
+      const wet: Stereo | null = echo === null ? null : b === undefined ? sent(a!, rate) : [sent(a!, rate)[0], sent(b, rate)[1]];
       made.set(name, s = { rate, channels, wet });
     }
     return s;

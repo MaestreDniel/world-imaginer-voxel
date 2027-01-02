@@ -156,9 +156,16 @@ const PLAYED = 48000;
 const SEED = 1;
 const MIX: MixOptions = { seconds: 120, seed: SEED };
 
+/** A layer's own name, or that of the loops it is one of: `surf1` is of `surf` where the figures have it as one. */
+function figureLayer(place: string, layer: string): string {
+  const loops = layer.replace(/\d+$/, '');
+  return FIGURES[`layer.${place}.${layer}`] === undefined && FIGURES[`layer.${place}.${loops}`] !== undefined ? loops : layer;
+}
+
 /**
  * Prints the `level` of each layer of a place: first each as loud, in its place, as its figure, then all moved alike until the
- * place is as loud as its own. False when a figure is missing.
+ * place is as loud as its own. Loops with one figure for them all reach it together, and keep the distances their recipes
+ * give them, which `GAINS` took away. False when a figure is missing.
  */
 export function placeLevels(spec: PlaceSpec, o: MixOptions = MIX): boolean {
   const { place } = spec, whole = FIGURES[`place.${place}`], level = new Map<string, number>();
@@ -167,18 +174,24 @@ export function placeLevels(spec: PlaceSpec, o: MixOptions = MIX): boolean {
   if (missing) console.error(`${place}: no figure`);
   // A figure's `loudest` is a sound's own, before `vary`.
   const even: PlaceSpec = { ...spec, loose: spec.loose.map((l) => ({ ...l, vary: [0, 0] })) };
-  for (const { layer, level: now } of [...spec.beds, ...spec.loose]) {
-    const all = FIGURES[`layer.${place}.${layer}`], one = FIGURES[`loose.${place}.${layer}`];
+  const named = Map.groupBy([...spec.beds, ...spec.loose], ({ layer }) => figureLayer(place, layer));
+  for (const [name, layers] of named) {
+    const all = FIGURES[`layer.${place}.${name}`], one = FIGURES[`loose.${place}.${name}`];
     if (all === undefined && one === undefined) {
-      console.error(`${place}.${layer}: no figure`);
+      console.error(`${place}.${name}: no figure`);
       missing = true;
       continue;
     }
-    const mix = mixLayer(spec, layer, o), by = all === undefined ? 'max' : 'integrated', target = all?.lufs ?? one!.loudest;
-    const is = loudness(all === undefined ? mixLayer(even, layer, o) : mix, PLAYED)[by], more = target - is, gain = 10 ** (more / 20);
-    level.set(layer, now + more);
+    const loops = name !== layers[0]!.layer;
+    const now = new Map(layers.map(({ layer, level: at }) => [layer, loops ? -(GAINS[`ambient.${place}.${layer}`]?.[0] ?? 0) : at]));
+    const at = (s: PlaceSpec): PlaceSpec => ({ ...s, beds: s.beds.map((b) => ({ ...b, level: now.get(b.layer) ?? b.level })) });
+    const mixed = (s: PlaceSpec): Float32Array[] => layers.map(({ layer }) => mixLayer(at(s), layer, o))
+      .reduce((a, x) => a.map((side, c) => side.map((v, i) => v + x[c]![i]!)) as [Float32Array, Float32Array]);
+    const mix = mixed(spec), by = all === undefined ? 'max' : 'integrated', target = all?.lufs ?? one!.loudest;
+    const is = loudness(all === undefined ? mixed(even) : mix, PLAYED)[by], more = target - is, gain = 10 ** (more / 20);
+    for (const [layer, v] of now) level.set(layer, v + more);
     sum.forEach((x, c) => mix[c]!.forEach((v, i) => { x[i]! += v * gain; }));
-    console.log(`${place}.${layer}: ${is.toFixed(2)} LUFS (${by}) in its place, target ${target}`);
+    console.log(`${place}.${name}: ${is.toFixed(2)} LUFS (${by}) in its place, target ${target}`);
   }
   if (missing) return false;
   const is = loudness(sum, PLAYED).integrated, lacks = whole!.lufs - is;

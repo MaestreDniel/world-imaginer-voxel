@@ -9,9 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { PLACES, type PlaceId, type SoundKey } from '../../src/audio/keys';
-import { SKY_DB } from '../../src/audio/model/movement';
+import { createMoments } from '../../src/audio/model/moments';
+import { createMover, SKY_DB } from '../../src/audio/model/movement';
 import { unitRefs } from '../../src/audio/model/stock';
 import { PLACE_SPECS } from '../../src/audio/places/index';
+import { createRand } from '../../src/audio/rand';
+import { GAINS } from '../../src/audio/synth/draws';
 import { allRefs, makeSound, RECIPES, soundPrint, type Recipe } from '../../src/audio/synth/index';
 import { kitAt } from '../../src/audio/synth/kit';
 import type { BedSpec, LooseSpec, PlaceSpec, Rate } from '../../src/audio/types';
@@ -26,11 +29,26 @@ const RATE = 48000;
 const MIX = { seconds: 120, seed: 1 } as const;
 /** dB: a place's thirds. */
 const OFF = 3;
+type Misses = Readonly<Record<string, readonly [db: number, why: string]>>;
 /**
  * The thirds of a place that stay further off, '<place>@<Hz>': by how many dB, and why. Each was told to the user; one that
- * moves by over 0.5 dB, or is gone, fails.
+ * moves by over 0.5 dB fails.
  */
-const MISSES: Readonly<Record<string, readonly [db: number, why: string]>> = {};
+const MISSES: Misses = {};
+
+/** What is wrong with a place's thirds: those too far off, and the recorded ones that moved. */
+function wrongThirds(place: string, got: readonly number[], figure: Figure, misses: Misses): string[] {
+  const left = new Set(Object.keys(misses).filter((key) => key.startsWith(`${place}@`))), wrong: string[] = [];
+  // The worst third, then the worst of the others, until none is too far and none recorded is left.
+  for (let f = figure; f.thirds.some(Number.isFinite);) {
+    const { worst, atHz } = compare(got, f, 63), key = `${place}@${atHz}`, was = misses[key]?.[0];
+    if (worst <= OFF && left.size === 0) break;
+    if (was === undefined ? worst > OFF : Math.abs(worst - was) > 0.5) wrong.push(`${key}: ${worst.toFixed(2)} dB off`);
+    left.delete(key);
+    f = { ...f, thirds: f.thirds.with(THIRDS.indexOf(atHz), -Infinity) };
+  }
+  return [...wrong, ...[...left].map((key) => `${key}: no such third`)];
+}
 
 const SPECS = Object.values(PLACE_SPECS);
 
@@ -44,16 +62,7 @@ const singles = (spec: PlaceSpec): { layer: string; variants: number; perMinute:
 describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, spec) => {
   test('mixed for 120 s: its thirds, its loudness and its loudest moment are the chosen place\'s', () => {
     const figure = FIGURES[`place.${place}`]!, mix = mixPlace(place, MIX), got = thirds(mix, RATE), level = loudness(mix, RATE);
-    const misses = new Set(Object.keys(MISSES).filter((key) => key.startsWith(`${place}@`)));
-    for (let f: Figure = figure; ;) {
-      const { worst, atHz } = compare(got, f, 63), key = `${place}@${atHz}`;
-      if (worst <= OFF) break;
-      expect(misses.delete(key), `${key}: ${worst.toFixed(2)} dB off`).toBe(true);
-      expect(Math.abs(worst - MISSES[key]![0]), `${key}: ${worst.toFixed(2)} dB off`).toBeLessThanOrEqual(0.5);
-      // The others, without it.
-      f = { ...f, thirds: f.thirds.with(THIRDS.indexOf(atHz), -Infinity) };
-    }
-    expect([...misses], 'no longer misses').toEqual([]);
+    expect(wrongThirds(place, got, figure, MISSES)).toEqual([]);
     // The abyss is nearly all silence: its loudest moment says what there is to say.
     if (place !== 'abyss') expect(Math.abs(level.integrated - figure.lufs), `${level.integrated.toFixed(2)} LUFS`).toBeLessThanOrEqual(0.5);
     expect(Math.abs(level.max - figure.loudest), `loudest ${level.max.toFixed(2)} LUFS`).toBeLessThanOrEqual(3);
@@ -67,6 +76,17 @@ describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, sp
       expect(Math.abs(perMinute - figure.perMinute![layer]!), layer).toBeLessThanOrEqual(0.05);
       expect(c.mean, what).toBeLessThanOrEqual(2);
       expect(c.worst, what).toBeLessThanOrEqual(5);
+    }
+  });
+
+  test('the echo of its loose sounds lies 13 dB under them where the echo is the player\'s (D §6)', () => {
+    for (const l of spec.loose) {
+      if (l.echo?.to !== 'place') continue;
+      const { to, db: share } = l.echo;
+      const loudest = (echo: LooseSpec['echo']): number => loudness(mixLayer({ ...spec, loose: [{ ...l, echo }] }, l.layer, { seconds: 40, seed: 1 }), RATE).max;
+      // 100 dB up, the dry sound is nothing beside its echo.
+      const under = loudest(null) - (loudest({ to, db: share + 100 }) - 100);
+      expect(Math.abs(under - 13), `${l.layer}: ${under.toFixed(2)} dB under`).toBeLessThanOrEqual(1);
     }
   });
 
@@ -99,6 +119,20 @@ test('a row for each `ambient.` recipe, and a recipe for each layer of a row', (
   for (const [id, spec] of Object.entries(PLACE_SPECS)) expect(spec.place).toBe(id);
 });
 
+test('a recorded miss stays within 0.5 dB of its number, under 3 dB too; any other third over 3 dB is wrong', () => {
+  // Far enough down not to move the loudness both are brought to.
+  const figure: Figure = { thirds: THIRDS.map((hz) => (hz === 63 || hz === 80 ? -15 : 0)), lufs: 0, loudest: 0 };
+  const wrong = (at63: number, at80: number, misses: Misses): string[] =>
+    wrongThirds('cave', figure.thirds.map((v, i) => v - ([at63, at80][i] ?? 0)), figure, misses).map((line) => line.split(':')[0]!);
+  const recorded: Misses = { 'cave@63': [3.2, ''], 'coast@80': [9, ''] };
+  expect(wrong(0, 0, {})).toEqual([]);
+  expect(wrong(3.2, 0, {})).toEqual(['cave@63']);
+  for (const now of [2.8, 3.2, 3.6]) expect(wrong(now, 2.95, recorded), `${now}`).toEqual([]);
+  for (const now of [0, 2.6, 3.8]) expect(wrong(now, 2.95, recorded), `${now}`).toEqual(['cave@63']);
+  expect(wrong(3.2, 4, recorded)).toEqual(['cave@80']);
+  expect(wrong(0, 0, { 'cave@64': [3.2, ''] })).toEqual(['cave@64']);
+});
+
 // ---- made-up places
 
 const undo: (() => void)[] = [];
@@ -121,15 +155,18 @@ function plantRecipe(key: SoundKey, variants: number, make: Recipe): void {
 const PLACE = 'meadow';
 /** Noise at −26 LUFS, near enough. */
 const noise: Recipe = (r) => ({ rate: 12000, channels: [kitAt(12000).toRms(kitAt(12000).white(12000 * 5, r), 0.042)] });
-const SINE: Recipe = () => {
-  const x = Float32Array.from({ length: 12000 }, (_, i) => 0.05 * Math.sin(2 * Math.PI * 1000 * i / 12000));
-  return { rate: 12000, channels: [x, x] };
-};
+/** 1000 Hz on the left, 1500 on the right. */
+const SINES: Recipe = () => ({
+  rate: 12000, channels: [1000, 1500].map((hz) => Float32Array.from({ length: 12000 }, (_, i) => 0.05 * Math.sin(2 * Math.PI * hz * i / 12000))),
+});
+const SINE: Recipe = (r, v) => ({ rate: 12000, channels: [SINES(r, v).channels[0]!] });
 /** A noise that falls 60 dB in 0.12 s: the one `ECHO_DB` was measured with. */
 const knock: Recipe = (r) => {
   const k = kitAt(48000), n = k.secs(0.2);
   return { rate: 48000, channels: [k.fade(k.gain(k.white(n, r), k.decay(n, { t60: 0.12 })))] };
 };
+/** Another knock on each side. */
+const knocks: Recipe = (r, v) => ({ rate: 48000, channels: [0, 1].map(() => knock(r, v).channels[0]!) });
 const bed = (o: Partial<BedSpec> = {}): BedSpec =>
   ({ layer: 'planted', rate: 12000, seconds: 5, level: 0, width: 0.9, movement: { kind: 'still' }, depth: 0, hop: true, ...o });
 const loose = (o: Partial<LooseSpec> = {}): LooseSpec => ({
@@ -152,6 +189,29 @@ function tone(x: Float32Array, hz: number): number {
     im += w * x[i]! * Math.sin(a);
   }
   return db(4 * Math.hypot(re, im) / x.length + 1e-12);
+}
+
+/**
+ * Both sides of `wet` begin with what one of the two knocks gives, multiplied out: at pitch 1, at the player's gain for
+ * that echo, through the high-pass for a cave.
+ */
+function firstEcho(to: 'place' | 'air', wet: readonly Float32Array[], first: number, side: number): void {
+  const k = kitAt(RATE), id = to === 'place' ? 'cave' : 'air', ir = makeSound({ key: `echo.${id}`, variant: 0 }).channels;
+  const off = [0, 1].map((variant) => {
+    const { channels } = makeSound({ key: `ambient.${PLACE}.knock`, variant });
+    return [0, 1].map((c) => {
+      const x = channels[c] ?? channels[0]!, sent = to === 'place' ? k.hp(x, 300) : x;
+      return Math.max(...[1200, 5000, 20_000].map((j) => {
+        const back = sent.reduce((sum, v, i) => sum + v * (ir[c]![j - i] ?? 0), 0) * side * 10 ** (ECHO_DB[id] / 20);
+        return Math.abs(wet[c]![first - 1 + j]! - back);
+      }));
+    });
+  });
+  const played = off[0]![0]! < off[1]![0]! ? 0 : 1;
+  for (const c of [0, 1]) {
+    expect(off[played]![c], `${to} ${c}`).toBeLessThan(1e-7);
+    expect(off[1 - played]![c], `${to} ${c}`).toBeGreaterThan(1e-5);
+  }
 }
 
 describe('the mixer', () => {
@@ -186,12 +246,41 @@ describe('the mixer', () => {
   });
 
   test('a mono bed: one voice to each side, at its own pitch; a stereo one: both voices on both, the second at 0.97', () => {
-    plantRecipe(`ambient.${PLACE}.planted`, 1, (r, v) => ({ rate: 12000, channels: [SINE(r, v).channels[0]!] }));
+    plantRecipe(`ambient.${PLACE}.planted`, 1, SINE);
     const o = { seconds: 20, seed: 1 }, one = mixLayer(place([bed({ seconds: 1, width: 1 })]), 'planted', o);
     for (const x of one) expect([tone(x, 1000) > -35, tone(x, 970) < -60], 'mono').toEqual([true, true]);
-    plantRecipe(`ambient.${PLACE}.planted`, 1, SINE);
+    plantRecipe(`ambient.${PLACE}.planted`, 1, SINES);
     const two = mixLayer(place([bed({ seconds: 1, width: 0, stereo: true })]), 'planted', o);
-    for (const x of two) expect([tone(x, 1000) > -35, tone(x, 970) > -35], 'stereo').toEqual([true, true]);
+    // Each channel on its own side.
+    two.forEach((x, c) => {
+      const [own, other] = c === 0 ? [1000, 1500] : [1500, 1000];
+      expect([tone(x, own!) > -35, tone(x, 0.97 * own!) > -35, tone(x, other!) < -60], `stereo ${c}`).toEqual([true, true, true]);
+    });
+  });
+
+  test('`width`: how much of each voice the other side has', () => {
+    plantRecipe(`ambient.${PLACE}.planted`, 1, noise);
+    for (const width of [0, 0.3, 0.7, 1]) {
+      const [l, r] = mixLayer(place([bed({ width })]), 'planted', { seconds: 10, seed: 1 });
+      // Two voices alike in power, at -width and width: the sides are as like as this.
+      const like = l.reduce((sum, v, i) => sum + v * r[i]!, 0) / (l.length * rms(l) * rms(r));
+      expect(Math.abs(like - Math.sin((1 - width) * Math.PI / 2)), `${width}: ${like}`).toBeLessThan(0.03);
+    }
+  });
+
+  test('the horn slides with its mover', () => {
+    plantRecipe(`ambient.${PLACE}.planted`, 1, SINE);
+    const spec = place([bed({ seconds: 1, width: 1, movement: { kind: 'spell', part: 'horn', at: 0 } })]);
+    const [x] = mixLayer(spec, 'planted', { seconds: 40, seed: 1 }), mover = createMover(spec, createRand(1).fork('movement'));
+    const pitches = Array.from({ length: 39 }, (_, s) => mover.pitch(0, s + 0.05));
+    expect(Math.max(...pitches) / Math.min(...pitches)).toBeGreaterThan(1.15);
+    pitches.forEach((pitch, s) => {
+      // 0.1 s: its zeros, counted from the first to the last.
+      const zeros: number[] = [];
+      for (let i = s * RATE + 1; i < (s + 0.1) * RATE; i++) if (x[i - 1]! < 0 !== x[i]! < 0) zeros.push(i);
+      const hz = (zeros.length - 1) / 2 * RATE / (zeros.at(-1)! - zeros[0]!);
+      expect(Math.abs(hz / (1000 * pitch) - 1), `second ${s}: ${hz} Hz`).toBeLessThan(0.02);
+    });
   });
 
   test('a drift moves the level, each side by itself where it is `apart`', () => {
@@ -216,6 +305,32 @@ describe('the mixer', () => {
     expect(rms(mixLayer(spec, 'crickets', { ...o, coldNight: true })[0])).toBe(0);
   });
 
+  test('shots multiplied out: each at its moment and pitch, at `level` and its own dB, to its side; two channels as they are', () => {
+    const o = { seconds: 20, seed: 1 }, run = { count: [2, 3], gap: [0.3, 0.5], fall: [-9, -3], end: { layer: 'last', variants: 2, seconds: 0.2, chance: 0.7, db: -4 } } as const;
+    for (const make of [knock, knocks]) {
+      for (const layer of ['knock', 'last'] as const) plantRecipe(`ambient.${PLACE}.${layer}`, 2, make);
+      const l = loose({ perMinute: 20, minGap: 1, level: 5, vary: [-6, 0], pan: 0.9, run, ...(make === knocks && { stereo: true }) });
+      const want = [0, 1].map(() => new Float32Array(o.seconds * RATE)), moments = createMoments(l, createRand(o.seed).fork(l.layer), 0);
+      const layers = new Set<string>();
+      for (let shots = moments.next(); shots[0]!.at < o.seconds; shots = moments.next()) for (const { layer, variant, at, pitch, db: own, pan } of shots) {
+        layers.add(layer);
+        const { channels } = makeSound({ key: `ambient.${PLACE}.${layer}`, variant }), from = Math.round(at * RATE), angle = (pan + 1) * Math.PI / 4;
+        want.forEach((y, c) => {
+          const x = channels[c] ?? channels[0]!, gain = 10 ** ((l.level + own) / 20) * (channels.length === 2 ? 1 : c === 0 ? Math.cos(angle) : Math.sin(angle));
+          for (let i = 0; i * pitch < x.length - 1 && from + i < y.length; i++) {
+            const k = Math.floor(i * pitch), part = i * pitch - k;
+            y[from + i]! += gain * ((1 - part) * x[k]! + part * x[k + 1]!);
+          }
+        });
+      }
+      expect([...layers].sort()).toEqual(['knock', 'last']);
+      mixLayer(place([], [l]), 'knock', o).forEach((x, c) => {
+        expect(rms(x), `${c}`).toBeGreaterThan(1e-4);
+        expect(x.reduce((m, v, i) => Math.max(m, Math.abs(v - want[c]![i]!)), 0), `${make.name} ${c}`).toBeLessThan(1e-5);
+      });
+    }
+  });
+
   test('an echo sounds after its shot, at its share of it; a shot at `level`, to its side', () => {
     plantRecipe(`ambient.${PLACE}.knock`, 2, knock);
     const mix = (o: Partial<LooseSpec>): [Float32Array, Float32Array] => mixLayer(place([], [loose(o)]), 'knock', { seconds: 12, seed: 1 });
@@ -229,23 +344,20 @@ describe('the mixer', () => {
         expect(db(rms(x, end, end + 0.2 * RATE)), to).toBeGreaterThan(-70);
       }
       expect(loudness(wetOf(-6), RATE).max - loudness(wet, RATE).max, to).toBeCloseTo(-6, 1);
-      // The first shot's, multiplied out: at pitch 1, at the player's gain for that echo, through the high-pass for a cave.
-      const k = kitAt(RATE), id = to === 'place' ? 'cave' : 'air', ir = makeSound({ key: `echo.${id}`, variant: 0 }).channels[0]!;
-      const off = [0, 1].map((variant) => {
-        const x = makeSound({ key: `ambient.${PLACE}.knock`, variant }).channels[0]!, sent = to === 'place' ? k.hp(x, 300) : x;
-        return Math.max(...[1200, 5000, 20_000].map((j) => {
-          const back = sent.reduce((sum, v, i) => sum + v * (ir[j - i] ?? 0), 0) * Math.SQRT1_2 * 10 ** (ECHO_DB[id] / 20);
-          return Math.abs(wet[0]![first - 1 + j]! - back);
-        }));
-      });
-      expect(Math.min(...off), to).toBeLessThan(1e-7);
-      expect(Math.max(...off), to).toBeGreaterThan(1e-5);
+      firstEcho(to, wet, first, Math.SQRT1_2);
     }
     expect(loudness(mix({ level: 6 }), RATE).max - loudness(dry, RATE).max).toBeCloseTo(6, 1);
     // The sides' power is the same wherever it lies.
     const panned = mix({ pan: 1 });
     expect(Math.abs(loudness(panned, RATE).max - loudness(dry, RATE).max)).toBeLessThan(1.5);
     expect(Math.abs(db(rms(panned[0]) / rms(panned[1])))).toBeGreaterThan(0.1);
+  });
+
+  test('an echo of two channels: each side from its own', () => {
+    plantRecipe(`ambient.${PLACE}.knock`, 2, knocks);
+    const mix = (echo: LooseSpec['echo']): [Float32Array, Float32Array] => mixLayer(place([], [loose({ stereo: true, echo })]), 'knock', { seconds: 12, seed: 1 });
+    const dry = mix(null), first = dry[0].findIndex((v) => v !== 0);
+    for (const to of ['place', 'air'] as const) firstEcho(to, mix({ to, db: 0 }).map((x, c) => x.map((v, i) => v - dry[c]![i]!)), first, 1);
   });
 
   test('the sky is the mountain\'s lowest wind, steady, at `SKY_DB`', () => {
@@ -308,6 +420,24 @@ describe('the tool', () => {
     const early = tool(['levels', '--key', `ambient.${PLACE}`]);
     expect(early.out).toContain(`${PLACE}: put these GAINS in, then run this again for its levels`);
     expect(early.out).not.toMatch(/^ {2}knock: /m);
+  });
+
+  test('`levels` of loops with one figure for them all: together they reach it, as far apart as their recipes put them', () => {
+    const none = { thirds: [], loudest: NaN }, gains = GAINS as Record<string, readonly number[]>, short = { seconds: 20, seed: 1 };
+    ['wind0', 'wind1'].forEach((layer, i) => {
+      plantRecipe(`ambient.${PLACE}.${layer}`, 1, noise);
+      plant(gains, `ambient.${PLACE}.${layer}`, [[-3], [4]][i]!);
+    });
+    const figures = FIGURES as Record<string, Figure>;
+    for (const key of Object.keys(FIGURES)) if (key.includes(`.${PLACE}.`)) plant(figures, key, undefined);
+    for (const key of [`place.${PLACE}`, `layer.${PLACE}.wind`]) plant(figures, key, { ...none, lufs: -21 });
+    const row = (a: number, b: number): PlaceSpec => place([bed({ layer: 'wind0', level: a }), bed({ layer: 'wind1', level: b })]);
+    const { code, out } = printed(() => placeLevels(row(1, 2), short));
+    expect(code).toBe(true);
+    const [a, b] = [/^ {2}wind0: (\S+)$/m.exec(out)!, /^ {2}wind1: (\S+)$/m.exec(out)!].map((m) => Number(m[1])) as [number, number];
+    expect(a - b).toBeCloseTo(7, 1);
+    plantPlace(PLACE, row(a, b));
+    expect(Math.abs(loudness(mixPlace(PLACE, short), RATE).integrated + 21)).toBeLessThan(0.05);
   });
 
   test('`levels` of a layer without a figure gives 1, and says which', () => {
