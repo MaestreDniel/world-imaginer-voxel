@@ -15,8 +15,8 @@ describe('started sub-projects', () => {
     expect(CURRENT_SP).toBe(currentSpOf(STARTED_SPS));
   });
 
-  test('SP8b1 has started and is the current SP (SP8b1 spec §9)', () => {
-    expect(STARTED_SPS.slice(-3)).toEqual(['SP7e', 'SP8a', 'SP8b1']);
+  test('SP8c1 has started (its spec §8.3); SP8b1 stays the current SP, as SP8b2 has not', () => {
+    expect(STARTED_SPS.slice(-3)).toEqual(['SP8a', 'SP8b1', 'SP8c1']);
     expect(CURRENT_SP).toBe('SP8b1');
     expect(currentSpOf(STARTED_SPS)).toBe('SP8b1');
   });

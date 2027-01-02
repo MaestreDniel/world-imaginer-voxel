@@ -36,7 +36,8 @@ export const SUB_PROJECTS: readonly SubProjectId[] = [
  * spec §15.1). SP7d (simpler water, lighter measurement) started on 2026-12-15 (SP7d spec §13). SP7f (whole water fronts)
  * joined in its block 2 push (SP7f spec §14); SP7e (lava, and the tools meet the water) started on 2026-12-25 (SP7e spec
  * §15). SP8a (textures) started on 2026-12-29 (SP8a spec §13). SP8b1 (ores, ice and lava lakes) started on 2026-12-30 and
- * is the current SP (SP8b1 spec §9).
+ * is the current SP (SP8b1 spec §9). SP8c1 (effects and ambience) started on 2027-01-02, its rows gating from there (SP8c1
+ * spec §8.3), and does not advance it, as SP8b2 and SP8b3 have not started.
  */
 export const CURRENT_SP: SubProjectId = 'SP8b1';
 
