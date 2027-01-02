@@ -145,6 +145,10 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP8b1 Task cheap (rulings R49): times the laptop's reading after over the one before, no region
     // cached: `cavesMetric` (was 185.1) 0.65, one pair pinned to 4 CPUs (76.3 and 49.3 s; 63.5 and 38.1 s unpinned); the
     // other three by the median of three each, `water` (87.1) 0.746, `refsReveal` (43.3) 0.754 and `refsSettle` (64.7) 0.853.
+    // SP8b1's box shortcut in U2's biome witness search (its spec §8): `livenessCaveBiomes` takes 0.70 of its time on the
+    // laptop, its new comparison with the whole grid included (34.9 and 35.4 s to 24.9 and 24.4 s). Not read on CI yet, so
+    // it keeps its entry, as the metric files above do; at 62 it would start after `relight` and
+    // `workerPool`, still among the first four of `heavy-c`.
     surfaceFuzz: 193.7, cavesMetric: 120.3, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 65, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,

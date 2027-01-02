@@ -1416,16 +1416,21 @@ function taggedDiffers(step: CavePickerInputs, pass: CaveColumnPass, t: TaggedCo
 type BoxName = 'lush' | 'dripstone' | 'abyss';
 
 /**
- * The boxes a step of a cave-biome leaf changes when that is all it changes (SP8b1 spec §8), null when it changes what a
- * column pass is built from (`fillCaveColumnPass`: the noises, `borderWarp`, `depthWarp`, `edgeJitter`) or `depthScale`.
+ * The boxes a step of a cave-biome leaf changes when that is all it changes (SP8b1 spec §8), null when it changes any other
+ * setting of `caves.biomes`: what a column pass is built from (`fillCaveColumnPass`: the noises, `borderWarp`, `depthWarp`,
+ * `edgeJitter`), `depthScale`, or a box or setting added later and not named here, whose leaf then takes the full grid.
  * With only boxes changed the step's pass is the base's, number for number, and `pickCaveBiome` gives both the same biome
  * wherever no changed box holds the position across: such a box is skipped and every other is read alike.
  */
-function changedBoxes(base: GenContext, step: GenContext): readonly BoxName[] | null {
-  const a = base.params.caves.biomes, b = step.params.caves.biomes;
-  if (base.seed !== step.seed || CANON(a.noises) !== CANON(b.noises)) return null;
-  if (a.borderWarp !== b.borderWarp || a.depthWarp !== b.depthWarp || a.edgeJitter !== b.edgeJitter || a.depthScale !== b.depthScale) return null;
-  return (['lush', 'dripstone', 'abyss'] as const).filter((n) => CANON(a[n]) !== CANON(b[n]));
+export function changedBoxes(base: Pick<GenContext, 'seed' | 'params'>, step: Pick<GenContext, 'seed' | 'params'>): readonly BoxName[] | null {
+  const { lush: l0, dripstone: d0, abyss: a0, ...rest0 } = base.params.caves.biomes;
+  const { lush: l1, dripstone: d1, abyss: a1, ...rest1 } = step.params.caves.biomes;
+  if (base.seed !== step.seed || CANON(rest0) !== CANON(rest1)) return null;
+  const out: BoxName[] = [];
+  if (CANON(l0) !== CANON(l1)) out.push('lush');
+  if (CANON(d0) !== CANON(d1)) out.push('dripstone');
+  if (CANON(a0) !== CANON(a1)) out.push('abyss');
+  return out;
 }
 
 /** Whether box `n` of `st` holds a position across (`pickCaveBiome`'s tests but the depth's), its C′, E′ and H′ widened by `m`. */
@@ -1460,6 +1465,38 @@ function holdsSomewhere(pass: CaveColumnPass, all: readonly CavePickerInputs['se
   return false;
 }
 
+/** A cave-biome leaf's steps as its witness search compares them: each step's `changedBoxes`, and their union or null. */
+interface BiomePlan {
+  readonly inp: CavePickerInputs; readonly steps: readonly CavePickerInputs[]; readonly settings: readonly CavePickerInputs['settings'][];
+  readonly byStep: readonly (readonly BoxName[] | null)[]; readonly boxes: readonly BoxName[] | null;
+}
+
+/**
+ * The plan of `variants`. A step that changes boxes alone reads the base's pass; when every step does, a column no changed
+ * box can hold across is passed over as the grid would pass it over (SP8b1 spec §8; `abyss.cMin` takes 21,291 draws, few
+ * of them near its box). `shortcut` false: every step builds its pass and every column its grid, for the tests.
+ */
+function biomePlan(base: GenContext, variants: readonly GenContext[], shortcut: boolean): BiomePlan {
+  const inp = PICKER_OF(base);
+  const steps = variants.map((v) => PICKER_OF(v));
+  const byStep = variants.map((v) => (shortcut ? changedBoxes(base, v) : null));
+  const boxes = byStep.every((b) => b !== null) ? [...new Set(byStep.flat())] : null;
+  return { inp, steps, settings: [inp, ...steps].map((p) => p.settings), byStep, boxes };
+}
+
+/** Step `i`'s pass over the sample's column: `BASE_PASS`, already filled, when the step changes boxes alone. */
+function stepPass(p: BiomePlan, i: number, s: ColumnSample): CaveColumnPass {
+  return p.byStep[i] === null ? FILL_PASS(p.steps[i]!, s, STEP_PASS) : BASE_PASS;
+}
+
+/** The steps (by index) that move the pick at a voxel of the sample's column's grid. When any does, `BASE_PASS` is the column's. */
+function movedSteps(p: BiomePlan, s: ColumnSample, cx: number, cz: number): readonly number[] {
+  if (p.boxes !== null && !mayHoldAcross(s, p.settings, p.boxes)) return [];
+  FILL_PASS(p.inp, s, BASE_PASS);
+  if (p.boxes !== null && !holdsSomewhere(BASE_PASS, p.settings, p.boxes)) return [];
+  return p.steps.map((_, i) => i).filter((i) => gridDiffers(p.inp, p.steps[i]!, stepPass(p, i, s), cx, cz));
+}
+
 /** The figures of a cave-biome leaf's witness search: the deciding column, the draws taken, the columns examined and hashed. */
 export interface BiomeWitnessScan { readonly via: string | null; readonly draws: number; readonly examined: number; readonly checks: number }
 
@@ -1491,14 +1528,7 @@ function biomeWitnessOf(base: GenContext, info: LeafInfo, variants: readonly Gen
 function biomeWitnessSearch(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): BiomeWitnessScan {
   const stage = stageOf(info);
   const want = biomesOf(info.path).reduce((m, b) => m | (1 << b), 0);
-  const inp = PICKER_OF(base);
-  const steps = variants.map((v) => PICKER_OF(v));
-  // A step that changes boxes alone reads the base's pass; when every step does, a column no changed box can hold across
-  // is passed over as the grid would pass it over (SP8b1 spec §8; `abyss.cMin` takes 21,291 draws, few of them near its box).
-  const byStep = variants.map((v) => changedBoxes(base, v));
-  const boxes = byStep.every((b) => b !== null) ? [...new Set(byStep.flat())] : null;
-  const settings = [inp, ...steps].map((p) => p.settings);
-  const passOf = (i: number, s: ColumnSample): CaveColumnPass => (byStep[i] === null ? FILL_PASS(steps[i]!, s, STEP_PASS) : BASE_PASS);
+  const plan = biomePlan(base, variants, true);
   const pts = POINTS(BIOME_STREAM, BIOME_DRAWS);
   const seen = new Set<number>(skip.map((c) => (c.cx + 32768) * 65536 + (c.cz + 32768)));
   let examined = 0, checks = 0, n = 0;
@@ -1510,15 +1540,12 @@ function biomeWitnessSearch(base: GenContext, info: LeafInfo, variants: readonly
     seen.add(key);
     // The cave-biome leaves move no ColumnSample (they are hashed by the T stage only): one sample serves every step.
     const s = BUILD(base, cx, cz, BIOME_SAMPLE);
-    if (boxes !== null && !mayHoldAcross(s, settings, boxes)) continue;
-    FILL_PASS(inp, s, BASE_PASS);
-    if (boxes !== null && !holdsSomewhere(BASE_PASS, settings, boxes)) continue;
-    const moved = steps.map((_, i) => i).filter((i) => gridDiffers(inp, steps[i]!, passOf(i, s), cx, cz));
+    const moved = movedSteps(plan, s, cx, cz);
     if (moved.length === 0) continue;
     examined++;
     const t = taggedColumn(base, cx, cz);
     if ((t.mask & want) === 0) continue;
-    if (!moved.some((i) => taggedDiffers(steps[i]!, passOf(i, s), t, cx, cz))) continue;
+    if (!moved.some((i) => taggedDiffers(plan.steps[i]!, stepPass(plan, i, s), t, cx, cz))) continue;
     checks++;
     const h = baseHash(stage, cx, cz);
     if (variants.some((v) => stageOutputHash(v, stage, cx, cz) !== h)) return { via: `biome witness column (${cx}, ${cz})`, draws: n + 1, examined, checks };
@@ -1600,6 +1627,22 @@ export function biomeWitness(base: GenContext, path: string, skip: readonly Live
   const info = leafInfo(path);
   if (!isBiomeLeaf(path)) throw new Error(`${path} is not a cave-biome leaf`);
   return biomeWitnessOf(base, info, variantContexts(base, info), skip, baseHasher(base));
+}
+
+/**
+ * For each of the first `draws` columns a cave-biome leaf's witness search draws, the steps that move its pick on the grid
+ * (`movedSteps`): by the search's box shortcut, or (`shortcut` false) from every step's own pass and the whole grid. The two
+ * must be the same (SP8b1 spec §8).
+ */
+export function biomeMoves(base: GenContext, path: string, draws: number, shortcut: boolean): readonly (readonly number[])[] {
+  const info = leafInfo(path);
+  if (!isBiomeLeaf(path)) throw new Error(`${path} is not a cave-biome leaf`);
+  const plan = biomePlan(base, variantContexts(base, info), shortcut);
+  const pts = POINTS(BIOME_STREAM, BIOME_DRAWS);
+  return Array.from({ length: draws }, (_, n) => {
+    const cx = Math.floor(pts.x[n]! / 16), cz = Math.floor(pts.z[n]! / 16);
+    return movedSteps(plan, BUILD(base, cx, cz, BIOME_SAMPLE), cx, cz);
+  });
 }
 
 // ---------------------------------------------------------------- the aquifer leaves' witness (SP7a Task 13)

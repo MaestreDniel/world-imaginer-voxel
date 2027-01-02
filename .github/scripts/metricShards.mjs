@@ -64,8 +64,9 @@ export const SHARDS = {
   // 51837205394, 51837953842 and 51846850462), and on a Xeon 8370C 4:37 and 4:51 (53192346343 and 53226375055), the second
   // over its 4:40. Since then (SP8b1's spec §8) the flight's second run takes its terrain from the first
   // (test/harness/terrainMemo.ts), U2's costliest leaf there skips the columns its box cannot hold, and terrain's two
-  // analyses share one ColumnSample: projected 4:21 there, its vitest part times the laptop's 141.0 and 140.8 s over 159.0
-  // and 158.8. No CI run has confirmed it. Slice 1 runs, whole too, E5's session part (editSession.metric.ts, one
+  // analyses share one ColumnSample: projected 4:21 to 4:23 there, its vitest part times the laptop's ratio after over
+  // before, 0.887 of the job (141.0 and 140.8 s over 159.0 and 158.8) to 0.896 of the vitest part alone in a second reading
+  // (140.7 over 157.1). That is good to about 15 s, as the other projections, and no CI run has confirmed it. Slice 1 runs, whole too, E5's session part (editSession.metric.ts, one
   // thread, on the idle third worker), out of `caves-biomes-edit` since SP8b1 (its spec §8). With B5's lake windows after
   // it the job read 5:03 on a 7763. Since then they are in `terrain-surface-default`, and the Apply part's second run takes
   // its terrain from the first as well: projected 4:20 there, the laptop's 158.1 and 147.9 s over
