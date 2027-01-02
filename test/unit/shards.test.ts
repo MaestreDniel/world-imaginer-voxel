@@ -82,7 +82,7 @@ const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainS
   'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
   'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
   'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker',
-  'soundKeys', 'soundListen', 'soundKit');
+  'soundKeys', 'soundListen', 'soundKit', 'soundLock');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -143,13 +143,13 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // Task 15's freeze: 49. Task 16a's brokenIce: 50. Task 25a's v11World: 51; Task 25b moves it to rest: 50. Task cheap
     // brings impactMap and select from rest, by FILE_COST's new entries: 52. Task caves' terrainMemo and carverPathScan: 54.
     // loadRunWorker: 55. SP8c1 adds its new unit files.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(58);
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(59);
     expect(HEAVY_C).toHaveLength(23);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(103);
+    expect(new Set(named).size).toBe(104);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 103);
+    expect(rest).toHaveLength(2 * 104);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

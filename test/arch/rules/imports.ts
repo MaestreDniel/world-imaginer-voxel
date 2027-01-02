@@ -50,6 +50,7 @@ function allowed(rule: LayerRule, srcRel: string, kind: Edge['kind']): boolean {
 const TEST_IMPORT_EXCEPTIONS: ReadonlyArray<{ from: (f: ScannedFile) => boolean; target: string }> = [
   { from: (f) => f.layer === 'main' || f.layer === 'ui', target: 'test/goldens.json' },
   { from: (f) => f.layer === 'ui', target: 'test/textures.lock.json' },
+  { from: (f) => f.layer === 'ui', target: 'test/sounds.lock.json' },
   { from: (f) => f.path === 'src/ui/metricsDashboard.ts', target: 'test/thresholds.ts' },
 ];
 

@@ -250,6 +250,10 @@ describe('data and bundle edges (SP7d D18)', () => {
     const textures = selectRows(map, [M('test/textures.lock.json')]);
     expect(textures.full).toBeNull();
     expect([...keysOf(textures)]).toEqual(['unit:test/unit/gallery.test.ts']);
+    // A unit file reads the sounds' lock (SP8c1 spec §8.1).
+    const sounds = selectRows(map, [M('test/sounds.lock.json')]);
+    expect(sounds.full).toBeNull();
+    expect(keysOf(sounds).has('unit:test/unit/soundLock.test.ts')).toBe(true);
   });
 
   test('a bundle edge reaches the bundled entry\'s closure', () => {
