@@ -1,6 +1,6 @@
 /**
- * The fresh-light check E5's two parts share (SP5a spec §6.1, `edit.metric.ts`'s L3 and E5's session part; SP5b spec
- * §6.1, `persist.metric.ts`'s `flushLightMismatches`): every column of the 3 × 3 around each edited column against a
+ * The fresh-light check L3 and E5's parts share (SP5a spec §6.1, `edit.metric.ts`'s L3 and `editSession.metric.ts`'s E5;
+ * SP5b spec §6.1, `persist.metric.ts`'s `flushLightMismatches`): every column of the 3 × 3 around each edited column against a
  * fresh `copyLightRegion` and `lightRegion` of it (`mayEmit` true), voxel by voxel, inside a read section.
  */
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';

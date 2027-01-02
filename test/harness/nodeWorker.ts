@@ -3,7 +3,7 @@
  * integration tests run the handler as a real worker. The default entry is `src/workers/taskHandler.ts`; harness
  * entries (`test/harness/fuzzWorker.ts`, `regionWorker.ts`) follow the same contract: the module exports
  * `createTaskHandler()`, whose `handle(message)` returns `{msg, transfer}`, and never imports `node:` modules
- * (the wrapper owns `parentPort`). Each test file builds into its own directory under test/.cache/ because
+ * (the wrapper owns `parentPort`) unless built with `node`. Each test file builds into its own directory under test/.cache/ because
  * vitest runs test files in parallel.
  * SP4b (spec §2.5): after each reply the wrapper drains the handler's limbo and retries every `LIMBO_RETRY_MS` while
  * entries are left, as `task.worker.ts` does through `drainAfterReply`, mirrored in plain JS (the script cannot import
@@ -61,6 +61,8 @@ export interface NodeWorkerOptions {
   readonly stamp?: boolean;
   /** Adds the `__renew` message, answered `renewed` (see the module comment). */
   readonly renew?: boolean;
+  /** The entry may import `node:` modules, left to Node (Vite's server build; `loadRunWorker.ts`). */
+  readonly node?: boolean;
 }
 
 /**
@@ -81,7 +83,9 @@ export async function buildNodeTaskWorker(dir: string, opts: NodeWorkerOptions =
   mkdirSync(out, { recursive: true });
   await build({
     configFile: false, logLevel: 'silent',
-    build: { outDir: out, emptyOutDir: true, minify: false, lib: { entry, formats: ['es'], fileName: () => bundle } },
+    build: opts.node === true
+      ? { ssr: entry, outDir: out, emptyOutDir: true, minify: false, copyPublicDir: false, rollupOptions: { output: { format: 'es', entryFileNames: bundle } } }
+      : { outDir: out, emptyOutDir: true, minify: false, lib: { entry, formats: ['es'], fileName: () => bundle } },
   });
   writeFileSync(`${out}node-worker.mjs`, [
     "import { parentPort } from 'node:worker_threads';",

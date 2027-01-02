@@ -20,7 +20,7 @@ export interface ImpactRow {
   /** `${kind}:${file}`; a metric row's `metric:${file}#${id}`. */
   readonly key: string;
   readonly file: string;
-  /** The metric id of a metric row; null for the others. */
+  /** The metric id of a metric row; null for the others, and for a file of `RECORDED_METRIC_FILES`. */
   readonly id: string | null;
   readonly closure: ReadonlySet<string>;
 }
@@ -201,14 +201,20 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * The metric files that only record, with no `metricTest` call, so no id to make a row of: one row each, the whole file's
+ * (SP8b1 spec §8: B5's lake windows). Any other metric file without a call stays a `no row` problem.
+ */
+export const RECORDED_METRIC_FILES: readonly string[] = ['test/metrics/lakeWindows.metric.ts'];
+
+/**
  * Declared bundle edges (SP7d D18): file → code entries it bundles by a path string, followed as imports. Keyed by call
  * site (plan): each `buildNodeTaskWorker(` call with no `entry:` bundles `nodeWorker.ts`' `DEFAULT_ENTRY`, so
  * `nodeWorker.ts` itself has no entry and the task handler stays out of its other importers' closures.
  */
 const TASK_HANDLER = 'src/workers/taskHandler.ts';
 export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
-  'test/harness/caveSites.ts': ['test/harness/caveRegionWorker.ts'],
-  'test/harness/loadRun.ts': [TASK_HANDLER],
+  'test/harness/caveSites.ts': ['test/harness/carverPathWorker.ts', 'test/harness/caveRegionWorker.ts', 'test/harness/caveZoneWorker.ts'],
+  'test/harness/loadRun.ts': ['test/harness/loadRunWorker.ts', TASK_HANDLER],
   'test/harness/region.ts': ['test/harness/regionWorker.ts'],
   'test/harness/surfaceAnalysis.ts': ['test/harness/surfaceScatterWorker.ts'],
   'test/harness/terrainScatter.ts': ['test/harness/regionWorker.ts'],
@@ -349,6 +355,7 @@ export function buildImpactMap(root: string): ImpactMap {
     metricPairs.add(pair);
     add('metric', c.file, c.id);
   }
+  for (const f of RECORDED_METRIC_FILES) if (existsSync(join(root, f))) add('metric', f);
   for (const f of listFiles(root, 'test', JS_EXTS, UNSCANNED)) {
     if (GOLDEN_CALL.test(blankJs(readFileSync(join(root, f), 'utf8'), { strings: false }))) add('golden', f);
   }
@@ -633,8 +640,8 @@ function present(root: string, path: string): boolean {
 
 /**
  * What the map cannot place (SP7d D16, D18), one message per problem: `no row: <file>` (a unit, integration, metric or
- * bench file with no row; a metric file with no `metricTest` call), `undeclared data read: <reader> → <path>` (a scanned
- * read `DATA_EDGES` lacks; a golden row without `test/goldens.json`), `undeclared bundle entry: <file> → <path>`, and
+ * bench file with no row; a metric file with no `metricTest` call that `RECORDED_METRIC_FILES` does not name),
+ * `undeclared data read: <reader> → <path>` (a scanned read `DATA_EDGES` lacks; a golden row without `test/goldens.json`), `undeclared bundle entry: <file> → <path>`, and
  * `declared path missing: <reader> → <path>` (for the readers the root holds). Empty on a complete map.
  */
 export function mapProblems(root: string): string[] {

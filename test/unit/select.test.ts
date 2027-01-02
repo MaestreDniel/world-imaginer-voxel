@@ -156,6 +156,10 @@ test('MILESTONE_COMMANDS: full H, G, every metric file on full (caves per group 
     expect(MILESTONE_COMMANDS).toContain(`METRICS_TIMEOUT_SCALE=3 METRICS_CAVE_GROUPS=${g} npx vitest run --project metrics-full test/metrics/caves.metric.ts --maxWorkers=2`);
   }
   expect(MILESTONE_COMMANDS.filter((c) => c.includes('metrics-full test/metrics/caves.metric.ts') && !c.includes('METRICS_CAVE_GROUPS='))).toEqual([]);
+  // B5's lake windows, out of the biomes group since SP8b1, have their own line: once in all.
+  expect(MILESTONE_COMMANDS.filter((c) => c.includes('metrics-full test/metrics/lakeWindows.metric.ts'))).toEqual([
+    'METRICS_TIMEOUT_SCALE=3 npx vitest run --project metrics-full test/metrics/lakeWindows.metric.ts --maxWorkers=4',
+  ]);
   expect(MILESTONE_COMMANDS.slice(-3)).toEqual(['node test/tools/uiSmoke.ts', 'npm run bench', 'npm run measure:chrome -- --route bench --gpu iris']);
   // Printed, a command led by an env variable runs as `H env VAR=1 …`, never `H VAR=1 …` (the Global Constraints).
   const lines = milestoneLines();

@@ -148,8 +148,9 @@ const DIR = 'test/unit';
  * bucketSlot, lavaClock and lavaStep join `liveness`, where SP7e's new unit files go first (its spec §16.1: read at 155-159 s).
  * SP7e Task 67: on a push whose quick matrix lacks their shard, `heavy-a` also runs `caveSavedWorld.test.ts` (about 64 s
  * alone) and `heavy-b` `loadRun.test.ts` (about 54 s), each as a step of its own (since SP8b1 both
- * jobs stand near 4:45 on a 7763, so with that step they pass 5:00, the aim, and `heavy-a` can pass the wall of 6:00:
- * about 6:08, the 20 s of `caveSavedWorld`'s version 11 world counted).
+ * jobs stand near 4:45 on a 7763, so with that step they pass 5:00, the aim; `heavy-a` comes to about 5:31, its file's
+ * 84 s with the version 11 world about 46 since its opens share their terrain; `loadRun`'s 54 s come to about 38, as its
+ * runs share theirs).
  * SP8a Task 3: the new `textureTiles` joins `heavy-c`, where SP8a's new unit files go first (its spec §9).
  * SP8a Task 5a: `paintCore` and `painters` join it; Task 5b: `tilePaint`; Task 7a: `textureClient`;
  * Task 8a: `gallery`, and `climateColors` in `heavy-a`; Task 16: `tintTexture` there; Task 23: `tileIcons` too;
@@ -167,6 +168,7 @@ const DIR = 'test/unit';
  * `water`, `refsReveal` and `refsSettle` 0.75 to 0.85. `heavy-b` then has the least summed FILE_COST, so `impactMap` and
  * `select` move there from `rest`. Projected as above, before and after: heavy-a 4:52 and 4:44, heavy-b 4:52 and 4:48,
  * heavy-c 4:42 and 4:35, liveness 4:36, rest 4:43 and 4:40. `surfaceFuzz` alone (264 s there) now sets `heavy-b`.
+ * SP8b1 Task caves: `terrainMemo` and `carverPathScan` (under 1 s each on the laptop) join `heavy-b`; then `loadRunWorker`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -177,7 +179,7 @@ export const SHARDS = {
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
-    'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select'),
+    'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',

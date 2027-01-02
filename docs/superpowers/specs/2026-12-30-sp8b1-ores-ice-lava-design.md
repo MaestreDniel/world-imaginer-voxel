@@ -309,7 +309,44 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 | `rest` | 4:24 | 4:57 |
 | `caves-biomes-edit` | 4:53 | 4:58 |
 
-Every job in the table is projected under 5:00. `region-params` was held by its longest file until DT2 left it; its three workers now end nearly together, so it has no room left.
+Every job in the table was projected under 5:00 before the push; `caves-biomes-edit` then read over it (below). `region-params` was held by its longest file until DT2 left it; its three workers now end nearly together, so it has no room left.
+
+**After the push (run 53175487607).** `caves-biomes-edit` read 309 s on an EPYC 7763, over 5:00: `caves` 282 s, `edit` 281 and `features` 228. Two parts left it, unchanged, each in a file of its own. The times are projected from the laptop, each job on four of its CPUs before and after, two runs each:
+- **E5's session part** (69 s of `edit`), now `editSession.metric.ts`, runs whole in `terrain-surface-large-slice-1`: 4:12 from 4:07, 4:25 at worst, of its 4:40. `caves-biomes-edit` stayed at 5:02, as `caves` alone is as long.
+- **B5's lake windows** (33 s of `caves`), now `lakeWindows.metric.ts`, first went whole to `terrain-surface-large-slice-1` too on quick (since then `terrain-surface-default`, below), and in `caves-clipboard-dt1` on fast. `caves-biomes-edit` comes to **4:32**, under its 5:00, and `terrain-surface-large-slice-1` to **4:38** of its 4:40 (175.0 s against 157.3 on the laptop), 4:51 at worst.
+
+Two other places for the lake windows were dropped. In `waterfalls-caves-slice-1`, which then read 4:35 on a 7763 with its `loadRun` step, they bring 5:02, over its 4:40, and `metrics-merge` waits for it: it has an idle worker but no idle CPU (138.8 s against 121.5). Taking `loadRun` (about 54 s) out of that job first leaves `loadRun` without a place: no other job has 54 s to spare under its limit, by its worst reading or its projection on a 7763 (the unit shards stand at 4:35 to 4:48 there).
+
+**The cold pair on 8714bb5b.** Both green: **380 s** (run 53192346343, over the limit of 360) and **327 s** (run 53193485013). `caves-biomes-edit` read 259 and 264 s on a 7763, and `terrain-surface-large-slice-1` at most 230 s, on other machines. Two jobs held the first run, `caves` and fast `caves-clipboard-dt1`; fast `rest` held the second (it read 203 s in the first, on a Xeon 6975P-C):
+
+| Job | Read | Projected after the changes below |
+|---|---|---|
+| `caves` (limit 4:40) | 311 s, a Xeon 8370C, first run | 264 s |
+| fast `caves-clipboard-dt1` (limit 5:00) | 301 s, an EPYC 7763, first run | 286 s |
+| fast `rest` (limit 5:00) | 302 s, a Xeon 8370C, second run | 276 s |
+
+The projection is the job's reading times the laptop's ratio after over before (two runs or more each, on four CPUs, cold cache), set-up apart; good to about 15 s. That error is about the room that `caves` has (16 s) and that `caves-clipboard-dt1` has (14 s), so either can still pass its limit. The second is the one to watch: its 286 s comes from base and head timed in turn (179.0 and 186.0 s against 171.0 and 174.2, 0.945), and replaces a first 274 s, which rested on a slower base pair. No case, sample, seed or threshold changed:
+- **Shared terrain** (`test/harness/terrainMemo.ts`). A file that saves a world and opens it again ran the same T jobs at every open: 42 of `caveSavedWorld.test.ts`' 56 s of jobs. An open's first fill now takes each column from the file's earlier opens; one in 16 is generated again and must be equal. The regions those worlds are compared with are still generated on their own. `caveSavedWorld` 69 to 38 s on the laptop; `persist`, `persistCopies` and `clipboard` gain too (`clipboard.metric.ts` 170-176 to 133-134 s inside its fast job).
+- **The version 10 world's ticks** come 20 times as fast once the run only waits for the water to rest: the same 145 ticks. All of the gain in `caves` comes from this file's two changes; the job's metric part takes as long as before.
+- **Threads in `caves.metric.ts`.** C7's 900,000 carver paths and B3's million grid points ran on one thread each; now on four, with the same values. The defaults' paths, made twice, are made once. In `caves-clipboard-dt1` the file takes 169-172 s, from 177-184; B3's grid gained nothing from its threads there, as the four CPUs are already busy (9.9 s on one thread, 11.2 on four, one run each).
+
+Left: `caveSavedWorld` beside the metric instead of after it, about 27 s less in `caves`. `shards.test.ts` holds that step to come after the record's upload, so that rule would have to change first.
+
+**The cold pair on 7457f6fc.** Both green, **326 s** (run 53216275566) and **357 s** (run 53216957205): the wall held. On an EPYC 7763 the three jobs above read 259, 281 and 267 s. Two other jobs that `metrics-merge` waits for read 303 s on a 7763, over their 4:40: `terrain-surface-large-slice-1` (push run 53213084103) and `waterfalls-caves-slice-1` (the second cold run; 274 s on another 7763 in the first). Again no case, sample, seed or threshold changed:
+- **B5's lake windows** run whole in `terrain-surface-default` on quick; on fast they stay in `caves-clipboard-dt1`. They start when terrain or `persist` ends and end before F2's flood.
+- **The Apply part's terrain.** `apply.metric.ts` runs one script once for each section renderer, and T was 85 of its 119 s, 58 s of them columns the file had already made. The first run still generates every column, and compares those it makes again; the second takes its columns from the first, but for one in 16, generated again and compared. A T fault that showed only in the second run, on a column not compared, would not be seen there; T does not depend on the renderer. R7's recorded values are the same. The file goes from 183 and 175 s to 125 and 118 s inside its job.
+- **`loadRun.test.ts` shares its terrain** in the same way (`test/harness/loadRunWorker.ts`): T was 54 to 61 % of its runs' CPU. The store too small keeps the page's own worker, so STORE_FULL is met as in the page, and `test/tools/loadCost.ts` never shares. The default profile's cases go beside the amplified ones. A worker that fails now fails the run with its own error. 33.5 to 23.3 s on four of the laptop's CPUs.
+- **The waterfall sample's scan rejects early.** A chunk whose 5 × 5 quart corners are not steep, 92 % of them, is dropped before the rest of its column sample is built: the same chunks and the same counts for half the scan's CPU.
+
+| Job | Read on a 7763 | Projected |
+|---|---|---|
+| `terrain-surface-large-slice-1` (limit 4:40) | 303 s | 260 s |
+| `waterfalls-caves-slice-1` (limit 4:40) | 274 and 303 s | 241 and 266 s |
+| `terrain-surface-default` (limit 5:00) | 251 and 258 s, before `persist` got cheaper | 278 to 285 s |
+
+Projected as above, good to about 15 s. `terrain-surface-default` is the job to watch: two 7763s can differ by 10 %. No merge waits for it, and F2's flood, one serial run, sets its length, so that file is the one to make cheaper.
+
+`OPEN:` the three jobs' readings on a 7763.
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
@@ -410,11 +447,11 @@ As written with the design; what has been answered since is in §14.7.
 - Old worlds against the new generation: read in the code, not run.
 
 ## 14. As built
-Written on 2027-01-01, before the push, on `sp8b1/ores-ice-lava`. **Complete on the branch and not merged: the merge needs the user's word.** Figures of the full pass are of 62da0d38; `src/` has not changed since. What is not known yet says `OPEN`.
+Written on 2027-01-01, before the push, on `sp8b1/ores-ice-lava`. **Complete on the branch and not merged: the merge needs the user's word.** Figures of the full pass are of 62da0d38. `src/` has changed in one thing since, the selection tool on generated ice (44a7d938, §4.6): checked by its own tests, the whole local battery, the smoke (648 of 648) and the links (129 of 129). What is not known yet says `OPEN`.
 
 ### 14.1 What was made
 - Seven ores in stone and seven in deepslate (ids 71 to 84; 77 block types, 85 states), coal, iron, copper, gold, lapis, diamond and ruby, each with its tile and a palette group of their own; 258 texture layers.
-- Ice on cold water under open sky, with ragged floes; broken, it leaves its water.
+- Ice on cold water under open sky, with ragged floes; broken by hand, it leaves its water.
 - Small lava lakes in desert, savanna, badlands, windswept hills and stony peaks.
 - Rock where generated water and lava meet, and the streams worked out again round it.
 - The generated-block layer, for SP8b2 and SP8b3 to use as it is; 11 new parameters (U2's 224 leaves).
@@ -482,7 +519,7 @@ The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load
 ### 14.4 CI
 The limit is 360 s. The last pushed run (99613157, the new steps still off) was green in 5:46. Nothing has been pushed since; the jobs' projected times are in §8 and in `.github/scripts/`.
 - `OPEN:` the two cold full passes on CI, their wall time.
-- `OPEN:` every job's time on the push.
+- `OPEN:` every job's time on the next push; `caves-biomes-edit` is projected at 4:32 of its 5:00, `terrain-surface-large-slice-1` at 4:38 of its 4:40, 4:51 at worst (§8).
 
 ### 14.5 What differs from the design
 | Where | Designed | Built, and why |
@@ -500,7 +537,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 | §4.3 the card | nothing | A card with fewer than 258 texture layers is told so at the start, and keeps the map |
 | §6 references | as they were | The permanence one follows lava's own rule, and a flow that is fuller in D than in the reference counts as permanent |
 | §10 links | 16 | 17: rubies near a cave mouth |
-| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00 |
+| §8 files | `region.metric.ts` whole | `regionSettle` and `dt2` split off, and files moved between jobs, to hold 5:00; after the push E5's session part (`editSession`) and B5's lake windows (`lakeWindows`) too, out of `caves-biomes-edit` (§8) |
 
 **Dropped:** nothing. The three things on the cut line (the fourth deepslate variant, the hover names, the X-ray's film over ice) were made.
 
@@ -515,7 +552,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 - **The walk (the user, 2027-01-01):** all 17 links, "un resultado satisfactorio". Two notes for later, both in the backlog: the huge flat frozen seas, and the slate's tile, which may change again ("el actual ya me sirve").
 - **`?selftest=1` in Firefox 161 (the user, 2027-01-01):** 71 keys, all equal to `test/goldens.json`; IndexedDB 10 of 10.
 - **An older world of the user's own was not opened:** they have none at the local address the walk was served from. Older worlds are checked in Node (`v11World`).
-- `OPEN:` §12's thirteen calls.
+- **§12's thirteen calls (the user, 2027-01-01):** all stand but the sixth, which is changed: the selection tool leaves dry air (§4.6). On the fourth, leaving the lava lakes out of the volcano "me parece bien", and the volcano gets lava of its own later, in a form that suits it (backlog).
 - **The five committed pictures with the slate from before it was softened stay** (`review-ore-deep.png`, `review-contact-rock.png` and `review-rubies.png` here, `gallery-wall.png` and `review-textures-dripstone.png` in `assets/sp8a/`): the tile may change again, and they are shot then (backlog).
 - `OPEN:` the user's word for the merge.
 
