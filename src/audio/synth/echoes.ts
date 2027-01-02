@@ -13,6 +13,8 @@ const KIT = kitAt;
 const COS = detCos;
 const SIN = detSin;
 
+const TAU = 6.283185307179586;
+
 export interface Space {
   /** Seconds until the tail has fallen 60 dB: under 700 Hz, and over 3,000. Between them, their geometric mean. */
   readonly t60: number;
@@ -74,6 +76,62 @@ export function impulse(k: Kit, space: Space, r: Rand): [Float32Array, Float32Ar
     return k.fade(k.gain(y, whole / heard(y)), { in: 0.0005, out: 0.05 });
   };
   return [finish(left), finish(right)];
+}
+
+/** The fast Fourier transform of `re` and `im` in place; their length is a power of two. */
+function transform(re: Float64Array, im: Float64Array): void {
+  const size = re.length, turnRe = new Float64Array(size / 2), turnIm = new Float64Array(size / 2);
+  for (let k = 0; k < size / 2; k++) {
+    turnRe[k] = COS(TAU * k / size);
+    turnIm[k] = -SIN(TAU * k / size);
+  }
+  for (let i = 1, j = 0; i < size; i++) {
+    let bit = size >> 1;
+    for (; (j & bit) !== 0; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i >= j) continue;
+    const a = re[i], b = im[i];
+    re[i] = re[j];
+    im[i] = im[j];
+    re[j] = a;
+    im[j] = b;
+  }
+  for (let half = 1; half < size; half *= 2) {
+    const step = size / (2 * half);
+    for (let from = 0; from < size; from += 2 * half) for (let k = 0; k < half; k++) {
+      const a = from + k, b = a + half, c = turnRe[k * step], d = turnIm[k * step];
+      const x = re[b] * c - im[b] * d, y = re[b] * d + im[b] * c;
+      re[b] = re[a] - x;
+      im[b] = im[a] - y;
+      re[a] += x;
+      im[a] += y;
+    }
+  }
+}
+
+/** The first `n` samples of what comes back of `x` from a place, left and right: for a sound that carries its own echo. */
+export function through(x: Float32Array, [left, right]: readonly [Float32Array, Float32Array], n: number): [Float32Array, Float32Array] {
+  let size = 1;
+  while (size < x.length + n) size *= 2;
+  const re = new Float64Array(size), im = new Float64Array(size), hRe = new Float64Array(size), hIm = new Float64Array(size);
+  re.set(x.subarray(0, n));
+  // The two sides as one complex signal: what is real comes back with the left as its real part.
+  hRe.set(left.subarray(0, n));
+  hIm.set(right.subarray(0, n));
+  transform(re, im);
+  transform(hRe, hIm);
+  for (let k = 0; k < size; k++) {
+    const a = re[k], b = im[k];
+    re[k] = a * hRe[k] - b * hIm[k];
+    im[k] = -(a * hIm[k] + b * hRe[k]); // the conjugate: the transform is then the inverse
+  }
+  transform(re, im);
+  const l = new Float32Array(n), r = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    l[i] = re[i] / size;
+    r[i] = -im[i] / size;
+  }
+  return [l, r];
 }
 
 const echo = (id: EchoId): readonly [SoundKey, { readonly variants: number; readonly make: Recipe }] =>

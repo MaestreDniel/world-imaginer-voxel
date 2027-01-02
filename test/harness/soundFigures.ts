@@ -85,6 +85,70 @@ export const FIGURES: Readonly<Record<string, Figure>> = {
     -96.6, -90.8, -84.8, -79, -73, -67.4, -62.1, -59.8, -55, -51.3, -43.4, -43.2, -44.5, -41.1, -46.5, -44.3, -48.2, -55.1, -56.4, -62,
   ] },
   'layer.cave.still': { lufs: -22, loudest: NaN, thirds: [] },
+  'place.lush-cave': { lufs: -22, loudest: -20.4, thirds: [
+    -59.7, -54.1, -48.7, -43.7, -38.9, -35.5, -33.2, -32.1, -32.3, -33.7, -36.2, -38.8, -40, -40.3, -40.5, -41.5, -43.1, -45.3, -47.9, -50.6,
+  ] },
+  'loose.lush-cave.drop': { lufs: -28.7, loudest: -28.7, perMinute: { drop: 4.5 }, thirds: [
+    -88.3, -83.3, -78.8, -75.7, -75.1, -66.7, -57.7, -52.8, -51, -42.5, -42.6, -40, -41.2, -44.6, -47.6, -52.6, -54.9, -62.3, -63.7, -67.6,
+  ] },
+  'layer.lush-cave.still': { lufs: -23, loudest: NaN, thirds: [] },
+  'layer.lush-cave.leaves': { lufs: -28, loudest: NaN, thirds: [] },
+  'place.dripstone-cave': { lufs: -23, loudest: -19.6, thirds: [
+    -71.7, -66.2, -60.7, -55.1, -49.7, -45.5, -42, -38.6, -35.2, -32.6, -30.9, -32.6, -36.3, -41.6, -47.6, -53.5, -59.2, -65.6, -70.1, -74.8,
+  ] },
+  'loose.dripstone-cave.stone': { lufs: -26.5, loudest: -26.5, perMinute: { stone: 7.5 }, thirds: [
+    -89.9, -85, -79.7, -73, -67.2, -63.3, -57.6, -48.5, -39.4, -38.7, -38.1, -40.7, -40.2, -47.4, -47.7, -51.2, -54.1, -59.4, -62.6, -66.5,
+  ] },
+  'layer.dripstone-cave.still': { lufs: -27, loudest: NaN, thirds: [] },
+  'place.abyss': { lufs: -34, loudest: -27, thirds: [
+    -113.1, -108.5, -97, -96, -87.9, -91.5, -78.9, -68.5, -47.4, -61.9, -49.3, -48.5, -66.7, -70.7, -81.2, -76.8, -86.1, -91.1, -99.7, -105.5,
+  ] },
+  'loose.abyss.far': { lufs: -32.7, loudest: -27, perMinute: { far: 5.5 }, thirds: [
+    -110.8, -106, -95, -94.1, -86, -89.2, -77, -63.2, -42.1, -58.9, -47.1, -46.7, -63, -68.8, -79.3, -74.9, -84.2, -89.3, -97.9, -103.9,
+  ] },
+  'place.meadow': { lufs: -20, loudest: -16.5, thirds: [
+    -80.3, -75.5, -70.4, -65.1, -59, -54.1, -49.3, -45, -42.1, -40.1, -39, -38.5, -38.1, -37.2, -35.6, -34.1, -33.2, -33.2, -34.7, -37.6,
+  ] },
+  'layer.meadow.grass': { lufs: -20, loudest: NaN, thirds: [] },
+  'layer.meadow.air': { lufs: -28, loudest: NaN, thirds: [] },
+  'place.forest': { lufs: -20, loudest: -15.2, thirds: [
+    -64, -58.5, -53.3, -48.3, -44, -40.8, -38.8, -37.7, -37.6, -37.3, -36.5, -35.2, -33.6, -33, -32.9, -33.4, -34.7, -37.3, -41, -44.9,
+  ] },
+  'loose.forest.creak': { lufs: -26.2, loudest: -24.5, perMinute: { creak: 3 }, thirds: [
+    -90.3, -80.4, -71.3, -61.8, -52.8, -45.9, -41.4, -38.1, -37, -36.7, -39.2, -41, -44, -48.7, -59.3, -70.2, -82, -86.6, -89.1, -91.8,
+  ] },
+  'layer.forest.crown': { lufs: -20.5, loudest: NaN, thirds: [] },
+  'layer.forest.air': { lufs: -27.5, loudest: NaN, thirds: [] },
+  'place.forest-night': { lufs: -20, loudest: -17.9, thirds: [
+    -47.4, -42.7, -39, -36.3, -34.4, -33.4, -32.7, -32.3, -32.1, -32.3, -33.3, -34.6, -35.9, -37.2, -38.5, -39.9, -41.9, -42.6, -39.7, -49.4,
+  ] },
+  'loose.forest-night.leaf': { lufs: -43.7, loudest: -41.3, perMinute: { leaf: 3 }, thirds: [
+    -95.4, -92.5, -89.3, -85.8, -82.4, -78.6, -77.7, -73.8, -72.6, -67.5, -66, -63, -60.7, -60.1, -59.4, -58.7, -59.6, -59.8, -61.4, -62.4,
+  ] },
+  'layer.forest-night.low': { lufs: -22, loudest: NaN, thirds: [] },
+  'layer.forest-night.crowns': { lufs: -23, loudest: NaN, thirds: [] },
+  'layer.forest-night.leaves': { lufs: -24.5, loudest: NaN, thirds: [] },
+  'layer.forest-night.cricket0': { lufs: -32.5, loudest: NaN, thirds: [] },
+  'layer.forest-night.cricket1': { lufs: -33.5, loudest: NaN, thirds: [] },
+  'place.coast': { lufs: -20, loudest: -14.3, thirds: [
+    -53.1, -49.2, -45.6, -42.1, -38.8, -36.5, -33.5, -33.1, -32.2, -32.9, -33.3, -33.8, -34.4, -35.5, -37, -38.2, -39.2, -40, -40.9, -42.4,
+  ] },
+  'layer.coast.surf': { lufs: -20.5, loudest: NaN, thirds: [] },
+  'layer.coast.foam': { lufs: -25, loudest: NaN, thirds: [] },
+  'layer.coast.hush': { lufs: -30, loudest: NaN, thirds: [] },
+  'layer.coast.wash': { lufs: -33, loudest: NaN, thirds: [] },
+  'place.volcano': { lufs: -20, loudest: -15.4, thirds: [
+    -34, -32.9, -32.4, -32.3, -31.7, -31.8, -32.2, -32.6, -33.6, -34.6, -36.1, -37.7, -39.1, -40.5, -42.2, -43.8, -45.4, -47.3, -49.8, -52.4,
+  ] },
+  'loose.volcano.ember': { lufs: -26.6, loudest: -26.5, perMinute: { ember: 11.4 }, thirds: [
+    -61.9, -60.7, -58.9, -57.9, -55.4, -53.5, -52.2, -49.6, -48.7, -49, -48.8, -49.3, -47.7, -45.6, -45.1, -44.1, -45, -46, -46.9, -49.5,
+  ] },
+  'loose.volcano.bubble': { lufs: -22, loudest: -19.3, perMinute: { bubble: 12 }, thirds: [
+    -53.1, -48.7, -44.9, -42.7, -36.6, -36.4, -37.5, -36.9, -38.6, -39.8, -41.7, -45.2, -46.4, -48, -49.5, -51.1, -53, -55.1, -57.9, -61.5,
+  ] },
+  'layer.volcano.deep': { lufs: -24.5, loudest: NaN, thirds: [] },
+  'layer.volcano.body': { lufs: -22.5, loudest: NaN, thirds: [] },
+  'layer.volcano.breath': { lufs: -32, loudest: NaN, thirds: [] },
 };
 
 /** dB: how much `loudness` makes of each third. */

@@ -16,14 +16,15 @@ import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
 import { GAINS } from '../../src/audio/synth/draws';
 import { allRefs, makeSound, RECIPES, soundPrint, type Recipe } from '../../src/audio/synth/index';
+import { through } from '../../src/audio/synth/echoes';
 import { kitAt } from '../../src/audio/synth/kit';
 import type { BedSpec, LooseSpec, PlaceSpec, Rate } from '../../src/audio/types';
 import { ECHO_DB } from '../../src/sound/echoes';
 import { compare, type Figure, FIGURES } from '../harness/soundFigures';
 import { soundName } from '../harness/soundLock';
-import { loudness, THIRDS, thirds } from '../harness/soundMeasure';
+import { loudness, peakDb, THIRDS, thirds } from '../harness/soundMeasure';
 import { mixLayer, mixPlace } from '../harness/soundMixer';
-import { meanThirds, placeLevels, run } from '../harness/soundToolRun';
+import { levelTarget, meanThirds, placeLevels, run } from '../harness/soundToolRun';
 
 const RATE = 48000;
 const MIX = { seconds: 120, seed: 1 } as const;
@@ -52,6 +53,18 @@ function wrongThirds(place: string, got: readonly number[], figure: Figure, miss
 
 const SPECS = Object.values(PLACE_SPECS);
 
+type Heard = { thirds: readonly number[]; level: ReturnType<typeof loudness> };
+const heard = new Map<PlaceId, Heard>();
+/** What a place's mix measures, each mixed once: its samples are not kept. */
+function hear(place: PlaceId): Heard {
+  let h = heard.get(place);
+  if (h === undefined) {
+    const mix = mixPlace(place, MIX);
+    heard.set(place, h = { thirds: thirds(mix, RATE), level: loudness(mix, RATE) });
+  }
+  return h;
+}
+
 /** A place's layers of single sounds, a run's last one among them, and how many come a minute. */
 const singles = (spec: PlaceSpec): { layer: string; variants: number; perMinute: number }[] => spec.loose.flatMap((l) => {
   const end = l.run?.end;
@@ -61,7 +74,7 @@ const singles = (spec: PlaceSpec): { layer: string; variants: number; perMinute:
 
 describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, spec) => {
   test('mixed for 120 s: its thirds, its loudness and its loudest moment are the chosen place\'s', () => {
-    const figure = FIGURES[`place.${place}`]!, mix = mixPlace(place, MIX), got = thirds(mix, RATE), level = loudness(mix, RATE);
+    const figure = FIGURES[`place.${place}`]!, { thirds: got, level } = hear(place);
     expect(wrongThirds(place, got, figure, MISSES)).toEqual([]);
     // The abyss is nearly all silence: its loudest moment says what there is to say.
     if (place !== 'abyss') expect(Math.abs(level.integrated - figure.lufs), `${level.integrated.toFixed(2)} LUFS`).toBeLessThanOrEqual(0.5);
@@ -113,6 +126,84 @@ describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, sp
   });
 });
 
+test('the abyss: its knocks are made 4 dB under its drops', () => {
+  expect([0, 1, 2, 3].map((variant) => levelTarget({ key: 'ambient.abyss.far', variant }))).toEqual([-30, -30, -34, -34].map((to) => ({ by: 'max', db: to })));
+});
+
+test('the night wood is as loud on a cold night, without its crickets, within 1 dB', () => {
+  const warm = hear('forest-night').level.integrated, cold = loudness(mixPlace('forest-night', { ...MIX, coldNight: true }), RATE).integrated;
+  expect(cold).not.toBe(warm);
+  expect(Math.abs(cold - warm), `${warm.toFixed(2)} and ${cold.toFixed(2)} LUFS`).toBeLessThanOrEqual(1);
+});
+
+/** Hz: the octaves a moving colour is held in, each from its number to twice it. */
+const OCTAVES = [100, 200, 400, 800, 1600, 3200] as const;
+/**
+ * dB, in blocks of 0.2 s, one each 0.1: `x`, 48 kHz, from 100 Hz up, then each of `OCTAVES`, by the filters the
+ * trial's 1.5 dB was read with. They are 12 dB an octave: where the swell is low, the top octave holds much of what lies under it.
+ */
+function colour(x: Float32Array): number[][] {
+  const k = kitAt(RATE), hop = RATE / 10, bands = [k.hp(x, 100), ...OCTAVES.map((hz) => k.lp(k.hp(x, hz), 2 * hz))];
+  return Array.from({ length: x.length / hop - 1 }, (_, i) => bands.map((band) => db(rms(band, i * hop, (i + 2) * hop))));
+}
+/**
+ * dB by `OCTAVES`: how far `got` lies over `want` on average, over the blocks of `want` within 25 dB of its loudest; then
+ * over those of them where `swell`, by the 0.01 s, is above 0.5: the brightest loop is all but silent in the others.
+ */
+function colourOff(got: Float32Array, want: Float32Array, swell: readonly number[]): [all: number[], high: number[]] {
+  const a = colour(got), b = colour(want), top = Math.max(...b.map(([all]) => all!));
+  const loud = b.map((_, i) => i).filter((i) => b[i]![0]! > top - 25), high = loud.filter((i) => swell[(i + 1) * 10]! > 0.5);
+  const mean = (at: readonly number[]): number[] => OCTAVES.map((_, o) => at.reduce((sum, i) => sum + a[i]![o + 1]! - b[i]![o + 1]!, 0) / at.length);
+  return [mean(loud), mean(high)];
+}
+
+test('the surf: three loops under the waves\' gains sound as one filter that moves from 380 to 1,900 Hz: 1.5 dB an octave', () => {
+  const spec = PLACE_SPECS.coast!, surf = [0, 1, 2].map((i) => spec.beds.findIndex((b) => b.layer === `surf${i}`)), o = { seconds: 40, seed: 1 };
+  // What `GAINS` took from each loop, its `level` gives back: one number is left for the three.
+  const over = surf.map((i) => spec.beds[i]!.level + GAINS[`ambient.coast.${spec.beds[i]!.layer}`]![0]!);
+  for (const v of over) expect(Math.abs(v - over[0]!)).toBeLessThan(0.02);
+  const loops = surf.map((i) => mixLayer(spec, spec.beds[i]!.layer, o)[0]).reduce((a, x) => a.map((v, i) => v + x[i]!));
+  // The swell, 0…1, out of the gains: they cross with equal power, and each is 0.09 + 0.91 of it.
+  const mover = createMover(spec, createRand(o.seed).fork('movement')), k = kitAt(RATE), n = o.seconds * RATE, steps = o.seconds * 100;
+  const swell = Array.from({ length: steps + 1 }, (_, s) => (Math.hypot(...surf.map((i) => mover.gain(i, 0, s / 100))) - 0.09) / 0.91);
+  expect(Math.min(...swell)).toBeLessThan(0.05);
+  expect(Math.max(...swell)).toBeGreaterThan(0.8);
+  const filter = k.lp(k.hp(k.pink(n, createRand(2)), 200), k.draw(swell.map((e) => 380 * 5 ** e), steps, n));
+  const one = k.gain(filter, k.draw(swell.map((e) => 10 ** (over[0]! / 20) * (0.09 + 0.91 * e)), steps, n));
+  colourOff(loops, one, swell).forEach((off, i) => {
+    const what = `${['by octave', 'the swell above 0.5'][i]}: ${off.map((v) => v.toFixed(2)).join(' ')} dB`;
+    expect.soft(Math.max(...off.map(Math.abs)), what).toBeLessThanOrEqual(1.5);
+  });
+});
+
+test('the furnace: its deep layer and its body tremble as one', () => {
+  // dB each 0.05 s, over the lap.
+  const [deep, body] = ['deep', 'body'].map((layer) => {
+    const [x] = makeSound({ key: `ambient.volcano.${layer}`, variant: 0 }).channels, e = Array.from({ length: 130 }, (_, i) => db(rms(x!, i * 600, (i + 1) * 600)));
+    const mean = e.reduce((a, v) => a + v, 0) / e.length;
+    return e.map((v) => v - mean);
+  }) as [number[], number[]];
+  const like = (shift: number): number => deep.reduce((sum, v, i) => sum + v * body[(i + shift) % 130]!, 0) / (130 * rms(Float32Array.from(deep)) * rms(Float32Array.from(body)));
+  const others = Array.from({ length: 110 }, (_, i) => like(i + 10));
+  expect(like(0), `${like(0).toFixed(2)}, elsewhere at most ${Math.max(...others).toFixed(2)}`).toBeGreaterThan(Math.max(...others));
+});
+
+test('the embers, before `vary`, peak at −6 dBFS in the mix', () => {
+  const spec = PLACE_SPECS.volcano!, even = { ...spec, loose: spec.loose.map((l): LooseSpec => ({ ...l, vary: [0, 0] })) };
+  expect(Math.abs(peakDb(mixLayer(even, 'ember', MIX)) + 6)).toBeLessThan(0.5);
+});
+
+test('a sound through a space: as multiplied out, and cut where asked', () => {
+  const k = kitAt(8000), r = createRand(1), x = k.white(700, r), ir = [k.white(900, r), k.white(900, r)] as const;
+  for (const n of [500, 1200, 1700]) through(x, ir, n).forEach((y, c) => {
+    expect(y.length).toBe(n);
+    for (let i = 0; i < n; i += 37) {
+      const want = x.reduce((sum, v, j) => sum + v * (ir[c]![i - j] ?? 0), 0);
+      expect(Math.abs(y[i]! - want), `${n}: ${c} ${i}`).toBeLessThan(1e-6);
+    }
+  });
+});
+
 test('a row for each `ambient.` recipe, and a recipe for each layer of a row', () => {
   const names = (refs: readonly { key: SoundKey; variant: number }[]): string[] => refs.map(soundName).sort();
   expect(names(allRefs().filter(({ key }) => key.startsWith('ambient.')))).toEqual(names(PLACES.flatMap((id) => unitRefs(id))));
@@ -160,7 +251,7 @@ const SINES: Recipe = () => ({
   rate: 12000, channels: [1000, 1500].map((hz) => Float32Array.from({ length: 12000 }, (_, i) => 0.05 * Math.sin(2 * Math.PI * hz * i / 12000))),
 });
 const SINE: Recipe = (r, v) => ({ rate: 12000, channels: [SINES(r, v).channels[0]!] });
-/** A noise that falls 60 dB in 0.12 s: the one `ECHO_DB` was measured with. */
+/** A noise that falls 60 dB in 0.12 s. */
 const knock: Recipe = (r) => {
   const k = kitAt(48000), n = k.secs(0.2);
   return { rate: 48000, channels: [k.fade(k.gain(k.white(n, r), k.decay(n, { t60: 0.12 })))] };

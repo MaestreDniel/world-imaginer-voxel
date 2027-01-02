@@ -141,7 +141,9 @@ test('levelTarget: a block by its act and its material, a relative as its parent
     expect(of(`fluid.${fluid}.stroke`)).toEqual({ by: 'max', db: -27 });
   }
   expect(of('echo.cave')).toBeNull();
-  expect(of('ambient.volcano.ember')).toEqual({ by: 'peak', db: -7.5 });
+  // An ember by its size: the sixth variant is large, the eighth the largest, the first and the seventh specks.
+  expect(Array.from({ length: 8 }, (_, variant) => levelTarget({ key: 'ambient.volcano.ember', variant })))
+    .toEqual([-16, -15, -13, -10, -9.5, -8, -16, -7.5].map((db) => ({ by: 'peak', db })));
 });
 
 test('a bed is the `ambient.` key with one variant', () => {

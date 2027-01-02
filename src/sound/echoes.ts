@@ -11,10 +11,10 @@ import { ECHO_IDS, type EchoId } from '../audio/keys';
 import { dbGain } from './volumes';
 
 /**
- * The wet gain that puts tunnel and cave 13 dB under the dry sound, by the loudest 0.4 s of a noise that falls 60 dB in
- * 0.12 s, sent through the high-pass. The air's share is each sound's own.
+ * The wet gain that puts tunnel and cave 13 dB under the dry sound, by the loudest 0.4 s: the mean of stone's two breaks,
+ * the sound the cave's echo was chosen on, sent through the high-pass. The air's share is each sound's own.
  */
-export const ECHO_DB: Readonly<Record<EchoId, number>> = { tunnel: -1, cave: -1.75, air: 0 };
+export const ECHO_DB: Readonly<Record<EchoId, number>> = { tunnel: -13.94, cave: -13.13, air: 0 };
 
 /** A filter's Q, in dB, that leaves no bump at its corner. */
 export const FLAT_Q_DB = -3.01;

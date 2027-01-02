@@ -4,14 +4,14 @@ import { createRand } from '../../src/audio/rand';
 import { kitAt } from '../../src/audio/synth/kit';
 import { makeSound } from '../../src/audio/synth';
 import type { MadeSound, Scene, SoundAsk, SoundRef } from '../../src/audio/types';
-import { ECHO_IDS, UNITS, type EchoId, type SoundKey } from '../../src/audio/keys';
-import { ECHO_DB } from '../../src/sound/echoes';
+import { ECHO_IDS, UNITS, variantsOf, type EchoId, type SoundKey } from '../../src/audio/keys';
+import { ECHO_DB, SEND_HZ } from '../../src/sound/echoes';
 import { createSoundEngine, type SoundEngine } from '../../src/sound/engine';
 import { AMBIENCE_DB, VOLUME_KINDS, volumeGain } from '../../src/sound/volumes';
 import {
   createFalseAudio, FalseBuffer, type FalseCompressor, type FalseConvolver, type FalseFilter, type FalseGain, type FalseNode, type FalseSource,
 } from '../harness/falseAudio';
-import { loudness } from '../harness/soundMeasure';
+import { fourier, loudness, toRate } from '../harness/soundMeasure';
 
 const STONE: SoundKey = 'block.stone.step', GRASS: SoundKey = 'block.grass.step';
 const LEAD = 0.02;
@@ -662,25 +662,52 @@ describe('the echoes', () => {
     expect(toDb(tunnel.gain.value)).toBeCloseTo(ECHO_DB.tunnel, 6);
   });
 
-  test('tunnel and cave lie 13 dB under the dry sound, by their loudest 0.4 s', () => {
-    // One noise moves the answer by up to 0.75 dB: of eight seeds (1 to 7 and 13), 2 is the nearest to their mean, -1.03 and -1.77.
-    const k = kitAt(48000), n = k.secs(0.25);
-    const dry = k.gain(k.white(n, createRand(2)), k.decay(n, { attack: 0, t60: 0.12 })), sent = k.hp(dry, 300);
+  /** How far under a key's sound, as it is, its echo's loudest 0.4 s lies at a full send, dB: the mean of its variants. */
+  function under(key: SoundKey, id: 'tunnel' | 'cave'): number {
+    const all = Array.from({ length: variantsOf(key) }, (_, variant) => {
+      const { rate, channels } = makeSound({ key, variant }), dry = toRate(channels[0]!, rate, 48000);
+      return loudness([dry], 48000).max - loudness(throughEcho(id, kitAt(48000).hp(dry, SEND_HZ)), 48000).max - ECHO_DB[id];
+    });
+    return all.reduce((a, v) => a + v, 0) / all.length;
+  }
+
+  test('tunnel and cave lie 13 dB under stone\'s break, by their loudest 0.4 s', () => {
     expect(ECHO_DB.air).toBe(0);
     for (const id of ['tunnel', 'cave'] as const) {
-      // The loudest 0.4 s is in the first 0.6.
-      const wet = makeSound({ key: `echo.${id}`, variant: 0 }).channels.map((x) => convolve(x.subarray(0, k.secs(0.6)), sent));
-      const under = loudness([dry], 48000).max - loudness(wet, 48000).max - ECHO_DB[id];
-      expect(Math.abs(under - 13), `${id}: ${under}`).toBeLessThan(0.3);
+      const got = under('block.stone.break', id);
+      expect(Math.abs(got - 13), `${id}: ${got.toFixed(2)}`).toBeLessThan(0.3);
+    }
+  });
+
+  test.each(['stone', 'wood', 'snow', 'glass', 'grass', 'sand'] as const)('the echo of a step on %s lies at least 11.5 dB under it', (set) => {
+    for (const id of ['tunnel', 'cave'] as const) {
+      const got = under(`block.${set}.step`, id);
+      expect(got, `${id}: ${got.toFixed(2)}`).toBeGreaterThanOrEqual(11.5);
     }
   });
 });
 
-/** The two multiplied out; as long as both. */
-function convolve(a: Float32Array, b: Float32Array): Float32Array {
-  const y = new Float64Array(a.length + b.length);
-  for (let j = 0; j < b.length; j++) { const v = b[j]!; for (let i = 0; i < a.length; i++) y[i + j]! += a[i]! * v; }
-  return Float32Array.from(y);
+/** What comes back of a sound of 48 kHz from an echo, left and right. */
+function throughEcho(id: EchoId, x: Float32Array): Float32Array[] {
+  const sides = makeSound({ key: `echo.${id}`, variant: 0 }).channels, whole = x.length + sides[0]!.length - 1;
+  const size = 2 ** Math.ceil(Math.log2(whole)), transform = fourier(size);
+  const spectrum = (y: Float32Array): [Float64Array, Float64Array] => {
+    const re = new Float64Array(size), im = new Float64Array(size);
+    re.set(y);
+    transform(re, im);
+    return [re, im];
+  };
+  const [xRe, xIm] = spectrum(x);
+  return sides.map((side) => {
+    const [re, im] = spectrum(side);
+    for (let k = 0; k < size; k++) {
+      const a = re[k]!, b = im[k]!;
+      re[k] = a * xRe[k]! - b * xIm[k]!;
+      im[k] = -(a * xIm[k]! + b * xRe[k]!); // the conjugate: the transform is then the inverse
+    }
+    transform(re, im);
+    return Float32Array.from(re.subarray(0, whole), (v) => v / size);
+  });
 }
 
 describe('under water and in the menus', () => {
