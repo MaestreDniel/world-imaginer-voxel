@@ -22,8 +22,10 @@ import { createPreviewDriver, createReplayingCanvas, draftOf } from '../../src/u
 import { createApplyControl, createEpochs, updateAuxPolicy } from '../../src/ui/world/applyControl';
 import { RECLAIM_THREADS } from '../../src/world/store/reclaim';
 import { createStore } from '../../src/world/store/store';
+import { createTaskHandler } from '../../src/workers/taskHandler';
 import { inProcessWorker } from '../harness/inProcessPool';
 import { currentTier, metricTest } from '../harness/metric';
+import { withTerrainMemo, type TerrainMemo } from '../harness/terrainMemo';
 
 /**
  * R7's Apply part (SP4c spec §8.1-§8.2, D21; master §6.4): scripted terrain edits, an undo, a no-op edit and a teleport
@@ -38,6 +40,9 @@ import { currentTier, metricTest } from '../harness/metric';
  *   clock: 16 ms per frame, plus 0.05 ms per row the renderer spends (uploaded or released) behind the page's upload
  *   budgets (the loading screen's 12 ms with no row cap for the first entry, then `MEDIUM`'s). The driver's timers run
  *   on that clock at the start of each frame.
+ * - **The terrain** (SP8b1 spec §8): the first run generates every column each leg asks for, the undo's again among them;
+ *   the second, the same script, takes its T columns from the first but for one in 16, generated and compared
+ *   (`terrainMemo.ts`). Everything after T (D, L, MESH, the renderer) runs in full in both.
  * - **A frame** is the page's: the fake clock's 16 ms (and the timers due), `apply.tick`, `update`, one turn of the event
  *   loop (the in-process workers reply on `setTimeout(0)`), the counts and the aux policy with the map hidden
  *   (`updateAuxPolicy`, the page's `afterCounts`), one `pump` from the last rebuild's centre and yaw, the store's
@@ -157,11 +162,16 @@ function fakeClock() {
   };
 }
 
+/** The first run's T columns, by genKey and column, for the second (`terrainMemo.ts`). */
+const TERRAIN: TerrainMemo = new Map();
+
 const turn = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-async function edit(kind: SectionRendererKind): Promise<Run> {
+/** One renderer's run; with `take`, its T columns come from the run before it. */
+async function edit(kind: SectionRendererKind, take: boolean): Promise<Run> {
   const store = createStore({ shared: true, maxBlockBytes: 256 * MiB, maxByteBytes: 256 * MiB });
-  const pool = createWorkerPool(2, inProcessWorker, { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
+  const worker = () => inProcessWorker(withTerrainMemo(createTaskHandler(), { store, memo: TERRAIN, sharing: () => true, take }));
+  const pool = createWorkerPool(2, worker, { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
   const sections = createSectionRenderer(kind, createMaterialSystem({ variant: kind, ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight }, createFlatColorArray()));
   const disposers: Array<() => void> = [];
   try {
@@ -489,7 +499,7 @@ async function edit(kind: SectionRendererKind): Promise<Run> {
 }
 
 metricTest('R7', ['applyPartialColumnFrames', 'mixedEpochFrames'], async () => {
-  const runs = [await edit('batch'), await edit('mesh')];
+  const runs = [await edit('batch', false), await edit('mesh', true)];
   const sum = (f: (r: Run) => number): number => runs.reduce((s, r) => s + f(r), 0);
   const max = (f: (r: Run) => number): number => Math.max(...runs.map(f));
   const legs: Record<string, number> = {};

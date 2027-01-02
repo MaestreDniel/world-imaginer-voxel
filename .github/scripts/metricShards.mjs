@@ -44,10 +44,13 @@ const DIR = 'test/metrics';
 export const SHARDS = {
   // The default profile's T1-T5, B3, S1-S3, B4 and B2 (`METRICS_PROFILES`; terrain.metric.ts draws every profile's
   // columns and keeps its own, SP6b ruling P1) and `islandBranchOnGround` (surface.metric.ts, the default profile alone),
-  // with two files that read neither variable: E1-E4 and E5's flush part (persist.metric.ts, one thread; in clipboard's
-  // place since SP8b1) and F2's quick flood (fluidSimF2.metric.ts, one serial run to rest). Projected 4:42, the budget 5:00.
+  // with three files that read neither variable: E1-E4 and E5's flush part (persist.metric.ts, one thread; in clipboard's
+  // place since SP8b1), F2's quick flood (fluidSimF2.metric.ts, one serial run to rest, the job's longest) and B5's lake
+  // windows (lakeWindows.metric.ts, 4 threads), out of `caves-biomes-edit` since SP8b1 (its spec §8): they start once
+  // terrain or persist ends and end before the flood. Projected 4:45 on a 7763, the slower reading (4:18)
+  // times the laptop's 161.6 and 162.3 s with them over 146.0 and 144.9 without, the budget 5:00. It takes nothing more.
   'terrain-surface-default': {
-    files: [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`, `${DIR}/persist.metric.ts`, `${DIR}/fluidSimF2.metric.ts`],
+    files: [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`, `${DIR}/persist.metric.ts`, `${DIR}/fluidSimF2.metric.ts`, `${DIR}/lakeWindows.metric.ts`],
     env: { METRICS_PROFILES: 'default' },
   },
   // large_biomes' 32,768 columns in two column slices (`METRICS_SLICE`, test/harness/columnSlices.ts: slice k draws every
@@ -58,20 +61,19 @@ export const SHARDS = {
   // also runs, whole too, U2's leaf range 2/3 (params.metric.ts): twenty leaves out of `caves-presets-params`, about
   // 124 s of one thread on a 7763 beside terrain's four. Slice 0's job then read 2:34-4:27 in four runs (51827993060,
   // 51837205394, 51837953842 and 51846850462). Slice 1 runs, whole too, E5's session part (editSession.metric.ts, one
-  // thread, on the idle third worker), out of `caves-biomes-edit` since SP8b1 (its spec §8): projected 4:12 by what the
-  // laptop reads with it over without (158.9 and 155.7 s of vitest on four CPUs), 4:25 if its 69 s all add CPU time. After
-  // it on that worker, whole too, B5's lake windows (lakeWindows.metric.ts, 4 threads), out of `caves-biomes-edit` as well:
-  // 4:38 by the laptop's 175.0 s with them over 157.3 without, 4:51 if all of it adds CPU time. In
-  // `waterfalls-caves-slice-1` they would bring 5:02. It takes nothing more.
+  // thread, on the idle third worker), out of `caves-biomes-edit` since SP8b1 (its spec §8). With B5's lake windows after
+  // it the job read 5:03 on a 7763. Since then they are in `terrain-surface-default`, and the Apply part's second run takes
+  // its terrain from the first (test/harness/terrainMemo.ts): projected 4:20 there, the laptop's 158.1 and 147.9 s over
+  // 184.8 and 176.9. In `waterfalls-caves-slice-1` the lake windows would bring 5:02.
   'terrain-surface-large-slice-0': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2', METRICS_U2_PART: '2/3' },
     whole: [`${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
   },
   'terrain-surface-large-slice-1': {
-    files: [`${DIR}/terrain.metric.ts`, `${DIR}/apply.metric.ts`, `${DIR}/editSession.metric.ts`, `${DIR}/lakeWindows.metric.ts`],
+    files: [`${DIR}/terrain.metric.ts`, `${DIR}/apply.metric.ts`, `${DIR}/editSession.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '1/2' },
-    whole: [`${DIR}/apply.metric.ts`, `${DIR}/editSession.metric.ts`, `${DIR}/lakeWindows.metric.ts`],
+    whole: [`${DIR}/apply.metric.ts`, `${DIR}/editSession.metric.ts`],
   },
   // `A5.waterfalls`' steep-land sample (waterfalls.metric.ts, 4 worker threads) in two halves, its lattice row slices k,
   // k + 2, … (`METRICS_SLICE`; it reads the default profile and no `METRICS_PROFILES`, set here as the merge's env has it);
@@ -116,8 +118,8 @@ export const SHARDS = {
   // The biomes group (SP6b spec §12.2-§12.3, Task 27): `cave_heavy`'s two regions and the biome region, with L3
   // (edit.metric.ts, one thread) and SP8b1's ores and lava lakes (features.metric.ts, one thread; its spec §8). It read
   // 309 s, over its budget of 5:00, on an EPYC 7763 (run 53175487607): caves 282 s, edit 281 s, features 228 s. Out of it
-  // since, both to `terrain-surface-large-slice-1`: E5's session part (69 s of edit) and B5's lake windows (33 s of
-  // caves). Projected 4:32, the vitest part (285 s) times the laptop's readings after over before (172.1
+  // since: E5's session part (69 s of edit), to `terrain-surface-large-slice-1`, and B5's lake windows (33 s of caves), to
+  // `terrain-surface-default`. Projected 4:32, the vitest part (285 s) times the laptop's readings after over before (172.1
   // and 176.2 s for the first, 152.3 and 171.3 s for the second, two runs each, on four CPUs). It takes nothing more.
   'caves-biomes-edit': { files: [`${DIR}/caves.metric.ts`, `${DIR}/edit.metric.ts`, `${DIR}/features.metric.ts`], env: { METRICS_CAVE_GROUPS: 'biomes' } },
   // E6 and E7 (persistCopies.metric.ts, one thread; split off persist.metric.ts by SP7f §10), the renderer's metrics

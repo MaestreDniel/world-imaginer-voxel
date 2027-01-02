@@ -108,7 +108,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // (the file was 94.4). Its split of `caves`: B5's test in `caves-clipboard-dt1`, 4.4 s on a 9V45;
     // `caves` keeps its entry, which still counts them, as they do not change the order.
     // SP8b1's shared terrain (its spec §8): `persistCopies`, `persist` and `clipboard` take about a quarter less on the
-    // laptop, `caves` about a twentieth. Not read on CI yet, and the order stays, so they keep their entries, here and on quick.
+    // laptop, `caves` about a twentieth, and quick `apply`, whose second run takes its terrain from the first, a third.
+    // Not read on CI yet, and the order stays, so they keep their entries, here and on quick.
     terrain: 268.7, caves: 195, lakeWindows: 4.4, persistCopies: 173.6, persist: 117.3, edit: 30.9, editSession: 54, clipboard: 92.3,
     region: 46.6, regionSettle: 79.8, dt2: 4.2, dt1Sim: 63, render: 64.3, fluidSim: 15, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
     noise: 17.9, biomes: 15,
