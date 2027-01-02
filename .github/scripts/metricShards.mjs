@@ -113,15 +113,7 @@ export const SHARDS = {
   // integration file of `check`, as a step of its own (SP7f §10, Task 26b), the budget 4:40. It read 5:11 on a Xeon 8370C
   // (run 53192346343: 3:01 here, 1:46 for that file with SP8b1's version 11 world); since then the file's opens share their
   // terrain (test/harness/terrainMemo.ts), which projects to 4:24 there. The two side by side would save about 27 s more.
-  // relief.metric.ts (one thread, 21 s there; it reads neither variable) came from `rest` since, whole, on an idle worker:
-  // on the laptop the metric step 119.3 s with it and 116.8 without, one run each, so projected 4:28 there, from the 4:24
-  // itself projected, and 4:14 to 4:20 on a 7763, from the 250 s (run 53237333018), 253 and 256 s read there without it.
-  // That is good to about 15 s, more than the 12 s of room on the 8370C, and `metrics-merge` waits for this job: the job
-  // to watch on the next 8370C. No CI run has read it with relief yet.
-  caves: {
-    files: [`${DIR}/caves.metric.ts`, `${DIR}/relief.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' },
-    whole: [`${DIR}/relief.metric.ts`],
-  },
+  caves: { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
   // The three preset regions (their C7-C9 groups and `carverReference`, `islandCapAir`) and the pure parts
   // (`reachOverflow`, `endTaper`), with U2's leaf range 1/3 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in
   // src/metrics/liveness.ts: the island leaves among its 89; not `METRICS_SLICE`, so no merge). It read 5:27 with 1/2, over
@@ -157,12 +149,12 @@ export const SHARDS = {
     env: { METRICS_U2_PART: '0/3' },
   },
   // Noise (N2 cheaper since SP7d Task 27d), F1 and F3 (fluidSim.metric.ts), L3, E3 and E5's paste parts
-  // (clipboard.metric.ts, one thread; in dt1Sim's place since SP8b1), biomes, blocks, presets, water and any metric file
-  // added later. It read 5:00, its whole budget, on a Xeon 8370C (run 53236707630; 4:46 and 4:39 on a 7763): noise 242 s,
-  // N2 169 of them, clipboard 192, fluidSim 165, biomes 90, presets 70, water 32, relief 21. Since then (SP8b1's spec §8)
-  // B4 reads a point's lakes only where it needs them, E5.paste's teleports share their terrain, N3 reads the field at its
-  // points once, Z2 makes its two rasters in one pass, and relief is in `caves`. Projected about 4:20 there, those file
-  // times scaled by the laptop's tests, placed longest first on three workers; no CI run has confirmed it.
+  // (clipboard.metric.ts, one thread; in dt1Sim's place since SP8b1), biomes, blocks, presets, relief, water and any metric
+  // file added later. It read 5:00, its whole budget, on a Xeon 8370C (run 53236707630; 4:46 and 4:39 on a 7763): noise
+  // 242 s, N2 169 of them, clipboard 192, fluidSim 165, biomes 90, presets 70, water 32, relief 21. Since then (SP8b1's
+  // spec §8) B4 reads a point's lakes only where it needs them, E5.paste's teleports share their terrain, N3 reads the
+  // field at its points once and Z2 makes its two rasters in one pass. Projected 4:25 to 4:39 there; no CI run has
+  // confirmed it. Relief could go to `caves` (2.5 s on the laptop), which has less room on that machine: 4:24 of 4:40.
   rest: null,
 };
 
