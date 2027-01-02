@@ -172,6 +172,9 @@ const DIR = 'test/unit';
  * SP8c1's new unit files join `heavy-b`: the names after `loadRunWorker`. Its two long ones, `soundPlaces` and `soundBank`,
  * join `heavy-c` with a FILE_COST: `heavy-b` read 310 s on an EPYC 9V74 (run 53259447886), `soundPlaces` alone at its end
  * for 38 s, and `heavy-c` 158 s.
+ * SP8c1 Task 24d: `heavy-b` read 297 s on an EPYC 7763 (run 53266917444), `surfaceFuzz` alone 250 s, its three long fuzzes
+ * 82, 100 and 66 s on one worker. The second, the run-top-gated floor leaves, moves verbatim to `surfaceFuzzFloors`, in
+ * `heavy-c` (199 s there).
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -189,7 +192,8 @@ export const SHARDS = {
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
-    'paintCore', 'painters', 'tilePaint', 'textureClient', 'gallery', 'soundPlaces', 'soundBank'),
+    'paintCore', 'painters', 'tilePaint', 'textureClient', 'gallery', 'soundPlaces', 'soundBank',
+    'surfaceFuzzFloors'),
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
     'terrainScatter', 'laptopParts', 'current', 'wake', 'fluidReturn', 'evaporation',

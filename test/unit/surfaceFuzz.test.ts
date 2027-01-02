@@ -16,6 +16,7 @@ import {
   randomSurfaceColumn, randomSurfaceParams, randomSurfaceRules, SCHEMA_SURFACE_NOISES, SURFACE_FUZZ_BIOMES,
   SURFACE_FUZZ_NOISES, surfaceFuzzNoiseSource, surfaceFuzzSettings, withCaveBiomes, type SurfaceFuzzStyle,
 } from '../harness/surfaceFuzz';
+import { withCaveGates } from '../harness/surfaceGates';
 import { mutateTree } from '../harness/treeMutator';
 import { testRng } from '../harness/stats';
 
@@ -45,57 +46,6 @@ const isCeilGate = (c: Condition): boolean => c.kind === 'stoneDepth' && c.side 
 const ceilBounded = (l: RuleLeaf): boolean => !depthBounded(l) && l.conditions.some(isCeilGate);
 const yOnlyLeaf = (l: RuleLeaf): boolean => l.conditions.every(isYOnly);
 const skyGatedLeaf = (l: RuleLeaf): boolean => l.conditions.some((c) => c.kind === 'skyOpen');
-
-/**
- * A 'fastPath' tree with SP6b §3.5's cave gates (items 3-4): each depth-bounded branch, three times in four, under a
- * `caveBiome{floor}`, a `caveBiome{ceiling}` or both; each other branch, two times in three, under a `caveBiome{here}`
- * or its `not`; one time in two a here-gated `strata` branch (rule 4's shape, with a floor leaf before the strata one
- * time in two) at a random place, its strata on rule 4's noises (`cavePatch` or `strataOffset`, SP6b Task 22). Lists of
- * 1-4 distinct cave biomes in any order.
- */
-function withCaveGates(next: () => number, tree: Rule): Rule {
-  const pick = <T,>(xs: readonly T[]): T => xs[next() % xs.length]!;
-  const list = (): CaveBiomeName[] => {
-    const pool = [...CAVE_BIOME_NAMES];
-    const out: CaveBiomeName[] = [];
-    for (let n = 1 + (next() % pool.length); n > 0; n--) out.push(pool.splice(next() % pool.length, 1)[0]!);
-    return out;
-  };
-  const cb = (side: 'floor' | 'ceiling' | 'here'): Condition => ({ kind: 'caveBiome', side, biomes: list() });
-  const IF = (c: Condition, then: Rule): Rule => ({ kind: 'condition', if: c, then });
-  const strata = (): Rule => ({
-    kind: 'strata',
-    layers: Array.from({ length: 1 + (next() % 4) }, () => ({
-      state: pick(['abyss_stone', 'abyss_shale', 'cracked_abyss_stone', 'abyss_stone_veined', 'stone', 'deepslate', 'clay']),
-      weight: 1 + (next() % 50), maxLen: 1 + (next() % 8),
-    })),
-    minLen: 1 + (next() % 3), maxLen: 4 + (next() % 5), noise: pick(['surface.noises.cavePatch', 'surface.noises.strataOffset']), amp: next() % 13,
-  });
-  if (tree.kind !== 'sequence') return tree;
-  const branches = tree.rules.map((b): Rule => {
-    const depth = ruleLeaves(b).some((l) => l.conditions.some((c) => c.kind === 'stoneDepth'));
-    if (depth) {
-      switch (next() % 4) {
-        case 1: return IF(cb('floor'), b);
-        case 2: return IF(cb('ceiling'), b);
-        case 3: return IF(cb('floor'), IF(cb('ceiling'), b));
-        default: return b;
-      }
-    }
-    switch (next() % 3) {
-      case 1: return IF(cb('here'), b);
-      case 2: return IF({ kind: 'not', if: cb('here') }, b);
-      default: return b;
-    }
-  });
-  if (next() % 2 === 0) {
-    const leaf = next() % 2 === 0
-      ? strata()
-      : { kind: 'sequence', rules: [IF({ kind: 'stoneDepth', side: 'floor', offset: 1, addSurfaceDepth: false }, IF(cb('floor'), { kind: 'block', state: 'abyss_ash' })), strata()] } as Rule;
-    branches.splice(next() % (branches.length + 1), 0, IF(cb('here'), leaf));
-  }
-  return { kind: 'sequence', rules: branches };
-}
 
 /**
  * `tree` (a sequence) with 1-2 water-gated branches (SP7a D25) at random places: a `not(water{offset −3 … 3, runTop})`
@@ -376,67 +326,6 @@ describe('surfaceFuzz: random rule trees and hand-built columns (SP3c spec §3.4
     expect(voxels).toBeGreaterThan(200_000_000);
     expect(fastEvaluated).toBeLessThan(voxels / 2);
   }, 120_000);
-
-  test('the fast path equals full evaluation with run-top-gated floor leaves (§3.5\'s islands lever, Task 25e) beside caveBiome-gated ones', () => {
-    // 'fastPath' trees with cave gates, each with an islands-like branch in front (yAbove{m, runTop} over a floor
-    // stoneDepth, sometimes under a ceiling gate, sometimes a second run-top gate), m one of the columns' run tops ± 2,
-    // so runs lie below and above the class's gate; 32 hand-built columns whose tags hold every biome.
-    const set = surfaceFuzzSettings([16, 3]);
-    const cols = Array.from({ length: 32 }, (_, k) => withCaveBiomes(randomSurfaceColumn(testRng(1601 + k)), 1601 + k));
-    const scans = cols.map((col) => scanColumn(newSurfaceScan(), set, col.sample, col.solid, col.water, col.biomes, col.tags, col.cave));
-    const tops: number[] = [];
-    for (const scan of scans) for (let p = 0; p < 256; p++) for (let r = scan.runFirst[p]!; r < scan.runFirst[p + 1]!; r++) tops.push(scan.runTop[r]!);
-    const next = testRng(1600);
-    const fast = new Uint16Array(98304), full = new Uint16Array(98304);
-    const tally = { trees: 0, topClass: 0, floorSkip: 0, runsBelow: 0, runsAbove: 0, voxels: 0, fastEvaluated: 0 };
-    for (let i = 0; tally.trees < 200; i++) {
-      expect(i, 'too few accepted trees').toBeLessThan(2000);
-      const base = withCaveGates(next, randomSurfaceRules(next, { style: 'fastPath', ceilingGates: true, noises: SCHEMA_SURFACE_NOISES }));
-      const minY = Math.max(-64, Math.min(319, tops[next() % tops.length]! + (next() % 5) - 2));
-      const gates: Condition[] = [{ kind: 'yAbove', minY, runTop: true }];
-      if (next() % 3 === 0) gates.push({ kind: 'stoneDepth', side: 'ceiling', offset: next() % 120, addSurfaceDepth: false });
-      if (next() % 4 === 0) gates.push({ kind: 'yAbove', minY: minY - 20 + (next() % 41), runTop: true });
-      gates.push({ kind: 'stoneDepth', side: 'floor', offset: next() % 7, addSurfaceDepth: next() % 2 === 0 });
-      let branch: Rule = { kind: 'sequence', rules: [
-        { kind: 'condition', if: { kind: 'stoneDepth', side: 'floor', offset: 0, addSurfaceDepth: false }, then: { kind: 'block', state: 'grass_block' } },
-        { kind: 'block', state: 'dirt' },
-      ] };
-      for (let g = gates.length - 1; g >= 0; g--) branch = { kind: 'condition', if: gates[g]!, then: branch };
-      const tree: Rule = { kind: 'sequence', rules: next() % 2 === 0 ? [branch, base] : [base, branch] };
-      const r = applyPatch(SCHEMA, DEFAULTS, { surface: { rules: tree } });
-      if (!r.ok || validateParamTrees(r.value).length > 0) continue;
-      const rules = resolveRules(r.value.surface.rules, r.value);
-      tally.trees++;
-      const c = compileSurfaceRules([16, 3], rules, NOISES, set);
-      const fp = c.fastPath;
-      if (fp !== null && fp.topFloorBound >= 0) {
-        tally.topClass++;
-        if (fp.floorBiomes >= 0 && fp.floorBound >= 0) tally.floorSkip++;
-        for (const scan of scans) {
-          for (let p = 0; p < 256; p++) {
-            for (let q = scan.runFirst[p]!; q < scan.runFirst[p + 1]!; q++) {
-              if (q === scan.skyRun[p]) continue;
-              if (scan.runTop[q]! >= fp.topFloorMinY) tally.runsAbove++; else tally.runsBelow++;
-            }
-          }
-        }
-      }
-      for (const [k, scan] of scans.entries()) {
-        fast.fill(0);
-        full.fill(0);
-        tally.fastEvaluated += c.fillColumn(scan, fast, true);
-        tally.voxels += c.fillColumn(scan, full, false);
-        if (!Buffer.from(fast.buffer).equals(Buffer.from(full.buffer))) expect([i, k, Array.from(fast)]).toEqual([i, k, Array.from(full)]);
-      }
-    }
-    // Most trees keep the run-top class (a tree whose other branch has no fast path has none); many keep the biome-gated
-    // skip beside it; the non-sky runs lie on both sides of the gates; the fast fills evaluate a minority of the voxels.
-    expect(tally.topClass).toBeGreaterThan(150);
-    expect(tally.floorSkip).toBeGreaterThan(20);
-    expect(tally.runsBelow).toBeGreaterThan(1000);
-    expect(tally.runsAbove).toBeGreaterThan(1000);
-    expect(tally.fastEvaluated).toBeLessThan(tally.voxels / 2);
-  }, 360_000);
 
   test('the fast path equals full evaluation with water-gated floor leaves (SP7a D25): not(water) gates over cave runs with random water above', () => {
     // 'fastPath' trees with cave gates, each with 1-2 water-gated branches (withWaterGates), over 24 hand-built columns

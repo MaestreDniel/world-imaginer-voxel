@@ -7,14 +7,15 @@
  *
  * It decides nothing of what sounds or when it runs: `play` is asked, and the rule of start and stop (spec §7.2) calls
  * `resume`, `quiet`, `suspend` and `unquiet`. What is loaded goes to the browser a little each `frame`. No timer anywhere: a
- * fade's end is the `ended` of a silent source, as a hidden tab's timers take a second.
+ * fade's end is the `ended` of a silent source, as a hidden tab's timers take a second. The browser calls an `ended`, so
+ * what one throws is kept, and the next `frame` throws it to the caller.
  */
 import type { SoundKey } from '../audio/keys';
 import { PLACE_SPECS } from '../audio/places/index';
 import type { MadeSound, PlaceTable, Rand, Scene, SoundAsk, SoundRef } from '../audio/types';
 import { createBeds } from './beds';
 import { createEchoes, echoOf, FLAT_Q_DB } from './echoes';
-import { createVoices, LEAD_S } from './voices';
+import { createVoices, LEAD_S, type AtEnd } from './voices';
 import { BUS_GAIN, dbGain, VOLUME_KINDS, type VolumeKind, type Volumes } from './volumes';
 
 /** For `ui/`, which may not write `AudioContext`. */
@@ -65,7 +66,7 @@ export interface SoundEngine {
   setMenu(open: boolean): void;
   /** Read at once, not kept. */
   setScene(s: Scene): void;
-  /** Each frame, also while suspended. */
+  /** Each frame, also while suspended. It also throws, once, what the end of a sound threw since the last one. */
   frame(): void;
 }
 
@@ -162,10 +163,15 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
   context.onstatechange = () => o.changed();
 
   const silence = context.createBuffer(1, QUIET_S * RATE, RATE);
-  const voices = createVoices(context);
+  /** What an `ended` threw, until `frame` throws it. */
+  let broken: { readonly why: unknown } | null = null;
+  const atEnd: AtEnd = (f) => () => {
+    try { f(); } catch (why) { broken ??= { why }; }
+  };
+  const voices = createVoices(context, atEnd);
   const bank = new Map<SoundKey, Kept>();
   const beds = createBeds({
-    context, voices, bus: gains.ambience, wet, specs: o.specs ?? PLACE_SPECS, rand: o.rand,
+    context, voices, atEnd, bus: gains.ambience, wet, specs: o.specs ?? PLACE_SPECS, rand: o.rand,
     bufferOf: (key, variant) => bank.get(key)?.buffers[variant],
   });
   const copying: Copying[] = []; // in the order they came
@@ -189,11 +195,12 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
   }
 
   function endFading(): void {
-    if (fading === null) return;
-    fading.onended = null;
-    fading.stop();
-    fading.disconnect();
+    const f = fading;
+    if (f === null) return;
     fading = null;
+    f.onended = null;
+    f.stop();
+    f.disconnect();
   }
 
   function unquiet(): void {
@@ -274,7 +281,7 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
       fading = context.createBufferSource();
       fading.buffer = silence;
       fading.connect(hush);
-      fading.onended = () => { endFading(); done(); };
+      fading.onended = atEnd(() => { endFading(); done(); });
       fading.start();
     },
     unquiet,
@@ -355,8 +362,14 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
       beds.setScene(s);
     },
     frame() {
+      if (closed) return;
+      if (broken !== null) {
+        const { why } = broken;
+        broken = null;
+        throw why;
+      }
       copyOn();
-      if (!closed && !quieted && context.state === 'running') beds.frame(context.currentTime);
+      if (!quieted && context.state === 'running') beds.frame(context.currentTime);
     },
   };
 }

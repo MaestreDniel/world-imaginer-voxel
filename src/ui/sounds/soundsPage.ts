@@ -5,9 +5,9 @@
  * `data-wrong`, the names) says whether this browser makes the same sounds, and `#sounds-times` how long each part took.
  *
  * The echoes, the blocks and the place heard last are kept; the other places' samples are let go, and made again when one
- * is played. An engine's places are fixed when it is made, so one layer alone takes an engine of its own, and so does a
- * comparison with a file (`compare.ts`). No timer: the walk's steps are set on the audio clock, and the page's frames feed
- * the engine.
+ * is played; once the worker is dead none is let go. An engine's places are fixed when it is made, so one layer alone takes
+ * an engine of its own, and so does a comparison with a file (`compare.ts`). No timer: the walk's steps are set on the audio
+ * clock, and the page's frames feed the engine.
  */
 import lock from '../../../test/sounds.lock.json';
 import { PLACES, UNITS, variantsOf, type PlaceId } from '../../audio/keys';
@@ -195,7 +195,7 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
     if (next !== null) {
       const { place, layer, versus } = next;
       if (place !== null) {
-        if (keptPlace !== null && keptPlace !== place) letGo(keptPlace);
+        if (keptPlace !== null && keptPlace !== place && state !== 'failed') letGo(keptPlace); // no worker, no second making
         keptPlace = place;
         if (needsEcho(PLACE_SPECS[place]!) && amount.value === 0) { // its drops would be dry
           size.set(ECHO_SIZE.max);

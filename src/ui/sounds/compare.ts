@@ -281,16 +281,26 @@ export function createCompare(o: {
     row.line.textContent = `${nameOf(row.file)}: ready`;
   }
 
+  const refsOf = ({ place, clip }: Target): readonly SoundRef[] => (place === null ? clip.map((c) => c.ref) : unitRefs(place));
+
+  /** The line of a row that is matched. The game's sounds may have been let go since, and the worker have died. */
+  function tellMatched(row: Row, gains: NonNullable<Row['gains']>): void {
+    const refs = refsOf(row.target), lacking = refs.filter((r) => o.sound(r) === null).length;
+    const levels = `at the game's loudness (file ${signed(gains.file)}${gains.ours < 0 ? `, game ${signed(gains.ours)}` : ''})`;
+    row.line.textContent = `${nameOf(row.file)}: ready${lacking === refs.length ? '; the game\'s sound cannot be made' : `, ${levels}${lacking > 0 ? '; part of the game\'s sound cannot be made' : ''}`}`;
+  }
+
   /** Once the file is read and the game's sounds are made, brings both to one loudness. */
   function match(row: Row): void {
-    if (playing !== row || row.read === null || row.gains !== null) return;
-    const { place, clip } = row.target, refs = place === null ? clip.map((c) => c.ref) : unitRefs(place);
+    if (playing !== row || row.read === null) return;
+    if (row.gains !== null) { tellMatched(row, row.gains); return; }
+    const { place } = row.target, refs = refsOf(row.target);
     if (refs.some((r) => o.sound(r) === undefined)) {
       row.line.textContent = `${nameOf(row.file)}: ready; the game's sound is being made…`;
       return;
     }
     const sound = (r: SoundRef): MadeSound | null => o.sound(r) ?? null;
-    const lacking = refs.filter((r) => sound(r) === null).length, silent = lacking === refs.length;
+    const silent = refs.every((r) => sound(r) === null);
     const mixed = place === null ? clipOf(row.target, sound) : null;
     const ours = mixed === null ? placeLufs(PLACE_SPECS[place!]!, (layer, variant) => sound({ key: `ambient.${place!}.${layer}`, variant })) : levelOf(mixed).lufs;
     const gains = silent ? { ours: 0, file: 0 } : matchGain({ lufs: ours }, levelOf(row.read)), by = dbGain(gains.file); // to silence nothing can be matched
@@ -300,8 +310,7 @@ export function createCompare(o: {
       ...(mixed === null ? [] : [{ ref: { key: `ambient.${row.places.ours}.clip`, variant: 0 } as const, sound: mixed }]),
       { ref: { key: `ambient.${row.places.file}.file`, variant: 0 }, sound: row.read },
     ];
-    const levels = `at the game's loudness (file ${signed(gains.file)}${gains.ours < 0 ? `, game ${signed(gains.ours)}` : ''})`;
-    row.line.textContent = `${nameOf(row.file)}: ready${silent ? '; the game\'s sound cannot be made' : `, ${levels}${lacking > 0 ? '; part of the game\'s sound cannot be made' : ''}`}`;
+    tellMatched(row, gains);
     o.matched(row);
   }
 

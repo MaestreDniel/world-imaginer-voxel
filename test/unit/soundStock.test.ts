@@ -59,9 +59,9 @@ describe('unitRefs and unitBytes', () => {
 
 describe('the real places', () => {
   const bytes = PLACES.map((id) => unitBytes(id)).sort((a, b) => b - a);
-  // The plan's bound, missed by 0.7 MB. It stands as written until the places or the bound are ruled on.
-  test.fails('all sixteen take 24.5 MB at most', () => {
-    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(24_500_000);
+  // They take 25,190,272 bytes. It is the sum of all, never held at once: `PLACES_MAX_BYTES` bounds what is.
+  test('all sixteen take 25.5 MB at most', () => {
+    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(25_500_000);
   });
   test('any three and the high wind fit', () => {
     expect(unitBytes('sky')).toBeGreaterThan(0);

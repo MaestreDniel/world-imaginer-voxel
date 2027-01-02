@@ -805,7 +805,7 @@ Loose, snow only: `snow`, 24 k, 3 × 2.2 s, 1.5 a minute, `minGap` 12, loudest �
   - the horn slides: its loudest third at g over 0.9 lies above that at g under 0.1
   - mixPlace('sky'): −20 LUFS ±0.5
   - PLACE_SPECS has the 16, and only 'abyss' has no bed
-  - soundStock: unitBytes add up to 24.5 MB at most (by these tables about 24.5 with the new river: if it is missed, report it, and the controller decides); any three places and 'sky' fit in PLACES_MAX_BYTES
+  - soundStock: unitBytes add up to 25.5 MB at most (24.5 until 2027-01-02, by these tables' estimate; the places as made read 25,190,272 bytes, and the controller set 25,500,000: it is the sum of all sixteen, never held at once, and PLACES_MAX_BYTES, which bounds what is, stays); any three places and 'sky' fit in PLACES_MAX_BYTES
 - [ ] **The steps of a place.** The winds keep their natural difference, as the surf's.
 - [ ] **The sixteen.** One run of all the sound unit files, with their seconds in the report. Bound: 10 s together. If it is missed, no clip is shortened and no figure loosened: the user chooses.
 
@@ -1001,7 +1001,7 @@ expect(normalizeSettings({ volumes: { master: 140, effects: 33.4, ambience: 'x' 
 - [ ] **Tests, the guard** (Review Focus 5). Plant a throw in turn in `createSoundEngine`, `createGain` at the 1st, 10th and 100th call, `unitRefs`, `store.caveAt`, the director, the tracker, `editSounds`, `counts`, and a `visibilitychange`. Each time: no method of `WorldSound` throws, `notice` is called **once** with "The sound stopped working; the world goes on", every count but `played` is 0, listeners and sign are gone, and the wrapped path still answers.
   - A worker that dies twice: the same line once, and the engine goes on with what it has; a place that never comes is silent after 3 s. No `AudioContext`: the line, and nothing else.
 - [ ] **Tests, the ends:** `releaseOnFailure` stops the sound even if the pool's `terminate` throws; `handleContextLoss` stops it before the notice; the streaming `failAfterReveal`'s release list has it; `stop()` twice, and while a sound is being made or copied: 0.
-- [ ] **Write.** One `guard(f)` round the body of every method, listener and callback. `stop`: listeners, rule, sign, client, engine. Outside the guard: the `onended` of a voice and of a bed's piece (`voices.ts`, `beds.ts`), which only let go of a source that has ended; a throw there ends no world, as `src/` listens to no window `error`.
+- [ ] **Write.** One `guard(f)` round the body of every method, listener and callback. `stop`: listeners, rule, sign, client, engine. The `onended` of a voice, of a bed's piece and of a fade (`voices.ts`, `beds.ts`, `engine.ts`) is called by the browser: since Task 24c the engine keeps what one throws, and its next `frame`, inside the guard, throws it.
 - [ ] **Smoke,** in the step `world` or one beside it: after a click `contexts` and `workers` are 1 and, within 30 s, `beds` > 0. Then 0 in every field but `played` after `forceFatal`, after `WEBGL_lose_context`, and after **a failed load**: a script given by `Page.addScriptToEvaluateOnNewDocument` wraps `window.Worker` and sends an `error` event to the first `task.worker` once `__wiTest.sound().contexts` is 1. A throw planted in the live page's `AudioContext.prototype.createGain`, then an edit: the notice shows and `__wiWorld.frames` goes on rising.
 
 ### Task 23c: The whole frame with the sound, under its 256 bytes

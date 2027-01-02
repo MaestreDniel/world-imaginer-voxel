@@ -76,7 +76,7 @@ Chrome draws a straight line between samples when it changes the rate [m]. That 
 | **This part** | **15.7** |
 | Left for music and placed sounds, of the master's 24 | 8.3 |
 
-- Measured again with the laps and rates above: all 16 take 24.2 MB; the three dearest, jungle 2.5, savanna 2.3 and abyss 2.1, take 6.9 [m]. So three always fit, which is also the most that sound at once (§5.3), with the high wind's 0.2 beside them.
+- Measured again with the laps and rates above: all 16 take 25.2 MB, which are never held at once; the three dearest, jungle 2.5, savanna 2.3 and river 2.3, take 7.1 [m]. So three always fit, which is also the most that sound at once (§5.3), with the high wind's 0.2 beside them.
 - **Dropping:** a place that sounds, fades or is needed now is never dropped. To make one that is needed, the one unheard for longest goes, and one that the director wishes for ahead of need only after all the others. A place ahead of need is made only if it fits with nothing dropped, so a border cannot make and drop places without end.
 
 ## 5. What sounds, and when

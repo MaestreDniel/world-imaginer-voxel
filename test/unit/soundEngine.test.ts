@@ -387,6 +387,21 @@ describe('quiet', () => {
   });
 });
 
+describe('a throw in an `ended`, which the browser calls', () => {
+  test.each(['a voice', 'a fade'])('%s: the next frame throws it, once; after a stop none does', async (what) => {
+    for (const stopped of [false, true]) {
+      const r = await rig();
+      if (what === 'a voice') r.engine.play(ask(STONE));
+      else r.engine.quiet(() => {});
+      r.sources.at(-1)!.disconnect = () => { throw new Error('planted'); };
+      expect(() => r.audio.advance(2)).not.toThrow();
+      if (stopped) r.engine.stop();
+      else expect(() => r.engine.frame()).toThrow('planted');
+      expect(() => r.engine.frame()).not.toThrow();
+    }
+  });
+});
+
 describe('stop', () => {
   test('a throw on the way: the context closes all the same, and the counts tell what was left', async () => {
     const r = await rig();
