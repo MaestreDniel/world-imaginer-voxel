@@ -193,11 +193,17 @@ vi.mock('../../src/ui/map/mapTool', async () => {
  * `update`), and any one added per tick on top of the boxing (16-40 B and more) shows here as a rise of the reading.
  * SP5a's frame (the aim, the build HUD's refresh, the walk step) read 171 B per tick flying and 178 B walking (Node 24),
  * once the aim passes its ray to the DDA in an array (`castRayFrom`: six doubles boxed at a `castRay` call read 265 B).
- * With the world's sound (SP8c1 spec §4.4) the walking frame reads 212 to 254 B on the attempt that meets the bound; the
- * sound alone settles at 3 to 4 B. While the feet took their place and the time as numbers in calls it settled at 16 to
- * 50 B, and the frame at up to 275 B.
+ * With the world's sound (SP8c1 spec §4.4) the walking frame reads 212 to 254 B on the attempt that meets the bound.
+ * While the feet took their place and the time as numbers in calls it read about as much (227 to 247 B), so this budget
+ * does not show that boxing: `SOUND_ALLOC_MAX` does.
  */
 const FRAME_STEP_ALLOC_MAX = 256 * N;
+/**
+ * The world's sound on its own, `listen` and `frame`: 8 B a call, under one boxed double (16 B) a frame. It settles at 3
+ * to 4 B; while the feet took their place and the time as numbers in calls it settled at 18 to 50 B, in part under the
+ * general 26 B.
+ */
+const SOUND_ALLOC_MAX = 8 * N;
 /**
  * Calls before a cheap part's measurement. 10·N, not N: measured on Node 24 (V8 13.6), the throttle's `push` and the
  * limiter's `tick` are still in Maglev with a TurboFan job compiling concurrently after 10,000 calls, and a job finalised
@@ -1790,7 +1796,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     for (let n = 0; n < keys.length; n++) expect(counts[n], keys[n]).toBeGreaterThan(100);
   }, TIMEOUT_MS);
 
-  test(`${N} frames of the world's sound (SP8c1 spec §4.4), its \`listen\` and \`frame\` for a player at rest in a cave, all made and the bed sounding, grow the heap by less than 256 KB`, async () => {
+  test(`${N} frames of the world's sound (SP8c1 spec §4.4), its \`listen\` and \`frame\` for a player at rest in a cave, all made and the bed sounding, grow the heap by less than 8 B per frame`, async () => {
     // A room cut in the stone of the eye's column; the columns around are absent, so that its rays meet both.
     const s = createStore({ shared: true, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
     const w = s.claimColumn(0, 0, 0);
@@ -1820,7 +1826,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     expect(sound.counts()).toMatchObject({ contexts: 1, workers: 1, played: 0 });
     expect(sound.counts().beds).toBeGreaterThan(0);
     stopClock(audio);
-    expectAtRest(allocationOver(frame, WARM_UP, ZERO_ALLOC_MAX));
+    expectAtRest(allocationOver(frame, WARM_UP, SOUND_ALLOC_MAX), SOUND_ALLOC_MAX);
     expect(sound.counts().beds).toBeGreaterThan(0);
     expect(notices).toEqual([]);
     stop();
