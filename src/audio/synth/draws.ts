@@ -18,12 +18,19 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.glass.place': [15, 5],
   'fluid.water.splash': [5, 1, 8],
   'fluid.water.stroke': [10, 6, 6],
+  // Grass: not the nearest that `seeds` prints, one of which in each act stops while it is heard. These do not, and are near.
+  'block.grass.step': [9, 0, 0, 12],
+  'block.grass.break': [4, 11],
+  'block.grass.place': [10, 0],
   'block.sand.step': [15, 12, 4, 11],
   'block.sand.break': [9, 8],
   'block.sand.place': [3, 4],
   'block.snow.step': [3, 8, 0, 0],
   'block.snow.break': [10, 14],
   'block.snow.place': [10, 2],
+  // Dirt has no figure: these draws do not stop while they are heard, as the first would.
+  'block.dirt.step': [0, 2, 3, 3],
+  'block.dirt.break': [0, 1],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -39,12 +46,18 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.glass.place': [-4.88, -4.25],
   'fluid.water.splash': [2.31, 1.72, 1.14],
   'fluid.water.stroke': [-5.77, -4.51, -5.08],
+  'block.grass.step': [-4.38, -3.59, -3.8, -5.35],
+  'block.grass.break': [-3.34, -3.72],
+  'block.grass.place': [0.12, 0.36],
   'block.sand.step': [2.35, 2.6, 2.44, 2.62],
   'block.sand.break': [1.27, 1.05],
   'block.sand.place': [1.86, 1.52],
   'block.snow.step': [-0.22, -0.56, 0.77, 0.78],
   'block.snow.break': [-1.28, -0.97],
   'block.snow.place': [0.03, -0.38],
+  'block.dirt.step': [1.08, 1.09, -0.34, 0.57],
+  'block.dirt.break': [-2.33, -0.89],
+  'block.dirt.place': [-0.02, -0.09],
   'block.mud.step': [2.59, 2.66, 2.87, 3.65],
   'block.mud.break': [1.23, 0.6],
   'block.mud.place': [2.04, 0.9],
@@ -57,6 +70,9 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.abyss.step': [6.3, 5.52, 5.95, 6.67],
   'block.abyss.break': [0.46, 0.77],
   'block.abyss.place': [6.28, 6.19],
+  'block.wool.step': [0.43, -1.08, 0.95, 0.51],
+  'block.wool.break': [0.31, -0.15],
+  'block.wool.place': [-0.66, 1.55],
   'fluid.lava.splash': [7.77],
   'fluid.lava.stroke': [-2.71, -1.59],
 };

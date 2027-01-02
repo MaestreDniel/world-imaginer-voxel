@@ -130,5 +130,6 @@ export const LOOSE_END: End = { hp: 95, out: 0.012 };
 
 /** Their rows in `RECIPES`. */
 export const SOFT_RECIPES = [
+  ...ROWS('grass', grass({ pitch: 1, low: 0 }), () => GRASS_END),
   ...ROWS('sand', sand({ share: 1, long: 1, pitch: 1 }), () => LOOSE_END), ...ROWS('snow', SNOW, () => LOOSE_END),
 ];

@@ -54,7 +54,7 @@ function centre(key: SoundKey): number {
 /** Octaves. */
 const DULLER = 0.15;
 
-test.each([['gravel', 'sand'], ['ash', 'sand'], ['abyss', 'stone']] as const)(
+test.each([['dirt', 'grass'], ['mud', 'dirt'], ['gravel', 'sand'], ['ash', 'sand'], ['abyss', 'stone'], ['wool', 'snow']] as const)(
   '%s is duller than %s, each act', (set, than) => {
     for (const act of BLOCK_ACTS) {
       expect(centre(BLOCK_KEY[than][act]) - centre(BLOCK_KEY[set][act]), act).toBeGreaterThanOrEqual(DULLER);
@@ -65,6 +65,11 @@ test('lava is duller than water', () => {
   for (const act of ['splash', 'stroke'] as const) {
     expect(centre(`fluid.water.${act}`) - centre(`fluid.lava.${act}`), act).toBeGreaterThanOrEqual(DULLER);
   }
+});
+
+// Their size has no test yet: 7.82 MB, over the plan's 7.5. What gives way is the user's to say.
+test('105 sounds', () => {
+  expect(SINGLES.reduce((sum, [, { variants }]) => sum + variants, 0)).toBe(105);
 });
 
 /** The level of each 5 ms of a sound at 48 kHz, one each `hop` samples, with 10 ms of silence before it: dB. */
