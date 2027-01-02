@@ -355,6 +355,13 @@ R7's values, U2's leaves and the slice's record are the same. On four of the lap
 
 **4c71b74d, with that cut:** the two cold full passes on 4c71b74d were green in **312 s** (53234007315) and **310 s** (53234599419), the push run before them in 326 s (53233351572). `terrain-surface-large-slice-0` read 248 s on a 7763; it has not met an 8370C again. The longest jobs of the pair: unit `heavy-b` 287 s and `metrics-quick (rest)` 286 s, of 300, both on a 7763.
 
+**After the merge: `metrics-quick (rest)`** read 300 s, its whole budget, on a Xeon 8370C (run 53236707630 on `main`), and 286 and 279 s on a 7763. Four of its tests did work they did not need (made on SP8c1's branch, 2027-01-02):
+- B4 sampled the lakes at every point and reads them only in the coast band; it now samples them there and at one point in 16, where the biome, C and T must be equal.
+- E5.paste's teleports generated 831 columns the file had already made; they take them from the first time. One repeated column in 16 is generated again and must be equal, so a fault of T over a freed record is tried there on one repeat in 16, no longer on all; `pasteStale` never compared the terrain outside the paste, and this does.
+- N3 read the field at its points again for every shift. Z2 made a second raster that its first one holds.
+
+The recorded values are equal but for times and one frame count that nothing gates. On four of the laptop's CPUs the job goes from 168.9 and 164.6 s to 148.9 and 145.1. Projected 4:25 to 4:39 of its 5:00 on the 8370C; no CI run has confirmed it. N2 is most of what is left, 169 s there, with nothing in it computed twice.
+
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
 ## 9. Tasks
