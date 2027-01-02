@@ -89,16 +89,18 @@ describe('the start', () => {
     expect(r.plays()).toBe(true);
   });
 
-  test('nothing until it is told both facts', () => {
-    const r = rig();
-    r.rule.gesture();
-    r.rule.changed();
-    r.rule.set({ visible: true });
-    r.rule.gesture();
-    expect([r.calls, r.signs]).toEqual([[], []]);
-    r.rule.set({ muted: false });
-    expect(r.calls).toEqual(['resume']);
-  });
+  for (const [first, then] of [[{ visible: true }, { muted: false }], [{ muted: false }, { visible: true }]] as const) {
+    test(`nothing until it is told both facts: ${JSON.stringify(first)} alone`, () => {
+      const r = rig();
+      r.rule.gesture();
+      r.rule.changed();
+      r.rule.set(first);
+      r.rule.gesture();
+      expect([r.calls, r.signs]).toEqual([[], []]);
+      r.rule.set(then);
+      expect(r.calls).toEqual(['resume']);
+    });
+  }
 
   test('muted from the start: no resume and no sign at any gesture; then unmuted, it runs', async () => {
     const r = rig();
