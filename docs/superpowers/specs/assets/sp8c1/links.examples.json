@@ -1,0 +1,407 @@
+{
+  "id": "sp8c1.links.examples",
+  "seed": "42",
+  "head": "5078f1e9a130f590db0c481fe10f503a7ca8e99a",
+  "source": "SP8c1 task 24b: scratch scans at 5078f1e9a130f590db0c481fe10f503a7ca8e99a, never committed, over points and over regions generated in Node (`frozenSea` and `tunnel`: at 3ec6de91); at each place the listener and the director themselves said which places sound there by day, and how strongly. hear: what should be heard. places: the places that sound there, by day, once all is made. Every voxel reading already holds in the generated world (test/unit/uiSmoke.test.ts); the beds are read in the page after a click: at least 2 and at most those of its places, none in the abyss.",
+  "poses": {
+    "beachForest": {
+      "x": 818,
+      "y": 70.62,
+      "z": 1652,
+      "yaw": 270,
+      "pitch": -20,
+      "profile": "default",
+      "at": [
+        818,
+        1652
+      ],
+      "from": "a scan of the woods near the sea round the spawn, for an eye on level ground where the wood and the surf both have half of their power or more",
+      "hear": "the surf in front of you, some 17 blocks away, and the wind in the leaves of a forest, both at once; walk down to the water and only the surf is left, walk away from it and the leaves take over. The world has no trees yet, so the leaves are heard over bare grass",
+      "places": [
+        "forest",
+        "coast"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            801,
+            63,
+            1652
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 8
+        }
+      ]
+    },
+    "river": {
+      "x": 64,
+      "y": 66.62,
+      "z": 352,
+      "yaw": 346,
+      "pitch": -15,
+      "profile": "default",
+      "at": [
+        64,
+        352
+      ],
+      "from": "the river nearest the spawn, among grass, far from the sea",
+      "hear": "the clear, bubbling water of the river some 12 blocks ahead, over the soft grass and air of a meadow; nearer the water it gets louder, and the meadow stays",
+      "places": [
+        "meadow",
+        "river"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            61,
+            63,
+            340
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 5
+        }
+      ]
+    },
+    "frozenSea": {
+      "x": 1836,
+      "y": 68.62,
+      "z": -2828,
+      "yaw": 313,
+      "pitch": -10,
+      "profile": "default",
+      "at": [
+        1836,
+        -2828
+      ],
+      "from": "a scan of the snowy land and the ice beside open sea, for an eye 8 to 20 blocks from the water where the snow and the surf both sound; this one is on a snowy beach, with a strip of ice before the water",
+      "hear": "the surf of the open sea beyond a strip of ice, some 18 blocks away, and under it the soft, fainter wind of the snowy land; walk out over the ice, where your steps change from snow to ice, and the surf is left alone; walk inland and the snow takes over",
+      "places": [
+        "snow",
+        "coast"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            1827,
+            63,
+            -2836
+          ],
+          "is": {
+            "state": 41
+          }
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            1823,
+            63,
+            -2840
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 8
+        }
+      ]
+    },
+    "mountain": {
+      "x": -368,
+      "y": 197.62,
+      "z": -44,
+      "yaw": 0,
+      "pitch": -12,
+      "profile": "default",
+      "at": [
+        -368,
+        -44
+      ],
+      "from": "the high ground nearest the spawn, over y 150",
+      "hear": "the strong wind of the high mountain, in long spells with calm between them, and now and then a far low note in it; wait a minute to hear both",
+      "places": [
+        "mountain"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            -368,
+            195,
+            -44
+          ],
+          "is": {
+            "state": 3
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 4
+        }
+      ]
+    },
+    "volcano": {
+      "x": -844,
+      "y": 242.62,
+      "z": -4,
+      "yaw": 30,
+      "pitch": -12,
+      "profile": "default",
+      "at": [
+        -844,
+        -4
+      ],
+      "from": "the volcano nearest the spawn, near its top",
+      "hear": "a deep, warm, steady roar like a furnace, with a few crackling embers and, now and then, a big slow bubble of thick lava; none of the mountain's wind, though it is high",
+      "places": [
+        "volcano"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            -844,
+            240,
+            -4
+          ],
+          "is": {
+            "state": 1
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 3
+        }
+      ]
+    },
+    "openSea": {
+      "x": -56,
+      "y": 65.62,
+      "z": -1872,
+      "yaw": 180,
+      "pitch": -5,
+      "profile": "default",
+      "at": [
+        -56,
+        -1872
+      ],
+      "from": "the deep sea nearest the spawn with no land within 80 blocks",
+      "hear": "the same sea as at the shore but fainter and farther, with no land sound in it; you float just over the water",
+      "places": [
+        "coast"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            -56,
+            63,
+            -1872
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 6
+        }
+      ]
+    },
+    "climb": {
+      "x": 276,
+      "y": 97,
+      "z": 796,
+      "yaw": 200,
+      "pitch": -12,
+      "profile": "default",
+      "at": [
+        276,
+        796
+      ],
+      "from": "the wide forest nearest the spawn, 20 blocks over its ground",
+      "hear": "the leaves of a forest under you (the world has no trees yet: you see only its grass); fly straight up with Space and from about 24 blocks over the ground they fade while a thin, steady high wind comes in, alone some 100 blocks up; come down and the forest returns",
+      "places": [
+        "forest"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            276,
+            76,
+            796
+          ],
+          "is": {
+            "state": 3
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 2
+        }
+      ]
+    },
+    "tunnel": {
+      "x": 686,
+      "y": 5.62,
+      "z": 1297,
+      "yaw": 275,
+      "pitch": 0,
+      "profile": "default",
+      "at": [
+        686,
+        1297
+      ],
+      "from": "a scan of the lush caves nearest the spawn, whose place has two beds, for a dark, dry passage 2 or 3 wide that stays so for several blocks and then opens into a cave over 8 wide; this one is 2 wide for 9 blocks, then 3 wide for 2",
+      "hear": "a quiet cave with soft leaves and drops of water; break or place a block here and it comes back short and close; then walk straight ahead, west, along the passage and up its steps: some 13 blocks on it opens into the big cave, and there the same block comes back longer and wider. The leaves and the drops stay as they are. It is dark: L is night vision",
+      "places": [
+        "lush-cave"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            686,
+            3,
+            1297
+          ],
+          "is": {
+            "state": 58
+          }
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            685,
+            5,
+            1295
+          ],
+          "is": {
+            "state": 17
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 2
+        }
+      ]
+    },
+    "abyss": {
+      "x": -1316,
+      "y": -32.38,
+      "z": 1519,
+      "yaw": 270,
+      "pitch": 0,
+      "profile": "default",
+      "at": [
+        -1316,
+        1519
+      ],
+      "from": "SP6b's `abyss`, the eye at walking height",
+      "hear": "almost nothing: no steady sound at all, only now and then something deep and far away with a long echo, some five times a minute. It is dark: L is night vision",
+      "places": [
+        "abyss"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            -1316,
+            -35,
+            1519
+          ],
+          "is": {
+            "state": 64
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 0,
+          "max": 0
+        }
+      ]
+    },
+    "underWater": {
+      "x": 738,
+      "y": 57.5,
+      "z": 1654,
+      "yaw": 90,
+      "pitch": 20,
+      "profile": "default",
+      "at": [
+        738,
+        1654
+      ],
+      "from": "the sea beside `beachForest`, the eye some 6 blocks under its surface",
+      "hear": "the surf as if through a wall: dull, with no bright part in it; swim or fly up with Space and the moment your eyes leave the water it turns clear",
+      "places": [
+        "coast"
+      ],
+      "readings": [
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            738,
+            57,
+            1654
+          ],
+          "is": "water"
+        },
+        {
+          "atS": 0,
+          "kind": "voxel",
+          "at": [
+            738,
+            55,
+            1654
+          ],
+          "is": {
+            "state": 8
+          }
+        },
+        {
+          "atS": 30,
+          "kind": "beds",
+          "min": 2,
+          "max": 6
+        }
+      ]
+    }
+  }
+}

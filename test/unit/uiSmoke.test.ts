@@ -51,6 +51,12 @@ import {
 } from '../tools/uiSmoke';
 import { CDP_SEND_MS, CDP_WAIT_MARGIN_MS, guardedCdp, READY_EVAL_MS, untilBoundMs } from '../tools/uiSmoke';
 import { SMOKE_SOUND_NOTICE, soundEnded } from '../tools/uiSmoke';
+import {
+  bedsReading, SP8C1_LINK_SET, SP8C1_POSE_IDS, SP8C1_POSES, SP8C1_READINGS, sp8c1Link, sp8c1ShotQuery, type Sp8c1PoseId, type Sp8c1Reading,
+} from '../tools/uiSmoke';
+import { PLACES, type PlaceId } from '../../src/audio/keys';
+import { createBiomeTable } from '../../src/audio/model/biomePlaces';
+import { PLACE_SPECS } from '../../src/audio/places/index';
 import { NO_SOUND, SOUND_NOTICE } from '../../src/ui/world/worldSound';
 import {
   CAVE_AT, CAVE_EDIT, CAVE_LINE, CAVE_LINKS, CAVE_POSES, caveLink, cavePageQuery, reviewPose, CAVES_STEP_PITCH, ENTRANCE_SHOT_UP, entranceShotPose, cavesStepQuery, clearColour, firstStepBandOk, parseStripBand, SEED_42_HASH,
@@ -71,7 +77,7 @@ import { CAVE_PARAMETERS_LEAF, sliderBand } from '../../src/ui/map/cavesTab';
 import { hereUrl } from '../../src/ui/world/reload';
 import type { Cdp } from '../tools/cdp';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
-import { EMIT, REGISTRY } from '../../src/world/blocks/index';
+import { COLLIDE, EMIT, REGISTRY } from '../../src/world/blocks/index';
 import { PLACEABLE } from '../../src/world/blocks/tags';
 import { paletteGroups } from '../../src/ui/palette';
 import { LANDING_ABOVE, LANDING_MAX_Y, landingY } from '../../src/ui/world/teleport';
@@ -101,7 +107,7 @@ import { MODE_OFF_TIP } from '../../src/ui/common/modeTip';
 import { PLACE_COLOURS, PLACE_SAVED_NOTICE } from '../../src/ui/world/places';
 import { turnClipboard } from '../../src/ui/world/clipboard';
 import { clipboardHash, createHookEdit, xrayColorNotice } from '../../src/ui/world/worldPage';
-import { CAVE_BIOME, CAVE_BIOME_COLORS } from '../../src/core/constants';
+import { CAVE_BIOME, CAVE_BIOME_COLORS, caveBiomeOf } from '../../src/core/constants';
 import { XRAY_BIOME_LABELS, XRAY_FLUID_LABELS, XRAY_LABELS } from '../../src/render/xrayPalette';
 import { findBiomeButtonText, findBiomeText } from '../../src/ui/map/cavesTab';
 import { cavePickerOf } from '../../src/gen/biomes/cavePicker';
@@ -124,7 +130,7 @@ import {
 } from '../tools/uiSmoke';
 import { mountSettingsPanel } from '../../src/ui/settingsPanel';
 import { cavesLegend } from '../../src/ui/inspector/sliceModel';
-import { FLUID_LAVA } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType } from '../../src/world/blocks/fluid';
 import { caveSliceY } from '../../src/ui/map/cavesTab';
 import { createGenContext } from '../../src/gen/context';
 import { seedFromInput } from '../../src/core/seed';
@@ -3940,7 +3946,7 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
   test('--links sp7e runs that set alone, --shots takes its pictures too; each PNG is committed in assets/sp7e at 1400 × 900', () => {
     expect(parseArgs(['--links', 'sp7e'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp7e' });
     expect(parseArgs(['--skip-build', '--links', 'sp7e', '--shots', '/tmp/x'])).toEqual({ build: false, profileDir: null, shots: '/tmp/x', links: 'sp7e' });
-    expect(() => parseArgs(['--links', 'sp7d'])).toThrow(/--links takes sp7e, sp8a or sp8b1, not sp7d/);
+    expect(() => parseArgs(['--links', 'sp7d'])).toThrow(/--links takes sp7e, sp8a, sp8b1 or sp8c1, not sp7d/);
     expect(() => parseArgs(['--links'])).toThrow(/--links needs a value/);
     expect([sp7eShotFile('torchCorridor', 5.5), sp7eShotFile('currentFall', null)]).toEqual(['review-torch-corridor-5.5s.png', 'review-current-fall.png']);
     expect(SP7E_SHOTS).toEqual(SP7E_POSE_IDS.flatMap((id) => readSp7e().poses[id]!.shots));
@@ -4400,7 +4406,7 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
   };
 
   test('--links sp8b1 runs that set alone', () => {
-    expect(LINK_SET_NAMES).toEqual(['sp7e', 'sp8a', 'sp8b1']);
+    expect(LINK_SET_NAMES).toContain('sp8b1');
     expect(parseArgs(['--links', 'sp8b1'])).toEqual({ build: true, profileDir: null, shots: null, links: 'sp8b1' });
     const start = src.indexOf('async function runLinks(');
     const run = src.slice(start, src.indexOf('\n}\n', start));
@@ -4563,6 +4569,227 @@ describe('SP8b1\'s review links (SP8b1 spec §10)', () => {
       const lq = parseWorldQuery(own.searchParams);
       expect([lq.at, lq.y, lq.yaw, lq.pitch, lq.rd, lq.renderer, lq.shot, own.searchParams.get('wiTest'), own.hash], id)
         .toEqual([q.at, q.y, q.yaw, q.pitch, SHOT_RD, null, false, null, shot.hash]);
+    }
+  });
+});
+
+describe('SP8c1\'s review links: the sound (SP8c1 plan, Task 24b)', () => {
+  const src = readFileSync(new URL('../tools/uiSmoke.ts', import.meta.url), 'utf8');
+  type Sp8c1FilePose = {
+    x: number; y: number; z: number; yaw: number; pitch: number; profile: 'default'; at: [number, number]; from: string; hear: string;
+    places: PlaceId[]; readings: Sp8c1Reading[];
+  };
+  const file = JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp8c1/links.examples.json', import.meta.url), 'utf8')) as {
+    id: string; seed: string; head: string; source: string; poses: Record<string, Sp8c1FilePose>;
+  };
+  const LINKS: readonly Sp8c1PoseId[] = [
+    'beachForest', 'river', 'frozenSea', 'mountain', 'volcano', 'openSea', 'climb', 'tunnel', 'abyss', 'underWater',
+  ];
+  const table = createBiomeTable(SURFACE_BIOMES);
+  const voxelsOf = (id: Sp8c1PoseId) => SP8C1_READINGS[id].flatMap((r) => (r.kind === 'voxel' ? [r] : []));
+  /** The voxels across which `tunnel`'s cave is measured, on both sides: one more than the 8 it must pass. */
+  const ACROSS = 9;
+  /** `tunnel`'s walk: this many blocks west of its eye, in the passage's own row. */
+  const TUNNEL_WALK = 13;
+  /** Per link, the generated columns that its eye, its voxels and, in `tunnel`, its walk lie in. */
+  const views = new Map<Sp8c1PoseId, Promise<Awaited<ReturnType<typeof genRegion>>['view']>>();
+  const viewOf = (id: Sp8c1PoseId) => {
+    let v = views.get(id);
+    if (v === undefined) {
+      const { x, z } = SP8C1_POSES[id];
+      const at = [[x - 1, z - 1], [x, z], ...voxelsOf(id).map((r) => [r.at[0], r.at[2]])];
+      if (id === 'tunnel') at.push([x - TUNNEL_WALK - ACROSS, z - 1 - ACROSS], [x + ACROSS, z + ACROSS]);
+      const [cx, cz] = [at.map((c) => c[0]! >> 4), at.map((c) => c[1]! >> 4)];
+      const [cx0, cz0] = [Math.min(...cx), Math.min(...cz)];
+      v = genRegion({
+        seed: '42', params: resolveProfile('default'), cx0, cz0, w: Math.max(...cx) - cx0 + 1, h: Math.max(...cz) - cz0 + 1, upTo: 'D', order: 'spiral', threads: 1,
+      }).then((r) => r.view);
+      views.set(id, v);
+    }
+    return v;
+  };
+
+  test('--links sp8c1 runs that set alone, and it is the last', () => {
+    expect(LINK_SET_NAMES).toEqual(['sp7e', 'sp8a', 'sp8b1', 'sp8c1']);
+    expect(parseArgs(['--skip-build', '--links', 'sp8c1'])).toEqual({ build: false, profileDir: null, shots: null, links: 'sp8c1' });
+    const start = src.indexOf('async function runLinks(');
+    expect(src.slice(start, src.indexOf('\n}\n', start))).toMatch(/case 'sp8c1': return linkShots\(t, SP8C1_LINK_SET\);/);
+  });
+
+  test('the SP8C1 constants mirror links.examples.json; each place says in words what is heard there', () => {
+    expect([file.id, file.seed]).toEqual(['sp8c1.links.examples', '42']);
+    expect(file.head).toMatch(/^[0-9a-f]{40}$/);
+    expect(SP8C1_POSE_IDS).toEqual(LINKS);
+    expect(Object.keys(file.poses)).toEqual(LINKS);
+    expect(Object.keys(SP8C1_READINGS)).toEqual(LINKS);
+    for (const id of LINKS) {
+      const e = file.poses[id]!;
+      expect(Object.keys(e), id).toEqual(['x', 'y', 'z', 'yaw', 'pitch', 'profile', 'at', 'from', 'hear', 'places', 'readings']);
+      expect({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: e.pitch, profile: e.profile }, id).toEqual(SP8C1_POSES[id]);
+      expect(e.at, id).toEqual([e.x, e.z]);
+      expect(e.readings, id).toEqual(SP8C1_READINGS[id]);
+      expect(e.from.length, id).toBeGreaterThan(10);
+      expect(e.hear.length, id).toBeGreaterThan(40);
+    }
+    expect([SP8C1_LINK_SET.ids, SP8C1_LINK_SET.readings, SP8C1_LINK_SET.actions]).toEqual([LINKS, SP8C1_READINGS, {}]);
+  });
+
+  test('each link reads a voxel at once, and then its beds: at least 2 and no more than its places have by day, none in the abyss', () => {
+    for (const id of LINKS) {
+      const readings = SP8C1_READINGS[id];
+      expect(readings.map((r) => r.kind), id).toEqual([...voxelsOf(id).map(() => 'voxel'), 'beds']);
+      expect(voxelsOf(id).length, id).toBeGreaterThan(0);
+      expect(voxelsOf(id).every((r) => r.atS === 0), id).toBe(true);
+      const beds = readings.at(-1)!;
+      if (beds.kind !== 'beds') throw new Error('the beds last');
+      const day = file.poses[id]!.places.reduce((n, p) => n + PLACE_SPECS[p]!.beds.filter((b) => b.warmNights !== true).length, 0);
+      expect([beds.min, beds.max], id).toEqual(id === 'abyss' ? [0, 0] : [2, day]);
+      expect(beds.atS, id).toBeGreaterThan(0);
+    }
+  });
+
+  test.each(LINKS)('%s: the generated world holds its voxels, its biome or cave, and the place\'s own rule', async (id) => {
+    const { x, y, z } = SP8C1_POSES[id];
+    const v = await viewOf(id);
+    for (const r of voxelsOf(id)) {
+      const { ok, read } = readingHolds(r, [(v.block(...r.at) << 8) | v.fluid(...r.at)]);
+      expect(ok, `${r.at.join(', ')}: ${read}`).toBe(true);
+    }
+    const places = file.poses[id]!.places;
+    const placeAt = (px: number, pz: number): PlaceId => PLACES[table.place[v.biome(px, pz)]!]!;
+    const eyeY = Math.floor(y);
+    for (const [dx, dz] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
+      expect(v.block(x + dx, eyeY, z + dz), 'the eye in the open').toBe(0);
+      expect(fluidType(v.fluid(x + dx, eyeY, z + dz)), 'water at the eye').toBe(id === 'underWater' ? FLUID_WATER : 0);
+    }
+    const biome = SURFACE_BIOMES[v.biome(x, z)]!;
+    const cave = caveBiomeOf(v.tag(x, eyeY, z));
+    const ground = v.worldSurfaceWG(x, z);
+    /** Blocks along the ground from the eye to the link's water voxel. */
+    const toWater = (): number => {
+      const w = voxelsOf(id).find((r) => r.is === 'water')!;
+      expect(w.at[1], 'at the sea\'s level').toBe(SEA_LEVEL);
+      return Math.hypot(w.at[0] - x, w.at[2] - z);
+    };
+    switch (id) {
+      case 'beachForest': case 'river':
+        expect(places).toEqual(id === 'river' ? ['meadow', 'river'] : ['forest', 'coast']);
+        expect(placeAt(x, z)).toBe(places[0]);
+        expect(toWater()).toBeGreaterThanOrEqual(8);
+        expect(toWater()).toBeLessThanOrEqual(20);
+        expect(y - ground, 'at walking height').toBeCloseTo(1.62, 5);
+        break;
+      case 'frozenSea':
+        // The snowy land and the sea, both heard (D §5.4).
+        expect([biome, placeAt(x, z), places]).toEqual(['snowy_beach', 'snow', ['snow', 'coast']]);
+        expect(toWater()).toBeGreaterThanOrEqual(8);
+        expect(toWater()).toBeLessThanOrEqual(20);
+        expect(y - ground, 'at walking height').toBeCloseTo(1.62, 5);
+        break;
+      case 'mountain':
+        expect(ground).toBeGreaterThanOrEqual(150);
+        expect([table.high[v.biome(x, z)], places]).toEqual([1, ['mountain']]);
+        break;
+      case 'volcano':
+        expect(ground).toBeGreaterThanOrEqual(150);
+        expect([biome, places]).toEqual(['volcano', ['volcano']]);
+        break;
+      case 'openSea': expect([biome, places]).toEqual(['deep_ocean', ['coast']]); break;
+      case 'climb':
+        expect([placeAt(x, z), places]).toEqual(['forest', ['forest']]);
+        expect(y - ground).toBe(20);
+        break;
+      case 'tunnel': expect([cave, places]).toEqual([CAVE_BIOME.lush, ['lush-cave']]); break;
+      case 'abyss': expect([cave, places]).toEqual([CAVE_BIOME.abyss, ['abyss']]); break;
+      case 'underWater':
+        expect([biome, places]).toEqual(['ocean', ['coast']]);
+        expect(y).toBeLessThanOrEqual(58);
+        break;
+    }
+  });
+
+  test('tunnel: 2 to 3 wide round the eye and for 11 blocks of the walk west, which then opens into a cave over 8 wide both ways', async () => {
+    const v = await viewOf('tunnel');
+    const { x, y, z } = SP8C1_POSES.tunnel;
+    const open = (bx: number, by: number, bz: number): boolean => COLLIDE[v.block(bx, by, bz)] === 0 && v.fluid(bx, by, bz) === 0;
+    /** The open blocks in a row through a voxel along x or z, as far as `ACROSS` on each side. */
+    const across = (bx: number, by: number, bz: number, dx: number, dz: number): number => {
+      let n = 1;
+      for (const s of [1, -1]) for (let k = 1; k <= ACROSS && open(bx + s * k * dx, by, bz + s * k * dz); k++) n++;
+      return n;
+    };
+    /** At the eye's height over a floor: the narrower and the wider way. */
+    const widths = (bx: number, floor: number, bz: number): [number, number] => {
+      const [a, b] = [across(bx, floor + 1, bz, 1, 0), across(bx, floor + 1, bz, 0, 1)];
+      return [Math.min(a, b), Math.max(a, b)];
+    };
+    const feet = Math.floor(y - 1.62 + 1e-6);
+    for (const [dx, dz] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
+      const [narrow] = widths(x + dx, feet, z + dz);
+      expect(narrow === 2 || narrow === 3, `${narrow} wide at the eye's ${dx}, ${dz}`).toBe(true);
+    }
+    const walk: Array<[number, number]> = [];
+    let floor = feet;
+    for (let d = 1; d <= TUNNEL_WALK; d++) {
+      const bx = x - d;
+      const next = [floor, floor + 1, floor - 1].find((f) => open(bx, f, z - 1) && open(bx, f + 1, z - 1) && !open(bx, f - 1, z - 1));
+      if (next === undefined) throw new Error(`no way on foot at ${bx}`);
+      if (next > floor) expect(open(bx + 1, floor + 2, z - 1), `room to step up to ${bx}`).toBe(true);
+      floor = next;
+      expect(caveBiomeOf(v.tag(bx, floor + 1, z - 1)), `lush at ${bx}`).toBe(CAVE_BIOME.lush);
+      walk.push(widths(bx, floor, z - 1));
+    }
+    expect(walk.slice(0, 11).map(([narrow]) => narrow)).toEqual([2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3]);
+    for (const [narrow] of walk.slice(11)) expect(narrow).toBeGreaterThan(8);
+  });
+
+  test('openSea is over 64 blocks from land on every side', () => {
+    const ctx = createGenContext(seedFromInput('42'), resolveProfile('default'));
+    const p = newPointRecord();
+    const { x, z } = SP8C1_POSES.openSea;
+    const kinds = new Set<number>();
+    for (let dz = -80; dz <= 80; dz += 8) for (let dx = -80; dx <= 80; dx += 8) kinds.add(table.water[samplePoint(ctx, x + dx, z + dz, false, p).biome]!);
+    // 1 and 2: sea, and deep sea.
+    expect([...kinds].filter((k) => k !== 1 && k !== 2), 'land or a river').toEqual([]);
+  });
+
+  test('linkShots reads the beds of every link that has them, last, and checkBeds clicks before it waits', () => {
+    const body = (name: string): string => {
+      const start = src.indexOf(`async function ${name}`);
+      expect(start, name).toBeGreaterThan(-1);
+      return src.slice(start, src.indexOf('\n}\n', start));
+    };
+    expect(body('linkShots<')).toMatch(/\n      for \(const r of set\.readings\?\.\[id\] \?\? \[\]\) if \(r\.kind === 'beds'\) await checkBeds\(t, `\$\{set\.label\}: \$\{id\}`, r\);\n    \}\n  \} finally/);
+    expect(body('checkBeds(')).toMatch(/\n  await p\.clickAt\(VIEWPORT\.width \/ 2, VIEWPORT\.height \/ 2\);\n  await p\.until\('window\.__wiBeds\.at !== null'[^\n]*\n  const r = bedsReading\([^\n]*\n  t\.check\(r\.ok, /);
+  });
+
+  test('a reading of the beds: enough at its second, never too many on the way, one context and one worker', () => {
+    const counts = { voices: 1, beds: 5, sources: 9, contexts: 1, workers: 1, played: 0 };
+    const some = { atS: 30, kind: 'beds', min: 2, max: 8 } as const;
+    const none = { atS: 30, kind: 'beds', min: 0, max: 0 } as const;
+    expect(bedsReading(some, { most: 8, at: counts })).toEqual({ ok: true, read: '5 beds, 8 at most since the click, 1 context(s), 1 worker(s)' });
+    expect(bedsReading(some, { most: 5, at: { ...counts, beds: 1 } }).ok).toBe(false);
+    expect(bedsReading(some, { most: 9, at: counts }).ok).toBe(false);
+    expect(bedsReading(none, { most: 0, at: { ...counts, beds: 0 } }).ok).toBe(true);
+    expect(bedsReading(none, { most: 2, at: { ...counts, beds: 0 } }).ok, 'a bed on the way').toBe(false);
+    // A sound that is not there has no bed either: that is not the abyss's silence.
+    for (const k of ['contexts', 'workers'] as const) expect(bedsReading(none, { most: 0, at: { ...counts, beds: 0, [k]: 0 } }).ok, k).toBe(false);
+  });
+
+  test('every link opens its place in flight at RD 12; neither it nor its page in the smoke is in the capture mode, which is silent', () => {
+    for (const id of LINKS) {
+      const pose = SP8C1_POSES[id];
+      const page = new URL(`/${sp8c1ShotQuery(id)}`, 'http://127.0.0.1');
+      expect(decodeMapState(page.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: 'default' });
+      const q = parseWorldQuery(page.searchParams);
+      expect([q.at, q.y, q.yaw, q.pitch, q.rd, q.renderer, q.shot, page.searchParams.has('shot'), page.searchParams.get('wiTest')], id)
+        .toEqual([{ x: pose.x, z: pose.z }, pose.y, pose.yaw, pose.pitch, SHOT_RD, 'batch', false, false, '1']);
+      const link = sp8c1Link(id);
+      expect(link, id).toMatch(/^\/\?at=-?\d+,-?\d+&y=-?[\d.]+&yaw=[\d.]+&pitch=-?[\d.]+&rd=12#/);
+      const own = new URL(link, 'http://127.0.0.1');
+      const lq = parseWorldQuery(own.searchParams);
+      expect([lq.at, lq.y, lq.yaw, lq.pitch, lq.rd, lq.renderer, lq.shot, own.searchParams.get('wiTest'), own.hash], id)
+        .toEqual([q.at, q.y, q.yaw, q.pitch, SHOT_RD, null, false, null, page.hash]);
     }
   });
 });

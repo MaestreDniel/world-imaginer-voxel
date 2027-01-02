@@ -253,10 +253,12 @@
  * pictures (`assets/sp8a/`) were taken by the same steps on the laptop's Iris Xe, headless; this file draws on SwiftShader.
  * SP8b1's 17 links (`SP8B1_POSES`, SP8b1 spec §10) run only by `--links sp8b1`: each has readings (`SP8B1_READINGS`), two
  * edit the world (`SP8B1_ACTIONS`), one is shot with the X-ray on, and the cut line through ores comes last.
+ * SP8c1's 10 links (`SP8C1_POSES`), to be listened to, run only by `--links sp8c1`, outside the capture mode, which is
+ * silent: each has voxels to read and, after a click, how many beds of its place sound (`SP8C1_READINGS`).
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
- * Options: --skip-build, --profile-dir DIR, --shots DIR, --links sp7e|sp8a|sp8b1. The exit code is 0 only when every check passes.
+ * Options: --skip-build, --profile-dir DIR, --shots DIR, --links sp7e|sp8a|sp8b1|sp8c1. The exit code is 0 only when every check passes.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -2870,6 +2872,116 @@ export const SP8B1_SHOTS: readonly string[] = [
   ...SP8B1_POSE_IDS.flatMap((id) => (SP8B1_SEQUENCES[id] ?? [null]).map((t) => sp8b1ShotFile(id, t))), SP8B1_CUT_LINE.shot,
 ];
 
+// ---------------------------------------------------------------- SP8c1's review links and their readings (SP8c1 plan, Task 24b)
+
+/**
+ * SP8c1's review poses at seed '42', all on the default profile, to be listened to: committed as
+ * `docs/superpowers/specs/assets/sp8c1/links.examples.json`, which says what is heard at each (a unit test keeps them
+ * equal to it). Each eye is at its own corner and, where there is ground, at walking height.
+ * - `beachForest`, `river`, `frozenSea`: 8 to 20 blocks from open water; `frozenSea` on a snowy beach, with ice between;
+ * - `mountain`, `volcano`: high ground; `openSea`: deep sea, no land within 80 blocks; `climb`: 20 blocks over a forest,
+ *   under where the high wind starts;
+ * - `tunnel`: in a straight passage, 2 wide for 9 blocks to the west and then 3 wide, that opens into a cave over 8 wide
+ *   both ways; a lush one, whose place has two beds;
+ * - `abyss`: SP6b's; `underWater`: under the sea beside `beachForest`.
+ */
+export const SP8C1_POSES = {
+  beachForest: { x: 818, y: 70.62, z: 1652, yaw: 270, pitch: -20, profile: 'default' },
+  river: { x: 64, y: 66.62, z: 352, yaw: 346, pitch: -15, profile: 'default' },
+  frozenSea: { x: 1836, y: 68.62, z: -2828, yaw: 313, pitch: -10, profile: 'default' },
+  mountain: { x: -368, y: 197.62, z: -44, yaw: 0, pitch: -12, profile: 'default' },
+  volcano: { x: -844, y: 242.62, z: -4, yaw: 30, pitch: -12, profile: 'default' },
+  openSea: { x: -56, y: 65.62, z: -1872, yaw: 180, pitch: -5, profile: 'default' },
+  climb: { x: 276, y: 97, z: 796, yaw: 200, pitch: -12, profile: 'default' },
+  tunnel: { x: 686, y: 5.62, z: 1297, yaw: 275, pitch: 0, profile: 'default' },
+  abyss: { x: -1316, y: -32.38, z: 1519, yaw: 270, pitch: 0, profile: 'default' },
+  underWater: { x: 738, y: 57.5, z: 1654, yaw: 90, pitch: 20, profile: 'default' },
+} as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
+export type Sp8c1PoseId = keyof typeof SP8C1_POSES;
+/** The SP8c1 poses in the file's order. */
+export const SP8C1_POSE_IDS = Object.keys(SP8C1_POSES) as readonly Sp8c1PoseId[];
+
+/**
+ * A reading of a link that is listened to: `Sp7eReading`'s, or how many beds sound (`__wiTest.sound()`), at least `min`
+ * `atS` seconds of the wall clock after a click, and never over `max` from the click until then.
+ */
+export type Sp8c1Reading = Sp7eReading | { readonly atS: number; readonly kind: 'beds'; readonly min: number; readonly max: number };
+export type BedsReading = Extract<Sp8c1Reading, { readonly kind: 'beds' }>;
+
+/**
+ * What must hold at each link: the place as generated, then its beds, at most those its places have by day. A red one is
+ * a bug or a wrong place: it is never edited to match.
+ */
+export const SP8C1_READINGS: Readonly<Record<Sp8c1PoseId, readonly Sp8c1Reading[]>> = {
+  beachForest: [
+    { atS: 0, kind: 'voxel', at: [801, 63, 1652], is: 'water' },
+    { atS: 30, kind: 'beds', min: 2, max: 8 },
+  ],
+  river: [
+    { atS: 0, kind: 'voxel', at: [61, 63, 340], is: 'water' },
+    { atS: 30, kind: 'beds', min: 2, max: 5 },
+  ],
+  frozenSea: [
+    { atS: 0, kind: 'voxel', at: [1827, 63, -2836], is: { state: 41 } },
+    { atS: 0, kind: 'voxel', at: [1823, 63, -2840], is: 'water' },
+    { atS: 30, kind: 'beds', min: 2, max: 8 },
+  ],
+  mountain: [
+    { atS: 0, kind: 'voxel', at: [-368, 195, -44], is: { state: 3 } },
+    { atS: 30, kind: 'beds', min: 2, max: 4 },
+  ],
+  volcano: [
+    { atS: 0, kind: 'voxel', at: [-844, 240, -4], is: { state: 1 } },
+    { atS: 30, kind: 'beds', min: 2, max: 3 },
+  ],
+  openSea: [
+    { atS: 0, kind: 'voxel', at: [-56, 63, -1872], is: 'water' },
+    { atS: 30, kind: 'beds', min: 2, max: 6 },
+  ],
+  climb: [
+    { atS: 0, kind: 'voxel', at: [276, 76, 796], is: { state: 3 } },
+    { atS: 30, kind: 'beds', min: 2, max: 2 },
+  ],
+  tunnel: [
+    { atS: 0, kind: 'voxel', at: [686, 3, 1297], is: { state: 58 } },
+    { atS: 0, kind: 'voxel', at: [685, 5, 1295], is: { state: 17 } },
+    { atS: 30, kind: 'beds', min: 2, max: 2 },
+  ],
+  abyss: [
+    { atS: 0, kind: 'voxel', at: [-1316, -35, 1519], is: { state: 64 } },
+    { atS: 30, kind: 'beds', min: 0, max: 0 },
+  ],
+  underWater: [
+    { atS: 0, kind: 'voxel', at: [738, 57, 1654], is: 'water' },
+    { atS: 0, kind: 'voxel', at: [738, 55, 1654], is: { state: 8 } },
+    { atS: 30, kind: 'beds', min: 2, max: 6 },
+  ],
+};
+
+/** An SP8c1 review link: its pose on its profile's world, in flight at `SHOT_RD`. */
+export function sp8c1Link(id: Sp8c1PoseId): string {
+  const pose = SP8C1_POSES[id];
+  return `/${caveQuery(pose, `&rd=${SHOT_RD}`, profileHash(pose.profile))}`;
+}
+
+/** The query of an SP8c1 link's page in the smoke: the link's own with the test hook, never the capture mode, which is silent. */
+export function sp8c1ShotQuery(id: Sp8c1PoseId): string {
+  const pose = SP8C1_POSES[id];
+  return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1`, profileHash(pose.profile));
+}
+
+/** What the page saw of the sound from a click to a `beds` reading's second: the most beds at once, and the counts at the end. */
+export interface BedsTrack { readonly most: number; readonly at: SoundRead }
+
+/** Whether the beds sounded as a reading says, by one context and one worker, and what was read. */
+export function bedsReading(r: BedsReading, t: BedsTrack): { readonly ok: boolean; readonly read: string } {
+  const { beds, contexts, workers } = t.at;
+  return {
+    ok: beds >= r.min && t.most <= r.max && contexts === 1 && workers === 1,
+    read: `${beds} beds, ${t.most} at most since the click, ${contexts} context(s), ${workers} worker(s)`,
+  };
+}
+
 /** The voxels a reading reads: its one, or its box's (`contacts`: and one more on every side), y ascending, then z, then x; none for `feet`. */
 export function readingVoxels(r: Sp7eReading): Array<[number, number, number]> {
   if (r.kind === 'feet') return [];
@@ -3659,12 +3771,12 @@ export interface SmokeArgs {
   readonly profileDir: string | null;
   /** Where the spec §12 screenshots go; null: none. */
   readonly shots: string | null;
-  /** The one set of review links to run in place of every step (`--links sp7e`, `sp8a`, `sp8b1`); null: the whole smoke. */
+  /** The one set of review links to run in place of every step (`--links sp7e`, `sp8a`, `sp8b1`, `sp8c1`); null: the whole smoke. */
   readonly links: LinkSetName | null;
 }
 
 /** The sets of review links `--links` runs alone. */
-export const LINK_SET_NAMES = ['sp7e', 'sp8a', 'sp8b1'] as const;
+export const LINK_SET_NAMES = ['sp7e', 'sp8a', 'sp8b1', 'sp8c1'] as const;
 export type LinkSetName = (typeof LINK_SET_NAMES)[number];
 
 export function parseArgs(argv: readonly string[]): SmokeArgs {
@@ -8994,7 +9106,7 @@ function sp7dReplies(actions: readonly Sp7dAction[]): string[] {
 }
 
 /**
- * A set of review links `linkShots` shoots (SP7d's, SP7f's, SP7e's, SP8a's, SP8b1's): the checks' label, the links in order, each
+ * A set of review links `linkShots` shoots (SP7d's, SP7f's, SP7e's, SP8a's, SP8b1's, SP8c1's): the checks' label, the links in order, each
  * link's shot page, action, sequence and file, the links shot with night vision and, for a set that has them, its readings.
  */
 interface LinkShotSet<Id extends string> {
@@ -9004,8 +9116,8 @@ interface LinkShotSet<Id extends string> {
   /** What a link does; one not named does nothing. */
   readonly actions: Readonly<Partial<Record<Id, readonly Sp7eAction[]>>>;
   readonly sequences: Readonly<Partial<Record<Id, readonly number[]>>>;
-  /** What must hold at a link, checked at its simulated second (SP7e spec §20); one not named has no reading. */
-  readonly readings?: Readonly<Partial<Record<Id, readonly Sp7eReading[]>>>;
+  /** What must hold at a link, checked at its simulated second (SP7e spec §20); one not named has no reading. The beds come last, after a click. */
+  readonly readings?: Readonly<Partial<Record<Id, readonly Sp8c1Reading[]>>>;
   /** The links whose frames are read, and for how many seconds (`SP7E_FRAMES_S`). */
   readonly framesS?: Readonly<Partial<Record<Id, number>>>;
   /** The links shot with the X-ray on. */
@@ -9044,6 +9156,15 @@ export const SP8A_LINK_SET: LinkShotSet<Sp8aPoseId> = {
 export const SP8B1_LINK_SET: LinkShotSet<Sp8b1PoseId> = {
   label: 'SP8b1 links', ids: SP8B1_POSE_IDS, query: sp8b1ShotQuery, actions: SP8B1_ACTIONS, sequences: SP8B1_SEQUENCES, readings: SP8B1_READINGS,
   nightVision: SP8B1_NIGHT_VISION, xray: SP8B1_XRAY, file: sp8b1ShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
+};
+
+/**
+ * SP8c1's review links as `linkShots` runs them (SP8c1 plan, Task 24b), with their readings. Dark ones too are shot as the
+ * link opens them; the pictures, with the HUD, are for looking at and not committed.
+ */
+export const SP8C1_LINK_SET: LinkShotSet<Sp8c1PoseId> = {
+  label: 'SP8c1 links', ids: SP8C1_POSE_IDS, query: sp8c1ShotQuery, actions: {}, sequences: {}, readings: SP8C1_READINGS,
+  nightVision: [], file: (id) => `review-sound-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}.png`, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
 /** The values (`state << 8 | fluid`, −1 off the loaded area) of a reading's voxels now, in `readingVoxels`' order. */
@@ -9204,16 +9325,42 @@ async function checkReading(t: Smoke, what: string, reading: Sp7eReading, i: num
   t.check(r.ok, `${what}: at ${reading.atS} s ${readingText(reading)}: read ${r.read} (${when})`);
 }
 
+/** How long over its own seconds a `beds` reading may take (ms): its last frame may be a long one. */
+const BEDS_SLACK_MS = 60_000;
+
+/** Clicks in the world, as the sound needs, and checks a `beds` reading: the page looks at the counts at each of its frames until its second. */
+async function checkBeds(t: Smoke, what: string, reading: BedsReading): Promise<void> {
+  const p = t.page;
+  await p.eval(`(() => {
+    const track = { most: 0, at: null };
+    window.__wiBeds = track;
+    const from = performance.now();
+    const look = () => {
+      const counts = __wiTest.sound();
+      track.most = Math.max(track.most, counts.beds);
+      if (performance.now() - from < ${reading.atS * 1000}) requestAnimationFrame(look);
+      else track.at = counts;
+    };
+    look();
+    return true;
+  })()`);
+  await p.clickAt(VIEWPORT.width / 2, VIEWPORT.height / 2);
+  await p.until('window.__wiBeds.at !== null', `${what}: ${reading.atS} s of sound`, reading.atS * 1000 + BEDS_SLACK_MS);
+  const r = bedsReading(reading, await p.eval<BedsTrack>('window.__wiBeds'));
+  t.check(r.ok, `${what}: ${reading.atS} s after a click ${reading.min === reading.max ? reading.min : `${reading.min} … ${reading.max}`} beds sound: read ${r.read}`);
+}
+
 /**
  * A set's review shots (SP7d's, SP7d spec §12.1; SP7f's, SP7f spec §12; SP7e's; SP8a's, SP8a spec §9), with --shots only,
- * `simShots`' form: each link on a page of its own at its place (`set.query`: RD 12, the capture mode), night vision
- * stored for `set.nightVision` (Fancy stored for every link), the stream settled at RD 12 and the reveals ended
- * (`REVEALS_IDLE`, within `set.revealsIdleMs`); then its action replayed (each edit or take at its `afterS` after the
+ * `simShots`' form: each link on a page of its own at its place (`set.query`: RD 12, the capture mode, which
+ * is silent, so SP8c1's pages are outside it), night vision stored for `set.nightVision` (Fancy stored for every link),
+ * the stream settled at RD 12 and the reveals ended (`REVEALS_IDLE`, within `set.revealsIdleMs`); then its action replayed (each edit or take at its `afterS` after the
  * first, `linkActions`; a reply other than `sp7dReplies`' 'ok', or a take on a permanent body not refused
  * `'permanent'`, fails) and a shot at each second of its sequence after the first edit (`set.sequences`), else one 2 s
  * after its action (or at once, with none), every time on the link's simulated clock (`simSecondsAt`). A set with
  * `readings` (SP7e's, SP7e spec §20; SP8a's, for the links that edit) checks each at its own second, with the values the page took then
- * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); it runs
+ * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); SP8c1's
+ * `beds` are read last of all, after a click and on the wall clock (`checkBeds`). A set with readings runs
  * without --shots too, and then takes no picture and records the frame times of `set.framesS`' links before and from
  * their action. The stored settings are put back as read (an absent tier deleted).
  */
@@ -9238,7 +9385,7 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
       const actions = set.actions[id] ?? [];
       const sequence = set.sequences[id];
       const shotTimes = sequence ?? [actions.length === 0 ? 0 : (actions.at(-1)!.afterS + 2)];
-      const readings = set.readings?.[id] ?? [];
+      const readings = (set.readings?.[id] ?? []).filter((r) => r.kind !== 'beds');
       const times = [...new Set([...shotTimes, ...readings.map((r) => r.atS)])].sort((a, b) => a - b);
       const before = new Map<Sp7eReading, readonly number[]>();
       for (const r of readings) if (r.kind === 'asBefore') before.set(r, await readVoxels(p, r));
@@ -9288,6 +9435,7 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
       const expected = sp7dReplies(actions);
       t.check(replies.length === expected.length && replies.every((r, i) => r === expected[i]), `${set.label}: ${id}'s action through the edit path (${replies.join(', ') || 'none'}; expected ${expected.join(', ') || 'none'})`, replies);
       console.log(`  ${id}'s shots after its first edit: ${taken.join('; ')}`);
+      for (const r of set.readings?.[id] ?? []) if (r.kind === 'beds') await checkBeds(t, `${set.label}: ${id}`, r);
     }
   } finally {
     await p.eval(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } s.nightVision = ${stored.nightVision}; ${stored.water === null ? 'delete s.water;' : `s.water = ${JSON.stringify(stored.water)};`} localStorage.setItem(k, JSON.stringify(s)); return true; })()`).catch(() => undefined);
@@ -9349,6 +9497,7 @@ async function runLinks(t: Smoke, links: LinkSetName): Promise<void> {
     case 'sp8b1':
       await linkShots(t, SP8B1_LINK_SET);
       return cutLineShot(t);
+    case 'sp8c1': return linkShots(t, SP8C1_LINK_SET);
   }
 }
 

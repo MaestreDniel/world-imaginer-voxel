@@ -116,9 +116,10 @@ describe('the table', () => {
     expect(PARTS.filter((p) => p.commands.length === 0).map((p) => p.id)).toEqual(['L0']);
   });
 
-  test('L7 runs SP7e\'s, SP8a\'s and SP8b1\'s review links alone, each with its readings, on one build; FP7 keeps the whole smoke', () => {
+  test('L7 runs SP7e\'s, SP8a\'s, SP8b1\'s and SP8c1\'s review links alone, each with its readings, on one build; FP7 keeps the whole smoke', () => {
     expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual([
       'node test/tools/uiSmoke.ts --links sp7e', 'node test/tools/uiSmoke.ts --skip-build --links sp8a', 'node test/tools/uiSmoke.ts --skip-build --links sp8b1',
+      'node test/tools/uiSmoke.ts --skip-build --links sp8c1',
     ]);
     // The later sets are read even when a link of an earlier one is red; no other part goes on.
     expect(PARTS.filter((p) => p.goesOn === true).map((p) => p.id)).toEqual(['L7']);

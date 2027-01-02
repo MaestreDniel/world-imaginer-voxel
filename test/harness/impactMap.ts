@@ -60,6 +60,7 @@ const SP7F = 'docs/superpowers/specs/assets/sp7f/';
 const SP7E = 'docs/superpowers/specs/assets/sp7e/';
 const SP8A = 'docs/superpowers/specs/assets/sp8a/';
 const SP8B1 = 'docs/superpowers/specs/assets/sp8b1/';
+const SP8C1 = 'docs/superpowers/specs/assets/sp8c1/';
 const GOLDENS = 'test/goldens.json';
 /** `sim-tick.json`, re-recorded on SP7e's code (SP7e §14, Task 55): noise.bench.ts writes it, F2.tickP95Ms reads it. */
 const SIM_TICK = `${SP7E}sim-tick.json`;
@@ -196,7 +197,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
     'docs/superpowers/specs/2026-11-02-sp6a-cave-shapes-design.md', 'docs/superpowers/specs/2026-11-12-sp6b-cave-biomes-design.md',
     'docs/superpowers/specs/2026-11-17-sp7a-water-design.md', 'docs/superpowers/specs/2026-11-28-sp7b-water-reveal-design.md',
     'docs/superpowers/specs/2026-12-04-sp7c-water-sim-design.md', 'docs/superpowers/specs/assets/sp3e/',
-    'docs/superpowers/specs/assets/sp5b/', 'docs/superpowers/specs/assets/sp5c/', SP6A, SP6B, SP7A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, SP8B1,
+    'docs/superpowers/specs/assets/sp5b/', 'docs/superpowers/specs/assets/sp5c/', SP6A, SP6B, SP7A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, SP8B1, SP8C1,
     'src/ui/inspector/sliceView.ts', 'src/ui/map/cavesTab.ts', 'src/ui/map/mapView.ts', 'src/ui/map/toolbar.ts', STYLES,
     'src/ui/world/modifyMode.ts', WORLD_PAGE, 'src/ui/worldsMenu.ts', GOLDENS, 'test/stateIds.lock.json', 'test/tools/uiSmoke.ts',
   ],
