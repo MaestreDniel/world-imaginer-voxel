@@ -45,6 +45,8 @@
  * any reply.
  * SP8a (spec §4.4): the painting worker's messages, apart from the pool's: `paintTiles`, answered once by `tilesPainted` or
  * `tilesFailed`, checked by `parseFromTextures`.
+ * SP8c1 (spec §4.4): the sounds' worker's messages, apart from the pool's too: each `makeSound` answered by `soundMade` or
+ * `soundFailed`, checked by `parseFromSounds`.
  */
 import { MAP_LEVELS, MAP_TILE_PX, PART_BUDGET, SLICE_NS, type MapLevel } from '../core/constants';
 import type { StageId } from '../core/ids';
@@ -1296,6 +1298,34 @@ export function parseFromTextures(m: unknown): TilesPaintedMsg | TilesFailedMsg 
       ? (m as unknown as TilesPaintedMsg) : null;
   }
   return m['type'] === 'tilesFailed' && typeof m['error'] === 'string' ? (m as unknown as TilesFailedMsg) : null;
+}
+
+// ---------------------------------------------------------------- the sounds' worker (SP8c1 spec §4.4)
+
+/** Asks the sounds' worker for one sound; `variant` counts from 0. */
+export interface MakeSoundMsg { readonly type: 'makeSound'; readonly id: number; readonly key: string; readonly variant: number }
+/** The sound at its level, its buffers transferred; `print` is its fingerprint and `ms` the worker's time. */
+export interface SoundMadeMsg {
+  readonly type: 'soundMade'; readonly id: number; readonly rate: number; readonly channels: readonly Float32Array[]; readonly print: string; readonly ms: number;
+}
+/** `id` is the request's, or −1 when it had none. */
+export interface SoundFailedMsg { readonly type: 'soundFailed'; readonly id: number; readonly error: string }
+
+/** `Rate` of `audio/types.ts`, as literals (nothing here imports `audio`). */
+const SOUND_RATES: readonly unknown[] = [8000, 12000, 16000, 24000, 48000];
+
+/** A reply of the sounds' worker, or null: one or two channels of one length, not empty. */
+export function parseFromSounds(m: unknown): SoundMadeMsg | SoundFailedMsg | null {
+  if (!isObj(m) || !isInt(m['id'])) return null;
+  if (m['type'] === 'soundMade') {
+    const channels: unknown = m['channels'];
+    if (!Array.isArray(channels) || channels.length < 1 || channels.length > 2) return null;
+    const [first] = channels as readonly unknown[];
+    const ok = first instanceof Float32Array && first.length > 0 && channels.every((x) => x instanceof Float32Array && x.length === first.length);
+    return ok && SOUND_RATES.includes(m['rate']) && typeof m['print'] === 'string' && m['print'] !== '' && isFiniteNum(m['ms'])
+      ? (m as unknown as SoundMadeMsg) : null;
+  }
+  return m['type'] === 'soundFailed' && typeof m['error'] === 'string' ? (m as unknown as SoundFailedMsg) : null;
 }
 
 // ---------------------------------------------------------------- the spike's shared store (SP4a spec §1.2 item 6)
