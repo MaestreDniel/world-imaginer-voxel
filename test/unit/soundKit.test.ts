@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { createRand } from '../../src/audio/rand';
 import { db, kitAt, type Kit } from '../../src/audio/synth/kit';
+import type { Rand } from '../../src/audio/types';
 import { fnv1a32 } from '../../src/core/hash';
 import { Xoshiro128 } from '../../src/core/rng';
 
@@ -99,6 +100,11 @@ describe.each([8000, 16000, 48000] as const)('at %i Hz', (rate) => {
     expect(toDb(k.rms(s) / k.rms(b))).toBeCloseTo(0, 0);
     expect(s).not.toEqual(b);
   });
+  test('pink closes: the same draws begun later give the same lap begun later', () => {
+    const r = createRand(1), draws = Array.from({ length: n }, () => r());
+    const from = (i: number): Rand => Object.assign(() => draws[i++ % n]!, r);
+    expect(largestGap(k.pink(n, from(999)), turned(k.pink(n, from(0)), 999))).toBeLessThan(1e-4);
+  });
 
   test('lp 1,000 Hz: −3 dB ±0.3 at 1,000, under −22 at 4,000', () => {
     const lp = (x: Float32Array): Float32Array => k.lp(x, 1000);
@@ -125,6 +131,16 @@ describe.each([8000, 16000, 48000] as const)('at %i Hz', (rate) => {
       expect(largestGap(k.onePole(x, f, o), k.onePole(x, 700, o))).toBeLessThan(1e-6);
     }
     expect(largestGap(k.lp(x, f.map((_, i) => (i < rate ? 700 : 200))), k.lp(x, 700))).toBeGreaterThan(1e-3);
+  });
+  test('a moving cutoff is read each 16 samples', () => {
+    const x = k.pink(n, createRand(4)), f = new Float32Array(n).fill(700).fill(200, 1000); // 1,000 is 8 into its 16
+    const pairs = [[k.lp(x, f), k.lp(x, 700)], [k.hp(x, f), k.hp(x, 700)], [k.bp(x, f, 2), k.bp(x, 700, 2)], [k.onePole(x, f), k.onePole(x, 700)]] as const;
+    for (const [moving, fixed] of pairs) expect(moving.findIndex((v, i) => v !== fixed[i])).toBe(1008);
+  });
+  test('modal: a mode struck by one click peaks near its `a`, whatever its frequency', () => {
+    const click = new Float32Array(rate / 10);
+    click[0] = 1;
+    for (const f of [200, 500, 1100]) expect(Math.abs(absMax(k.modal(click, [{ f, a: 0.8, t60: 1 }])) - 0.8)).toBeLessThan(0.02);
   });
   test('modal leaves out a mode over 0.45 of the rate; no NaN at 0.49', () => {
     const click = new Float32Array(rate / 10);
@@ -210,6 +226,12 @@ describe.each([8000, 16000, 48000] as const)('at %i Hz', (rate) => {
     expect(s[2]).toBeGreaterThan(0.5);
   });
 
+  test('sow: as many as `amount` lets, each at a level drawn from `level`', () => {
+    const amount = new Float32Array(n).fill(1, 0, rate), o = k.sow(n, createRand(8), [Float32Array.of(1)], { rate: 20, amount, level: [-6, -6] });
+    expect(absMax(o.subarray(rate))).toBe(0);
+    expect(Math.min(...o.filter((v) => v !== 0))).toBeCloseTo(db(-6), 6); // two on one sample would add up
+  });
+
   const spiky = (seed: number): Float32Array => {
     const r = createRand(seed), x = k.gain(k.pink(n, r), 0.5);
     for (const t of k.moments(n, r, { rate: 12 })) k.place(x, k.gain(k.puff(r), 6), t);
@@ -250,6 +272,7 @@ describe.each([8000, 16000, 48000] as const)('at %i Hz', (rate) => {
       expect(largestGap(p, k.gain(a, g))).toBeLessThan(1e-6);
       expect(largestGap(q, k.gain(b, g))).toBeLessThan(1e-6);
     }
+    expect(k.limitPair([a, b], { ceiling: -12 })).toEqual(k.limitPair([a, b], { ceiling: -12, ms: 4 }));
     const quiet = k.gain(a, 0.01), [p, q] = k.limitPair([quiet, b], { ceiling: 40 });
     expect(Math.max(largestGap(p, quiet), largestGap(q, b))).toBe(0);
   });
