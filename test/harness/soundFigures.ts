@@ -204,6 +204,11 @@ export const FIGURES: Readonly<Record<string, Figure>> = {
   'layer.river.run': { lufs: -21.5, loudest: NaN, thirds: [] },
   'layer.river.small': { lufs: -24.1, loudest: NaN, thirds: [] },
   'layer.river.big': { lufs: -28.1, loudest: NaN, thirds: [] },
+  'place.mountain': { lufs: -20, loudest: -14.8, thirds: [
+    -79.7, -73.8, -68.2, -62.6, -56.6, -51.7, -47.3, -43.8, -40.3, -30.6, -34.8, -33, -34.1, -34.5, -35.2, -36.5, -38.5, -40.7, -43.6, -46.4,
+  ] },
+  'layer.mountain.wind': { lufs: -20.5, loudest: NaN, thirds: [] },
+  'layer.mountain.horn': { lufs: -25, loudest: NaN, thirds: [] },
 };
 
 /** dB: how much `loudness` makes of each third. */

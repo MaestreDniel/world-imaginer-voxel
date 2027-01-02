@@ -137,7 +137,7 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.savanna.cicada1': [-11.76],
   'ambient.jungle.damp': [-8.37],
   'ambient.jungle.big': [-9.51],
-  'ambient.jungle.small': [-11.48],
+  'ambient.jungle.small': [-11.46],
   'ambient.jungle.insect0': [-11.69],
   'ambient.jungle.insect1': [-11.71],
   'ambient.jungle.insect2': [-11.73],
@@ -152,4 +152,8 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.river.run': [-9.21],
   'ambient.river.small': [-8.29],
   'ambient.river.big': [-7.06],
+  'ambient.mountain.wind0': [0.44],
+  'ambient.mountain.wind1': [-0.73],
+  'ambient.mountain.wind2': [-1.62],
+  'ambient.mountain.horn': [-10.67],
 };

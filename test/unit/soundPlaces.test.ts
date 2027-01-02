@@ -11,19 +11,19 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { PLACES, type PlaceId, type SoundKey } from '../../src/audio/keys';
 import { createMoments } from '../../src/audio/model/moments';
 import { createMover, SKY_DB } from '../../src/audio/model/movement';
-import { unitRefs } from '../../src/audio/model/stock';
+import { unitBytes, unitRefs } from '../../src/audio/model/stock';
 import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
 import { GAINS } from '../../src/audio/synth/draws';
 import { allRefs, makeSound, RECIPES, soundPrint, type Recipe } from '../../src/audio/synth/index';
 import { through } from '../../src/audio/synth/echoes';
-import { kitAt } from '../../src/audio/synth/kit';
+import { kitAt, type Kit } from '../../src/audio/synth/kit';
 import type { BedSpec, LooseSpec, PlaceSpec, Rate } from '../../src/audio/types';
 import { ECHO_DB } from '../../src/sound/echoes';
 import { compare, type Figure, FIGURES } from '../harness/soundFigures';
 import { soundName } from '../harness/soundLock';
 import { loudness, peakDb, THIRDS, thirds } from '../harness/soundMeasure';
-import { mixLayer, mixPlace } from '../harness/soundMixer';
+import { madeOnce, mixLayer, mixPlace } from '../harness/soundMixer';
 import { levelTarget, meanThirds, placeLevels, run } from '../harness/soundToolRun';
 
 const RATE = 48000;
@@ -108,7 +108,7 @@ describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, sp
       const key: SoundKey = `ambient.${place}.${layer}`;
       expect(RECIPES.get(key)?.variants, layer).toBe(variants);
       for (let variant = 0; variant < variants; variant++) {
-        const s = makeSound({ key, variant });
+        const s = madeOnce({ key, variant });
         expect([s.rate, s.channels.length], `${layer}#${variant}`).toEqual([rate, stereo ? 2 : 1]);
         for (const x of s.channels) expect(Math.abs(x.length - seconds * rate), `${layer}#${variant}`).toBeLessThanOrEqual(1);
       }
@@ -143,7 +143,7 @@ const OCTAVES = [100, 200, 400, 800, 1600, 3200] as const;
  * trial's 1.5 dB was read with. They are 12 dB an octave: where the swell is low, the top octave holds much of what lies under it.
  */
 function colour(x: Float32Array): number[][] {
-  const k = kitAt(RATE), hop = RATE / 10, bands = [k.hp(x, 100), ...OCTAVES.map((hz) => k.lp(k.hp(x, hz), 2 * hz))];
+  const k = kitAt(RATE), hop = RATE / 10, over = OCTAVES.map((hz) => k.hp(x, hz)), bands = [over[0]!, ...OCTAVES.map((hz, i) => k.lp(over[i]!, 2 * hz))];
   return Array.from({ length: x.length / hop - 1 }, (_, i) => bands.map((band) => db(rms(band, i * hop, (i + 2) * hop))));
 }
 /**
@@ -157,29 +157,81 @@ function colourOff(got: Float32Array, want: Float32Array, swell: readonly number
   return [mean(loud), mean(high)];
 }
 
-test('the surf: three loops under the waves\' gains sound as one filter that moves from 380 to 1,900 Hz: 1.5 dB an octave', () => {
-  const spec = PLACE_SPECS.coast!, surf = [0, 1, 2].map((i) => spec.beds.findIndex((b) => b.layer === `surf${i}`)), o = { seconds: 40, seed: 1 };
+/** A filter that moves, as the trial's: what it makes of pink noise, its colour and its strength at each driver, 0…1. */
+interface OneFilter {
+  readonly make: (k: Kit, x: Float32Array, hz: Float32Array) => Float32Array;
+  readonly hz: (driver: number) => number;
+  readonly strength: (driver: number) => number;
+  /** Strength to driver. */
+  readonly driver: (strength: number) => number;
+}
+/** Holds the three loops `<loops>0` to `<loops>2` of a place, under its mover's gains for 40 s, to one filter that moves: 1.5 dB an octave. */
+function holdToOne(spec: PlaceSpec, loops: string, one: OneFilter): void {
+  const at = [0, 1, 2].map((i) => spec.beds.findIndex((b) => b.layer === `${loops}${i}`)), o = { seconds: 40, seed: 1 }, k = kitAt(RATE);
   // What `GAINS` took from each loop, its `level` gives back: one number is left for the three.
-  const over = surf.map((i) => spec.beds[i]!.level + GAINS[`ambient.coast.${spec.beds[i]!.layer}`]![0]!);
+  const over = at.map((i) => spec.beds[i]!.level + GAINS[`ambient.${spec.place}.${spec.beds[i]!.layer}`]![0]!);
   for (const v of over) expect(Math.abs(v - over[0]!)).toBeLessThan(0.02);
-  const loops = surf.map((i) => mixLayer(spec, spec.beds[i]!.layer, o)[0]).reduce((a, x) => a.map((v, i) => v + x[i]!));
-  // The swell, 0…1, out of the gains: they cross with equal power, and each is 0.09 + 0.91 of it.
-  const mover = createMover(spec, createRand(o.seed).fork('movement')), k = kitAt(RATE), n = o.seconds * RATE, steps = o.seconds * 100;
-  const swell = Array.from({ length: steps + 1 }, (_, s) => (Math.hypot(...surf.map((i) => mover.gain(i, 0, s / 100))) - 0.09) / 0.91);
-  expect(Math.min(...swell)).toBeLessThan(0.05);
-  expect(Math.max(...swell)).toBeGreaterThan(0.8);
-  const filter = k.lp(k.hp(k.pink(n, createRand(2)), 200), k.draw(swell.map((e) => 380 * 5 ** e), steps, n));
-  const one = k.gain(filter, k.draw(swell.map((e) => 10 ** (over[0]! / 20) * (0.09 + 0.91 * e)), steps, n));
-  colourOff(loops, one, swell).forEach((off, i) => {
-    const what = `${['by octave', 'the swell above 0.5'][i]}: ${off.map((v) => v.toFixed(2)).join(' ')} dB`;
+  const three = at.map((i) => mixLayer(spec, spec.beds[i]!.layer, o)[0]).reduce((a, x) => k.add([a], [x]));
+  // The driver out of the gains: they cross with equal power.
+  const mover = createMover(spec, createRand(o.seed).fork('movement')), n = o.seconds * RATE, steps = o.seconds * 100;
+  const drivers = Array.from({ length: steps + 1 }, (_, s) => one.driver(Math.hypot(...at.map((i) => mover.gain(i, 0, s / 100)))));
+  expect(Math.min(...drivers)).toBeLessThan(0.05);
+  expect(Math.max(...drivers)).toBeGreaterThan(0.8);
+  const filter = one.make(k, k.pink(n, createRand(2)), k.draw(drivers.map(one.hz), steps, n));
+  const moving = k.gain(filter, k.draw(drivers.map((v) => 10 ** (over[0]! / 20) * one.strength(v)), steps, n));
+  colourOff(three, moving, drivers).forEach((off, i) => {
+    const what = `${['by octave', 'the driver above 0.5'][i]}: ${off.map((v) => v.toFixed(2)).join(' ')} dB`;
     expect.soft(Math.max(...off.map(Math.abs)), what).toBeLessThanOrEqual(1.5);
   });
+}
+
+test('the surf: three loops under the waves\' gains sound as one filter that moves from 380 to 1,900 Hz: 1.5 dB an octave', () => {
+  holdToOne(PLACE_SPECS.coast!, 'surf', {
+    make: (k, x, hz) => k.lp(k.hp(x, 200), hz), hz: (e) => 380 * 5 ** e,
+    strength: (e) => 0.09 + 0.91 * e, driver: (v) => (v - 0.09) / 0.91,
+  });
+});
+
+test('the mountain\'s wind: three loops under the spells\' gains sound as one band that moves from 480 to 1,700 Hz: 1.5 dB an octave', () => {
+  holdToOne(PLACE_SPECS.mountain!, 'wind', {
+    make: (k, x, hz) => k.hp(k.onePole(k.bp(x, hz, 0.7), 4500), 260), hz: (g) => 480 * (1700 / 480) ** g,
+    strength: (g) => 10 ** (g - 1), driver: (v) => 1 + Math.log10(v),
+  });
+});
+
+test('the mountain\'s horn slides: its loudest third where the wind is above 0.9 lies over that where it is under 0.1', () => {
+  const spec = PLACE_SPECS.mountain!, horn = spec.beds.findIndex((b) => b.layer === 'horn'), o = { seconds: 120, seed: 1 };
+  const mix = mixLayer(spec, 'horn', o), mover = createMover(spec, createRand(o.seed).fork('movement'));
+  // Its gain is 0.03 + 0.97 g^1.2.
+  const wind = Array.from({ length: o.seconds * 10 }, (_, s) => ((mover.gain(horn, 0, (s + 0.5) / 10) - 0.03) / 0.97) ** (1 / 1.2));
+  const loudest = (heard: (g: number) => boolean): number => {
+    const tenths = wind.flatMap((g, s) => (heard(g) ? [s] : [])), tenth = RATE / 10;
+    expect(tenths.length, 'tenths of a second').toBeGreaterThan(10);
+    const x = mix.map((side) => {
+      const y = new Float32Array(tenths.length * tenth);
+      tenths.forEach((s, i) => y.set(side.subarray(s * tenth, (s + 1) * tenth), i * tenth));
+      return y;
+    });
+    const all = thirds(x, RATE);
+    return THIRDS[all.indexOf(Math.max(...all))]!;
+  };
+  expect(loudest((g) => g > 0.9)).toBeGreaterThan(loudest((g) => g < 0.1));
+});
+
+test('the high wind is as loud as a place: −20 LUFS within 0.5 dB', () => {
+  const { integrated } = loudness(mixPlace('sky', MIX), RATE);
+  expect(Math.abs(integrated + 20), `${integrated.toFixed(2)} LUFS`).toBeLessThanOrEqual(0.5);
+});
+
+test('the sixteen places have a row, and only the abyss has no bed', () => {
+  expect(Object.keys(PLACE_SPECS).sort()).toEqual([...PLACES].sort());
+  expect(SPECS.filter(({ beds }) => beds.length === 0).map(({ place: id }) => id)).toEqual(['abyss']);
 });
 
 test('the furnace: its deep layer and its body tremble as one', () => {
   // dB each 0.05 s, over the lap.
   const [deep, body] = ['deep', 'body'].map((layer) => {
-    const [x] = makeSound({ key: `ambient.volcano.${layer}`, variant: 0 }).channels, e = Array.from({ length: 130 }, (_, i) => db(rms(x!, i * 600, (i + 1) * 600)));
+    const [x] = madeOnce({ key: `ambient.volcano.${layer}`, variant: 0 }).channels, e = Array.from({ length: 130 }, (_, i) => db(rms(x!, i * 600, (i + 1) * 600)));
     const mean = e.reduce((a, v) => a + v, 0) / e.length;
     return e.map((v) => v - mean);
   }) as [number[], number[]];
@@ -209,6 +261,10 @@ test('the jungle\'s drops, pressed in their recipe as no layer has a limiter: wi
     const mix = mixLayer(PLACE_SPECS.jungle!, 'pat', { ...MIX, seed }), peak = peakDb(mix);
     expect(peak, `seed ${seed}: ${peak.toFixed(2)} dBFS`).toBeLessThanOrEqual(-8);
   }
+});
+
+test('the jungle fits in 2.5 MB', () => {
+  expect(unitBytes('jungle')).toBeLessThanOrEqual(2_500_000);
 });
 
 test('a row for each `ambient.` recipe, and a recipe for each layer of a row', () => {
@@ -280,11 +336,15 @@ function rms(x: Float32Array, from = 0, to = x.length): number {
 }
 /** The level of `hz` in `x`. */
 function tone(x: Float32Array, hz: number): number {
-  let re = 0, im = 0;
+  // Two turning points, the window's and the tone's, each by one turn a sample.
+  const a = 2 * Math.PI / x.length, b = 2 * Math.PI * hz / RATE, ac = Math.cos(a), as = Math.sin(a), bc = Math.cos(b), bs = Math.sin(b);
+  let re = 0, im = 0, c = 1, s = 0, p = 1, q = 0;
   for (let i = 0; i < x.length; i++) {
-    const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / x.length), a = 2 * Math.PI * hz * i / RATE;
-    re += w * x[i]! * Math.cos(a);
-    im += w * x[i]! * Math.sin(a);
+    const v = (0.5 - 0.5 * c) * x[i]!;
+    re += v * p;
+    im += v * q;
+    [c, s] = [c * ac - s * as, c * as + s * ac];
+    [p, q] = [p * bc - q * bs, p * bs + q * bc];
   }
   return db(4 * Math.hypot(re, im) / x.length + 1e-12);
 }
@@ -458,13 +518,13 @@ describe('the mixer', () => {
     for (const to of ['place', 'air'] as const) firstEcho(to, mix({ to, db: 0 }).map((x, c) => x.map((v, i) => v - dry[c]![i]!)), first, 1);
   });
 
-  test('the sky is the mountain\'s lowest wind, steady, at `SKY_DB`', () => {
+  test('the sky is the mountain\'s lowest wind, steady, at `SKY_DB` whatever its level there', () => {
     plantRecipe('ambient.mountain.wind0', 1, noise);
     const wind = bed({ layer: 'wind0', level: 2, movement: { kind: 'spell', part: 'wind', at: 0 } });
     plantPlace('mountain', { place: 'mountain', beds: [wind], loose: [] });
     const sky = mixPlace('sky', { seconds: 30, seed: 1 });
     const own = loudness(makeSound({ key: 'ambient.mountain.wind0', variant: 0 }).channels, 12000).integrated;
-    expect(Math.abs(loudness(sky, RATE).integrated - own - 2 - SKY_DB)).toBeLessThan(0.3);
+    expect(Math.abs(loudness(sky, RATE).integrated - own - SKY_DB)).toBeLessThan(0.3);
     for (let s = 0, whole = rms(sky[0]); s < 30; s++) expect(Math.abs(db(rms(sky[0], s * RATE, (s + 1) * RATE) / whole)), `second ${s}`).toBeLessThan(0.6);
     plantPlace('mountain', undefined);
     expect(() => mixPlace('sky', MIX)).toThrow(RangeError);

@@ -6,10 +6,11 @@
 import { describe, expect, test } from 'vitest';
 import { BLOCK_ACTS, BLOCK_KEY, SOUND_SETS, type SoundKey } from '../../src/audio/keys';
 import { halved } from '../../src/audio/synth/blocks/shared';
-import { makeSound, RECIPES } from '../../src/audio/synth/index';
+import { RECIPES } from '../../src/audio/synth/index';
 import type { MadeSound, SoundRef } from '../../src/audio/types';
 import { compare, FIGURES } from '../harness/soundFigures';
 import { faults, THIRDS, toRate } from '../harness/soundMeasure';
+import { madeOnce } from '../harness/soundMixer';
 import { isBed, levelOf, levelTarget, meanThirds } from '../harness/soundToolRun';
 
 /** dB. */
@@ -30,7 +31,7 @@ describe('each sound: no fault, and within 0.2 dB of its level', () => {
     test(key, () => {
       for (let variant = 0; variant < variants; variant++) {
         const ref = { key, variant };
-        expect(wrongs(ref, variants, makeSound(ref)), `${key}#${variant}`).toEqual([]);
+        expect(wrongs(ref, variants, madeOnce(ref)), `${key}#${variant}`).toEqual([]);
       }
     });
   }
@@ -73,7 +74,7 @@ const BANK_MAX_BYTES = 7_500_000;
 
 test('105 sounds, at most 7.5 MB', () => {
   expect(SINGLES.reduce((sum, [, { variants }]) => sum + variants, 0)).toBe(105);
-  const bytes = SINGLES.flatMap(([key, { variants }]) => Array.from({ length: variants }, (_, variant) => makeSound({ key, variant }).channels))
+  const bytes = SINGLES.flatMap(([key, { variants }]) => Array.from({ length: variants }, (_, variant) => madeOnce({ key, variant }).channels))
     .flat().reduce((sum, x) => sum + x.byteLength, 0);
   expect(bytes).toBeLessThanOrEqual(BANK_MAX_BYTES);
 });
@@ -93,7 +94,8 @@ test('a sound at half its rate, as Chrome plays it: within 1 dB up to 10 kHz; pa
 function levels({ channels, rate }: MadeSound, hop: number): number[] {
   const x = channels[0]!, ms = rate / 1000, list: number[] = [];
   for (let at = -10 * ms; at < x.length; at += hop * ms) {
-    const e = x.subarray(Math.max(0, at), Math.max(0, at + 5 * ms)).reduce((sum, v) => sum + v * v, 0);
+    let e = 0;
+    for (let i = Math.max(0, at), end = Math.min(x.length, at + 5 * ms); i < end; i++) e += x[i]! * x[i]!;
     list.push(10 * Math.log10(e / (5 * ms) + 1e-9));
   }
   return list;
@@ -101,7 +103,7 @@ function levels({ channels, rate }: MadeSound, hop: number): number[] {
 
 test('a step keeps its two contacts', () => {
   for (let variant = 0; variant < 4; variant++) {
-    const level = levels(makeSound({ key: 'block.stone.step', variant }), 1);
+    const level = levels(madeOnce({ key: 'block.stone.step', variant }), 1);
     // ms: where 5 ms are the most louder than the 5 before them.
     const rise = (from: number, to: number): { ms: number; db: number } => {
       let ms = from;
@@ -120,7 +122,7 @@ test('a step keeps its two contacts', () => {
 
 test('no sound of a block goes on after it has fallen 50 dB, nor ends while it is heard', () => {
   for (const [key, { variants }] of SINGLES) for (let variant = 0; variant < variants; variant++) {
-    const level = levels(makeSound({ key, variant }), 5), top = Math.max(...level);
+    const level = levels(madeOnce({ key, variant }), 5), top = Math.max(...level);
     // What is left is the fade out, 15 ms at most.
     expect(level.length - 1 - level.findLastIndex((v) => v > top - 50), `${key}#${variant}`).toBeLessThanOrEqual(3);
     expect(level[level.length - 4]! - top, `${key}#${variant}`).toBeLessThan(-40);
