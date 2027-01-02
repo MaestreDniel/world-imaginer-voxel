@@ -59,6 +59,15 @@ describe('mountBuildHud: the crosshair, the hotbar and the slot name (SP5a spec 
     expect(css).toMatch(/^\.pictured \{ image-rendering: pixelated; \}$/m);
   });
 
+  test('the sound sign comes after 0.5 s, unseen until then, and lets clicks through (styles.css; SP8c1 spec §7.2)', () => {
+    const css = readFileSync(new URL('../../src/ui/styles.css', import.meta.url), 'utf8');
+    const sign = /^\.sound-sign \{([^}]*)\}/m.exec(css)?.[1];
+    expect(sign).toMatch(/pointer-events: none;/);
+    expect(sign).toMatch(/animation: sound-sign-in \.2s \.5s backwards;/);
+    expect(css).toMatch(/^@keyframes sound-sign-in \{ from \{ opacity: 0; \} \}$/m);
+    expect(css).toMatch(/^\.sound-sign\[hidden\] \{ display: none; \}$/m);
+  });
+
   test('the crosshair shows once locked, on refresh', () => {
     let locked = false;
     const { hud } = mount({ locked: () => locked });

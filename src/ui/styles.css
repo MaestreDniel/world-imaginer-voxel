@@ -27,6 +27,11 @@ body { background: #0f1629; color: var(--text); font: 13px/1.4 system-ui, sans-s
 /* Mode B (SP4c spec §2.2): the 3D on the right half, beside the map. */
 .world-host.split { left: 50%; }
 .world-click-hint { position: absolute; left: 50%; top: 50%; z-index: 1; transform: translate(-50%, -50%); padding: .6rem 1.2rem; border-radius: 6px; background: rgb(10 16 32 / .6); color: #f4f7ff; font-size: 1.1rem; pointer-events: none; }
+/* The sign that asks for a click for the sound (SP8c1 spec §7.2), under the click hint; unseen for its first 0.5 s, as
+   Chrome needs it for less. */
+.sound-sign { position: absolute; left: 50%; top: calc(50% + 2.5rem); z-index: 1; transform: translateX(-50%); padding: .3rem .8rem; border-radius: 6px; background: rgb(10 16 32 / .6); color: #f4f7ff; font-size: .9rem; white-space: nowrap; pointer-events: none; animation: sound-sign-in .2s .5s backwards; }
+.sound-sign[hidden] { display: none; }
+@keyframes sound-sign-in { from { opacity: 0; } }
 /* The map overlay (SP4c spec §1.3, §2.1, §2.2): beside #world-host, opaque, above the HUD (2), the help (3) and the
    loading screen (4); mode A covers the window, mode B the left half. */
 .map-overlay { position: fixed; inset: 0; z-index: 5; background: #1b1d22; }
