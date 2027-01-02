@@ -48,7 +48,8 @@ export const SHARDS = {
   // place since SP8b1), F2's quick flood (fluidSimF2.metric.ts, one serial run to rest, the job's longest) and B5's lake
   // windows (lakeWindows.metric.ts, 4 threads), out of `caves-biomes-edit` since SP8b1 (its spec §8): they start once
   // terrain or persist ends and end before the flood. Projected 4:45 on a 7763, the slower reading (4:18)
-  // times the laptop's 161.6 and 162.3 s with them over 146.0 and 144.9 without, the budget 5:00. It takes nothing more.
+  // times the laptop's 161.6 and 162.3 s with them over 146.0 and 144.9 without, the budget 5:00. That room is no
+  // more than the projection's error: the job to watch on the next 7763. It takes nothing more.
   'terrain-surface-default': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`, `${DIR}/persist.metric.ts`, `${DIR}/fluidSimF2.metric.ts`, `${DIR}/lakeWindows.metric.ts`],
     env: { METRICS_PROFILES: 'default' },
