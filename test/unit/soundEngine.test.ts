@@ -622,12 +622,33 @@ describe('the echoes', () => {
       r.engine.setScene(scene({ tunnel: share }));
       expect(tunnel.gain.at(t)).toBeCloseTo(full, 6);
       expect(tunnel.gain.at(t + 0.05)).toBeGreaterThan(full / 4);
+      const cut = tunnel.gain.events.at(-1)!;
+      expect(cut).toMatchObject({ kind: 'set', value: 0 });
+      // The cut itself is not heard: by then the send has fallen 60 dB and more.
+      expect(tunnel.gain.at(cut.time - 1e-6)).toBeLessThan(1e-3 * full);
       r.audio.advance(1);
       expect(tunnel.gain.value).toBe(0);
       r.engine.setScene(scene({ tunnel: 1 }));
       r.audio.advance(1);
       expect(tunnel.gain.value).toBeCloseTo(full, 6);
     }
+    r.engine.setScene(scene({ tunnel: 0.0002 / full }));
+    r.audio.advance(1);
+    expect(toDb(tunnel.gain.value), 'just above the floor').toBeCloseTo(toDb(0.0002), 3);
+  });
+
+  test('a slow fade, each step under 0.1 dB, still moves the send, never more than 0.1 dB behind', async () => {
+    const { r, tunnel } = await sends();
+    r.engine.setScene(scene({ tunnel: 1 }));
+    r.audio.advance(1);
+    for (let i = 1; i <= 200; i++) {
+      r.engine.setScene(scene({ tunnel: 10 ** (-0.05 * i / 20) }));
+      r.audio.advance(1 / 60);
+      const behind = toDb(tunnel.gain.events.at(-1)!.value) - (ECHO_DB.tunnel - 0.05 * i);
+      expect(Math.abs(behind), `step ${i}`).toBeLessThan(0.1 + 1e-9);
+    }
+    r.audio.advance(1);
+    expect(Math.abs(toDb(tunnel.gain.value) - (ECHO_DB.tunnel - 10))).toBeLessThan(0.1 + 1e-9);
   });
 
   test('back to 1 before it got to 0: it stays there', async () => {
