@@ -8,7 +8,7 @@
 
 /**
  * `historySteps` is `wi10` v2's (SP5c spec §5, D28's lever 3: one record per history step); `packs` and `presets` are
- * SP8c's and SP10's, added by a version bump (D16).
+ * SP8c3's and SP10's, added by a version bump (D16).
  */
 export type StoreName = 'worlds' | 'state' | 'history' | 'diffs' | 'meta' | 'historySteps';
 /** D16's stores, in that order, then v2's `historySteps`. */

@@ -388,6 +388,13 @@
  * part that holds each phrase; the older specs' SP8b bullets keep their name. Task 1b lands the other rows of §11's
  * second table, pinned in that describe too, and gives every line that hands work to SP8b the part that has it now; the
  * earlier describes' pins of those lines moved to their new words.
+ * SP8c1 (its spec §12): the first commit (Task 1a) splits SP8c into SP8c1 (effects and ambience), SP8c2 (placed sounds) and
+ * SP8c3 (music and sound packs), pinned in the last describe, 'master spec amendments (SP8c1 §12)'. Every
+ * `spEntry('SP8b3', 'SP8c')` became `spEntry('SP8b3', 'SP8c1')`, and the earlier describes' pins of SP8c's lines read the
+ * part that holds each phrase; the older specs' SP8c bullets keep their name. Task 1b lands the other rows of §12's table,
+ * with AU1 to AU4's rows in THRESHOLDS, pinned in that describe too; the earlier describes' pins of those lines (§4.3's
+ * caps, §4.18's making, §5.2's Settings, risk 18, "Banned APIs") moved to their new words. The review's fix adds §1's `audio/model/` and
+ * `sound/` rows and §5.9's key K, which §12's table does not name.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -1289,11 +1296,11 @@ describe('master spec amendments (SP4b §13)', () => {
     for (const [head, next] of [['### 4.18 ', '## 5. '], ['### 6.4 ', '## 7. '], ['## 7. ', '## 8. '], ['## 8. ', '## 9. ']] as const) {
       expect(section(head, next), `${head.trim()} still says first playable`).not.toMatch(/first playable/i);
     }
-    expect(section('### 4.18 ', '## 5. ')).toContain('synthesised once per page load, after the first reveal');
+    expect(section('### 4.18 ', '## 5. ')).toContain('After the first reveal come the place where the player stands');
     expect(section('## 7. ', '## 8. ')).toContain('Wall time ≤ 7 s on the reference laptop with the bench cap of 4 workers and the throttle (≤ 6 s until SP7f, the user\'s decision of 2026-12-22; amended by SP7f); ≤ 4 s with the default 6 workers');
     expect(section('## 7. ', '## 8. ')).toContain('The first entry reveals the whole RD at once (the user\'s decision of 2026-10-23 replaced the first-playable target)');
     expect(section('## 7. ', '## 8. ')).toContain('SP4b\'s bench also flies 96 and 384 blocks/s, where generation may lag and empty areas show, never stutter (the user\'s rule)');
-    expect(section('## 8. ', '## 9. ')).toContain('Synthesis runs in workers after the first reveal');
+    expect(section('## 8. ', '## 9. ')).toContain('Effects and ambience are made in a worker of their own, after the first reveal but for the three echoes');
   });
 
   test('§1\'s test entry lists SP4b\'s test files in their own parentheses, which exist', () => {
@@ -1419,8 +1426,8 @@ describe('master spec amendments (SP4c §12)', () => {
   test('§4.3\'s caps line: the MAP cap by visibility and the pool\'s two lanes (SP4c spec §6, §12)', () => {
     const at = text.indexOf('### 4.3 Scheduling');
     const s43 = text.slice(at, text.indexOf('### 4.4 ', at));
-    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 while any T is pending within RD'));
-    expect(caps, 'no `- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 …` line in §4.3').toBeDefined();
+    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE and METRIC ≤ 1 while any T is pending within RD'));
+    expect(caps, 'no `- LOD, MAP, SLICE and METRIC ≤ 1 …` line in §4.3').toBeDefined();
     expect(caps).toContain('(SP4c: while the 3D is visible; while the map covers the 3D, map jobs go first and the world streams on the workers left; points, landing and probes go first and are not capped; the pool keeps world jobs in a FIFO lane and the rest in a heap)');
   });
 
@@ -1576,7 +1583,7 @@ describe('master spec amendments (SP5a §9)', () => {
     // SP8b's line is SP8b1's (the generated value) and SP8b3's (the generated emitters) since the SP8b split (SP8b1 spec §11).
     for (const [id, entry, phrase] of [
       ['SP8b1', spEntry('SP8b1', 'SP8b2'), 'a voxel\'s generated value is D\'s output before the diff overlay'],
-      ['SP8b3', spEntry('SP8b3', 'SP8c'), 'generated emitters (glow lichen, glow berries, lava lakes) set `REC_DIFF_FLAG`\'s scan gate or replace it'],
+      ['SP8b3', spEntry('SP8b3', 'SP8c1'), 'generated emitters (glow lichen, glow berries, lava lakes) set `REC_DIFF_FLAG`\'s scan gate or replace it'],
     ] as const) {
       const received = entry.split('\n').find((l) => l.startsWith('- Received from SP5a (its spec §10, D20, D23):'));
       expect(received, `${id} has no "Received from SP5a" line`).toBeDefined();
@@ -1601,7 +1608,7 @@ describe('master spec amendments (SP5a §9)', () => {
 
   test('the split\'s other §10 lines, §2.3 and §4.12\'s deferred parts (SP5a spec §9; risk 1\'s Kill line moved to the SP5b block)', () => {
     // The SP6 and SP7 headers moved to the SP6a describe (the split).
-    expect(spEntry('SP8c', 'SP8d').startsWith('**SP8c — Audio** (M; SP7a, SP5a;'), 'the SP8c header').toBe(true);
+    expect(spEntry('SP8c1', 'SP8c2').startsWith('**SP8c1 — Effects and ambience** (L; SP7a, SP5a;'), 'the SP8c1 header').toBe(true);
     expect(spEntry('SP8d', 'SP9')).toContain('the replacement of SP5a\'s provisional boxes, glass frame and log-end layer');
     expect(spEntry('SP4a', 'SP4b')).toContain('(the full start and worlds menu is SP5b\'s)');
     const parallel = text.split('\n').find((l) => l.startsWith('In parallel: '));
@@ -1797,10 +1804,10 @@ describe('master spec amendments (SP5b §9)', () => {
     expect(sp5b.split('\n').some((l) => l.startsWith('- **Cut line:** the Load list\'s place count ("· n places" on Load world\'s rows) (→ SP10)')), 'the SP5b entry has no `- **Cut line:** the Load list\'s place count` line').toBe(true);
     expect(text).toContain('SP5a palette search → SP10 (delivered in SP5a, so nothing moved); SP5b worlds-menu polish (the Load list\'s place count) → SP10');
     expect(spEntry('SP10', 'SP11').split('\n').some((l) => l.startsWith('- Received from SP5b (its spec §10; amended by SP5b): the preset library (master §2.7\'s `presets` store); touchpad sensitivity in Settings\' Controls tab (the SP4a spec :729)')), 'SP10 has no "Received from SP5b" line').toBe(true);
-    const sp8c = spEntry('SP8c', 'SP8d');
-    expect(sp8c).toContain('Adds the **Audio** tab to SP5b\'s `ui/settingsPanel.ts`');
-    expect(sp8c).toContain('(the `packs` store, by a `wi10` version bump)');
-    expect(sp8c).not.toContain('Creates `ui/settingsPanel.ts`');
+    // SP8c's tab is SP8c1's and its packs SP8c3's since the SP8c split (SP8c1 spec §12).
+    expect(spEntry('SP8c1', 'SP8c2')).toContain('Adds the **Audio** tab to SP5b\'s `ui/settingsPanel.ts`');
+    expect(spEntry('SP8c3', 'SP8d')).toContain('(the `packs` store, by a `wi10` version bump)');
+    for (const part of [spEntry('SP8c1', 'SP8c2'), spEntry('SP8c2', 'SP8c3'), spEntry('SP8c3', 'SP8d')]) expect(part).not.toContain('Creates `ui/settingsPanel.ts`');
     expect(spEntry('SP11', 'SP12')).toContain('fills SP5b\'s Graphics tab: the quality preset and the greyed rows (fog distance, clouds, shadows)');
     expect(spEntry('SP5c', 'SP6a')).toContain('(stored in IndexedDB `wi10`, its `meta` store or a store of its own by a version bump; a paste is one block-history step, which SP5b persists)');
   });
@@ -1888,7 +1895,7 @@ describe('master spec amendments (SP5b §9)', () => {
     expect(lines.some((l) => l.startsWith('- `state`: key `worldId`, `{worldId, flushSeq, updated, player: {x, y, z, yaw, pitch, mode, speed} | null, time: {t, speedIndex}, hotbar: {v: 1, active, slots}, places: Place[]}`')), 'no `state` record line in §2.7').toBe(true);
     expect(lines).toContain('- `diffs`: key `[worldId, colKey]`, `ColumnDiffV1` bytes;');
     // The `meta` line moved to the SP5c describe (SP5c spec §13: the clipboard).
-    expect(s27).toContain('`packs` (resource-pack and sound-pack blobs plus manifests, with `kind: \'textures\'|\'sounds\'`) and `presets` are added by a `wi10` version bump when SP8c\'s sound packs and SP10\'s preset library need them (SP5b).');
+    expect(s27).toContain('`packs` (resource-pack and sound-pack blobs plus manifests, with `kind: \'textures\'|\'sounds\'`) and `presets` are added by a `wi10` version bump when SP8c3\'s sound packs and SP10\'s preset library need them (SP5b) (amended by SP8c1).');
     expect(s27).not.toContain('player:{pos,yaw,pitch,mode}');
     expect(s27).toContain('Saves and `.wiworld` store full params and load as migrate → applyPatch over `resolveProfile(profile)` (SP5b).');
     expect(s27).not.toContain('applyPatch over the defaults');
@@ -1988,7 +1995,7 @@ describe('master spec amendments (SP5b §9)', () => {
     // §4.16's "Every setting can be overridden" line: pinned in the SP7a describe since SP7a rewords it (SP7a spec §16 item 14).
     const at52 = text.indexOf('### 5.2 ');
     const lines52 = text.slice(at52, text.indexOf('### 5.3 ', at52)).split('\n');
-    expect(lines52).toContain('- **Settings:** Graphics and Controls (SP5b), Audio (SP8c) (master, music, sfx and ambient volumes; music frequency Always / Frequent / Standard / Never; sound pack).');
+    expect(lines52).toContain('- **Settings:** Graphics and Controls (SP5b), Audio (SP8c1: Master, Effects, Ambience and Mute; SP8c3 adds the music\'s volume, its frequency Always / Frequent / Standard / Never, and the sound pack) (amended by SP8c1).');
   });
 
   test('§6.4\'s E1-E6 row ends with E6 as SP5b redefines it and E7 restores time, history and places per world; §6.3\'s Persistence names E1-E7 and the Palette\'s hotbar round-trips per world (SP5b spec §6.1, §9)', () => {
@@ -2207,7 +2214,8 @@ describe('master spec amendments (SP5c §13)', () => {
       ['SP7e', 'SP8a', ['256-updates-per-tick']],
       // SP8a's line moved to SP8d's entry with the SP8a split (the SP8a spec §13).
       ['SP8d', 'SP9', ['rotateState']],
-      ['SP8c', 'SP8d', ['one break-or-place event']],
+      // SP8c's line moved to SP8c1's entry with the SP8c split (the SP8c1 spec §12).
+      ['SP8c1', 'SP8c2', ['one break-or-place event']],
       ['SP10', 'SP11', ['SP5c\'s nine actions', 'Configurable Ctrl+Z / Ctrl+Y for blocks', 'The replaced-block overlay, SP5c\'s cut line, was delivered in SP5c, so nothing moved here (the SP5c spec §15).']],
       ['SP11', 'SP12', ['the ghost material']],
     ];
@@ -2309,8 +2317,8 @@ describe('master spec amendments (SP6a §13)', () => {
       ['SP7a', spEntry('SP7a', 'SP7b'), '`wetCover`'],
       ['SP8a', spEntry('SP8a', 'SP8b1'), 'the floor\'s value is re-judged with textures'],
       ['SP8b1', spEntry('SP8b1', 'SP8b2'), 'ores in stone, never in tagged air'],
-      ['SP8b3', spEntry('SP8b3', 'SP8c'), 'reads cave floors and ceilings from the scan\'s lower runs and the tag'],
-      ['SP8c', spEntry('SP8c', 'SP8d'), 'may read the tag'],
+      ['SP8b3', spEntry('SP8b3', 'SP8c1'), 'reads cave floors and ceilings from the scan\'s lower runs and the tag'],
+      ['SP8c1', spEntry('SP8c1', 'SP8c2'), 'may read the tag'],
       ['SP9', spEntry('SP9', 'SP10'), 'shrink carvers through'],
       ['SP10', spEntry('SP10', 'SP11'), 'the carver-tunnel layer'],
       ['SP11', spEntry('SP11', 'SP12'), 'the TSL seam'],
@@ -2320,7 +2328,7 @@ describe('master spec amendments (SP6a §13)', () => {
       const line = entry.split('\n').find((l) => l.startsWith('- Received from SP6a (its spec §14; amended by SP6a):'));
       expect(line, `${id} has no "Received from SP6a" line`).toBeDefined();
       expect(line, `${id}'s "Received from SP6a" line`).toContain(phrase);
-      // Item 3: the abyss hand-overs (SP7's lava, SP8b3's crystals and gothic touch, SP8c's silence) are SP6b's to record.
+      // Item 3: the abyss hand-overs (SP7's lava, SP8b3's crystals and gothic touch, SP8c1's silence) are SP6b's to record.
       expect(line, `${id}'s "Received from SP6a" line holds an abyss hand-over`).not.toMatch(/lava may appear|crystals or gems|gothic|silent|Oscuro y silencioso/);
     }
     // Item 3 at the exit (Task 53): the cut-line items reached SP10's and SP12's lines as delivered; SP6b's line gains
@@ -2599,8 +2607,8 @@ describe('master spec amendments (SP6a §13)', () => {
   test('§4.3\'s caps: the non-interactive aux jobs wait while the 3D is visible and the world regenerates inside RD (SP6a spec §13 item 22, §4; Task 48e lever a)', () => {
     const at = text.indexOf('### 4.3 Scheduling');
     const s43 = text.slice(at, text.indexOf('### 4.4 ', at));
-    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 while any T is pending within RD'));
-    expect(caps, 'no `- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 …` line in §4.3').toBeDefined();
+    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE and METRIC ≤ 1 while any T is pending within RD'));
+    expect(caps, 'no `- LOD, MAP, SLICE and METRIC ≤ 1 …` line in §4.3').toBeDefined();
     expect(caps).toContain('(SP6a: while the 3D is visible and the world regenerates inside RD after an Apply, the non-interactive aux jobs wait until the refill is done; the map\'s tiles resume after it)');
   });
 
@@ -3431,8 +3439,8 @@ describe('master spec amendments (SP6b §15)', () => {
     const handed: Array<[id: SubProjectId, entry: string, phrases: readonly string[]]> = [
       ['SP7a', spEntry('SP7a', 'SP7b'), ['lava may appear in the abyss and light it a little', '"y la propia lava que también emite luz"', 'widened by 0.1 depth disables aquifers there', 'clay under cave water in lush and gravel under cave water elsewhere', '`caves.floor.y` by a lava mask', 'and re-checks `C7.bedrockExposed`', 'the cave channel\'s nibble marks flooded caves\' biome too', 'SP7\'s spec reconciles the two']],
       ['SP8a', spEntry('SP8a', 'SP8b1'), ['painters for the seven flat-colour blocks', 'the abyss\'s dark albedos re-judged with textures under the light floor', 'the X-ray\'s biome palette stays flat']],
-      ['SP8b3', spEntry('SP8b3', 'SP8c'), ['the abyss\'s faintly glowing crystals or gems, exclusive to the abyss, and its light gothic touch', 'the abyss mineral (O2) placed by the nibble or `caveBiomeQ`', 'reads the scan\'s per-run `floorBiome` and `ceilBiome` and the nibble', '`secondaryDepthRange` if its rules need a noisy depth', 'emitters lift caves above the light floor']],
-      ['SP8c', spEntry('SP8c', 'SP8d'), ['the abyss silent', '"Oscuro y silencioso"', 'AU3\'s abyss label from the nibble at the eye', 'the `SOUND` group `abyss` now assigned to five blocks (footsteps)']],
+      ['SP8b3', spEntry('SP8b3', 'SP8c1'), ['the abyss\'s faintly glowing crystals or gems, exclusive to the abyss, and its light gothic touch', 'the abyss mineral (O2) placed by the nibble or `caveBiomeQ`', 'reads the scan\'s per-run `floorBiome` and `ceilBiome` and the nibble', '`secondaryDepthRange` if its rules need a noisy depth', 'emitters lift caves above the light floor']],
+      ['SP8c1', spEntry('SP8c1', 'SP8c2'), ['the abyss silent', '"Oscuro y silencioso"', 'AU3\'s abyss label from the nibble at the eye', 'the `SOUND` group `abyss` now assigned to five blocks (footsteps)']],
       ['SP9', spEntry('SP9', 'SP10'), ['structures may read `caveBiomeQ` to choose cave pieces', 'a structure\'s boxes shrink the floor\'s terms as they shrink carvers']],
       ['SP10', spEntry('SP10', 'SP11'), ['the F3 line "cave biome at the eye" with the kind', 'the probe\'s cave biome and the picker\'s inputs', 'a "freeze culling" toggle and the culled count in F3', 'the map\'s cave tile layer (SP6a) gains the biome', '`replyDuringFlushP95Ms`\'s flake']],
       ['SP11', spEntry('SP11', 'SP12'), ['RegionMesh\'s buffer policy (Firefox geometry 181 MB', 'per-section culling on RegionMesh (index writes or multi-draw), if Firefox needs them', 'the X-ray\'s biome palette is a uniform of the GLSL material (the TSL seam)']],
@@ -3447,8 +3455,9 @@ describe('master spec amendments (SP6b §15)', () => {
       expect(lines[at - 1]!.startsWith(SP6A), `${id}'s "Received from SP6b" line follows its "Received from SP6a" line`).toBe(true);
       expect(lines[at - 1], `${id}'s "Received from SP6a" line`).not.toContain('Received from SP6b');
       // The SP6b spec §16 handed SP7's items to SP7, whose entry is SP7a's since the SP7a split (SP7a spec §16 item 1),
-      // and SP8b's to SP8b, whose cave items are SP8b3's since the SP8b split (SP8b1 spec §11).
-      const bulletId = id === 'SP7a' ? 'SP7' : id === 'SP8b3' ? 'SP8b' : id;
+      // SP8b's to SP8b, whose cave items are SP8b3's since the SP8b split (SP8b1 spec §11), and SP8c's to SP8c, whose items
+      // are SP8c1's since the SP8c split (SP8c1 spec §12).
+      const bulletId = id === 'SP7a' ? 'SP7' : id === 'SP8b3' ? 'SP8b' : id === 'SP8c1' ? 'SP8c' : id;
       const bullet = s16.split('\n').find((l) => l.startsWith(`- **${bulletId}:** `));
       expect(bullet, `the SP6b spec §16 has no ${bulletId} bullet`).toBeDefined();
       for (const phrase of phrases) {
@@ -3459,8 +3468,8 @@ describe('master spec amendments (SP6b §15)', () => {
     // The three abyss hand-overs, each in its receiver's line (the user's words, SP6b's entry).
     const of = (entry: string): string => entry.split('\n').find((l) => l.startsWith(SP6B)) ?? '';
     expect(of(spEntry('SP7a', 'SP7b'))).toContain('lava may appear in the abyss');
-    expect(of(spEntry('SP8b3', 'SP8c'))).toContain('crystals or gems');
-    expect(of(spEntry('SP8c', 'SP8d'))).toContain('silent');
+    expect(of(spEntry('SP8b3', 'SP8c1'))).toContain('crystals or gems');
+    expect(of(spEntry('SP8c1', 'SP8c2'))).toContain('silent');
     // SP6b's own entry receives nothing from itself.
     expect(spEntry('SP6b', 'SP7a')).not.toContain(SP6B);
   });
@@ -3534,7 +3543,7 @@ describe('master spec amendments (SP6b §15)', () => {
       from = at + item.length + outcome.length;
     }
     // The abyss hand-overs are written in their receivers' lines (§15 item 2's pins), which this line says.
-    expect(line.endsWith('the abyss silent (SP8c: little sound, not unsettling music) (each written in SP7\'s, SP8b3\'s and SP8c\'s "Received from SP6b" lines).'), 'the abyss hand-overs as written').toBe(true);
+    expect(line.endsWith('the abyss silent (SP8c1: little sound, not unsettling music) (each written in SP7\'s, SP8b3\'s and SP8c1\'s "Received from SP6b" lines) (amended by SP8c1).'), 'the abyss hand-overs as written').toBe(true);
     // The pins of the line's last SP6a items, moved from the SP6a describe, on their delivered wording.
     for (const phrase of ['U2-U4 over its new leaves', 'the CI work item before or at its start', '`C6.latticeBias` at 1.25 for SP6a', '`xrayApplyRefillMs` about 8.3-8.4 s', '`slice.caves128`\'s margin', '`cave_heavy`\'s `cheese.offset` 0.20']) {
       expect(line, `SP6b's "Received from SP6a" line names ${phrase}`).toContain(phrase);
@@ -3796,7 +3805,7 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(spec).toContain('**The cut line so far:** none of §18\'s four items was cut.');
   });
 
-  test('§10\'s SP8a, SP8b1, SP8c and SP12 read SP7a or SP7b, SP7b-SP7d since the SP7b split (SP7a spec §16 item 2)', () => {
+  test('§10\'s SP8a, SP8b1, SP8c1 and SP12 read SP7a or SP7b, SP7b-SP7d since the SP7b split (SP7a spec §16 item 2)', () => {
     // SP5a-SP7f since the SP7d split (the SP7d spec §14 item 8).
     expect(spEntry('SP8a', 'SP8b1').split('\n')[0]).toContain('the texture parts can run in parallel with SP5a-SP7f)');
     // SP8b's contents are SP8b1's to SP8b3's since the SP8b split (SP8b1 spec §11); the lakes stay with SP8b1.
@@ -3808,7 +3817,7 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(sp8b1[1]).not.toContain('springs');
     expect(spEntry('SP8b2', 'SP8b3').split('\n')[1]).toContain('tuning mode (keep every proto) and the decorate-scope Apply path');
     expect(spEntry('SP7a', 'SP7b')).toContain('springs and island-edge springs feeding settle (island-edge springs on SP3e\'s islands term, `islandMask` and island runs; SP3e spec §12)');
-    expect(spEntry('SP8c', 'SP8d').split('\n')[0]).toBe('**SP8c — Audio** (M; SP7a, SP5a; can run in parallel with SP8a and SP8b1 to SP8b3; amended by SP8b1)');
+    expect(spEntry('SP8c1', 'SP8c2').split('\n')[0]).toBe('**SP8c1 — Effects and ambience** (L; SP7a, SP5a; can run in parallel with SP8a and SP8b1 to SP8b3; amended by SP8b1). Spec: `2027-01-01-sp8c1-effects-and-ambience-design.md` (amended by SP8c1).');
     const volcano = sp12Entry().split('\n').find((l) => l.startsWith('- The volcanic cone'));
     expect(volcano).toContain('lava in the crater uses SP7a\'s generated lava.');
   });
@@ -3825,7 +3834,7 @@ describe('master spec amendments (SP7a §16)', () => {
     // SP7b's, SP7c's and SP7d's since the SP7b split (SP7b spec §16 item 20); SP7e's since the SP7c split (the SP7c spec §16
     // item 6); SP7f's since the SP7d split (the SP7d spec §14 item 8).
     expect(parallel).toContain('SP8a\'s texture parts after SP4a (alongside SP4b-SP7f;');
-    expect(parallel).toContain('SP7b and SP7c after SP7a, in that order, then SP7d after SP7c, then SP7e and SP7f after SP7d in either order (alongside SP8a/SP8b1; SP7f and SP8b1 both bump `GENERATOR_VERSION`, and whichever merges second records from the other\'s push); SP8c after SP7a (alongside SP8a/SP8b1);');
+    expect(parallel).toContain('SP7b and SP7c after SP7a, in that order, then SP7d after SP7c, then SP7e and SP7f after SP7d in either order (alongside SP8a/SP8b1; SP7f and SP8b1 both bump `GENERATOR_VERSION`, and whichever merges second records from the other\'s push); SP8c1 after SP7a (alongside SP8a/SP8b1), then SP8c2 and SP8c3 after SP8c1 (amended by SP8c1);');
     expect(line('Visible value in every SP: ')).toContain('cave biomes in SP6b, water in SP7a, the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, big lakes that stay full and a bucket that leaves nothing behind in SP7d, lava and the tools meeting the water in SP7e, the water fronts in SP7f.');
     const receivers = line('**Cut lines.**');
     expect(receivers).toContain('SP5c replaced-block overlay → SP10 (delivered in SP5c, so nothing moved); SP7a vertex waves → SP11;');
@@ -4383,13 +4392,15 @@ describe('master spec amendments (SP7a §16)', () => {
     const SP6B = '- Received from SP6b (its spec §16; amended by SP6b):';
     const SP7A = '- Received from SP7a (its spec §17; amended by SP7a):';
     // Each phrase is §17's text, so it is checked in §17's bullet too; each line follows the entry's last "Received from"
-    // (SP8b2's has none before it). SP8b's items are shared out among its three parts (SP8b1 spec §11).
+    // (SP8b2's and SP8c2's have none before them). SP8b's items are shared out among its three parts (SP8b1 spec §11), and
+    // SP8c's between SP8c1 and SP8c2 (SP8c1 spec §12).
     const handed: Array<[id: SubProjectId, entry: string, after: string, phrases: readonly string[]]> = [
       ['SP8a', spEntry('SP8a', 'SP8b1'), SP6B, ['water and lava animation frames (Fancy\'s animated texture)', 'lava\'s emissive flag implied by its layer', 'the water tint per biome (`tint` bits, ']],
       ['SP8b1', spEntry('SP8b1', 'SP8b2'), SP6A, ['lava lakes as a D step-1 feature feeding settle', 'freeze_top_layer\'s ice on sky-exposed water (rule 5, S3\'s ice parts)', 'the generated-value layer extended from fluid to blocks']],
       ['SP8b2', spEntry('SP8b2', 'SP8b3'), '- **Deliverable:** ', ['plants with `hold`/`displace` in settle', 'the decorate-scope Apply path (springs stay Terrain scope)']],
-      ['SP8b3', spEntry('SP8b3', 'SP8c'), SP6B, ['seagrass and kelp in flooded caves', 'floors under settle\'s spills re-skinned if wanted']],
-      ['SP8c', spEntry('SP8c', 'SP8d'), SP6B, ['waterfall and lava-fall emitters (the spring list per column, which T can expose in aux B)', 'underwater muffling from `eyeFluid`', 'AU2\'s waterfall and lava scenes on SP7a\'s links']],
+      ['SP8b3', spEntry('SP8b3', 'SP8c1'), SP6B, ['seagrass and kelp in flooded caves', 'floors under settle\'s spills re-skinned if wanted']],
+      ['SP8c1', spEntry('SP8c1', 'SP8c2'), SP6B, ['underwater muffling from `eyeFluid`']],
+      ['SP8c2', spEntry('SP8c2', 'SP8c3'), '- **Deliverable:** ', ['waterfall and lava-fall emitters (the spring list per column, which T can expose in aux B)', 'AU2\'s waterfall and lava scenes on SP7a\'s links']],
       ['SP9', spEntry('SP9', 'SP10'), SP6B, ['structures and aquifers (a piece\'s box keeps its voxels dry: barriers or a structure term)', '`surfaceEst3`\'s quart cache if structures need it']],
       ['SP10', spEntry('SP10', 'SP11'), SP6B, ['the crosshair probe\'s aquifer cell, level and status', 'the slice\'s "aquifer level and status" field', 'a map aquifer layer', 'F3\'s fluid byte line (if SP5a\'s HUD lacks it)']],
       ['SP11', spEntry('SP11', 'SP12'), SP6B, ['vertex waves on near water', 'Fabulous water', 'the water tier in the quality presets (Low Fast)', 'RegionMesh\'s per-section translucent sort if the Firefox waterfall look needs it', 'not needed, the user saw no visible problem at SP7a\'s Firefox waterfall check (Task 47), so nothing moved']],
@@ -4401,7 +4412,7 @@ describe('master spec amendments (SP7a §16)', () => {
       expect(at, `${id} has no "Received from SP7a" line`).toBeGreaterThan(-1);
       expect(lines.filter((l) => l.startsWith(SP7A)).length, `${id} has one "Received from SP7a" line`).toBe(1);
       expect(lines[at - 1]!.startsWith(after), `${id}'s "Received from SP7a" line follows its ${after}`).toBe(true);
-      const bulletId = /^SP8b\d$/.test(id) ? 'SP8b' : id;
+      const bulletId = /^SP8[bc]\d$/.test(id) ? id.slice(0, 4) : id;
       const bullet = s17.split('\n').find((l) => l.startsWith(`- **${bulletId}:** `));
       expect(bullet, `the SP7a spec §17 has no ${bulletId} bullet`).toBeDefined();
       for (const phrase of phrases) {
@@ -5115,12 +5126,12 @@ describe('master spec amendments (SP7b §16)', () => {
       expect(lines.filter((l) => l.startsWith(SP7B)).length, `${id} has one "Received from SP7b" line`).toBe(1);
       return lines[at]!;
     };
-    // SP8a, SP8b2 (SP8b's until the SP8b split), SP8c and SP11: each line right after the entry's "Received from SP7a" line
+    // SP8a, SP8b2 (SP8b's until the SP8b split), SP8c2 (SP8c's until the SP8c split) and SP11: each line right after the entry's "Received from SP7a" line
     // (SP7a's §17 notes' pattern).
     const later: Array<[id: SubProjectId, entry: string, line: string]> = [
       ['SP8a', spEntry('SP8a', 'SP8b1'), `${SP7B}once cutout content can sit beside spring flows, a face a column keeps toward a flow a neighbour column lists must survive that set's static remesh (the SP7b spec §4.2's known gap), so the column's record references the neighbour sets its kept faces face; R1's brute force (\`bruteFaces\`, \`test/harness/refs.ts\`) gains SP5a's cutout-versus-fluid cull, with a fixture of glass beside a listed flow; the shared occluder tables: \`occludesDown\` (\`src/world/blocks/fluidRules.ts\`, the eye's and the walk's ceiling-full test) reads the registry's tables while the mesher reads the injected \`MeshTables\`, so if SP8a injects different tables the eye and the walk must follow the mesh's.`],
       ['SP8b2', spEntry('SP8b2', 'SP8b3'), `${SP7B}SP8a's first two SP7b notes when decorate content (trees and plants beside falls) enters generation: a face kept toward a neighbour column's listed flow survives that set's static remesh, and R1's brute force gains the cutout-versus-fluid cull.`],
-      ['SP8c', spEntry('SP8c', 'SP8d'), `${SP7B}waterfall and lava-fall emitters can start their sound at the reveal (the reveal table gives each voxel's arrival, except a truncated column, the SP7b spec §3.5).`],
+      ['SP8c2', spEntry('SP8c2', 'SP8c3'), `${SP7B}waterfall and lava-fall emitters can start their sound at the reveal (the reveal table gives each voxel's arrival, except a truncated column, the SP7b spec §3.5).`],
       ['SP11', spEntry('SP11', 'SP12'), `${SP7B}R5's renderer lever (\`depth\` and light sampled in the shader from per-column textures) and R5's 0.1 aim, a proposal (the user's decision, the SP7b spec's Point 2 (a)); the Low, High and Ultra presets' simulation distance (4, 8, 8, clamped to RD); the shared occluder tables if a preset changes which blocks are PASS opaque (opaque leaves at Low: the eye's and the walk's \`occludesDown\` follow the mesh's tables, SP8a's note); a note for mesh quality: a crack in the opaque mesh that predates SP7b, a thin sky-coloured dotted line on a stone face (probably a greedy-mesh T-junction), seen in SP7a's \`review-waterfall2.png\` and SP7b's \`review-waterfall2-12s.png\`.`],
     ];
     for (const [id, entry, expected] of later) {
@@ -6090,8 +6101,9 @@ describe('master spec amendments (SP7d §14)', () => {
   test('§10\'s SP7d split paragraph (SP7d spec §14 item 1)', () => {
     expect(text).toContain(SPLIT_7D);
     expect(text.indexOf(SPLIT_7D)).toBeGreaterThan(text.indexOf('SP7c was split on 2026-12-04 into SP7c and SP7e'));
-    // A paragraph of its own after SP7c's, then SP8a's (the SP8a spec §13), SP8b's (the SP8b1 spec §11) and SP4a's entry.
-    expect(text).toContain(`${line('SP7c was split on ')}\n\n${SPLIT_7D}\n\n${line('SP8a was split on ')}\n\n${line('SP8b was split on ')}\n\n**SP4a — `);
+    // A paragraph of its own after SP7c's, then SP8a's (the SP8a spec §13), SP8b's (the SP8b1 spec §11), SP8c's (the SP8c1
+    // spec §12) and SP4a's entry.
+    expect(text).toContain(`${line('SP7c was split on ')}\n\n${SPLIT_7D}\n\n${line('SP8a was split on ')}\n\n${line('SP8b was split on ')}\n\n${line('SP8c was split on ')}\n\n**SP4a — `);
   });
 
   test('§10\'s SP7d entry (SP7d spec §14 item 2)', () => {
@@ -6515,7 +6527,7 @@ describe('master spec amendments (SP8b1 §4.11, §6)', () => {
     const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
     // Moved from the SP7e describe: the list's end and its "amended by".
     expect(line).toContain('and the SP7e golden, `metrics/sp7eGoldens.ts`, and the SP8b1 golden, `metrics/sp8b1Goldens.ts`):');
-    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a, SP7e and SP8b1)');
+    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a, SP7e, SP8b1 and SP8c1)');
   });
 });
 
@@ -6624,7 +6636,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     const FROM = '- Received from SP7e (its spec §19; amended by SP7e): ';
     const cases: ReadonlyArray<readonly [string, string, readonly string[]]> = [
       ['SP8b1', spEntry('SP8b1', 'SP8b2'), ['turned to rock by the generator', '`GENERATOR_VERSION`', 'the bound of `A2.contacts`', 'two neighbours cannot disagree', '5 × 5']],
-      ['SP8c', spEntry('SP8c', 'SP8d'), ['lava', 'hardening', 'a current']],
+      ['SP8c2', spEntry('SP8c2', 'SP8c3'), ['lava', 'hardening', 'a current']],
       ['SP11', spEntry('SP11', 'SP12'), ['the look of moving lava', 'weak machines']],
       ['SP12', text.slice(text.indexOf('**SP12 — '), text.indexOf('### Critical path and parallelism')), ['beyond obsidian, cobblestone and stone']],
     ];
@@ -6913,8 +6925,8 @@ describe('master spec amendments (SP8a §13)', () => {
     expect(painters).toContain('layers.ts (SP8a), the layer table');
     expect(line('    ui/textures/*')).toContain('(SP8a) the `?textures` page');
     const banned = section('### Banned APIs', '### Deliberate ports from 09');
-    expect(banned).toContain('`textures/**` (SP8a: the tiles of `textures/painters/` are the same bytes in every engine) and the determinism files (`DET_FILES`');
-    expect(banned).toContain('`gen/**`, `world/blocks/**` and `textures/**` (SP8a): imported value bindings');
+    expect(banned).toContain('`textures/**` (SP8a: the tiles of `textures/painters/` are the same bytes in every engine), `audio/**` (SP8c1: ');
+    expect(banned).toContain('`gen/**`, `world/blocks/**`, `textures/**` (SP8a) and `audio/synth/**` (SP8c1): imported value bindings');
     expect(banned).not.toContain('`gen/**` and `world/blocks/**`: imported value bindings');
   });
 
@@ -7062,7 +7074,7 @@ describe('master spec amendments (SP8b1 §11)', () => {
       '**SP8b3 — Decorated caves** (M; SP8b2)',
     ]) expect(at10, header).toContain(header);
     expect(text).not.toContain('**SP8b — ');
-    expect(line('type SubProjectId =')).toContain("|'SP8a'|'SP8b1'|'SP8b2'|'SP8b3'|'SP8c'|");
+    expect(line('type SubProjectId =')).toContain("|'SP8a'|'SP8b1'|'SP8b2'|'SP8b3'|'SP8c1'|");
     expect(line('type SubProjectId =')).not.toContain("'SP8b'|");
     expect(line('SP8b was split on ')).toContain('SP8b1 (ores, ice and surface lava lakes), SP8b2 (trees and plants) and SP8b3 (decorated caves)');
     expect(line('Critical path: ')).toContain('SP7a → SP8b1 → SP8b2 → SP8b3 → SP9');
@@ -7075,7 +7087,7 @@ describe('master spec amendments (SP8b1 §11)', () => {
 
   test('SP8b\'s contents, exit and cut line are shared out, each in one part', () => {
     const parts = [
-      ['SP8b1', spEntry('SP8b1', 'SP8b2')], ['SP8b2', spEntry('SP8b2', 'SP8b3')], ['SP8b3', spEntry('SP8b3', 'SP8c')],
+      ['SP8b1', spEntry('SP8b1', 'SP8b2')], ['SP8b2', spEntry('SP8b2', 'SP8b3')], ['SP8b3', spEntry('SP8b3', 'SP8c1')],
     ] as const;
     const share: ReadonlyArray<readonly [owner: string, phrases: readonly string[]]> = [
       ['SP8b1', [
@@ -7227,5 +7239,201 @@ describe('master spec amendments (SP8b1 §11)', () => {
       expect(left[i]!.match(/SP8b(?!\d)/g), head).toHaveLength(1);
     }
     expect(bare(readFileSync(`${ROOT_DIR}docs/backlog.md`, 'utf8'))).toEqual([]);
+  });
+});
+
+describe('master spec amendments (SP8c1 §12)', () => {
+  const BY = '(amended by SP8c1)';
+  const line = (head: string): string => {
+    const found = text.split('\n').filter((l) => l.startsWith(head));
+    expect(found, `one line "${head}"`).toHaveLength(1);
+    return found[0]!;
+  };
+  const parts = (): ReadonlyArray<readonly [id: string, entry: string]> => [
+    ['SP8c1', spEntry('SP8c1', 'SP8c2')], ['SP8c2', spEntry('SP8c2', 'SP8c3')], ['SP8c3', spEntry('SP8c3', 'SP8d')],
+  ];
+
+  test('the split: three headers in place of SP8c\'s, in the union, the parts table and the order', () => {
+    const at10 = text.slice(text.indexOf('\n## 10. '), text.indexOf('\n## 11. ')).split('\n');
+    for (const header of [
+      '**SP8c1 — Effects and ambience** (L; SP7a, SP5a; can run in parallel with SP8a and SP8b1 to SP8b3; amended by SP8b1). Spec: `2027-01-01-sp8c1-effects-and-ambience-design.md` (amended by SP8c1).',
+      '**SP8c2 — Placed sounds** (S; SP8c1) (amended by SP8c1)',
+      '**SP8c3 — Music and sound packs** (M; SP8c1; after SP8c2) (amended by SP8c1)',
+    ]) expect(at10, header).toContain(header);
+    expect(text).not.toContain('**SP8c — ');
+    expect(line('type SubProjectId =')).toContain("|'SP8b3'|'SP8c1'|'SP8c2'|'SP8c3'|'SP8d'|");
+    expect(line('type SubProjectId =')).not.toContain("'SP8c'|");
+    expect(line('SP8c was split on ')).toContain('SP8c1 (effects and ambience), SP8c2 (placed sounds: waterfalls, lava, currents) and SP8c3 (music and sound packs), made in that order: the two parts proposed on 2026-12-27, with the sounds that have a place in the world taken out of the first');
+    expect(line('| SP8c1 |')).toBe('| SP8c1 | 1. effects and ambience (amended by SP8c1) |');
+    expect(line('| SP8c2 |')).toBe('| SP8c2 | 1. placed sounds: waterfalls, lava, currents (amended by SP8c1) |');
+    expect(line('| SP8c3 |')).toBe('| SP8c3 | 1. music and sound packs (amended by SP8c1) |');
+    expect(line('The user expects SP8 and the later sub-projects to be split, ')).toContain('SP8b in three and SP8c in three (amended by SP8c1)');
+    expect(line('- **Order:** ')).toContain('SP8c1 does not depend on the textures: it can go before or after them. SP8c2 and SP8c3 need SP8c1, and SP8c3 goes after SP8c2 (amended by SP8c1).');
+  });
+
+  test('SP8c\'s contents, exit and cut line are shared out, each phrase in one part', () => {
+    const share: ReadonlyArray<readonly [owner: string, phrases: readonly string[]]> = [
+      ['SP8c1', [
+        '`audio/synth` DSP generators', '`audio/model` pure decision logic', '`sound/engine` with buses, gesture resume and persisted volumes',
+        'block SFX by `SOUND` group and footsteps', 'splash/swim/lava', 'ambience estimator', 'beds (wind, surf, cave, abyss)', 'grains (drips, crickets;',
+        'the three fixed reverbs', 'Adds the **Audio** tab to SP5b\'s `ui/settingsPanel.ts`', '`core/params/graphicsPresets.ts`',
+        'applying the Medium audio row until SP11 adds the graphics rows', 'an immersive soundscape that follows biome, depth, time and water',
+        'a cut, paste or move is one accepted batch and so one break-or-place event', 'the cave ambience may read the tag and the enclosure', 'AU3\'s cave labels',
+        '"Oscuro y silencioso"', 'AU3\'s abyss label from the nibble at the eye', 'the `SOUND` group `abyss` now assigned to five blocks',
+        'underwater muffling from `eyeFluid`', 'audio unit tests (including engine resume)', 'manual listening checklist (cave, surface, underwater, abyss, footsteps on every group)',
+        'If SP8b3 finishes later, the abyss items of the checklist and the abyss footstep group are re-checked at SP8b3\'s exit',
+        'AU1 and AU3 whole', 'AU2\'s cap', 'AU4\'s sound under the feet',
+        // The cut line: D §10's drop order.
+        'in this order, the slide of the mountain\'s horn, recipes of their own for the six relatives of the chosen blocks, and places made ahead of need',
+      ]],
+      ['SP8c2', [
+        'ositional emitters', 'clustering and voice caps', 'waterfall and lava-fall emitters (the spring list per column, which T can expose in aux B)',
+        'AU2\'s waterfall and lava scenes on SP7a\'s links', 'waterfall and lava-fall emitters can start their sound at the reveal',
+        'the sounds of lava that moves, of lava hardening in water, and of a current', 'AU2\'s waterfalls, lava and clusters', 'the checklist\'s waterfall',
+        'HRTF spatialisation (equal-power only; → SP11)',
+        // What D §12 hands on.
+        'found by reading the store round the listener and not by mesh jobs', 'waterfalls and lava falls, near lava, currents',
+        'lava as it hardens, from a short capped list of the sim\'s', 'sounds muffled by rock', 'left and right for blocks',
+      ]],
+      ['SP8c3', [
+        '`AUDIO_SYNTH` jobs', 'generative music with the frequency setting (Always / Frequent / Standard / Never)', 'sound packs (`wi10-sounds`) in IndexedDB',
+        'the `packs` store, by a `wi10` version bump', 'music frequency, sound pack', 'spaced generative music', 'AU4\'s gaps',
+        'Sound packs (D10) are **not** cuttable; if they overrun they move to SP11 next to resource packs (same directory loader, same IDB `packs` store), and SP11\'s exit adds the sound-pack manifest fallback tests',
+        // What D §12 hands on.
+        'on a bus of its own', 'music volume', 'whose files take the place of any sound by its key',
+      ]],
+    ];
+    for (const [owner, phrases] of share) {
+      for (const phrase of phrases) for (const [id, entry] of parts()) {
+        if (id === owner) expect(entry, `${id}: ${phrase}`).toContain(phrase);
+        else expect(entry, `${id}: ${phrase}`).not.toContain(phrase);
+      }
+    }
+  });
+
+  test('every "Received from" line of SP8c\'s is in the parts, and each line but SP7b\'s says who amended it', () => {
+    const received = parts().flatMap(([id, entry]) => entry.split('\n').flatMap((l) => {
+      const from = /^- Received from (SP\d+[a-z]?\d*) /.exec(l)?.[1];
+      return from === undefined ? [] : [`${from} → ${id}`];
+    }));
+    expect(received).toEqual([
+      'SP5c → SP8c1', 'SP6a → SP8c1', 'SP6b → SP8c1', 'SP7a → SP8c1', 'SP7a → SP8c2', 'SP7b → SP8c2', 'SP7e → SP8c2',
+    ]);
+    for (const [id, entry] of parts()) for (const l of entry.trim().split('\n')) {
+      // The SP7b spec quotes its line whole, so it stays as it was.
+      if (l.startsWith('- Received from SP7b ')) expect(l, id).not.toContain(BY);
+      else expect(l.replace(/\.$/, '').endsWith(BY), `${id}: ${l.slice(0, 80)}`).toBe(true);
+    }
+  });
+
+  test('the lines that waited for SP8c name the part that has the work', () => {
+    for (const entry of [spEntry('SP8b2', 'SP8b3'), spEntry('SP8b3', 'SP8c1')]) {
+      const exit = entry.split('\n').find((l) => l.startsWith('- **Exit:**'));
+      expect(exit).toContain('if SP8c1 is already done (amended by SP8c1).');
+      expect(exit).not.toMatch(/SP8c(?!\d)/);
+    }
+    expect(line('**Cut lines.** ')).toContain('SP8c2 HRTF → SP11 (amended by SP8c1);');
+    for (const head of [
+      '**Cut lines.** ', 'In parallel: ', '- **Order:** ', '`packs` (resource-pack and sound-pack blobs', '- Received from SP6a (its spec §14; amended by SP6a): the 3D quart ',
+    ]) expect(line(head), head).not.toMatch(/SP8c(?!\d)/);
+  });
+
+  /** Each amended line: its head (unique), phrases it now holds, phrases that left the whole master. */
+  const AMENDED: ReadonlyArray<readonly [what: string, head: string, now: readonly string[], gone: readonly string[]]> = [
+    ['§1: the audio rows are SP8c1\'s', '                                created by SP4a with the Medium fields it uses; ', ['SP8c1 adds the audio rows'], ['SP8c adds the audio rows']],
+    ['§1: the modules of `audio/model/`', '    audio/model/', ['listen.ts biomePlaces.ts director.ts stock.ts', 'feet.ts (SP8c1)', 'emitterCluster.ts (SP8c2)', 'musicScheduler.ts (SP8c3)'], ['ambienceModel', 'footstepCadence']],
+    ['§1: the modules of `sound/`', '      engine.ts ', ['volumes.ts voices.ts echoes.ts beds.ts decode.ts runRule.ts (SP8c1)', 'the buses effects and ambience → master'], ['buses.ts', 'master/music/sfx/ambient buses', 'sfx.ts footsteps.ts ambience.ts']],
+    ['the determinism rules: `audio/`', '- In `core/`, `gen/`, `world/blocks/**` (its ids', ['`audio/**` (SP8c1: every sound is the same bytes in every engine'], []],
+    ['the hot files: `audio/synth/`', '- In `core/noise/**`, `core/spline/**`, ', ['`audio/synth/**` (SP8c1)'], []],
+    ['§2.5: no emitters in the meshes', '  /* no emitters here: ', ['by reading the store round the listener (§4.18)'], ['emitters?: Float32Array', 'audio candidates: kind, x, y, z, strength']],
+    ['§4.1: the pool\'s `AUDIO_SYNTH` is the music\'s', '  │    jobs: T, D, L, MESH, ', ['AUDIO_SYNTH (music alone, SP8c3; amended by SP8c1)'], []],
+    ['§4.1: the sounds\' worker', '  ├─ Sounds worker (1): ', ['the effects and the ambience', 'one sound at a time', 'places made on arrival'], []],
+    ['§4.3: no cap for the sounds', '- LOD, MAP, SLICE and METRIC ≤ 1 ', ['SP8c3\'s `AUDIO_SYNTH` jobs obey this cap too, for music alone', 'the effects and the ambience have a worker of their own'], ['AUDIO_SYNTH ≤ 1']],
+    ['§4.16: the audio rows are SP8c1\'s', '- `core/params/graphicsPresets.ts` is created by SP4a', ['SP8c1 adds the audio rows'], []],
+    ['§4.18: the split', '**Split.** ', ['SP8c1: where the listener is', 'SP8c2: the sources of the placed sounds', 'SP8c3: when the music plays'], ['ambience weights, emitter clustering and voice selection']],
+    ['§4.18: the making', '**Making the sounds.** ', [
+      'a worker of their own, which stays alive, and not on the pool', 'While the loading screen is up: the three echoes alone', 'every other place is made on arrival',
+      'At most 8 MB of places are kept', 'the lowest rate that does it no harm, 8, 12, 16, 24 or 48 kHz by its content', 'Music (SP8c3) is synthesised on demand as 8-16 s phrases',
+    ], ['**Synthesis jobs.**', 'Generators run as `AUDIO_SYNTH` jobs on the pool', 'All buffers are synthesised at 48000 Hz']],
+    ['§4.18: the engine', '**Engine (`sound/engine.ts`).** ', [
+      '48,000 Hz', '{effects, ambience} → low-pass (under water) → master → limiter', 'SP8c3 adds the music\'s', 'not muted, the tab is visible and a click or key has been given', 'until then, if not muted, a small sign says so', 'the key K', 'never ends the world',
+    ], ['buses master → {music, sfx, ambient}']],
+    ['§4.18: variants and seeds', '**Procedural synthesis (`audio/synth/*`).** ', ['`deriveSeed(AUDIO_SEED, \'<key>/<variant>/<draw>\')`', 'the music\'s phrases (SP8c3)'], ['\'audio.<key>\'']],
+    ['§4.18: the blocks', '- Block sounds: ', ['12 sets', '`break` and `place` 2 variants each, `step` 4', 'no `hit`', '`mud` and `ash`', 'as the user chose them by ear'], ['filtered-noise bursts shaped by group']],
+    ['§4.18: the fluids', '- Fluids: ', ['lava\'s is water\'s, lower and thicker'], ['swim strokes, lava pop']],
+    ['§4.18: the ambience by layers', '- Ambience (the SP8c1 spec §5.3, §5.4): ', [
+      '16 places', 'laps of 3 to 7 s', 'loose sounds', 'No animals', 'the abyss has no bed',
+    ], ['cave drone, abyss drone', 'birds (FM chirps', 'abyss rumbles and sparse drips', 'one seamless 8 s mono loop']],
+    ['§4.18: three echoes', '- Echoes: ', ['tunnel 0.5 s, open air 1.0 s and cave 2.2 s', '13 dB under the dry sound', 'set to 0'], ['open 0.4 s, room 1.2 s, cave 2.5 s', 'always running while the preset enables reverb']],
+    ['§4.18: edits and steps', '**SFX (`sound/`, `audio/model/`).** ', ['one wrap round the edit path\'s `post`', 'every 1.6 blocks walked', 'Landing'], ['Break/place from `interaction`']],
+    ['§4.18: the listener and the director', '**Ambience (`audio/model/`).** ', [
+      '14 fixed rays of 24 blocks', 'two rays and one row of the biome grid a frame', 'shut in', 'at most three places sound at once', '(0 at 64 blocks, full at 8)',
+    ], ['At 4 Hz the listener context is estimated', '8 short probe rays']],
+    ['§4.18: the placed sounds', '**Positional sources (SP8c2).** ', ['found by reading the store round the listener, not by mesh jobs', 'exactly 1 candidate per 8-block cluster per kind'], ['Mesh jobs are the only producer', 'Emitters ride on']],
+    ['§4.18: the music is SP8c3\'s', '**Music (`sound/music.ts`; SP8c3).** ', ['**Always** = the next piece starts right after the previous one'], []],
+    ['§4.18: the keys', '**Sound packs (SP8c3).** ', [
+      '`block.<set>.<step|break|place>`', '`fluid.<water|lava>.<splash|stroke>`', '`echo.<tunnel|cave|air>`', '`ambient.<place>.<layer>`', 'SP8c2 adds its own',
+    ], ['<break|place|step|hit>', '`fluid.<splash|swim|lavaPop>`', '`ambient.<wind|surf|cave|birds|crickets|abyss>`']],
+    ['§5.2: the Audio tab', '- **Settings:** ', ['Master, Effects, Ambience and Mute'], ['Audio (SP8c)', 'master, music, sfx and ambient volumes']],
+    ['§5.9: the key K', 'WASD; ', ['K (mute; SP8c1)', 'Audio volumes (SP8c1) and music frequency (SP8c3) live in Settings'], []],
+    ['§6.3: the unit tests', '- **Audio:** DSP ', ['`test/sounds.lock.json`', 'the sound-pack manifest\'s fallbacks and the music\'s schedule per frequency setting (SP8c3)'], []],
+    ['§7: the memory', '- Audio: ', ['at most 17 MB', 'echoes (0.5 / 1.0 / 2.2 s', 'at most 8 MB of places', 'About 7.4 MB', 'Audio total ≤ 24 MB'], ['4 ambience loops of 8 s', '3 reverb IRs (0.4 / 1.2 / 2.5 s stereo)']],
+    ['§8: risk 18', '18. **Audio autoplay and CPU.** ', ['in a worker of their own', 'phrase by phrase (SP8c3)', 'until then and only if the sound is not muted, shows a small sign'], ['muted indicator', 'Synthesis runs in workers after the first reveal']],
+  ];
+
+  test.each(AMENDED)('%s', (_what, head, now, gone) => {
+    const l = line(head);
+    for (const phrase of now) expect(l).toContain(phrase);
+    expect(l).toMatch(/amended by (?:[^()]* )?SP8c1\)/);
+    for (const phrase of gone) expect(text, `"${phrase}" is gone`).not.toContain(phrase);
+  });
+
+  test('§6.4\'s AU rows say what SP8c1 reads and what waits, and THRESHOLDS holds their bounds on every tier (its spec §8.3)', () => {
+    expect({ AU1: THRESHOLDS.AU1, AU2: THRESHOLDS.AU2, AU3: THRESHOLDS.AU3, AU4: THRESHOLDS.AU4 }).toEqual({
+      AU1: { mismatches: { max: 0, activeFrom: 'SP8c1' }, faults: { max: 0, activeFrom: 'SP8c1' } },
+      AU2: { value: { max: 24, activeFrom: 'SP8c1' } },
+      AU3: { value: { min: 0.95, activeFrom: 'SP8c1' } },
+      AU4: { value: { min: 1, activeFrom: 'SP8c1' } },
+    });
+    const cells = (id: string): readonly [def: string, bound: string] => {
+      const l = line(`| ${id} |`);
+      expect(l, id).toContain(`${BY} | `);
+      const at = l.lastIndexOf(' | ', l.length - 3);
+      return [l.slice(0, at), l.slice(at + 3, -2)];
+    };
+    const [au1, au2, au3, au4] = [cells('AU1'), cells('AU2'), cells('AU3'), cells('AU4')];
+    for (const phrase of ['`mismatches`', '`test/sounds.lock.json`', '`faults`', 'a NaN or a peak over 0.99']) expect(au1[0]).toContain(phrase);
+    expect(au1[1]).toBe('0 / 0');
+    for (const phrase of ['the busiest hour of edits, steps and loose sounds', 'SP8c2: the worst scene']) expect(au2[0]).toContain(phrase);
+    expect(au2[1]).toContain(`≤ ${THRESHOLDS.AU2!.value!.max} voices, Medium's cap`);
+    expect(au2[1]).toContain('SP8c2: voices playing ≤ preset cap');
+    for (const phrase of ['cave = sky light 0 under the surface', 'open surface = sky light 15 at or over the surface', 'the mouths of caves are left out', 'three windows']) expect(au3[0]).toContain(phrase);
+    expect(au3[1]).toBe(`≥ ${Math.round(THRESHOLDS.AU3!.value!.min! * 100)} % correct labels`);
+    for (const phrase of ['the sound under the feet', 'SP8c3: the gaps between pieces of music']) expect(au4[0]).toContain(phrase);
+    expect(au4[1]).toBe('100 % / SP8c3: within the stated ranges, 0 pieces when Never');
+    for (const gone of ['over 2 runs and 2 workers', 'not sky-connected (refs flood)']) expect(text, gone).not.toContain(gone);
+  });
+
+  test('what goes on is in the backlog, a line each, with the sub-project that has it', () => {
+    const backlog = readFileSync(`${ROOT_DIR}docs/backlog.md`, 'utf8');
+    const at = backlog.indexOf('\n## Sound\n');
+    expect(at, 'no "## Sound" in the backlog').toBeGreaterThan(-1);
+    const lines = backlog.slice(at, backlog.indexOf('\n## ', at + 1)).split('\n').filter((l) => l.startsWith('- '));
+    const on: ReadonlyArray<readonly [sp: string, phrase: string]> = [
+      ['SP8c2', 'Waterfalls and lava falls, lava nearby, and currents'], ['SP8c2', 'Lava as it hardens'], ['SP8c2', 'Sounds muffled by rock'],
+      ['SP8c2', 'Left and right for blocks'], ['SP8c2', 'A fall heard as it is revealed'], ['SP8c2', 'AU2\'s scene'],
+      ['SP8c3', 'The music\'s bus, volume and frequency'], ['SP8c3', 'Sound packs and their store'], ['SP8c3', 'Files in place of any key'],
+      ['SP8c3', 'AU4\'s gaps'], ['SP8c3', 'The memory left'], ['SP8d', 'The ground under slabs and stairs'], ['SP8b2', 'The "shut in" rule under a dense wood'],
+    ];
+    expect(lines).toHaveLength(on.length);
+    for (const [i, [sp, phrase]] of on.entries()) expect(lines[i]!.startsWith(`- **${phrase} (→ ${sp}`), lines[i]).toBe(true);
+  });
+
+  test('a bare SP8c is left only where the text tells of the past, in the master, the backlog and the code', () => {
+    const bare = (s: string): string[] => s.split('\n').filter((l) => /SP8c(?!\d)/.test(l));
+    const left = bare(text);
+    expect(left.map((l) => l.slice(0, 26))).toEqual(['SP8c was split on 2027-01-', 'The user expects SP8 and t']);
+    for (const l of left) expect(l.match(/SP8c(?!\d)/g)).toHaveLength(1);
+    for (const file of ['docs/backlog.md', 'src/persist/idb.ts', 'src/persist/kv.ts', 'src/core/params/graphicsPresets.ts']) expect(bare(readFileSync(`${ROOT_DIR}${file}`, 'utf8')), file).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * The graphics presets (master §4.16) as pure data. SP4a creates the module with the Medium row's fields it reads
- * (SP4a spec §6.10, D17); SP8c adds the audio rows, SP11 the Low, High and Ultra rows and the other fields.
+ * (SP4a spec §6.10, D17); SP8c1 adds the audio rows, SP11 the Low, High and Ultra rows and the other fields.
  */
 
 export interface GraphicsPreset {
