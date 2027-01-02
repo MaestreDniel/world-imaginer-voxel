@@ -25,7 +25,7 @@ const ASSETS_SP8A = new URL('../../docs/superpowers/specs/assets/sp8a/', import.
 /** The same cells measured on SP8b1's world (SP8b1 spec §7): a cell not re-measured since. */
 const ASSETS_SP8B1 = new URL('../../docs/superpowers/specs/assets/sp8b1/', import.meta.url);
 /**
- * The same cells measured with the sound (SP8c1 spec §9), once they are committed: a gated read takes
+ * The same cells measured on SP8c1's code (SP8c1 spec §9), once they are committed; the run with sound, `-sound`, is not read. A gated read takes
  * `assets/sp8c1/<file>` when that file is there, else `assets/sp8b1/<file>`, else `assets/sp8a/<file>`, else `assets/sp7e/<file>`; older copies in
  * `assets/sp7f/`, `assets/sp7d/`, `assets/sp7c/`, `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
  */

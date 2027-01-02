@@ -211,7 +211,7 @@ import { metricTest } from '../harness/metric';
  * present, the w4 and Firefox bench files' `flood` blocks.
  *
  * Since SP8c1 (Task 24e) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter file) takes
- * `assets/sp8c1/<file>` when that file is committed there, the cell measured with the sound, else `assets/sp8b1/<file>`
+ * `assets/sp8c1/<file>` when that file is committed there, the cell measured on SP8c1's code, else `assets/sp8b1/<file>`
  * (measured on SP8b1's world), else `assets/sp8a/<file>`
  * (re-measured with the painted blocks, SP8a spec §9, Task 25), else `assets/sp7e/<file>` (SP7e's, SP7e spec §14;
  * `gatedDir`). A cell read from `assets/sp8c1/`, `assets/sp8b1/` or `assets/sp8a/` must also show that the tiles
@@ -236,7 +236,7 @@ const ASSETS_SP7E = fileURLToPath(new URL('../../docs/superpowers/specs/assets/s
 const ASSETS_SP8A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp8a/', import.meta.url));
 /** SP8b1's cells, measured on its world: a gated read not re-measured since, and `othersDir`'s second choice. */
 const ASSETS_SP8B1 = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp8b1/', import.meta.url));
-/** SP8c1's cells, measured with the sound: every gated Iris Xe read once they are committed, and `othersDir`'s first choice. */
+/** SP8c1's cells, measured on its code (the run with sound, `-sound`, is not read): every gated Iris Xe read once they are committed, and `othersDir`'s first choice. */
 const ASSETS_SP8C1 = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp8c1/', import.meta.url));
 /**
  * Where a gated Iris Xe Chrome `file` is read: the first of `assets/sp8c1/`, `assets/sp8b1/` and `assets/sp8a/` that holds it,

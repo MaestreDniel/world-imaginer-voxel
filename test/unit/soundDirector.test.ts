@@ -55,6 +55,8 @@ interface Over {
   biomes?: Counts;
   /** What the whole grid has besides `biomes`. */
   near?: Counts;
+  /** Points of sea ice in the whole grid, none of them close. */
+  nearIce?: number;
 }
 
 /** The listener's answer, by hand: in the open on a plain at y 64, unless `over` says otherwise. */
@@ -80,6 +82,7 @@ function scene(over: Over = {}, heard = createHeard()): Int32Array {
     heard[HEARD.cells]! += n;
   }
   for (const [b, n] of Object.entries(over.near ?? {})) heard[HEARD.near + id(b as SurfaceBiome)] = n;
+  heard[HEARD.nearIce] = over.nearIce ?? 0;
   return heard;
 }
 
@@ -545,6 +548,15 @@ describe('the director: how it moves (SP8c1 spec §5.3)', () => {
     p.hear({ ...FOREST, where: WHERE.cave, sky: 0, blocked: 14 });
     p.run(SETTLE);
     expect([wanted(), p.wanted('cave')]).toEqual([['forest', 'forest-night'], 2]);
+  });
+
+  test('ahead: snow, from sea ice that is not close yet', () => {
+    const p = stage({ nearIce: 1 });
+    p.run(SETTLE);
+    expect([p.input.heard[HEARD.ice], p.on(), p.wanted('snow')]).toEqual([0, ['meadow'], 1]);
+    p.hear({});
+    p.run(SETTLE);
+    expect(p.wanted('snow')).toBe(0);
   });
 
   test('10 h of random scenes: at most 3 places over 0, land and sea squares at most 1, no NaN', () => {
