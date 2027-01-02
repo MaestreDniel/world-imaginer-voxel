@@ -19,7 +19,7 @@
  */
 import { KvError, STORES, type Key, type KeyRange, type KV, type KvEvent, type ReadRequest, type WriteOp, type WriteResult } from './kv';
 
-/** `wi10`'s version (D16): 2 adds `historySteps` (SP5c spec §5, D28's lever 3); SP8c's `packs` and SP10's `presets` bump it again. */
+/** `wi10`'s version (D16): 2 adds `historySteps` (SP5c spec §5, D28's lever 3); SP8c3's `packs` and SP10's `presets` bump it again. */
 export const VERSION = 2;
 
 const COMPLETE: WriteResult = { status: 'complete', errorName: null };

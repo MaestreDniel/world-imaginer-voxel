@@ -551,4 +551,11 @@ export const THRESHOLDS: ThresholdTable = {
     shapeLockViolations: { max: 0, activeFrom: 'SP1' },
     readmeStale: { max: 0, activeFrom: 'SP1' },
   },
+  // SP8c1 spec §8.3: the sounds, on every tier. AU1's `faults` are the sounds with a NaN or a peak over 0.99; AU2's cap is
+  // Medium's 24 voices, over effects and loose sounds (the waterfalls', lava's and clusters' scene is SP8c2's); AU4 is the
+  // sound under the feet (the music's gaps are SP8c3's).
+  AU1: { mismatches: { max: 0, activeFrom: 'SP8c1' }, faults: { max: 0, activeFrom: 'SP8c1' } },
+  AU2: { value: { max: 24, activeFrom: 'SP8c1' } },
+  AU3: { value: { min: 0.95, activeFrom: 'SP8c1' } },
+  AU4: { value: { min: 1, activeFrom: 'SP8c1' } },
 };

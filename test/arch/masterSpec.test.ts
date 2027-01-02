@@ -391,7 +391,9 @@
  * SP8c1 (its spec §12): the first commit (Task 1a) splits SP8c into SP8c1 (effects and ambience), SP8c2 (placed sounds) and
  * SP8c3 (music and sound packs), pinned in the last describe, 'master spec amendments (SP8c1 §12)'. Every
  * `spEntry('SP8b3', 'SP8c')` became `spEntry('SP8b3', 'SP8c1')`, and the earlier describes' pins of SP8c's lines read the
- * part that holds each phrase; the older specs' SP8c bullets keep their name.
+ * part that holds each phrase; the older specs' SP8c bullets keep their name. Task 1b lands the other rows of §12's table,
+ * with AU1 to AU4's rows in THRESHOLDS, pinned in that describe too; the earlier describes' pins of those lines (§4.3's
+ * caps, §4.18's making, §5.2's Settings, risk 18, "Banned APIs") moved to their new words.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -1293,11 +1295,11 @@ describe('master spec amendments (SP4b §13)', () => {
     for (const [head, next] of [['### 4.18 ', '## 5. '], ['### 6.4 ', '## 7. '], ['## 7. ', '## 8. '], ['## 8. ', '## 9. ']] as const) {
       expect(section(head, next), `${head.trim()} still says first playable`).not.toMatch(/first playable/i);
     }
-    expect(section('### 4.18 ', '## 5. ')).toContain('synthesised once per page load, after the first reveal');
+    expect(section('### 4.18 ', '## 5. ')).toContain('After the first reveal come the place where the player stands');
     expect(section('## 7. ', '## 8. ')).toContain('Wall time ≤ 7 s on the reference laptop with the bench cap of 4 workers and the throttle (≤ 6 s until SP7f, the user\'s decision of 2026-12-22; amended by SP7f); ≤ 4 s with the default 6 workers');
     expect(section('## 7. ', '## 8. ')).toContain('The first entry reveals the whole RD at once (the user\'s decision of 2026-10-23 replaced the first-playable target)');
     expect(section('## 7. ', '## 8. ')).toContain('SP4b\'s bench also flies 96 and 384 blocks/s, where generation may lag and empty areas show, never stutter (the user\'s rule)');
-    expect(section('## 8. ', '## 9. ')).toContain('Synthesis runs in workers after the first reveal');
+    expect(section('## 8. ', '## 9. ')).toContain('Effects and ambience are made in a worker of their own, after the first reveal but for the three echoes');
   });
 
   test('§1\'s test entry lists SP4b\'s test files in their own parentheses, which exist', () => {
@@ -1423,8 +1425,8 @@ describe('master spec amendments (SP4c §12)', () => {
   test('§4.3\'s caps line: the MAP cap by visibility and the pool\'s two lanes (SP4c spec §6, §12)', () => {
     const at = text.indexOf('### 4.3 Scheduling');
     const s43 = text.slice(at, text.indexOf('### 4.4 ', at));
-    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 while any T is pending within RD'));
-    expect(caps, 'no `- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 …` line in §4.3').toBeDefined();
+    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE and METRIC ≤ 1 while any T is pending within RD'));
+    expect(caps, 'no `- LOD, MAP, SLICE and METRIC ≤ 1 …` line in §4.3').toBeDefined();
     expect(caps).toContain('(SP4c: while the 3D is visible; while the map covers the 3D, map jobs go first and the world streams on the workers left; points, landing and probes go first and are not capped; the pool keeps world jobs in a FIFO lane and the rest in a heap)');
   });
 
@@ -1992,7 +1994,7 @@ describe('master spec amendments (SP5b §9)', () => {
     // §4.16's "Every setting can be overridden" line: pinned in the SP7a describe since SP7a rewords it (SP7a spec §16 item 14).
     const at52 = text.indexOf('### 5.2 ');
     const lines52 = text.slice(at52, text.indexOf('### 5.3 ', at52)).split('\n');
-    expect(lines52).toContain('- **Settings:** Graphics and Controls (SP5b), Audio (SP8c) (master, music, sfx and ambient volumes; music frequency Always / Frequent / Standard / Never; sound pack).');
+    expect(lines52).toContain('- **Settings:** Graphics and Controls (SP5b), Audio (SP8c1: Master, Effects, Ambience and Mute; SP8c3 adds the music\'s volume, its frequency Always / Frequent / Standard / Never, and the sound pack) (amended by SP8c1).');
   });
 
   test('§6.4\'s E1-E6 row ends with E6 as SP5b redefines it and E7 restores time, history and places per world; §6.3\'s Persistence names E1-E7 and the Palette\'s hotbar round-trips per world (SP5b spec §6.1, §9)', () => {
@@ -2604,8 +2606,8 @@ describe('master spec amendments (SP6a §13)', () => {
   test('§4.3\'s caps: the non-interactive aux jobs wait while the 3D is visible and the world regenerates inside RD (SP6a spec §13 item 22, §4; Task 48e lever a)', () => {
     const at = text.indexOf('### 4.3 Scheduling');
     const s43 = text.slice(at, text.indexOf('### 4.4 ', at));
-    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 while any T is pending within RD'));
-    expect(caps, 'no `- LOD, MAP, SLICE, METRIC and AUDIO_SYNTH ≤ 1 …` line in §4.3').toBeDefined();
+    const caps = s43.split('\n').find((l) => l.startsWith('- LOD, MAP, SLICE and METRIC ≤ 1 while any T is pending within RD'));
+    expect(caps, 'no `- LOD, MAP, SLICE and METRIC ≤ 1 …` line in §4.3').toBeDefined();
     expect(caps).toContain('(SP6a: while the 3D is visible and the world regenerates inside RD after an Apply, the non-interactive aux jobs wait until the refill is done; the map\'s tiles resume after it)');
   });
 
@@ -6524,7 +6526,7 @@ describe('master spec amendments (SP8b1 §4.11, §6)', () => {
     const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
     // Moved from the SP7e describe: the list's end and its "amended by".
     expect(line).toContain('and the SP7e golden, `metrics/sp7eGoldens.ts`, and the SP8b1 golden, `metrics/sp8b1Goldens.ts`):');
-    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a, SP7e and SP8b1)');
+    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a, SP7e, SP8b1 and SP8c1)');
   });
 });
 
@@ -6922,8 +6924,8 @@ describe('master spec amendments (SP8a §13)', () => {
     expect(painters).toContain('layers.ts (SP8a), the layer table');
     expect(line('    ui/textures/*')).toContain('(SP8a) the `?textures` page');
     const banned = section('### Banned APIs', '### Deliberate ports from 09');
-    expect(banned).toContain('`textures/**` (SP8a: the tiles of `textures/painters/` are the same bytes in every engine) and the determinism files (`DET_FILES`');
-    expect(banned).toContain('`gen/**`, `world/blocks/**` and `textures/**` (SP8a): imported value bindings');
+    expect(banned).toContain('`textures/**` (SP8a: the tiles of `textures/painters/` are the same bytes in every engine), `audio/**` (SP8c1: ');
+    expect(banned).toContain('`gen/**`, `world/blocks/**`, `textures/**` (SP8a) and `audio/synth/**` (SP8c1): imported value bindings');
     expect(banned).not.toContain('`gen/**` and `world/blocks/**`: imported value bindings');
   });
 
@@ -7333,5 +7335,101 @@ describe('master spec amendments (SP8c1 §12)', () => {
     for (const head of [
       '**Cut lines.** ', 'In parallel: ', '- **Order:** ', '`packs` (resource-pack and sound-pack blobs', '- Received from SP6a (its spec §14; amended by SP6a): the 3D quart ',
     ]) expect(line(head), head).not.toMatch(/SP8c(?!\d)/);
+  });
+
+  /** Each amended line: its head (unique), phrases it now holds, phrases that left the whole master. */
+  const AMENDED: ReadonlyArray<readonly [what: string, head: string, now: readonly string[], gone: readonly string[]]> = [
+    ['§1: the audio rows are SP8c1\'s', '                                created by SP4a with the Medium fields it uses; ', ['SP8c1 adds the audio rows'], ['SP8c adds the audio rows']],
+    ['the determinism rules: `audio/`', '- In `core/`, `gen/`, `world/blocks/**` (its ids', ['`audio/**` (SP8c1: every sound is the same bytes in every engine'], []],
+    ['the hot files: `audio/synth/`', '- In `core/noise/**`, `core/spline/**`, ', ['`audio/synth/**` (SP8c1)'], []],
+    ['§2.5: no emitters in the meshes', '  /* no emitters here: ', ['by reading the store round the listener (§4.18)'], ['emitters?: Float32Array', 'audio candidates: kind, x, y, z, strength']],
+    ['§4.1: the pool\'s `AUDIO_SYNTH` is the music\'s', '  │    jobs: T, D, L, MESH, ', ['AUDIO_SYNTH (music alone, SP8c3; amended by SP8c1)'], []],
+    ['§4.1: the sounds\' worker', '  ├─ Sounds worker (1): ', ['the effects and the ambience', 'one sound at a time', 'places made on arrival'], []],
+    ['§4.3: no cap for the sounds', '- LOD, MAP, SLICE and METRIC ≤ 1 ', ['SP8c3\'s `AUDIO_SYNTH` jobs obey this cap too, for music alone', 'the effects and the ambience have a worker of their own'], ['AUDIO_SYNTH ≤ 1']],
+    ['§4.16: the audio rows are SP8c1\'s', '- `core/params/graphicsPresets.ts` is created by SP4a', ['SP8c1 adds the audio rows'], []],
+    ['§4.18: the split', '**Split.** ', ['SP8c1: where the listener is', 'SP8c2: the sources of the placed sounds', 'SP8c3: when the music plays'], ['ambience weights, emitter clustering and voice selection']],
+    ['§4.18: the making', '**Making the sounds.** ', [
+      'a worker of their own, which stays alive, and not on the pool', 'While the loading screen is up: the three echoes alone', 'every other place is made on arrival',
+      'At most 8 MB of places are kept', 'the lowest rate that does it no harm, 8, 12, 16, 24 or 48 kHz by its content', 'Music (SP8c3) is synthesised on demand as 8-16 s phrases',
+    ], ['**Synthesis jobs.**', 'Generators run as `AUDIO_SYNTH` jobs on the pool', 'All buffers are synthesised at 48000 Hz']],
+    ['§4.18: the engine', '**Engine (`sound/engine.ts`).** ', [
+      '48,000 Hz', '{effects, ambience} → low-pass (under water) → master → limiter', 'SP8c3 adds the music\'s', 'not muted, the tab is visible and a click or key has been given', 'the key K', 'never ends the world',
+    ], ['buses master → {music, sfx, ambient}']],
+    ['§4.18: variants and seeds', '**Procedural synthesis (`audio/synth/*`).** ', ['`deriveSeed(AUDIO_SEED, \'<key>/<variant>/<draw>\')`', 'the music\'s phrases (SP8c3)'], ['\'audio.<key>\'']],
+    ['§4.18: the blocks', '- Block sounds: ', ['12 sets', '`break` and `place` 2 variants each, `step` 4', 'no `hit`', '`mud` and `ash`', 'as the user chose them by ear'], ['filtered-noise bursts shaped by group']],
+    ['§4.18: the fluids', '- Fluids: ', ['lava\'s is water\'s, lower and thicker'], ['swim strokes, lava pop']],
+    ['§4.18: the ambience by layers', '- Ambience (the SP8c1 spec §5.3, §5.4): ', [
+      '16 places', 'laps of 3 to 7 s', 'loose sounds', 'No animals', 'the abyss has no bed',
+    ], ['cave drone, abyss drone', 'birds (FM chirps', 'abyss rumbles and sparse drips', 'one seamless 8 s mono loop']],
+    ['§4.18: three echoes', '- Echoes: ', ['tunnel 0.5 s, open air 1.0 s and cave 2.2 s', '13 dB under the dry sound', 'set to 0'], ['open 0.4 s, room 1.2 s, cave 2.5 s', 'always running while the preset enables reverb']],
+    ['§4.18: edits and steps', '**SFX (`sound/`, `audio/model/`).** ', ['one wrap round the edit path\'s `post`', 'every 1.6 blocks walked', 'Landing'], ['Break/place from `interaction`']],
+    ['§4.18: the listener and the director', '**Ambience (`audio/model/`).** ', [
+      '14 fixed rays of 24 blocks', 'two rays and one row of the biome grid a frame', 'shut in', 'at most three places sound at once',
+    ], ['At 4 Hz the listener context is estimated', '8 short probe rays']],
+    ['§4.18: the placed sounds', '**Positional sources (SP8c2).** ', ['found by reading the store round the listener, not by mesh jobs', 'exactly 1 candidate per 8-block cluster per kind'], ['Mesh jobs are the only producer', 'Emitters ride on']],
+    ['§4.18: the music is SP8c3\'s', '**Music (`sound/music.ts`; SP8c3).** ', ['**Always** = the next piece starts right after the previous one'], []],
+    ['§4.18: the keys', '**Sound packs (SP8c3).** ', [
+      '`block.<set>.<step|break|place>`', '`fluid.<water|lava>.<splash|stroke>`', '`echo.<tunnel|cave|air>`', '`ambient.<place>.<layer>`', 'SP8c2 adds its own',
+    ], ['<break|place|step|hit>', '`fluid.<splash|swim|lavaPop>`', '`ambient.<wind|surf|cave|birds|crickets|abyss>`']],
+    ['§5.2: the Audio tab', '- **Settings:** ', ['Master, Effects, Ambience and Mute'], ['Audio (SP8c)', 'master, music, sfx and ambient volumes']],
+    ['§6.3: the unit tests', '- **Audio:** DSP ', ['`test/sounds.lock.json`', 'the sound-pack manifest\'s fallbacks and the music\'s schedule per frequency setting (SP8c3)'], []],
+    ['§7: the memory', '- Audio: ', ['at most 17 MB', 'echoes (0.5 / 1.0 / 2.2 s', 'at most 8 MB of places', 'About 7.4 MB', 'Audio total ≤ 24 MB'], ['4 ambience loops of 8 s', '3 reverb IRs (0.4 / 1.2 / 2.5 s stereo)']],
+    ['§8: risk 18', '18. **Audio autoplay and CPU.** ', ['in a worker of their own', 'phrase by phrase (SP8c3)'], ['Synthesis runs in workers after the first reveal']],
+  ];
+
+  test.each(AMENDED)('%s', (_what, head, now, gone) => {
+    const l = line(head);
+    for (const phrase of now) expect(l).toContain(phrase);
+    expect(l).toMatch(/amended by (?:[^()]* )?SP8c1\)/);
+    for (const phrase of gone) expect(text, `"${phrase}" is gone`).not.toContain(phrase);
+  });
+
+  test('§6.4\'s AU rows say what SP8c1 reads and what waits, and THRESHOLDS holds their bounds on every tier (its spec §8.3)', () => {
+    expect({ AU1: THRESHOLDS.AU1, AU2: THRESHOLDS.AU2, AU3: THRESHOLDS.AU3, AU4: THRESHOLDS.AU4 }).toEqual({
+      AU1: { mismatches: { max: 0, activeFrom: 'SP8c1' }, faults: { max: 0, activeFrom: 'SP8c1' } },
+      AU2: { value: { max: 24, activeFrom: 'SP8c1' } },
+      AU3: { value: { min: 0.95, activeFrom: 'SP8c1' } },
+      AU4: { value: { min: 1, activeFrom: 'SP8c1' } },
+    });
+    const cells = (id: string): readonly [def: string, bound: string] => {
+      const l = line(`| ${id} |`);
+      expect(l, id).toContain(`${BY} | `);
+      const at = l.lastIndexOf(' | ', l.length - 3);
+      return [l.slice(0, at), l.slice(at + 3, -2)];
+    };
+    const [au1, au2, au3, au4] = [cells('AU1'), cells('AU2'), cells('AU3'), cells('AU4')];
+    for (const phrase of ['`mismatches`', '`test/sounds.lock.json`', '`faults`', 'a NaN or a peak over 0.99']) expect(au1[0]).toContain(phrase);
+    expect(au1[1]).toBe('0 / 0');
+    for (const phrase of ['the busiest hour of edits, steps and loose sounds', 'SP8c2: the worst scene']) expect(au2[0]).toContain(phrase);
+    expect(au2[1]).toContain(`≤ ${THRESHOLDS.AU2!.value!.max} voices, Medium's cap`);
+    expect(au2[1]).toContain('SP8c2: voices playing ≤ preset cap');
+    for (const phrase of ['cave = sky light 0 under the surface', 'the mouths of caves are left out', 'three windows']) expect(au3[0]).toContain(phrase);
+    expect(au3[1]).toBe(`≥ ${Math.round(THRESHOLDS.AU3!.value!.min! * 100)} % correct labels`);
+    for (const phrase of ['the sound under the feet', 'SP8c3: the gaps between pieces of music']) expect(au4[0]).toContain(phrase);
+    expect(au4[1]).toBe('100 % / SP8c3: within the stated ranges, 0 pieces when Never');
+    for (const gone of ['over 2 runs and 2 workers', 'not sky-connected (refs flood)']) expect(text, gone).not.toContain(gone);
+  });
+
+  test('what goes on is in the backlog, a line each, with the sub-project that has it', () => {
+    const backlog = readFileSync(`${ROOT_DIR}docs/backlog.md`, 'utf8');
+    const at = backlog.indexOf('\n## Sound\n');
+    expect(at, 'no "## Sound" in the backlog').toBeGreaterThan(-1);
+    const lines = backlog.slice(at, backlog.indexOf('\n## ', at + 1)).split('\n').filter((l) => l.startsWith('- '));
+    const on: ReadonlyArray<readonly [sp: string, phrase: string]> = [
+      ['SP8c2', 'Waterfalls and lava falls, lava nearby, and currents'], ['SP8c2', 'Lava as it hardens'], ['SP8c2', 'Sounds muffled by rock'],
+      ['SP8c2', 'Left and right for blocks'], ['SP8c2', 'A fall heard as it is revealed'], ['SP8c2', 'AU2\'s scene'],
+      ['SP8c3', 'The music\'s bus, volume and frequency'], ['SP8c3', 'Sound packs and their store'], ['SP8c3', 'Files in place of any key'],
+      ['SP8c3', 'AU4\'s gaps'], ['SP8c3', 'The memory left'], ['SP8d', 'The ground under slabs and stairs'], ['SP8b2', 'The "shut in" rule under a dense wood'],
+    ];
+    expect(lines).toHaveLength(on.length);
+    for (const [i, [sp, phrase]] of on.entries()) expect(lines[i]!.startsWith(`- **${phrase} (→ ${sp}`), lines[i]).toBe(true);
+  });
+
+  test('a bare SP8c is left only where the text tells of the past, in the master, the backlog and the code', () => {
+    const bare = (s: string): string[] => s.split('\n').filter((l) => /SP8c(?!\d)/.test(l));
+    const left = bare(text);
+    expect(left.map((l) => l.slice(0, 26))).toEqual(['SP8c was split on 2027-01-', 'The user expects SP8 and t']);
+    for (const l of left) expect(l.match(/SP8c(?!\d)/g)).toHaveLength(1);
+    for (const file of ['docs/backlog.md', 'src/persist/idb.ts', 'src/persist/kv.ts', 'src/core/params/graphicsPresets.ts']) expect(bare(readFileSync(`${ROOT_DIR}${file}`, 'utf8')), file).toEqual([]);
   });
 });

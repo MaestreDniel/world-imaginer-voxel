@@ -1,5 +1,5 @@
 {
-  "sha256": "3169876a66f78b0992e2bb03091b74a896733f44eb82f92c24eb447436310bd6",
+  "sha256": "c8dd3f963582644896b7ad8c46803f8e83d9a1995f7a207b995ee1518c0b937a",
   "canonical": {
     "seamPins": {
       "fast": {
@@ -223,6 +223,34 @@
             "quick",
             "full"
           ]
+        }
+      },
+      "AU1": {
+        "faults": {
+          "activeFrom": "SP8c1",
+          "max": 0
+        },
+        "mismatches": {
+          "activeFrom": "SP8c1",
+          "max": 0
+        }
+      },
+      "AU2": {
+        "value": {
+          "activeFrom": "SP8c1",
+          "max": 24
+        }
+      },
+      "AU3": {
+        "value": {
+          "activeFrom": "SP8c1",
+          "min": 0.95
+        }
+      },
+      "AU4": {
+        "value": {
+          "activeFrom": "SP8c1",
+          "min": 1
         }
       },
       "B1": {

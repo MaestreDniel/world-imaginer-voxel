@@ -122,6 +122,24 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 - **`settleFarOf` knows neither springs nor lava lakes outside the window (SP8b1, Task 11).** It answers from the aquifer alone. 0 of 1,400 far reads fell on a lake's voxel; its comment says so.
 - **Contact rock leaves seams at some chunk borders (SP8b1, its spec §6; accepted by the user, 2026-12-31).** A column settles with 5 × 5 chunks in sight and misses rock that fluid from farther away makes: some deep water or lava stops at the border or runs on, and lava can touch water there (one pair in 17 regions, seed 5, (−128, −45, 148)). A window of 7 × 7, tried once on five regions, brought the extra voxels from 319 to 111 and ended neither these seams nor the older ones of water; it costs about a quarter more time in D and 14 % more terrain columns at RD 12.
 
+## Sound
+
+What SP8c1 hands on (its spec §12).
+
+- **Waterfalls and lava falls, lava nearby, and currents (→ SP8c2).** Each heard from where it is, its source found by reading the store round the listener.
+- **Lava as it hardens (→ SP8c2).** The simulation gives a short capped list of the places.
+- **Sounds muffled by rock (→ SP8c2).**
+- **Left and right for blocks (→ SP8c2).** In SP8c1 they sound in the centre.
+- **A fall heard as it is revealed (→ SP8c2).** The reveal table gives the moment.
+- **AU2's scene (→ SP8c2).** Waterfalls, lava and clusters; SP8c1 reads the cap of 24 voices alone. Creatures will own a source of the same kind later.
+- **The music's bus, volume and frequency (→ SP8c3).**
+- **Sound packs and their store (→ SP8c3).** The `packs` store comes with a new version of `wi10`.
+- **Files in place of any key (→ SP8c3).** The player takes a sound by its key and does not know where the samples came from.
+- **AU4's gaps (→ SP8c3).** Those between pieces of music.
+- **The memory left (→ SP8c3).** About 7.4 MB of the master's 24, less what SP8c2 takes.
+- **The ground under slabs and stairs (→ SP8d).** SP8c1 takes the block half a block under the feet.
+- **The "shut in" rule under a dense wood (→ SP8b2).** To be tried with real trees: the leaves may read as a roof, and give a wood an echo.
+
 ## Documents
 
 - **The later SPs are not told what SP7f changed for them (second look at SP7, 2026-12-22).** Two lines are missing in the master: `surfaceWaterLevel` (§3.7) does not know the lagoons, by design; a village (SP9) could be placed in a lagoon and the far view (SP11) would draw it as a dry pit. The third, on SP8b1's lava lakes, is in SP8b1's entry.
