@@ -18,8 +18,9 @@
  * record was freed or claimed again (SP4b spec §2.2).
  *
  * The main thread's per-frame reads take no view (SP4b spec §2.4, §3.10): `lightAt` and `heightAt` read a Published
- * column directly, as SP5a's walk-step reads `blockAt`, `fluidAt` and `publishedAt` do (D25), `versionsInto` fills the
- * coordinator's scratch, and `holder` tells which column holds a record; `diffFlag` reads a record's diff flag (D23).
+ * column directly, as SP5a's walk-step reads `blockAt`, `fluidAt` and `publishedAt` do (D25) and the listener's `caveAt`
+ * and `surfaceBiomeAt` (SP8c1 spec §6), `versionsInto` fills the coordinator's scratch, and `holder` tells which column
+ * holds a record; `diffFlag` reads a record's diff flag (D23).
  * A lookup validates the record's generation from before its `find` to after its status read, and a writer opened on
  * it captures that generation, so a free and a same-column re-claim inside the lookup is never taken as current.
  *
@@ -180,11 +181,21 @@ export interface VoxelStore {
    */
   lightAt(bx: number, by: number, bz: number): number;
   /**
+   * The `cave` byte (`caveKindOf`, `caveBiomeOf`) at block (bx, by, bz) of a Published column: 0 outside y −64 … 319, −1
+   * when the column is not Published (SP8c1 spec §6: where the listener is, no view, no throw).
+   */
+  caveAt(bx: number, by: number, bz: number): number;
+  /**
    * The aux A heightmap `kind` at block column (bx, bz) of a Published column (y + 1 of the highest qualifying voxel,
    * −64 … 320); null when the column is not Published or has no aux A (SP4b spec §2.4: a height can be −1, so no
    * sentinel). An unknown `kind` throws `RangeError`.
    */
   heightAt(kind: HeightmapKind, bx: number, bz: number): number | null;
+  /**
+   * The surface biome's id at block column (bx, bz) of a Published column; −1 when the column is not Published or has no
+   * aux A (SP8c1 spec §6).
+   */
+  surfaceBiomeAt(bx: number, bz: number): number;
   /**
    * The state at block (bx, by, bz) (integers) of a Published column, −1 when the column is not Published (SP5a spec
    * D25, §3.2: the walk step's reads, no view). Outside y −64 … 319 it reads as the padded copy's border
@@ -918,6 +929,14 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
       return byteAt(bytePool, ints[finalAt(base, v >> 12) + FINAL_LIGHT]!, v & 4095);
     },
 
+    caveAt(bx, by, bz) {
+      const base = committed(bx >> 4, bz >> 4, STATUS_PUBLISHED);
+      if (base < 0) return -1;
+      if (by < -64 || by >= 16 * SECTIONS - 64) return 0;
+      const v = ((by + 64) << 8) | ((bz & 15) << 4) | (bx & 15);
+      return byteAt(bytePool, ints[finalAt(base, v >> 12) + FINAL_CAVE]!, v & 4095);
+    },
+
     blockAt(bx, by, bz) {
       const base = committed(bx >> 4, bz >> 4, STATUS_PUBLISHED);
       if (base < 0) return -1;
@@ -953,6 +972,13 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
       if (slot < 0) return null;
       // Read through the pool's length-tracking u16 view (no per-call view); `<< 16 >> 16` restores the Int16 sign.
       return (bytePool.words[slot * (AUX_BYTES >> 1) + at + (((bz & 15) << 4) | (bx & 15))]! << 16) >> 16;
+    },
+
+    surfaceBiomeAt(bx, bz) {
+      const base = committed(bx >> 4, bz >> 4, STATUS_PUBLISHED);
+      if (base < 0) return -1;
+      const slot = ints[base + REC_AUX_A]!;
+      return slot < 0 ? -1 : bytePool.bytes[slot * AUX_BYTES + AUX_A_OFFSETS.surfaceBiome + (((bz & 15) << 4) | (bx & 15))]!;
     },
 
     holder(cx, cz) {

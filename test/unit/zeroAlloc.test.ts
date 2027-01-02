@@ -108,6 +108,7 @@ import {
 import { expectCarriedAtRest } from './fixtures/walkCurrent';
 import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/clipboardStore';
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
+import { createHeard, HEARD, listen } from '../../src/audio/model/listen';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, GLASS, LADDER, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
@@ -1601,6 +1602,51 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     s.exitRead();
     expectAtRest(g);
     expect(sum).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test(`${N} calls of the listener (SP8c1 spec §6), on a loaded column beside an absent one, grow the heap by less than 256 KB`, () => {
+    // One Published column at (2, −1): stones here and there, water, the western half dark; every ray and grid row that
+    // leaves it reads absent columns. The eye walks it, in and out of the world's heights, over the absent column too,
+    // and jumps now and then. Its places are boxed before, as `boxedTimes`' are: read from an array of doubles, the
+    // harness would box all three on each call.
+    const s = createStore({ shared: true, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
+    const w = s.claimColumn(2, -1, 0);
+    const blocks = new Uint16Array(4096);
+    const light = new Uint8Array(4096);
+    const fluid = new Uint8Array(4096);
+    for (let i = 0; i < 4096; i++) {
+      blocks[i] = (i & 15) < 8 && i % 7 === 0 ? STONE : AIR;
+      light[i] = (i & 15) < 8 ? 0 : 0xf0;
+      fluid[i] = i % 5 === 0 ? WATER_SOURCE : 0;
+    }
+    for (let sy = 0; sy < 24; sy++) w.setFinal(sy, blocks, light, fluid);
+    w.aux().surfaceBiome.fill(1);
+    w.commit(3);
+    const boxed = (f: (i: number) => number): readonly number[] => {
+      const out: unknown[] = new Array(1024);
+      out[0] = {};
+      for (let i = 0; i < out.length; i++) out[i] = f(i);
+      return out as number[];
+    };
+    const xs = boxed((i) => 32.5 + ((i >> 3) & 15) - (i % 97 === 0 ? 16 : 0));
+    const ys = boxed((i) => ((i >> 4) % 8 === 7 ? 400.6 : (i >> 4) % 8 === 6 ? -80.4 : 65.6));
+    const zs = boxed((i) => -15.5 + ((i >> 5) & 15));
+    const waters = new Uint8Array(32).fill(1, 1, 3);
+    const heard = createHeard();
+    let k = 0;
+    let answers = 0;
+    let grids = 0;
+    s.enterRead();
+    const g = allocationOver(() => {
+      const i = k++ & 1023;
+      listen(s, waters, xs[i]!, ys[i]!, zs[i]!, i === 1000, heard);
+      answers += heard[HEARD.loaded]!;
+      grids += heard[HEARD.passes]!;
+    }, WARM_UP, ZERO_ALLOC_MAX);
+    s.exitRead();
+    expectAtRest(g);
+    expect(answers).toBeGreaterThan(0);
+    expect(grids).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 
   test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {
