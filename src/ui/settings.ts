@@ -2,8 +2,8 @@
  * The settings schema (SP4a spec §7.4, D31; SP5b spec §1.4): render distance, FPS cap, field of view, mouse sensitivity,
  * brightness, night vision (SP6a spec §6.2), the water tier (SP7a spec §7, D10), the simulation distance (SP7b spec
  * §8, D10), the sound's volumes and mute and how often its ambience plays (SP8c1 spec §7.2, §5.6), persisted in
- * `localStorage` behind try/catch (master §4.16), shared by every world of this browser. SP5b's Settings screen (`settingsPanel.ts`) shows and changes them; the
- * map's mode and Watch live stay in the map.
+ * `localStorage` behind try/catch (master §4.16), shared by every world of this browser. SP5b's Settings screen
+ * (`settingsPanel.ts`) shows and changes them; the map's mode and Watch live stay in the map.
  */
 import type { AmbienceTurns } from '../audio/model/turns';
 import { MEDIUM } from '../core/params/graphicsPresets';
@@ -86,11 +86,12 @@ const fieldsOf = (v: unknown): Record<string, unknown> =>
 /**
  * Settings from any value: each field clamped to its range (rd an integer in 4-16, the cap one of `FPS_CAPS`, the map's
  * mode 'full' or 'split', Watch live, hold to repeat and night vision booleans, the water tier 'fast' or 'fancy', the
- * simulation distance an integer in 2-16, each volume an integer in 0-100, mute a boolean, the ambience's
- * turns one of `AMBIENCE_TURNS`); a field that is missing, non-numeric or of the wrong type takes its default (so an object stored before SP4c gets the map's defaults, one stored
- * before SP5a hold to repeat off, one stored before SP6a night vision off, one stored before SP7a Fancy water, one stored
- * before SP7b the simulation distance 6, and one stored before SP8c1 the sound on at its starting volumes and
- * the ambience 'frequent', with no migration), and a non-object gives the defaults.
+ * simulation distance an integer in 2-16, each volume an integer in 0-100, mute a boolean, the ambience's turns one of
+ * `AMBIENCE_TURNS`); a field that is missing, non-numeric or of the wrong type takes its default (so an object stored
+ * before SP4c gets the map's defaults, one stored before SP5a hold to repeat off, one stored before SP6a night vision
+ * off, one stored before SP7a Fancy water, one stored before SP7b the simulation distance 6, and one stored before SP8c1
+ * the sound on at its starting volumes and the ambience 'frequent', with no migration), and a non-object gives the
+ * defaults.
  */
 export function normalizeSettings(raw: unknown): WorldSettings {
   const o = fieldsOf(raw);

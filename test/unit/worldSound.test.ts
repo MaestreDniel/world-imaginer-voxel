@@ -529,15 +529,15 @@ describe('how often the ambience sounds (SP8c1 spec §5.6)', () => {
     expect(r.worker.ids).toContain('ambient.meadow.bed#0');
   });
 
-  test('a teleport in a silence is heard', async () => {
-    const r = rig({ often: 'standard', biomeOf: (x) => (x < 400 ? 'plains' : 'desert') });
+  test('a teleport in a silence is heard at once, also into the same place', async () => {
+    const r = rig({ often: 'standard' }); // plains everywhere: no other place is entered, so the jump alone ends the silence
     await r.ready();
     until(r, false, TURNS.standard.on[1] + FADES.out + REST);
     r.run(SECOND);
     expect(r.sound.counts().beds).toBe(0);
     r.sound.jumped();
     r.f.walk.x += 1000;
-    until(r, true, 5);
+    until(r, true, 1);
   });
 });
 

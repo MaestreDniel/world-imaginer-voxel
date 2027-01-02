@@ -77,9 +77,10 @@
  *     error (`world.png`); the canvas's `data-renderer` is the page's choice (`expectedRenderer`: RegionBatch where the
  *     browser has `WEBGL_multi_draw`, SP4b spec §8.6);
  *   - world-sound (SP8c1 spec §7.2, §7.4), at RD 4 inside a cave (the `worm` pose), read with `__wiTest.sound()`, the
- *     ambience set to make no pause (§5.6): after a click one context, one worker and, within 30 s, a bed; a placed block sounds. Every count but `played` is 0 after a forced fatal,
- *     after a lost WebGL context, and after a load that fails once the sound is there; with `createGain` broken in the
- *     live page an edit brings the sound's one notice, and the world's frames go on;
+ *     ambience set to make no pause (§5.6): after a click one context, one worker and, within 30 s, a bed; a placed
+ *     block sounds. Every count but `played` is 0 after a forced fatal, after a lost WebGL context, and after a load
+ *     that fails once the sound is there; with `createGain` broken in the live page an edit brings the sound's one
+ *     notice, and the world's frames go on;
  *   - world-mesh: `?renderer=mesh` and `?renderer=batch` at RD 4 and two fixed cameras (`PARITY_VIEWS`: seed 42's
  *     spawn, and the ocean site over open water and a shore), in the capture mode (`&shot=1`: 08:00 paused, no HUD, no
  *     overlay), each read back after the reveal and three frames (`__wiWorld.frames`): the canvas's `data-renderer` is

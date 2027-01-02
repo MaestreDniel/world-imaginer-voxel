@@ -376,12 +376,12 @@ interface WorldSound {
   revealed(): void; // from here the blocks and places are made
   listen(read: FrameReader, eye: Readonly<{ x: number; y: number; z: number }>): void; frame(f: SoundFrame): void; jumped(): void; // jumped: a teleport
   wrap(path: EditPath): EditPath; // its replies sound
-  settings(s: Pick<WorldSettings, 'volumes' | 'muted'>): void; play(ask: SoundAsk): void; counts(): SoundCounts; stop(): void; // the four ends; twice is fine
+  settings(s: Pick<WorldSettings, 'volumes' | 'muted' | 'ambienceTurns'>): void; play(ask: SoundAsk): void; counts(): SoundCounts; stop(): void; // the four ends; twice is fine
   readonly over: boolean; // 24f: off for good
 }
 // while the world loads: the context and the echoes. Never throws: a throw inside turns the sound off, with one `notice`
 function createWorldSound(o: { store: VoxelStore; biomes: readonly string[]; generated: At;
-  settings: Pick<WorldSettings, 'volumes' | 'muted'>; host: HTMLElement; notice(text: string): void;
+  settings: Pick<WorldSettings, 'volumes' | 'muted' | 'ambienceTurns'>; host: HTMLElement; notice(text: string): void;
   spawn?: () => SoundWorkerLike; context?: () => SoundContext; rand?: Rand }): WorldSound;
 ```
 
