@@ -236,6 +236,7 @@ function handleSounds(m: unknown, now: () => number): { msg: SoundMadeMsg | Soun
 type SoundWorkerLike = TextureWorkerLike; interface SoundClient {
   make(ref: SoundRef): void; // throws while busy
   busy: boolean; workers: 0 | 1; stop(): void; // twice is fine; a late reply is dropped
+  waited(dt: number): void; // 24f: each frame; 15 s without an answer are a death
 }
 function createSoundClient(o: { spawn?: () => SoundWorkerLike;
   made(ref: SoundRef, s: MadeSound, print: string, ms: number): void; failed(ref: SoundRef, error: string): void; // the recipe threw: not asked again
@@ -376,6 +377,7 @@ interface WorldSound {
   listen(read: FrameReader, eye: Readonly<{ x: number; y: number; z: number }>): void; frame(f: SoundFrame): void; jumped(): void; // jumped: a teleport
   wrap(path: EditPath): EditPath; // its replies sound
   settings(s: Pick<WorldSettings, 'volumes' | 'muted'>): void; play(ask: SoundAsk): void; counts(): SoundCounts; stop(): void; // the four ends; twice is fine
+  readonly over: boolean; // 24f: off for good
 }
 // while the world loads: the context and the echoes. Never throws: a throw inside turns the sound off, with one `notice`
 function createWorldSound(o: { store: VoxelStore; biomes: readonly string[]; generated: At;

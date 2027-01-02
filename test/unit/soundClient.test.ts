@@ -165,6 +165,49 @@ describe('createSoundClient', () => {
     expect([client.busy, client.workers]).toEqual([false, 0]);
   });
 
+  describe('a worker that never answers', () => {
+    /** Frames of 20 ms. */
+    const wait = (h: ReturnType<typeof harness>, seconds: number): void => { for (let i = 0; i < Math.round(seconds * 50); i++) h.client.waited(0.02); };
+
+    test('15 s of frames are a death: a new worker is asked the same, and 15 s more are the last', () => {
+      const h = harness();
+      h.client.make(STEP);
+      wait(h, 14.9);
+      expect(h.workers).toHaveLength(1);
+      wait(h, 0.2);
+      expect(h.workers).toHaveLength(2);
+      expect(h.workers[0]!.terminate).toHaveBeenCalledTimes(1);
+      expect(h.workers[1]!.postMessage.mock.calls).toEqual(h.workers[0]!.postMessage.mock.calls);
+      wait(h, 14.7);
+      expect(h.dead).not.toHaveBeenCalled();
+      wait(h, 0.3);
+      expect(h.dead.mock.calls).toEqual([['no answer in 15 s']]);
+      expect([h.client.busy, h.client.workers]).toEqual([false, 0]);
+      wait(h, 40);
+      expect([h.spawn.mock.calls.length, h.dead.mock.calls.length]).toEqual([2, 1]);
+    });
+
+    test('a frame counts 0.25 s at the most, so one long stall kills no worker', () => {
+      const h = harness();
+      h.client.make(STEP);
+      for (let i = 0; i < 59; i++) h.client.waited(60);
+      expect(h.workers).toHaveLength(1);
+      h.client.waited(60);
+      expect(h.workers).toHaveLength(2);
+    });
+
+    test('each sound has its own 15 s, and with nothing asked none pass', () => {
+      const h = harness();
+      for (let i = 0; i < 4; i++) {
+        wait(h, 20);
+        h.client.make(STEP);
+        wait(h, 14);
+        h.workers[0]!.onmessage!({ data: answer(h.idOf(h.workers[0]!)) });
+      }
+      expect([h.made.mock.calls.length, h.workers.length, h.dead.mock.calls.length]).toEqual([4, 1, 0]);
+    });
+  });
+
   test('`soundFailed` calls `failed` and the worker lives on', () => {
     const h = harness();
     h.client.make(STEP);

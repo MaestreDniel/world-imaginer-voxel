@@ -259,6 +259,29 @@ describe('the page', () => {
     expect(status.textContent).toMatch(/the worker fell.*echo\.air#0/);
   });
 
+  test('a worker that never answers: after 15 s of frames another one, after 15 more the same line, and no timer', () => {
+    const timers = [vi.spyOn(globalThis, 'setTimeout'), vi.spyOn(globalThis, 'setInterval')];
+    held = true;
+    mount();
+    const status = dom.el('sounds-status');
+    let at = 5_000;
+    const frame = (n: number): void => {
+      for (let i = 0; i < n; i++) {
+        const due = [...frames.values()];
+        frames.clear();
+        for (const f of due) f(at += 100);
+      }
+    };
+    frame(145);
+    expect([workers.length, status.dataset.state]).toEqual([1, 'making']);
+    frame(10);
+    expect([workers.length, workers[0]!.ended, status.dataset.state]).toEqual([2, true, 'making']);
+    frame(155);
+    expect([workers.length, workers[1]!.ended, status.dataset.state]).toEqual([2, true, 'failed']);
+    expect(status.textContent).toMatch(/no answer in 15 s/);
+    expect(timers.map((t) => t.mock.calls.length)).toEqual([0, 0]);
+  });
+
   test('a button plays its sound; Walk is a step each 0.35 s on the audio clock, with no timer', async () => {
     const timeout = vi.spyOn(globalThis, 'setTimeout'), interval = vi.spyOn(globalThis, 'setInterval');
     mount();

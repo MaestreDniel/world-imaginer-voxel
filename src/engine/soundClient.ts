@@ -1,7 +1,7 @@
 /**
  * The page's side of the sounds' worker (SP8c1 spec §4.4, §7.4): one worker, started by the first request and kept, that
  * makes one sound at a time; the page holds the queue. A worker that dies is replaced once and asked the same again; the
- * second death is the last. Nothing here waits on a timer.
+ * second death is the last. One that never answers counts as dead after 15 s of the page's frames: no timer.
  */
 import type { MadeSound, Rate, SoundRef } from '../audio/types';
 import { parseFromSounds, type MakeSoundMsg } from '../workers/protocol';
@@ -15,11 +15,16 @@ export interface SoundClient {
   make(ref: SoundRef): void;
   readonly busy: boolean;
   readonly workers: 0 | 1;
+  /** Each frame, with its seconds: a sound asked for and not answered within `SILENT_S` of them is a death. */
+  waited(dt: number): void;
   /** Twice is fine; a late reply is dropped. */
   stop(): void;
 }
 
 const DEATHS = 2;
+const SILENT_S = 15;
+/** What a frame counts at the most: a page that stalls is no silent worker. */
+const FRAME_MAX_S = 0.25;
 
 const spawnModuleWorker = (): SoundWorkerLike =>
   new Worker(new URL('../workers/sounds.worker.ts', import.meta.url), { type: 'module' }) as unknown as SoundWorkerLike;
@@ -36,6 +41,8 @@ export function createSoundClient(o: {
   let worker: SoundWorkerLike | null = null;
   let asked: { readonly ref: SoundRef; readonly msg: MakeSoundMsg } | null = null;
   let ids = 0, deaths = 0, ended = false;
+  /** Seconds of frames since the last request; in an array, as a closure's double would be boxed at each write. */
+  const silent = new Float64Array(1);
 
   const release = (): void => {
     const w = worker;
@@ -79,6 +86,7 @@ export function createSoundClient(o: {
   };
 
   const post = (msg: MakeSoundMsg): void => {
+    silent[0] = 0;
     try {
       worker ??= start();
       worker.postMessage(msg);
@@ -96,6 +104,11 @@ export function createSoundClient(o: {
     },
     get busy() { return asked !== null; },
     get workers() { return worker === null ? 0 : 1; },
+    waited(dt) {
+      if (asked === null) return;
+      silent[0]! += Math.min(dt, FRAME_MAX_S);
+      if (silent[0]! >= SILENT_S) died(`no answer in ${SILENT_S} s`);
+    },
     stop() {
       ended = true;
       asked = null;

@@ -379,6 +379,47 @@ describe('quiet', () => {
     expect(r.engine.play(ask(STONE))).toBe(true);
   });
 
+  test('what had begun is gone at the fade\'s end, before `done`: after the resume no rest of it is heard', async () => {
+    const r = await rig(), left: unknown[] = [];
+    r.engine.play(ask(STONE));
+    const old = r.last().source;
+    r.audio.advance(0.1);
+    r.engine.quiet(() => { left.push(r.engine.counts()); r.engine.suspend(); });
+    r.audio.advance(0.049);
+    expect([old.live, r.engine.counts().voices]).toEqual([true, 1]);
+    r.audio.advance(0.011);
+    await turn();
+    expect(left).toEqual([expect.objectContaining({ voices: 0, sources: 0 })]);
+    r.engine.resume();
+    await turn();
+    r.audio.advance(0.1);
+    expect([r.engine.state, old.live, r.engine.counts().sources]).toEqual(['running', false, 0]);
+  });
+
+  test('back within the fade: what had begun sounds on to its own end', async () => {
+    const r = await rig(), done = vi.fn();
+    r.engine.play(ask(STONE));
+    const { source } = r.last();
+    r.audio.advance(0.1);
+    r.engine.quiet(done);
+    r.audio.advance(0.04);
+    r.engine.unquiet();
+    r.audio.advance(0.5);
+    expect([source.live, r.engine.counts().voices]).toEqual([true, 1]);
+    r.audio.advance(0.6);
+    expect([source.live, r.engine.counts().voices, done.mock.calls.length]).toEqual([false, 0, 0]);
+  });
+
+  test('a clock that the browser had stopped: what had begun is gone at once', async () => {
+    const r = await rig(), done = vi.fn();
+    r.engine.play(ask(STONE));
+    r.audio.advance(0.1);
+    await r.audio.context.suspend();
+    expect(r.engine.counts().voices).toBe(1);
+    r.engine.quiet(done);
+    expect([done.mock.calls.length, r.engine.counts().voices, r.engine.counts().sources]).toEqual([1, 0, 0]);
+  });
+
   test('with the clock at rest nothing sounds and no end would come: done comes at once', async () => {
     const r = await rig({ running: false }), done = vi.fn();
     r.engine.quiet(done);
