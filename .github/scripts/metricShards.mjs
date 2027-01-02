@@ -83,15 +83,19 @@ export const SHARDS = {
   // Beside the halves: the light's metrics whole (light.metric.ts), and the caves' default group's part 1/2
   // (`METRICS_CAVE_PART`, SP7d Task 11c), the two cheapest of its six regions (Task 11d, `CAVE_PART_SHARES`).
   // waterfalls.metric.ts reads neither cave variable, caves.metric.ts neither the profile nor the slice. Slice 1's job then
-  // runs loadRun.test.ts, an integration file of `check`, as a step of its own (SP7f §10, Task 26b). On a 7763 slice 0
-  // read 4:19 (run 52889953851), and slice 1 4:34 and 5:03 with that step (runs 53216275566 and 53216957205). Since then the
-  // sample's scan rejects most chunks early and loadRun's runs share their terrain (SP8b1's spec §8): slice 1 is projected
-  // to 4:26 where it read 5:03, the budget 4:40, and no CI run has confirmed it. It takes nothing more: a third worker is
-  // idle, but not the CPUs, as its two files run 4 threads each.
+  // runs loadRun.test.ts, an integration file of `check`, as a step of its own (SP7f §10, Task 26b). On a 7763 slice 1
+  // read 4:34 and 5:03 with that step (runs 53216275566 and 53216957205). Since then the sample's scan rejects most chunks
+  // early and loadRun's runs share their terrain (SP8b1's spec §8): slice 1 is projected to 4:26 where it read 5:03, the
+  // budget 4:40, and no CI run has confirmed it. It takes nothing more: a third worker is idle, but not the CPUs, as its
+  // two files run 4 threads each. Slice 0 read 4:12 and 4:07 on a 7763 with that scan (runs 53226375055 and 53227819748);
+  // its longest file is light.metric.ts, which outlasts the sample by about 1:40. It runs the sounds' metrics too, whole
+  // (sound.metric.ts and the listener's listen.metric.ts, one thread, on the idle third worker; SP8c1's spec §9).
+  // Projected 4:14 with them, the budget 4:40: 4:12 with its vitest part times the laptop's 143.3 and 144.6 s with them
+  // over 142.4 and 143.4 without, on four CPUs. No CI run has read it with them yet.
   'waterfalls-light-slice-0': {
-    files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`],
+    files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`, `${DIR}/sound.metric.ts`, `${DIR}/listen.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },
-    whole: [`${DIR}/light.metric.ts`],
+    whole: [`${DIR}/light.metric.ts`, `${DIR}/sound.metric.ts`, `${DIR}/listen.metric.ts`],
   },
   'waterfalls-caves-slice-1': {
     files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/caves.metric.ts`],
