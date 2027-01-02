@@ -25,9 +25,9 @@ const desertAir: Recipe = (r) => {
 /** Far above the air, a thin hiss of sand and the grains that touch in it. */
 const desertSand: Recipe = (r) => {
   const k = KIT(48000), n = k.secs(4.1);
-  const veil = HISS(k, n, r.fork('1'), { f: [3500, 4900], speed: [4, 16], grain: 0.3 });
+  const thin = HISS(k, n, r.fork('1'), { f: [3500, 4900], speed: [4, 16], grain: 0.3 });
   const grains = BLADES(k, n, r.fork('2'), { f: [3100, 4800], dur: [0.012, 0.03], rate: 320 });
-  return { rate: k.rate, channels: [k.onePole(k.lp(k.add([veil, DB(-26.5)], [grains, DB(-28.5)]), 6000, LOOP), 9000, LOOP)] };
+  return { rate: k.rate, channels: [k.onePole(k.lp(k.add([thin, DB(-26.5)], [grains, DB(-28.5)]), 6000, LOOP), 9000, LOOP)] };
 };
 
 // ---- snow
