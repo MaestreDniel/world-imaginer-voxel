@@ -566,6 +566,14 @@ test('105 sounds, at most 7.5 MB', …);
 
 The parents of two are ready (5b): `STONE` of `hard.ts`, and `water({ share: 1 / 3, long: 2, pitch: 0.55 })` of `water.ts`, whose acts take 0.55 as `p` too: `p` moves the wash, `pitch` the bubbles.
 
+### Task 6b: The dull sounds at 24 kHz, and the bank's size
+Added on 2027-01-02: the 105 sounds of Task 6 take 7,815,936 bytes, over the 7,500,000 of its test. The bound stays; the rate of six sets gives way.
+**Files:** *Modify:* `src/audio/synth/blocks/relatives.ts`, `src/audio/synth/draws.ts`, `test/sounds.lock.json`, D §4.2 and §4.5 (their figures). *Test:* `test/unit/soundBank.test.ts`.
+**Interfaces:** as 5b.
+- [ ] **Tests:** `test('105 sounds, at most 7.5 MB', …)`: the samples' bytes, every channel, at most 7,500,000. The other tests of the file stay as they are, and hold at the new rate.
+- [ ] **Write.** Dirt, mud, ash, abyss, wool and lava, which a low-pass of 2,400 Hz or less closes, are made at 24,000 Hz; the others stay at 48,000. Gravel has no low-pass and stays too. Nothing else of a recipe changes. Draws only where a test asks for another; then `levels`, accept. Expected: about 6.3 MB.
+- [ ] **Compare** each of the six with its 48 kHz sound (thirds to 10 kHz, one loudness): within 1 dB where it is under 40 dB below its loudest third. Report the figures.
+
 ### Task 7: The worker, its client and the stock
 **Files:** *Create:* `src/workers/sounds.worker.ts`, `src/workers/soundHandler.ts`, `src/engine/soundClient.ts`, `src/audio/model/stock.ts`, `src/audio/places/index.ts` (the empty table). *Modify:* `src/workers/protocol.ts`, `test/harness/browserMap.ts`. *Test:* `test/unit/soundClient.test.ts`, `test/unit/soundStock.test.ts`.
 **Interfaces:** Worker and client; Stock; Making and the lock; Shapes.
@@ -946,6 +954,7 @@ expect(normalizeSettings({ volumes: { master: 140, effects: 33.4, ambience: 'x' 
 ### Task 23a: In the world: making, listening, edits, steps
 **Files:** *Create:* `src/ui/world/worldSound.ts`. *Modify:* `src/ui/world/worldPage.ts`, `src/ui/world/frameStep.ts`, `test/harness/browserMap.ts`. *Test:* `test/unit/worldSound.test.ts`, `test/unit/frameStep.test.ts`, `test/unit/zeroAlloc.test.ts`.
 **Interfaces:** Settings, rule, world; The core (`createRand`); Worker and client; Stock; Engine; Listener; Director; Blocks, edits, feet. D §4.4, §5.1, §5.2.
+- [ ] **K under the map (the controller, 2027-01-02):** the ambience goes on under the map, so `mute` joins `map` in `src/player/input.ts`' exception: it acts while the map owns the controls, and `nightVision` still does not. A test of each; text fields stay safe.
 - [ ] **Tests,** with a false worker that answers at once, the false context and a small store:
   - before `revealed()` only the three echoes are asked for; after it: the needed places, the echoes still missing, the blocks with steps first, the places ahead; one request at a time;
   - `wrap(path).post(e)` **is the promise of `path.post(e)`**; an accepted stone gives one place sound, a refusal none, an edit while suspended none, also after the resume; `pending` and `enabled` stay live;
