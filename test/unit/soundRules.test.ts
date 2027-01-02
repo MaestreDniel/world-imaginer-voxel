@@ -224,7 +224,8 @@ describe('movements', () => {
 
   test('a wave: the surf in three colours, the foam just after the crest, the wash between', () => {
     const m = moverOf(SURF);
-    const [all, foam, wash, ...surf] = reach((t) => together(m, t), (t) => m.gain(FOAM, 0, t), (t) => m.gain(WASH, 0, t), ...LOOPS.map((_, i) => (t: number) => m.gain(i, 0, t)));
+    const [all, foam, wash, ...surf] = reach((t) => together(m, t), (t) => m.gain(FOAM, 0, t), (t) => m.gain(WASH, 0, t),
+      ...LOOPS.map((_, i) => (t: number) => m.gain(i, 0, t)));
     for (const [low, high] of [all!, foam!, wash!, surf[2]!]) {
       expect(low).toBeLessThan(0.16);
       expect(high).toBeGreaterThan(0.9);
@@ -292,9 +293,9 @@ describe('movements', () => {
     // The steepest line there is, the foam's 2 ÷ 1.1 s at its crest, makes 0.0182 in 10 ms.
     expect(largestStep((t) => read(m, t), (a, b) => b - a)).toBeLessThan(0.0183);
   });
-  // The plan's bound, which the plan's own curves miss. At worst, with seeds 1 and 2: 0.12 dB in the winds, 0.22 in the horn, 0.12 in the surf,
-  // 0.46 in the foam and 0.28 in the wash. The last four are faint there; the winds are not, at a gain of 0.72 to 0.75.
-  // It stands as written until the curves or the bound are ruled on.
+  // The plan's bound, which the plan's own curves miss. At worst, with seeds 1 and 2: 0.12 dB in the winds,
+  // 0.22 in the horn, 0.12 in the surf, 0.46 in the foam and 0.28 in the wash. The last four are faint there;
+  // the winds are not, at a gain of 0.72 to 0.75. It stands as written until the curves or the bound are ruled on.
   test.fails.each(LED)('no step over 0.1 dB in 10 ms in %s', (_name, beds, read) => {
     const m = moverOf(beds, 2);
     const [[, most]] = reach((t) => Math.abs(dbStep(read(m, t), read(m, t + 0.01)))) as [readonly [number, number]];
