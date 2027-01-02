@@ -2878,21 +2878,22 @@ export const SP8B1_SHOTS: readonly string[] = [
  * SP8c1's review poses at seed '42', all on the default profile, to be listened to: committed as
  * `docs/superpowers/specs/assets/sp8c1/links.examples.json`, which says what is heard at each (a unit test keeps them
  * equal to it). Each eye is at its own corner and, where there is ground, at walking height.
- * - `beachForest`, `river`, `frozenSea`: 8 to 20 blocks from open water; `frozenSea` on the ice by SP8b1's `seaEdge`;
+ * - `beachForest`, `river`, `frozenSea`: 8 to 20 blocks from open water; `frozenSea` on a snowy beach, with ice between;
  * - `mountain`, `volcano`: high ground; `openSea`: deep sea, no land within 80 blocks; `climb`: 20 blocks over a forest,
  *   under where the high wind starts;
- * - `tunnel`: a passage from which one walks into a large cave; a lush one, whose place has two beds;
+ * - `tunnel`: in a straight passage, 2 wide for 9 blocks to the west and then 3 wide, that opens into a cave over 8 wide
+ *   both ways; a lush one, whose place has two beds;
  * - `abyss`: SP6b's; `underWater`: under the sea beside `beachForest`.
  */
 export const SP8C1_POSES = {
   beachForest: { x: 818, y: 70.62, z: 1652, yaw: 270, pitch: -20, profile: 'default' },
   river: { x: 64, y: 66.62, z: 352, yaw: 346, pitch: -15, profile: 'default' },
-  frozenSea: { x: 2090, y: 65.62, z: -1278, yaw: 270, pitch: -10, profile: 'default' },
+  frozenSea: { x: 1836, y: 68.62, z: -2828, yaw: 313, pitch: -10, profile: 'default' },
   mountain: { x: -368, y: 197.62, z: -44, yaw: 0, pitch: -12, profile: 'default' },
   volcano: { x: -844, y: 242.62, z: -4, yaw: 30, pitch: -12, profile: 'default' },
   openSea: { x: -56, y: 65.62, z: -1872, yaw: 180, pitch: -5, profile: 'default' },
   climb: { x: 276, y: 97, z: 796, yaw: 200, pitch: -12, profile: 'default' },
-  tunnel: { x: -1683, y: -6.38, z: 1696, yaw: 85, pitch: 0, profile: 'default' },
+  tunnel: { x: 686, y: 5.62, z: 1297, yaw: 275, pitch: 0, profile: 'default' },
   abyss: { x: -1316, y: -32.38, z: 1519, yaw: 270, pitch: 0, profile: 'default' },
   underWater: { x: 738, y: 57.5, z: 1654, yaw: 90, pitch: 20, profile: 'default' },
 } as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
@@ -2921,9 +2922,9 @@ export const SP8C1_READINGS: Readonly<Record<Sp8c1PoseId, readonly Sp8c1Reading[
     { atS: 30, kind: 'beds', min: 2, max: 5 },
   ],
   frozenSea: [
-    { atS: 0, kind: 'voxel', at: [2090, 63, -1278], is: { state: 41 } },
-    { atS: 0, kind: 'voxel', at: [2082, 63, -1278], is: 'water' },
-    { atS: 30, kind: 'beds', min: 2, max: 6 },
+    { atS: 0, kind: 'voxel', at: [1827, 63, -2836], is: { state: 41 } },
+    { atS: 0, kind: 'voxel', at: [1823, 63, -2840], is: 'water' },
+    { atS: 30, kind: 'beds', min: 2, max: 8 },
   ],
   mountain: [
     { atS: 0, kind: 'voxel', at: [-368, 195, -44], is: { state: 3 } },
@@ -2942,8 +2943,8 @@ export const SP8C1_READINGS: Readonly<Record<Sp8c1PoseId, readonly Sp8c1Reading[
     { atS: 30, kind: 'beds', min: 2, max: 2 },
   ],
   tunnel: [
-    { atS: 0, kind: 'voxel', at: [-1683, -9, 1696], is: { state: 58 } },
-    { atS: 0, kind: 'voxel', at: [-1682, -7, 1696], is: { state: 17 } },
+    { atS: 0, kind: 'voxel', at: [686, 3, 1297], is: { state: 58 } },
+    { atS: 0, kind: 'voxel', at: [685, 5, 1295], is: { state: 17 } },
     { atS: 30, kind: 'beds', min: 2, max: 2 },
   ],
   abyss: [
@@ -9351,14 +9352,15 @@ async function checkBeds(t: Smoke, what: string, reading: BedsReading): Promise<
 
 /**
  * A set's review shots (SP7d's, SP7d spec §12.1; SP7f's, SP7f spec §12; SP7e's; SP8a's, SP8a spec §9), with --shots only,
- * `simShots`' form: each link on a page of its own at its place (`set.query`: RD 12, the capture mode), night vision
- * stored for `set.nightVision` (Fancy stored for every link), the stream settled at RD 12 and the reveals ended
- * (`REVEALS_IDLE`, within `set.revealsIdleMs`); then its action replayed (each edit or take at its `afterS` after the
+ * `simShots`' form: each link on a page of its own at its place (`set.query`: RD 12, the capture mode, which
+ * is silent, so SP8c1's pages are outside it), night vision stored for `set.nightVision` (Fancy stored for every link),
+ * the stream settled at RD 12 and the reveals ended (`REVEALS_IDLE`, within `set.revealsIdleMs`); then its action replayed (each edit or take at its `afterS` after the
  * first, `linkActions`; a reply other than `sp7dReplies`' 'ok', or a take on a permanent body not refused
  * `'permanent'`, fails) and a shot at each second of its sequence after the first edit (`set.sequences`), else one 2 s
  * after its action (or at once, with none), every time on the link's simulated clock (`simSecondsAt`). A set with
  * `readings` (SP7e's, SP7e spec §20; SP8a's, for the links that edit) checks each at its own second, with the values the page took then
- * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); it runs
+ * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); SP8c1's
+ * `beds` are read last of all, after a click and on the wall clock (`checkBeds`). A set with readings runs
  * without --shots too, and then takes no picture and records the frame times of `set.framesS`' links before and from
  * their action. The stored settings are put back as read (an absent tier deleted).
  */

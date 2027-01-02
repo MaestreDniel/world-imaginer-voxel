@@ -2,7 +2,7 @@
   "id": "sp8c1.links.examples",
   "seed": "42",
   "head": "5078f1e9a130f590db0c481fe10f503a7ca8e99a",
-  "source": "SP8c1 task 24b: scratch scans at 5078f1e9a130f590db0c481fe10f503a7ca8e99a, never committed, over points and over regions generated in Node; at each place the listener and the director themselves said which places sound there by day, and how strongly. hear: what should be heard. places: the places that sound there, by day, once all is made. Every voxel reading already holds in the generated world (test/unit/uiSmoke.test.ts); the beds are read in the page after a click: at least 2 and at most those of its places, none in the abyss.",
+  "source": "SP8c1 task 24b: scratch scans at 5078f1e9a130f590db0c481fe10f503a7ca8e99a, never committed, over points and over regions generated in Node (`frozenSea` and `tunnel`: at 3ec6de91); at each place the listener and the director themselves said which places sound there by day, and how strongly. hear: what should be heard. places: the places that sound there, by day, once all is made. Every voxel reading already holds in the generated world (test/unit/uiSmoke.test.ts); the beds are read in the page after a click: at least 2 and at most those of its places, none in the abyss.",
   "poses": {
     "beachForest": {
       "x": 818,
@@ -77,19 +77,20 @@
       ]
     },
     "frozenSea": {
-      "x": 2090,
-      "y": 65.62,
-      "z": -1278,
-      "yaw": 270,
+      "x": 1836,
+      "y": 68.62,
+      "z": -2828,
+      "yaw": 313,
       "pitch": -10,
       "profile": "default",
       "at": [
-        2090,
-        -1278
+        1836,
+        -2828
       ],
-      "from": "SP8b1's `seaEdge`, 12 blocks east on the ice: the edge of a cold sea, 8 blocks from open water",
-      "hear": "the surf of the open water beyond the ice, and nothing of the snowy land; walk about and your steps are on ice",
+      "from": "a scan of the snowy land and the ice beside open sea, for an eye 8 to 20 blocks from the water where the snow and the surf both sound; this one is on a snowy beach, with a strip of ice before the water",
+      "hear": "the surf of the open sea beyond a strip of ice, some 18 blocks away, and under it the soft, fainter wind of the snowy land; walk out over the ice, where your steps change from snow to ice, and the surf is left alone; walk inland and the snow takes over",
       "places": [
+        "snow",
         "coast"
       ],
       "readings": [
@@ -97,9 +98,9 @@
           "atS": 0,
           "kind": "voxel",
           "at": [
-            2090,
+            1827,
             63,
-            -1278
+            -2836
           ],
           "is": {
             "state": 41
@@ -109,9 +110,9 @@
           "atS": 0,
           "kind": "voxel",
           "at": [
-            2082,
+            1823,
             63,
-            -1278
+            -2840
           ],
           "is": "water"
         },
@@ -119,7 +120,7 @@
           "atS": 30,
           "kind": "beds",
           "min": 2,
-          "max": 6
+          "max": 8
         }
       ]
     },
@@ -270,18 +271,18 @@
       ]
     },
     "tunnel": {
-      "x": -1683,
-      "y": -6.38,
-      "z": 1696,
-      "yaw": 85,
+      "x": 686,
+      "y": 5.62,
+      "z": 1297,
+      "yaw": 275,
       "pitch": 0,
       "profile": "default",
       "at": [
-        -1683,
-        1696
+        686,
+        1297
       ],
-      "from": "a scan of the dark, dry passages 2 or 3 wide from which one walks into a cave over 8 wide; this one is in a lush cave, whose place has two beds",
-      "hear": "a quiet cave with soft leaves and drops of water; break or place a block here and it comes back short and close, then walk some 13 blocks east, up into the big cave, and do it again: it comes back longer and wider, and the drops turn into ticks of falling stone. It is dark: L is night vision",
+      "from": "a scan of the lush caves nearest the spawn, whose place has two beds, for a dark, dry passage 2 or 3 wide that stays so for several blocks and then opens into a cave over 8 wide; this one is 2 wide for 9 blocks, then 3 wide for 2",
+      "hear": "a quiet cave with soft leaves and drops of water; break or place a block here and it comes back short and close; then walk straight ahead, west, along the passage and up its steps: some 13 blocks on it opens into the big cave, and there the same block comes back longer and wider. The leaves and the drops stay as they are. It is dark: L is night vision",
       "places": [
         "lush-cave"
       ],
@@ -290,9 +291,9 @@
           "atS": 0,
           "kind": "voxel",
           "at": [
-            -1683,
-            -9,
-            1696
+            686,
+            3,
+            1297
           ],
           "is": {
             "state": 58
@@ -302,9 +303,9 @@
           "atS": 0,
           "kind": "voxel",
           "at": [
-            -1682,
-            -7,
-            1696
+            685,
+            5,
+            1295
           ],
           "is": {
             "state": 17

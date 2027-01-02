@@ -77,7 +77,7 @@ import { CAVE_PARAMETERS_LEAF, sliderBand } from '../../src/ui/map/cavesTab';
 import { hereUrl } from '../../src/ui/world/reload';
 import type { Cdp } from '../tools/cdp';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
-import { EMIT, REGISTRY } from '../../src/world/blocks/index';
+import { COLLIDE, EMIT, REGISTRY } from '../../src/world/blocks/index';
 import { PLACEABLE } from '../../src/world/blocks/tags';
 import { paletteGroups } from '../../src/ui/palette';
 import { LANDING_ABOVE, LANDING_MAX_Y, landingY } from '../../src/ui/world/teleport';
@@ -4587,13 +4587,18 @@ describe('SP8c1\'s review links: the sound (SP8c1 plan, Task 24b)', () => {
   ];
   const table = createBiomeTable(SURFACE_BIOMES);
   const voxelsOf = (id: Sp8c1PoseId) => SP8C1_READINGS[id].flatMap((r) => (r.kind === 'voxel' ? [r] : []));
-  /** Per link, the generated columns that its eye and its voxels lie in. */
+  /** The voxels across which `tunnel`'s cave is measured, on both sides: one more than the 8 it must pass. */
+  const ACROSS = 9;
+  /** `tunnel`'s walk: this many blocks west of its eye, in the passage's own row. */
+  const TUNNEL_WALK = 13;
+  /** Per link, the generated columns that its eye, its voxels and, in `tunnel`, its walk lie in. */
   const views = new Map<Sp8c1PoseId, Promise<Awaited<ReturnType<typeof genRegion>>['view']>>();
   const viewOf = (id: Sp8c1PoseId) => {
     let v = views.get(id);
     if (v === undefined) {
       const { x, z } = SP8C1_POSES[id];
       const at = [[x - 1, z - 1], [x, z], ...voxelsOf(id).map((r) => [r.at[0], r.at[2]])];
+      if (id === 'tunnel') at.push([x - TUNNEL_WALK - ACROSS, z - 1 - ACROSS], [x + ACROSS, z + ACROSS]);
       const [cx, cz] = [at.map((c) => c[0]! >> 4), at.map((c) => c[1]! >> 4)];
       const [cx0, cz0] = [Math.min(...cx), Math.min(...cz)];
       v = genRegion({
@@ -4675,15 +4680,20 @@ describe('SP8c1\'s review links: the sound (SP8c1 plan, Task 24b)', () => {
         expect(y - ground, 'at walking height').toBeCloseTo(1.62, 5);
         break;
       case 'frozenSea':
-        expect([biome, places]).toEqual(['ocean', ['coast']]);
+        // The snowy land and the sea, both heard (D §5.4).
+        expect([biome, placeAt(x, z), places]).toEqual(['snowy_beach', 'snow', ['snow', 'coast']]);
         expect(toWater()).toBeGreaterThanOrEqual(8);
         expect(toWater()).toBeLessThanOrEqual(20);
+        expect(y - ground, 'at walking height').toBeCloseTo(1.62, 5);
         break;
       case 'mountain':
         expect(ground).toBeGreaterThanOrEqual(150);
         expect([table.high[v.biome(x, z)], places]).toEqual([1, ['mountain']]);
         break;
-      case 'volcano': expect([biome, places]).toEqual(['volcano', ['volcano']]); break;
+      case 'volcano':
+        expect(ground).toBeGreaterThanOrEqual(150);
+        expect([biome, places]).toEqual(['volcano', ['volcano']]);
+        break;
       case 'openSea': expect([biome, places]).toEqual(['deep_ocean', ['coast']]); break;
       case 'climb':
         expect([placeAt(x, z), places]).toEqual(['forest', ['forest']]);
@@ -4698,6 +4708,41 @@ describe('SP8c1\'s review links: the sound (SP8c1 plan, Task 24b)', () => {
     }
   });
 
+  test('tunnel: 2 to 3 wide round the eye and for 11 blocks of the walk west, which then opens into a cave over 8 wide both ways', async () => {
+    const v = await viewOf('tunnel');
+    const { x, y, z } = SP8C1_POSES.tunnel;
+    const open = (bx: number, by: number, bz: number): boolean => COLLIDE[v.block(bx, by, bz)] === 0 && v.fluid(bx, by, bz) === 0;
+    /** The open blocks in a row through a voxel along x or z, as far as `ACROSS` on each side. */
+    const across = (bx: number, by: number, bz: number, dx: number, dz: number): number => {
+      let n = 1;
+      for (const s of [1, -1]) for (let k = 1; k <= ACROSS && open(bx + s * k * dx, by, bz + s * k * dz); k++) n++;
+      return n;
+    };
+    /** At the eye's height over a floor: the narrower and the wider way. */
+    const widths = (bx: number, floor: number, bz: number): [number, number] => {
+      const [a, b] = [across(bx, floor + 1, bz, 1, 0), across(bx, floor + 1, bz, 0, 1)];
+      return [Math.min(a, b), Math.max(a, b)];
+    };
+    const feet = Math.floor(y - 1.62 + 1e-6);
+    for (const [dx, dz] of [[-1, -1], [-1, 0], [0, -1], [0, 0]] as const) {
+      const [narrow] = widths(x + dx, feet, z + dz);
+      expect(narrow === 2 || narrow === 3, `${narrow} wide at the eye's ${dx}, ${dz}`).toBe(true);
+    }
+    const walk: Array<[number, number]> = [];
+    let floor = feet;
+    for (let d = 1; d <= TUNNEL_WALK; d++) {
+      const bx = x - d;
+      const next = [floor, floor + 1, floor - 1].find((f) => open(bx, f, z - 1) && open(bx, f + 1, z - 1) && !open(bx, f - 1, z - 1));
+      if (next === undefined) throw new Error(`no way on foot at ${bx}`);
+      if (next > floor) expect(open(bx + 1, floor + 2, z - 1), `room to step up to ${bx}`).toBe(true);
+      floor = next;
+      expect(caveBiomeOf(v.tag(bx, floor + 1, z - 1)), `lush at ${bx}`).toBe(CAVE_BIOME.lush);
+      walk.push(widths(bx, floor, z - 1));
+    }
+    expect(walk.slice(0, 11).map(([narrow]) => narrow)).toEqual([2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3]);
+    for (const [narrow] of walk.slice(11)) expect(narrow).toBeGreaterThan(8);
+  });
+
   test('openSea is over 64 blocks from land on every side', () => {
     const ctx = createGenContext(seedFromInput('42'), resolveProfile('default'));
     const p = newPointRecord();
@@ -4706,6 +4751,16 @@ describe('SP8c1\'s review links: the sound (SP8c1 plan, Task 24b)', () => {
     for (let dz = -80; dz <= 80; dz += 8) for (let dx = -80; dx <= 80; dx += 8) kinds.add(table.water[samplePoint(ctx, x + dx, z + dz, false, p).biome]!);
     // 1 and 2: sea, and deep sea.
     expect([...kinds].filter((k) => k !== 1 && k !== 2), 'land or a river').toEqual([]);
+  });
+
+  test('linkShots reads the beds of every link that has them, last, and checkBeds clicks before it waits', () => {
+    const body = (name: string): string => {
+      const start = src.indexOf(`async function ${name}`);
+      expect(start, name).toBeGreaterThan(-1);
+      return src.slice(start, src.indexOf('\n}\n', start));
+    };
+    expect(body('linkShots<')).toMatch(/\n      for \(const r of set\.readings\?\.\[id\] \?\? \[\]\) if \(r\.kind === 'beds'\) await checkBeds\(t, `\$\{set\.label\}: \$\{id\}`, r\);\n    \}\n  \} finally/);
+    expect(body('checkBeds(')).toMatch(/\n  await p\.clickAt\(VIEWPORT\.width \/ 2, VIEWPORT\.height \/ 2\);\n  await p\.until\('window\.__wiBeds\.at !== null'[^\n]*\n  const r = bedsReading\([^\n]*\n  t\.check\(r\.ok, /);
   });
 
   test('a reading of the beds: enough at its second, never too many on the way, one context and one worker', () => {
