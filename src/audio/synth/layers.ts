@@ -31,11 +31,11 @@ function burst(w: Float32Array, m: number): Float32Array {
 /** What each of a bubble's five modes is worth. */
 const BUBBLE_FALL = [1, 0.72, 0.5184, 0.3732, 0.2687] as const;
 
-/** `ring`: seconds to fall 60 dB; `push`: how long it is struck; `breath`: its noise. */
-export function bubble(k: Kit, r: Rand, f: number, { ring = 0.09, top = 1400, push = [0.006, 0.016], breath = 0.35 }: {
-  readonly ring?: number; readonly top?: number; readonly push?: Span; readonly breath?: number;
+/** `ring`: seconds to fall 60 dB; `push`: how long it is struck; `breath`: its noise; `seconds`: its length. */
+export function bubble(k: Kit, r: Rand, f: number, { ring = 0.09, top = 1400, push = [0.006, 0.016], breath = 0.35, seconds = ring * 1.6 + 0.05 }: {
+  readonly ring?: number; readonly top?: number; readonly push?: Span; readonly breath?: number; readonly seconds?: number;
 } = {}): Float32Array {
-  const n = k.secs(ring * 1.6 + 0.05), m = k.secs(r.range(push[0], push[1]));
+  const n = k.secs(seconds), m = k.secs(r.range(push[0], push[1]));
   const w = k.lp(k.white(n, r), top * 1.5), hit = burst(w, m);
   const ratios = [1, r.range(1.31, 1.52), r.range(1.78, 2.2), r.range(2.5, 3.1), r.range(3.4, 4.3)];
   const body = even(k, k.modal(hit, ratios.map((ratio, i) => ({

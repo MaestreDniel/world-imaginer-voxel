@@ -2,5 +2,6 @@
 import type { PlaceTable } from '../types';
 import { CAVES } from './caves';
 import { DRY } from './dry';
+import { WET } from './wet';
 
-export const PLACE_SPECS: PlaceTable = { ...CAVES, ...DRY };
+export const PLACE_SPECS: PlaceTable = { ...CAVES, ...DRY, ...WET };

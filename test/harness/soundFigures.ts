@@ -106,6 +106,40 @@ export const FIGURES: Readonly<Record<string, Figure>> = {
   'layer.savanna.stems': { lufs: -28, loudest: NaN, thirds: [] },
   'layer.savanna.cicada0': { lufs: -31, loudest: NaN, thirds: [] },
   'layer.savanna.cicada1': { lufs: -32, loudest: NaN, thirds: [] },
+  'place.jungle': { lufs: -20, loudest: -17.7, thirds: [
+    -62.1, -56.9, -51.8, -46.9, -42.3, -39, -36.5, -34.9, -34.1, -33.6, -33.4, -33.9, -34, -34.6, -35.5, -36.6, -37.8, -36.3, -38.2, -43.4,
+  ] },
+  'loose.jungle.pat': { lufs: -18.5, loudest: -18.5, perMinute: { pat: 20 }, thirds: [
+    -82.1, -79.1, -75.5, -71.2, -65.6, -59.7, -53.1, -47, -39.8, -32.3, -26.6, -28.4, -26.6, -27.7, -28.9, -29.4, -31, -32, -34, -36.3,
+  ] },
+  'loose.jungle.puddle': { lufs: -27.7, loudest: -27.7, perMinute: { puddle: 6 }, thirds: [
+    -93.4, -87.3, -81.1, -75, -69.3, -64.4, -59.8, -52.7, -40.1, -33.4, -32.2, -34.3, -39.8, -41.4, -44.4, -50.6, -53.7, -62.8, -73.3, -82.8,
+  ] },
+  'layer.jungle.damp': { lufs: -24, loudest: NaN, thirds: [] },
+  'layer.jungle.big': { lufs: -23, loudest: NaN, thirds: [] },
+  'layer.jungle.small': { lufs: -28.5, loudest: NaN, thirds: [] },
+  'layer.jungle.insect0': { lufs: -33.8, loudest: NaN, thirds: [] },
+  'layer.jungle.insect1': { lufs: -33.8, loudest: NaN, thirds: [] },
+  'layer.jungle.insect2': { lufs: -33.8, loudest: NaN, thirds: [] },
+  'layer.jungle.pat': { lufs: -25, loudest: NaN, thirds: [] },
+  'place.swamp': { lufs: -20, loudest: -17.5, thirds: [
+    -50, -46.6, -43.3, -39.9, -37, -34.9, -33.5, -33.3, -32.1, -31.2, -31.2, -32.9, -35.6, -38, -39.2, -39.3, -39.7, -41, -43.4, -46.5,
+  ] },
+  'loose.swamp.bubble': { lufs: -21.1, loudest: -21.1, perMinute: { bubble: 12 }, thirds: [
+    -65.3, -57.6, -49.2, -39.9, -32.6, -29.4, -28.4, -31, -32.1, -35.1, -35.1, -36.9, -41.3, -44.9, -52.4, -59.6, -68.9, -78.1, -88.7, -99.7,
+  ] },
+  'layer.swamp.still': { lufs: -27.5, loudest: NaN, thirds: [] },
+  'layer.swamp.water0': { lufs: -26.5, loudest: NaN, thirds: [] },
+  'layer.swamp.water1': { lufs: -26.5, loudest: NaN, thirds: [] },
+  'layer.swamp.reeds': { lufs: -28, loudest: NaN, thirds: [] },
+  'layer.swamp.small': { lufs: -30.5, loudest: NaN, thirds: [] },
+  'layer.swamp.bubble': { lufs: -23.7, loudest: NaN, thirds: [] },
+  'place.river': { lufs: -20, loudest: -18, thirds: [
+    -68.7, -63, -57.7, -52.1, -46.5, -41.8, -37.4, -35.4, -33.2, -32.4, -32, -31.9, -32.1, -32.8, -34.8, -36.5, -39.2, -42.3, -45.9, -49.4,
+  ] },
+  'layer.river.run': { lufs: -21.5, loudest: NaN, thirds: [] },
+  'layer.river.small': { lufs: -24.1, loudest: NaN, thirds: [] },
+  'layer.river.big': { lufs: -28.1, loudest: NaN, thirds: [] },
 };
 
 /** dB: how much `loudness` makes of each third. */

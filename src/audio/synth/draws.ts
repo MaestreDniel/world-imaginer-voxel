@@ -34,6 +34,12 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.dirt.break': [0, 1],
   'ambient.cave.drop': [10, 1, 3, 6, 5, 6],
   'ambient.snow.snow': [5, 9, 15],
+  'ambient.jungle.pat': [11, 6, 8, 7, 0, 14, 6, 0],
+  'ambient.jungle.puddle': [4, 9, 0],
+  // Two beds whose bubbles one tells apart: of 16 draws, the nearest by how many stand out, which the thirds do not show.
+  'ambient.swamp.small': [7],
+  'ambient.swamp.bubble': [3, 3, 10, 12, 11, 9, 4, 0],
+  'ambient.river.small': [4],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -90,4 +96,21 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.savanna.stems': [-10.33],
   'ambient.savanna.cicada0': [-11.71],
   'ambient.savanna.cicada1': [-11.76],
+  'ambient.jungle.damp': [-8.37],
+  'ambient.jungle.big': [-9.51],
+  'ambient.jungle.small': [-11.48],
+  'ambient.jungle.insect0': [-11.69],
+  'ambient.jungle.insect1': [-11.71],
+  'ambient.jungle.insect2': [-11.73],
+  'ambient.jungle.pat': [-1.74, -2.62, -2.95, -3.5, -2.61, -2.01, -3.11, -3.8],
+  'ambient.jungle.puddle': [0.22, 0.9, 1.84],
+  'ambient.swamp.still': [-8.11],
+  'ambient.swamp.reeds': [-10.68],
+  'ambient.swamp.water0': [-8.4],
+  'ambient.swamp.water1': [-8.5],
+  'ambient.swamp.small': [-12.36],
+  'ambient.swamp.bubble': [2.51, 1.19, 0.73, -0.27, 1.02, 2.15, -0.34, 3.27],
+  'ambient.river.run': [-9.21],
+  'ambient.river.small': [-8.29],
+  'ambient.river.big': [-7.06],
 };
