@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { completeNoiseDef } from '../../src/core/noise/types';
 import {
-  histogram, ksUniform, lastOctaveWavelength, meanAbsPairDiff, meanAbsShiftDiff, Moments, pearson, Rose, roseBin, samplePoints, zeroRate,
+  histogram, ksUniform, lastOctaveWavelength, meanAbsPairDiff, meanAbsShiftDiff, Moments, pearson, Rose, roseBin, samplePoints, valuesAt, zeroRate,
 } from '../../src/metrics/noiseStats';
 import { centre, pearsonBatch } from '../harness/pearsonBatch';
 
@@ -103,6 +103,15 @@ describe('aperiodicity and zero rate helpers', () => {
     const f = (x: number) => periodic(x);
     expect(meanAbsShiftDiff(f, pts, [100, 0, 0], false)).toBeLessThan(1e-9);
     expect(meanAbsPairDiff(f, pts, other, false)).toBeGreaterThan(0.5);
+  });
+  test('the means over a field read once equal those that read it again', () => {
+    const f = (x: number, y: number, z: number) => Math.sin(x / 90) * Math.cos(z / 70) + Math.sin(y / 30);
+    for (const corners of [false, true]) {
+      const fa = valuesAt(f, pts, corners);
+      expect(fa[7]).toBe(corners ? f(4 * Math.floor(pts.x[7]! / 4), 8 * Math.floor(pts.y[7]! / 8), 4 * Math.floor(pts.z[7]! / 4)) : f(pts.x[7]!, pts.y[7]!, pts.z[7]!));
+      expect(meanAbsPairDiff(f, pts, other, corners, fa)).toBe(meanAbsPairDiff(f, pts, other, corners));
+      expect(meanAbsShiftDiff(f, pts, [256, 0, 512], corners, fa)).toBe(meanAbsShiftDiff(f, pts, [256, 0, 512], corners));
+    }
   });
   test('corner snapping and integer points', () => {
     expect(zeroRate((x) => x - Math.floor(x), pts, false)).toBe(1);

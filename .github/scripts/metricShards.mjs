@@ -150,7 +150,11 @@ export const SHARDS = {
   },
   // Noise (N2 cheaper since SP7d Task 27d), F1 and F3 (fluidSim.metric.ts), L3, E3 and E5's paste parts
   // (clipboard.metric.ts, one thread; in dt1Sim's place since SP8b1), biomes, blocks, presets, relief, water and any metric
-  // file added later. Projected 4:57, the budget 5:00.
+  // file added later. It read 5:00, its whole budget, on a Xeon 8370C (run 53236707630; 4:46 and 4:39 on a 7763): noise
+  // 242 s, N2 169 of them, clipboard 192, fluidSim 165, biomes 90, presets 70, water 32, relief 21. Since then (SP8b1's
+  // spec §8) B4 reads a point's lakes only where it needs them, E5.paste's teleports share their terrain, N3 reads the
+  // field at its points once and Z2 makes its two rasters in one pass. Projected 4:25 to 4:39 there; no CI run has
+  // confirmed it. Relief could go to `caves` (2.5 s on the laptop), which has less room on that machine: 4:24 of 4:40.
   rest: null,
 };
 

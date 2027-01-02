@@ -102,7 +102,10 @@ import { testRng } from '../harness/stats';
  *   second maximum paste on top of the first with its `edits` reply delayed 1,500 ms; 100 ms after its post a teleport
  *   of 640 columns: every frame until the reply, each column of the pasted 3 × 3s still pinned (`pinned`) and not freed
  *   (`published`); after the reply the columns are freed; back: both pastes' cells at their values and their light.
- *   `pasteStale` counts the stale cells, the light mismatches and the columns unpinned or freed before the reply.
+ *   `pasteStale` counts the stale cells, the light mismatches and the columns unpinned or freed before the reply. The
+ *   teleports take a T column this file has generated from its first time (`shareTeleports`, SP8b1 spec §8), but for one
+ *   in 16, generated again over the freed record and compared; the saved edits over it, its light and its mesh are made
+ *   each time.
  * - **Recorded, not gated:** `.out/L3.paste.json` with each batch's `editMs`, `relightMs`, `subBatchMaxMs`,
  *   `limboMax` and each pool's byte length before and after in `.out/L3.paste.batches.json`; `.out/E3.paste.json` with
  *   the DiffStore's entries and the load's decode time after the pastes and, with a 65,536-edit history (two steps of
@@ -1217,7 +1220,7 @@ async function measureE5Paste(): Promise<{ values: Record<string, number>; probl
   await createWorld(kv, 'e5p');
   const block = pasteMaxBlock();
   const at = { x0: -24, z0: -8 };
-  const p = await openPersistWorld({ kv, worldId: 'e5p', rd: RD, delayMs, clipKv });
+  const p = await openPersistWorld({ kv, worldId: 'e5p', rd: RD, delayMs, clipKv, shareTeleports: true });
   let pinnedFrames = 0;
   try {
     const w = await createClipboardStore({ kv: async () => clipKv, notices: { show() {} } }).write(block);

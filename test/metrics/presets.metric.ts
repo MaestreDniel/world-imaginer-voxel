@@ -12,10 +12,10 @@ import { biomeFamily, SURFACE_BIOMES } from '../../src/gen/biomes/registry';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { columnPoint } from '../../src/gen/column/columnPoint';
 import { islandMaskAt } from '../../src/gen/column/islands';
+import { offset0At } from '../../src/gen/column/steep';
 import { surfaceEst3 } from '../../src/gen/column/surfaceEstimate';
 import { createDensityContext } from '../../src/gen/density/context';
 import { biomeSharesInto, biomeSharesLength, summarizeBiomeShares } from '../../src/metrics/biomeShares';
-import { waterRaster } from '../../src/metrics/columnStats';
 import { samplePoints } from '../../src/metrics/noiseStats';
 import { sp3eWindow } from '../../src/metrics/sp3eGoldens';
 import { AIR, GRASS_BLOCK } from '../../src/world/blocks/index';
@@ -64,10 +64,11 @@ import {
  *     definition), `p99Top` the nearest-rank p99 of the tops; extras p5/p50/p95/max top, `topsAbove300` (share of tops
  *     ≥ 300), `topHist.<b>` (tops in [b, b + 10), b = 250 … 310), `cappedTops` (positions, land or not, with a solid voxel
  *     at y ≥ 316).
- *   - `Z2` (archipelago): `waterRaster` n × n cells at step 64 centred on (0, 0) (n 256 / 512 / 1024 per seed):
+ *   - `Z2` (archipelago): offset0 on n × n cells at step 64 centred on (0, 0) (n 256 / 512 / 1024 per seed):
  *     `oceanShare` the share of cells with offset0 < 63; `islandsPer100km2` the 4-connected land components (offset0 ≥ 63)
  *     of ≥ 1 km² (border ones by clipped area) per 100 km² of raster, pooled over the seeds; extras: the island count,
- *     the components per size class, the largest component's km², `islandsPer100km2Step32` (the same extent at step 32),
+ *     the components per size class, the largest component's km², `islandsPer100km2Step32` (the same extent at step 32,
+ *     whose every second cell is the first raster's: one pass reads both),
  *     and over archipelago columns drawn as Z1's from `fnv1a32('Z2.columns')`: `landTopP99`, `landTopMax` and
  *     `beachShare` (land tops whose aux A biome is of the coast family: beach, snowy_beach, stony_shore).
  *   - `Z3` (floating_islands, `Xoshiro128(fnv1a32('Z3'))`, 64 / 256 / 1024 chunk columns per seed in [−4096, 4096)²
@@ -302,6 +303,7 @@ metricTest('Z1', ['overhangs', 'p99Top'], async () => {
 metricTest('Z2', ['oceanShare', 'islandsPer100km2'], async () => {
   const t0 = performance.now();
   const n = Z2_RASTER;
+  const coords = new Float64Array(6);
   let cells = 0;
   let ocean = 0;
   let islands = 0;
@@ -310,17 +312,18 @@ metricTest('Z2', ['oceanShare', 'islandsPer100km2'], async () => {
   const classes = Object.fromEntries(SIZE_CLASSES.map((c) => [`sizeClass.${c}`, 0])) as Record<string, number>;
   for (const seed of Z_SEEDS) {
     const ctx = ctxOf('archipelago', seed);
-    const land = (o: Float64Array): Uint8Array => Uint8Array.from(o, (v) => (v >= SEA ? 1 : 0));
-    const ras = waterRaster(ctx, -32 * n, -32 * n, n, 64);
-    const mask = land(ras.offset0);
+    // Land (offset0 ≥ 63) at step 32; the raster at step 64 is its every second cell in x and z (SP8b1 spec §8).
+    const m = 2 * n;
+    const mask32 = new Uint8Array(m * m);
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) if (offset0At(ctx, -32 * n + 32 * i, -32 * n + 32 * j, coords) >= SEA) mask32[j * m + i] = 1;
+    const mask = Uint8Array.from({ length: n * n }, (_, k) => mask32[2 * Math.floor(k / n) * m + 2 * (k % n)]!);
     cells += n * n;
     for (const v of mask) if (v === 0) ocean++;
     const c = landComponents(mask, n, 4);
     islands += islandCount(c, 64);
     for (const [k, v] of Object.entries(sizeClasses(c, 64))) classes[`sizeClass.${k}`] = classes[`sizeClass.${k}`]! + v;
     for (let id = 1; id <= c.count; id++) largest = Math.max(largest, componentKm2(c, id, 64));
-    const ras32 = waterRaster(ctx, -32 * n, -32 * n, 2 * n, 32);
-    islands32 += islandCount(landComponents(land(ras32.offset0), 2 * n, 4), 32);
+    islands32 += islandCount(landComponents(mask32, m, 4), 32);
   }
   const r = new Xoshiro128(fnv1a32('Z2.columns'));
   const params = resolveProfile('archipelago');

@@ -136,23 +136,30 @@ export function lastOctaveWavelength(def: NoiseDef): number {
 const snapX = (v: number, corners: boolean) => (corners ? 4 * Math.floor(v / 4) : v);
 const snapY = (v: number, corners: boolean) => (corners ? 8 * Math.floor(v / 8) : v);
 
-/** mean |f(a_i) − f(b_i)| over independent random pairs. */
-export function meanAbsPairDiff(f: Field, a: Points, b: Points, corners: boolean): number {
+/** f at every point of `a` (at its 4×8×4 cell corner with `corners`): what the two means below read at `a`. */
+export function valuesAt(f: Field, a: Points, corners: boolean): Float64Array {
+  const v = new Float64Array(a.n);
+  for (let i = 0; i < a.n; i++) v[i] = f(snapX(a.x[i]!, corners), snapY(a.y[i]!, corners), snapX(a.z[i]!, corners));
+  return v;
+}
+
+/** mean |f(a_i) − f(b_i)| over independent random pairs; `fa` is `valuesAt(f, a, corners)`, for a caller that holds it. */
+export function meanAbsPairDiff(f: Field, a: Points, b: Points, corners: boolean, fa = valuesAt(f, a, corners)): number {
   let s = 0;
   for (let i = 0; i < a.n; i++) {
-    s += Math.abs(f(snapX(a.x[i]!, corners), snapY(a.y[i]!, corners), snapX(a.z[i]!, corners)) - f(snapX(b.x[i]!, corners), snapY(b.y[i]!, corners), snapX(b.z[i]!, corners)));
+    s += Math.abs(fa[i]! - f(snapX(b.x[i]!, corners), snapY(b.y[i]!, corners), snapX(b.z[i]!, corners)));
   }
   return s / a.n;
 }
 
-/** mean |f(p) − f(p + shift)| (shift components must keep corners on corners). */
-export function meanAbsShiftDiff(f: Field, a: Points, shift: readonly [number, number, number], corners: boolean): number {
+/** mean |f(p) − f(p + shift)| (shift components must keep corners on corners); `fa` as in `meanAbsPairDiff`. */
+export function meanAbsShiftDiff(f: Field, a: Points, shift: readonly [number, number, number], corners: boolean, fa = valuesAt(f, a, corners)): number {
   let s = 0;
   for (let i = 0; i < a.n; i++) {
     const x = snapX(a.x[i]!, corners);
     const y = snapY(a.y[i]!, corners);
     const z = snapX(a.z[i]!, corners);
-    s += Math.abs(f(x, y, z) - f(x + shift[0], y + shift[1], z + shift[2]));
+    s += Math.abs(fa[i]! - f(x + shift[0], y + shift[1], z + shift[2]));
   }
   return s / a.n;
 }

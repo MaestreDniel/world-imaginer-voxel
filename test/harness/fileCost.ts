@@ -81,10 +81,13 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP8b1's split of `edit` (its spec §8): L3's and E5's tests in `caves-biomes-edit` of CI run 53175487607, on an EPYC
     // 7763: 212.5 and 69.0 s (the file was 230.1). Its split of `caves`: B5's test there, 32.6 s. `caves` keeps its entry,
     // the presets group's, which never held B5.
+    // SP8b1 spec §8, `biomes`: B4 reads the lakes only where it needs them. The file took 48.1 and 56.0 s in quick `rest`
+    // on the laptop and 13.3 and 15.1 since, so 15.2 by that ratio (was 55.2): `presets` starts before it. On fast it keeps
+    // its entry, and `clipboard`, whose E5 takes a third less, keeps both.
     caves: 226.5, edit: 212.5, editSession: 69, lakeWindows: 32.6, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
     region: 172.1, regionSettle: 75.6, dt2: 56.3, features: 176.3, apply: 199.4,
     waterfalls: 187.5, surface: 12.5, params: 246.4, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 102.8,
-    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, dt1Lava: 103.1, water: 26.9, relief: 20.5, lavaSim: 64.6, g1: 0.2,
+    noise: 128.7, stream: 89.6, biomes: 15.2, presets: 49.5, dt1Sim: 44.1, dt1Lava: 103.1, water: 26.9, relief: 20.5, lavaSim: 64.6, g1: 0.2,
     blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {

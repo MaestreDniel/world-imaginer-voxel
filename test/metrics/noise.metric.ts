@@ -5,7 +5,7 @@ import type { NoiseDef } from '../../src/core/noise/types';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { noiseInstances } from '../../src/core/params/noises';
 import { SCHEMA } from '../../src/core/params/schema';
-import { lastOctaveWavelength, meanAbsPairDiff, meanAbsShiftDiff, Moments, Rose, samplePoints, ksUniform, zeroRate, type Field } from '../../src/metrics/noiseStats';
+import { lastOctaveWavelength, meanAbsPairDiff, meanAbsShiftDiff, Moments, Rose, samplePoints, ksUniform, valuesAt, zeroRate, type Field } from '../../src/metrics/noiseStats';
 import { ADVERSARIAL_DEFS, DENSITY3D_DEF } from '../../src/metrics/sp1Fixtures';
 import { metricTest } from '../harness/metric';
 import { centre, pearsonBatch } from '../harness/pearsonBatch';
@@ -147,11 +147,13 @@ metricTest('N3', ['value'], () => {
   for (const s of [1, 2]) {
     for (const nz of [...SCHEMA_NOISES, ...TEST_NOISES]) {
       const f = field([s, 0], nz);
-      const base = meanAbsPairDiff(f, a, b, nz.corners);
+      // The field at `a` once for the pairs and every shift (SP8b1 spec §8).
+      const fa = valuesAt(f, a, nz.corners);
+      const base = meanAbsPairDiff(f, a, b, nz.corners, fa);
       const dirs: Array<[number, number, number]> = nz.dims === 3 ? [[1, 0, 0], [0, 0, 1], [1, 0, 1], [0, 1, 0]] : [[1, 0, 0], [0, 0, 1], [1, 0, 1]];
       for (const P of [256, 512, 1024, 2048, 4096, 65536]) {
         const L = P * nz.def.wavelength;
-        for (const e of dirs) fold(worst, meanAbsShiftDiff(f, a, [L * e[0], L * e[1], L * e[2]], nz.corners) / base, nz);
+        for (const e of dirs) fold(worst, meanAbsShiftDiff(f, a, [L * e[0], L * e[1], L * e[2]], nz.corners, fa) / base, nz);
       }
     }
   }

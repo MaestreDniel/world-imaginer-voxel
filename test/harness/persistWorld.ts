@@ -6,7 +6,8 @@
  *
  * - **The open** (§3.4 steps 1-6): `openSavedWorld` (a lock manager that always grants, the KV as the page's connection,
  *   `STATE_BOUNDS`), then the store and the pool (`createWorkerPool(2, inProcessWorker)`, whose T jobs of the first fill
- *   share their columns with the file's other opens, `terrainMemo.ts`, SP8b1 spec §8), the sim through
+ *   share their columns with the file's other opens, `terrainMemo.ts`, SP8b1 spec §8; with `shareTeleports` the later
+ *   ones too), the sim through
  *   `inProcessSimWorker(createSimHandler({ openKV: async () => kv }), delayMs)` attached as thread 15 with the open's
  *   `load` posted right after the attach (the page's `startSim`) and awaited with it before the first update (with
  *   `simResume: true`, the page's first `simResume`, with the session's seed text and params, at the reveal, rulings
@@ -110,7 +111,7 @@ const MiB = 1 << 20;
  */
 const FRAMES_MAX = 50_000;
 const STALL_MS = 10_000;
-/** The terrain of every first fill of this test file's opens, by genKey and column (`terrainMemo.ts`). */
+/** The terrain of this test file's opens (each one's first fill, or all of it: `shareTeleports`), by genKey and column (`terrainMemo.ts`). */
 const TERRAIN: TerrainMemo = new Map();
 
 export interface PersistWorld {
@@ -246,6 +247,11 @@ export async function openPersistWorld(o: {
    * and version 11 worlds' runs, `clipboard.metric.ts`, `persist.metric.ts`, `persistCopies.metric.ts`).
    */
   simResume?: boolean;
+  /**
+   * Shares the T columns after the first fill too: a world that only teleports, whose way back regenerates columns the
+   * file has made (`clipboard.metric.ts`' E5.paste). Default false: an Apply's columns are generated.
+   */
+  shareTeleports?: boolean;
   /** The sim's tick loop's clock (`SimHandlerOptions.clock`); default the real timers. */
   simClock?: SimClock;
 }): Promise<PersistWorld> {
@@ -268,7 +274,7 @@ export async function openPersistWorld(o: {
     // 3. The store, the pool and the sim; `load` right after the attach, awaited with it before the first update.
     const store = createStore({ shared: true, maxBlockBytes: 256 * MiB, maxByteBytes: 256 * MiB });
     let filling = true;
-    const pool = createWorkerPool(2, () => inProcessWorker(withTerrainMemo(createTaskHandler(), { store, memo: TERRAIN, sharing: () => filling })), { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
+    const pool = createWorkerPool(2, () => inProcessWorker(withTerrainMemo(createTaskHandler(), { store, memo: TERRAIN, sharing: () => filling || o.shareTeleports === true })), { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
     teardown.push(() => pool.terminate());
     let simFailure: Error | null = null;
     const delay = o.delayMs ?? (() => 0);
