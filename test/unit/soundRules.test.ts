@@ -62,7 +62,8 @@ const MIXED = [
   bed('hush', { kind: 'drift', hz: [0.05, 0.3], apart: true }, 4.4),
 ];
 const FURNACE = [4.8, 4, 1.2].map((depth, i) => bed(`press${i}`, { kind: 'press', hz: [0.025, 0.1] }, depth));
-const WINDS = [...LOOPS.map((at, i) => bed(`wind${i}`, { kind: 'spell', part: 'wind', at }, 0)), bed('horn', { kind: 'spell', part: 'horn', at: 0 }, 0)];
+const WINDS = [...LOOPS.map((at, i) => bed(`wind${i}`, { kind: 'spell', part: 'wind', at }, 0)),
+  bed('horn', { kind: 'spell', part: 'horn', at: 0 }, 0)];
 const SURF = [...LOOPS.map((at, i) => bed(`surf${i}`, { kind: 'wave', part: 'surf', at }, 0)),
   bed('foam', { kind: 'wave', part: 'foam', at: 0 }, 0), bed('wash', { kind: 'wave', part: 'wash', at: 0 }, 0)];
 const HORN = 3;
@@ -155,7 +156,8 @@ describe('movements', () => {
 
   test('a spell: strong wind, then calm, in three colours and a horn that follow it as one', () => {
     const m = moverOf(WINDS);
-    const [all, horn, ...winds] = reach((t) => together(m, t), (t) => m.gain(HORN, 0, t), ...LOOPS.map((_, i) => (t: number) => m.gain(i, 0, t)));
+    const [all, horn, ...winds] = reach((t) => together(m, t), (t) => m.gain(HORN, 0, t),
+      ...LOOPS.map((_, i) => (t: number) => m.gain(i, 0, t)));
     for (const [low, high] of [all!, horn!, winds[2]!]) {
       expect(low).toBeLessThan(0.11);
       expect(high).toBeGreaterThan(0.9);
