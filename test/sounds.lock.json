@@ -115,6 +115,26 @@
     "ambient.cave.drop#2": "7a3a7c881572de0b",
     "ambient.cave.drop#3": "8912a5b391cfb699",
     "ambient.cave.drop#4": "a3ec28a698e50d23",
-    "ambient.cave.drop#5": "14df097c556d2e59"
+    "ambient.cave.drop#5": "14df097c556d2e59",
+    "ambient.lush-cave.still#0": "6cbe17becc9665ab",
+    "ambient.lush-cave.leaves#0": "f4db1379762edcd5",
+    "ambient.lush-cave.drop#0": "de2dec9ea7ff3277",
+    "ambient.lush-cave.drop#1": "0c467cd410cd24f2",
+    "ambient.lush-cave.drop#2": "a0bb19bdf52a50da",
+    "ambient.lush-cave.drop#3": "6f4a4a4d566f23b5",
+    "ambient.lush-cave.drop#4": "7a93e02a330a29b7",
+    "ambient.dripstone-cave.still#0": "f48a496797078903",
+    "ambient.dripstone-cave.stone#0": "3f5aa830e0c58c31",
+    "ambient.dripstone-cave.stone#1": "471cbc94d59d6b4f",
+    "ambient.dripstone-cave.stone#2": "5611e4e12b8043f0",
+    "ambient.dripstone-cave.stone#3": "af7cd40e4d84e70a",
+    "ambient.dripstone-cave.stone#4": "86943dd8da260c89",
+    "ambient.dripstone-cave.stone#5": "64bf9d1fda2f70ba",
+    "ambient.dripstone-cave.stone#6": "816bf8bc65c990d2",
+    "ambient.dripstone-cave.stone#7": "247a61b1a875e652",
+    "ambient.abyss.far#0": "288b3eb977f02603",
+    "ambient.abyss.far#1": "610c6156a363050b",
+    "ambient.abyss.far#2": "1ec285de76e19ef4",
+    "ambient.abyss.far#3": "765ba08fb185b12a"
   }
 }

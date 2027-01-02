@@ -16,6 +16,7 @@ import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
 import { GAINS } from '../../src/audio/synth/draws';
 import { allRefs, makeSound, RECIPES, soundPrint, type Recipe } from '../../src/audio/synth/index';
+import { through } from '../../src/audio/synth/echoes';
 import { kitAt } from '../../src/audio/synth/kit';
 import type { BedSpec, LooseSpec, PlaceSpec, Rate } from '../../src/audio/types';
 import { ECHO_DB } from '../../src/sound/echoes';
@@ -23,7 +24,7 @@ import { compare, type Figure, FIGURES } from '../harness/soundFigures';
 import { soundName } from '../harness/soundLock';
 import { loudness, THIRDS, thirds } from '../harness/soundMeasure';
 import { mixLayer, mixPlace } from '../harness/soundMixer';
-import { meanThirds, placeLevels, run } from '../harness/soundToolRun';
+import { levelTarget, meanThirds, placeLevels, run } from '../harness/soundToolRun';
 
 const RATE = 48000;
 const MIX = { seconds: 120, seed: 1 } as const;
@@ -110,6 +111,21 @@ describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, sp
   // With one, `atLevel` would take it for a bed and give it no ceiling.
   test('a loose sound has at least two variants', () => {
     for (const { layer, variants } of singles(spec)) expect(variants, layer).toBeGreaterThanOrEqual(2);
+  });
+});
+
+test('the abyss: its knocks are made 4 dB under its drops', () => {
+  expect([0, 1, 2, 3].map((variant) => levelTarget({ key: 'ambient.abyss.far', variant }))).toEqual([-30, -30, -34, -34].map((to) => ({ by: 'max', db: to })));
+});
+
+test('a sound through a space: as multiplied out, and cut where asked', () => {
+  const k = kitAt(8000), r = createRand(1), x = k.white(700, r), ir = [k.white(900, r), k.white(900, r)] as const;
+  for (const n of [500, 1200, 1700]) through(x, ir, n).forEach((y, c) => {
+    expect(y.length).toBe(n);
+    for (let i = 0; i < n; i += 37) {
+      const want = x.reduce((sum, v, j) => sum + v * (ir[c]![i - j] ?? 0), 0);
+      expect(Math.abs(y[i]! - want), `${n}: ${c} ${i}`).toBeLessThan(1e-6);
+    }
   });
 });
 

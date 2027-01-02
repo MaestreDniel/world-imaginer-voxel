@@ -33,6 +33,10 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.dirt.step': [0, 2, 3, 3],
   'block.dirt.break': [0, 1],
   'ambient.cave.drop': [10, 1, 3, 6, 5, 6],
+  'ambient.lush-cave.drop': [8, 10, 0, 8, 5],
+  'ambient.dripstone-cave.stone': [2, 0, 1, 14, 6, 4, 0, 1],
+  // The drops: not the nearest that `seeds` prints. It leaves out the third at 1,000 Hz, where those put the place 3.5 dB off.
+  'ambient.abyss.far': [3, 13, 0, 9],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -79,4 +83,10 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'fluid.lava.stroke': [-2.72, -1.59],
   'ambient.cave.still': [-8.22],
   'ambient.cave.drop': [-14.98, -13.62, -11.4, -13.41, -14.02, -14.14],
+  'ambient.lush-cave.still': [-8.19],
+  'ambient.lush-cave.leaves': [-10.09],
+  'ambient.lush-cave.drop': [-13.41, -13.42, -12.77, -13.59, -11.21],
+  'ambient.dripstone-cave.still': [-8.4],
+  'ambient.dripstone-cave.stone': [-16.56, -19.24, -19.26, -19.06, -18.91, -17.86, -16.73, -19.71],
+  'ambient.abyss.far': [-22.8, -23.58, -22.69, -22.35],
 };
