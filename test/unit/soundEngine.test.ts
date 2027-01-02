@@ -387,6 +387,24 @@ describe('quiet', () => {
 });
 
 describe('stop', () => {
+  test('a throw on the way: the context closes all the same, and the counts tell what was left', async () => {
+    const r = await rig();
+    r.engine.play(ask(STONE));
+    r.engine.play(ask(GRASS));
+    r.sources.at(-2)!.disconnect = () => { throw new Error('planted'); };
+    expect(() => r.engine.stop()).toThrow('planted');
+    expect(r.engine.counts()).toMatchObject({ contexts: 0, sources: 1 });
+    await turn();
+    expect([r.audio.context.state, r.audio.sources()]).toEqual(['closed', 0]);
+  });
+
+  test('a context that cannot be closed is still counted', async () => {
+    const r = await rig();
+    r.audio.context.close = () => { throw new Error('planted'); };
+    expect(() => r.engine.stop()).toThrow('planted');
+    expect(r.engine.counts()).toEqual({ ...SILENT, contexts: 1, played: 0 });
+  });
+
   for (const when of ['suspended', 'running', 'in a fade'] as const) {
     test(`${when}: every count but played is 0, the context closes, later calls do nothing`, async () => {
       const r = await rig(), done = vi.fn(), closed = vi.spyOn(r.audio.context, 'close');

@@ -198,6 +198,32 @@ describe('releaseOnFailure (the failure panel frees the load, final review B-M4)
     expect(onError).toHaveBeenCalledTimes(2);
     expect(onError.mock.calls[1]![0]).toBe(boom);
   });
+
+  test('the sound stops, also when the pool\'s terminate throws, and one whose stop throws skips nothing (SP8c1 spec §7.2)', () => {
+    const sound = { stop: vi.fn() }, pool = { terminate: vi.fn(() => { throw new Error('terminate failed'); }) }, onError = vi.fn<(e: unknown) => void>();
+    releaseOnFailure({ longTasks: null, sound, pool, renderer: null }, onError);
+    expect([sound.stop.mock.calls.length, onError.mock.calls.length]).toEqual([1, 1]);
+    sound.stop.mockImplementation(() => { throw new Error('stop failed'); });
+    releaseOnFailure({ longTasks: null, sound, pool, renderer: null }, onError);
+    expect([pool.terminate.mock.calls.length, onError.mock.calls.length]).toEqual([2, 3]);
+  });
+});
+
+describe('the sound\'s four ends in the page (SP8c1 spec §7.2)', () => {
+  // `mountWorldPage` cannot run in the unit project, so its source is pinned; the smoke's `world-sound` step runs them.
+  const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+  const between = (from: string, to: string): string => { const a = src.indexOf(from); return a < 0 ? '' : src.slice(a, src.indexOf(to, a)); };
+
+  test('a load already over makes no sound; what is made ends at the teardown', () => {
+    expect(src).toMatch(/await workers\.attachStore\(store\.handles\(\)\);\n(\s+\/\/.*\n)*\s+if \(state !== 'loading'\) return;/);
+    expect(src).toMatch(/teardown\.push\(\(\) => sound\.stop\(\)\)/);
+  });
+
+  test('a failed load, a failure after the reveal and a lost context', () => {
+    expect(between('    failBeforeReveal({', '    });')).toMatch(/release: \{ longTasks, sound: liveSound, sim, pool, renderer \}/);
+    expect(between('      // The HUD\'s timer would read the disposed renderer', '        ],').replace(/\s+/g, ' ')).toContain('() => sound?.stop(), () => pool?.terminate()');
+    expect(between('    handleContextLoss(world, {', '    });')).toMatch(/stopSound: \(\) => sound\?\.stop\(\),/);
+  });
 });
 
 describe('reloadRd (the reloads after the reveal: the failure panel\'s and the context loss\'s, final review UI-3)', () => {
@@ -435,6 +461,26 @@ describe('the map overlay on a fatal error or a context loss (SP4c spec §1.3, �
     lost!();
     expect(overlay.dispose).toHaveBeenCalledTimes(1);
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  test('a context loss stops the sound before the notice, also when that throws (SP8c1 spec §7.2)', () => {
+    for (const throws of [false, true]) {
+      const order: string[] = [], onError = vi.fn<(e: unknown) => void>();
+      let lost: (() => void) | null = null;
+      const notices = createWorldNotices(dom.body as unknown as HTMLElement, createReloader(vi.fn(), vi.fn()));
+      handleContextLoss({ onContextLost: (fn) => { lost = fn; } }, {
+        stop: () => { order.push('stop'); },
+        stopSound: () => { order.push('sound'); if (throws) throw new Error('stop failed'); },
+        closeMap: () => { order.push('map'); },
+        notices,
+        hereHref: () => { order.push('notice'); return '/?at=1,2'; },
+        onError,
+      });
+      lost!();
+      lost!();
+      expect(order).toEqual(['stop', 'sound', 'map', 'notice']);
+      expect(onError).toHaveBeenCalledTimes(throws ? 1 : 0);
+    }
   });
 
   test('a context loss whose overlay dispose throws still shows the notice', () => {
@@ -1247,6 +1293,11 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(() => hook.feet()).toThrow(/not attached/);
     expect(hook.tileRequests()).toBe(0);
     expect(hook.lastLanding()).toBeNull();
+    // The sound's counts come before the page attaches: a failed load is read too (SP8c1 spec §7.2).
+    expect(hook.sound()).toEqual({ voices: 0, beds: 0, sources: 0, contexts: 0, workers: 0, played: 0 });
+    const counts = { voices: 1, beds: 2, sources: 3, contexts: 1, workers: 1, played: 4 };
+    install.sound(() => counts);
+    expect(hook.sound()).toBe(counts);
     const page: WiTestPage = {
       listenerCount: () => 2,
       closeOverlay: vi.fn(),
@@ -1404,6 +1455,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(src).toMatch(/pool: opts\.wiTest\?\.countTiles\(workers\) \?\? workers,/);
     expect(src).toMatch(/opts\.wiTest\?\.landed\(landing\);/);
     expect(src).toMatch(/opts\.wiTest\?\.attach\(\{/);
+    expect(src).toMatch(/opts\.wiTest\?\.sound\(\(\) => sound\.counts\(\)\);/);
     const main = readFileSync(new URL('../../src/main.ts', import.meta.url), 'utf8');
     expect(main).toMatch(/query\.get\('wiTest'\) === '1'/);
     expect(main).toMatch(/installWiTest\(window\)/);
@@ -2162,8 +2214,11 @@ describe('"+ Add at the pin" opens B\'s dialog on the pin\'s ground (SP5b spec �
   test('the page hands the overlay its places: the model, the colours, the place teleport and `addAt`', () => {
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
     const overlay = src.slice(src.indexOf('    const mapOverlay = createMapOverlay({'));
-    expect(overlay.slice(0, overlay.indexOf('    });'))).toMatch(/places: places === null \? null : \{\s+places,\s+colours: PLACE_COLOURS,\s+toPlace: \(p\) => teleporter\.toPlace\(p\),\s+addAt: \(x, z\) => addPlaceAt\(\{/);
+    expect(overlay.slice(0, overlay.indexOf('    });'))).toMatch(/places: places === null \? null : \{\s+places,\s+colours: PLACE_COLOURS,\s+toPlace,\s+addAt: \(x, z\) => addPlaceAt\(\{/);
     expect(src).toContain('setFeet: (x, feetY, z) => setFeet(walk, x, feetY, z),');
+    // The ↗ and the Caves tab's Find both go this way, and the sound hears of it (SP8c1 spec §5.3).
+    expect(src).toMatch(/const toPlace = \(p: Place\): void => \{\s+teleporter\.toPlace\(p\);\s+sound\?\.jumped\(\);\s+\};/);
+    expect(src.split('teleporter.toPlace(')).toHaveLength(2);
   });
 });
 
@@ -8244,7 +8299,7 @@ describe('the Caves tab\'s Find on the page (SP6a spec §7.3, D12, D16; Task 44)
     expect(src).toContain([
       '      arrive: (p) => {',
       "        if (fly.mode === 'walk') switchMode({ fly, walk, world, repeat: holdRepeat });",
-      '        teleporter.toPlace(p);',
+      '        toPlace(p);',
       '      },',
     ].join('\n'));
     expect(src).toContain('    teardown.push(() => caveFind.cancelFind());');

@@ -306,7 +306,10 @@ export function createDirector(t: BiomeTable): Director {
       }
       const { weight, wanted } = scene;
       for (let u = 0; u < UNITS.length; u++) {
-        wantedS[u] = aim[u] === 0 ? 0 : first && known ? WANT_S : wantedS[u]! + i.dt;
+        // Three writes: one of a choice between whole numbers and a fraction boxes the fraction.
+        if (aim[u] === 0) wantedS[u] = 0;
+        else if (first && known) wantedS[u] = WANT_S;
+        else wantedS[u]! += i.dt;
         wanted[u] = wantedS[u]! >= WANT_S ? 2 : ahead[u]!;
       }
 

@@ -112,8 +112,7 @@ function nextVariant(k: Kept, rand: Rand): number {
   for (let i = 0; ; i++) if (k.buffers[i] !== undefined && i !== k.last && skip-- === 0) return i;
 }
 
-/** Throws when there is no `AudioContext`. */
-export function createSoundEngine(o: {
+interface EngineOptions {
   rand: Rand;
   stored(ref: SoundRef): void;
   /** The browser changed `state`. */
@@ -121,8 +120,20 @@ export function createSoundEngine(o: {
   context?: () => SoundContext;
   /** The places; `PLACE_SPECS` if left out. */
   specs?: PlaceTable;
-}): SoundEngine {
+}
+
+/** Throws when there is no `AudioContext`, or one that cannot do this: then it is closed first. */
+export function createSoundEngine(o: EngineOptions): SoundEngine {
   const context = o.context?.() ?? new AudioContext({ sampleRate: RATE });
+  try {
+    return engineOn(context, o);
+  } catch (e) {
+    context.close().catch(() => {});
+    throw e;
+  }
+}
+
+function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
   const gains: Record<VolumeKind, GainNode> = { master: context.createGain(), effects: context.createGain(), ambience: context.createGain() };
   for (const k of VOLUME_KINDS) gains[k.id].gain.value = BUS_GAIN[k.id](k.start);
   const hush = context.createGain(), limiter = context.createDynamicsCompressor(), trim = context.createGain();
@@ -163,6 +174,8 @@ export function createSoundEngine(o: {
   let inMenu = false;
   let played = 0;
   let closed = false;
+  /** Until the browser has been told to close the context. */
+  let contexts = 1;
   let quieted = false;
   /** The silent source whose end is the fade's. */
   let fading: AudioBufferSourceNode | null = null;
@@ -287,19 +300,23 @@ export function createSoundEngine(o: {
       }
     },
     counts: () => ({
-      voices: voices.sounding, beds: beds.beds, sources: voices.sources + beds.sources + (fading === null ? 0 : 1), contexts: closed ? 0 : 1, workers: 0, played,
+      voices: voices.sounding, beds: beds.beds, sources: voices.sources + beds.sources + (fading === null ? 0 : 1), contexts, workers: 0, played,
     }),
     stop() {
       if (closed) return;
       closed = true;
       context.onstatechange = null;
-      endFading();
-      beds.clear();
-      voices.clear();
-      bank.clear();
-      copying.length = 0;
-      trim.disconnect();
-      context.close().catch(() => {});
+      try {
+        endFading();
+        beds.clear();
+        voices.clear();
+        bank.clear();
+        copying.length = 0;
+        trim.disconnect();
+      } finally { // whatever throws, the context does not stay open
+        context.close().catch(() => {});
+        contexts = 0;
+      }
     },
     load(ref, s) {
       if (closed) return;

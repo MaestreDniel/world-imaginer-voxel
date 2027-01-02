@@ -187,6 +187,7 @@ import { paintTilesInWorker } from '../../engine/textureClient';
 import { createThrottle } from '../../engine/throttle';
 import { createUploadBudget } from '../../engine/uploadBudget';
 import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize, type FindCaveHandle, type WorkerPool } from '../../engine/workerPool';
+import { SURFACE_BIOMES } from '../../gen/biomes/registry';
 import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
@@ -212,6 +213,7 @@ import { createSectionRendererCounts, selectSectionRenderer, type SectionRendere
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
 import { createTintListener } from '../../render/tintTexture';
 import { generatedAt } from '../../sim/edits';
+import type { SoundCounts } from '../../sound/engine';
 import { LAYER_COUNT } from '../../textures/layers';
 import type { PaintedTiles } from '../../textures/paint';
 import type { CopiedMsg, Edit, FlushedMsg, LoadedMsg, LoadMsg, TickedMsg } from '../../workers/protocol';
@@ -273,6 +275,7 @@ import { STATE_BOUNDS } from './stateBounds';
 import {
   TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE, createTeleport, landAt, walkFeetY, type PointLanding, type Teleport, type TeleportLanding,
 } from './teleport';
+import { createWorldSound, movementHeld, NO_SOUND, type SoundFrame, type WorldSound } from './worldSound';
 import { LOCKED_NOTICE, holdWorld, withWorldIfFree, type LockManagerLike, type WorldHold } from './worldLock';
 import {
   BLOCKED_NOTICE, NO_STORAGE, RELOAD_NOTICE, UNSAVED_NO_STORAGE_NOTICE, invalidParamsReason, refusalText, refusalUrl, sessionStorageOrNull,
@@ -690,18 +693,19 @@ function storeSabMiB(store: VoxelStore): number {
 const nextFrame = (): Promise<number> => new Promise((resolve) => requestAnimationFrame(resolve));
 
 /**
- * What the failure panel frees (spec §8.5): the long-task observer, the sim worker (SP5a spec §2.1), the pool and the
- * renderer with its WebGL context, so a load that failed (StoreFull on a weak machine) holds no workers or GPU memory
- * behind the panel (final review B-M4). Each step guarded (`runTeardown`): a release that throws skips none of the later
- * ones (final review UI-6).
+ * What the failure panel frees (spec §8.5): the long-task observer, the sound (SP8c1 spec §7.2), the sim worker (SP5a spec
+ * §2.1), the pool and the renderer with its WebGL context, so a load that failed (StoreFull on a weak machine) holds no
+ * workers or GPU memory behind the panel (final review B-M4). Each step guarded (`runTeardown`): a release that throws
+ * skips none of the later ones (final review UI-6).
  */
 export function releaseOnFailure(o: {
   readonly longTasks: { disconnect(): void } | null;
+  readonly sound?: { stop(): void } | null;
   readonly sim?: { dispose(): void } | null;
   readonly pool: { terminate(): void } | null;
   readonly renderer: { dispose(): void } | null;
 }, onError: (e: unknown) => void): void {
-  runTeardown([() => o.longTasks?.disconnect(), () => o.sim?.dispose(), () => o.pool?.terminate(), () => o.renderer?.dispose()], onError);
+  runTeardown([() => o.longTasks?.disconnect(), () => o.sound?.stop(), () => o.sim?.dispose(), () => o.pool?.terminate(), () => o.renderer?.dispose()], onError);
 }
 
 /**
@@ -1218,20 +1222,20 @@ export function closeOverlays(
 
 /**
  * The page's `webglcontextlost` handler (Review Focus 5): through `WorldRenderer.onContextLost`, it stops the frame
- * loop once, closes the map overlay and disposes its tool (SP4c spec §1.3, D27; a throw reported through `onError`),
- * and shows "The graphics context was lost" with a Reload link around the camera (`hereHref`, read at the loss).
+ * loop once, stops the sound (SP8c1 spec §7.2), closes the map overlay and disposes its tool (SP4c spec §1.3, D27; a
+ * throw reported through `onError`), and shows "The graphics context was lost" with a Reload link around the camera (`hereHref`, read at the loss).
  * Without it the page would freeze on its last frame with no explanation.
  */
 export function handleContextLoss(
   wr: Pick<WorldRenderer, 'onContextLost'>,
-  o: { stop(): void; closeMap(): void; readonly notices: WorldNotices; hereHref(): string; onError(e: unknown): void },
+  o: { stop(): void; stopSound?(): void; closeMap(): void; readonly notices: WorldNotices; hereHref(): string; onError(e: unknown): void },
 ): void {
   let lost = false;
   wr.onContextLost(() => {
     if (lost) return;
     lost = true;
     o.stop();
-    runTeardown([o.closeMap, () => o.notices.contextLost(o.hereHref())], o.onError);
+    runTeardown([() => o.stopSound?.(), o.closeMap, () => o.notices.contextLost(o.hereHref())], o.onError);
   });
 }
 
@@ -1483,6 +1487,8 @@ export interface WiTest {
    * that changed nothing reach it with the next post.
    */
   simTicks(): number;
+  /** The sound's counts (SP8c1 spec §7.2), from the load on: all but `played` are 0 after an end, and before it is made. */
+  sound(): SoundCounts;
 }
 
 /** The parts of the hook the world page supplies once its streaming route runs. */
@@ -1503,6 +1509,8 @@ export interface WiTestInstall {
   countTiles<P extends { tile(...args: never[]): unknown }>(pool: P): P;
   /** Records a teleport's landing for `lastLanding`. */
   landed(landing: TeleportLanding): void;
+  /** Where `sound` reads from now on. Apart from `attach`, which comes too late for a load that fails. */
+  sound(read: () => SoundCounts): void;
 }
 
 /** A window's four timer functions, replaced in place by `countPendingTimers`. */
@@ -1691,6 +1699,7 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
   let page: WiTestPage | null = null;
   let tiles = 0;
   let landing: { readonly surface: number; readonly water: number | null; readonly y: number } | null = null;
+  let soundCounts = (): SoundCounts => NO_SOUND;
   const attached = (): WiTestPage => {
     if (page === null) throw new Error('__wiTest: the world page is not attached yet (it attaches after the reveal)');
     return page;
@@ -1737,6 +1746,7 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
     confirmPaste: () => attached().confirmPaste(),
     simTicked: () => attached().simTicked(),
     simTicks: () => attached().simTicks(),
+    sound: () => soundCounts(),
   };
   win.__wiTest = hook;
   return {
@@ -1744,6 +1754,7 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
     attach(p) { page = p; },
     countTiles: (pool) => countTileCalls(pool, () => { tiles++; }),
     landed(l) { landing = { surface: l.surface, water: Number.isFinite(l.water) ? l.water : null, y: l.y }; },
+    sound(read) { soundCounts = read; },
   };
 }
 
@@ -4759,6 +4770,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
   let centre: { x: number; z: number } | null = q.at;
   let pool: WorkerPool | null = null;
   let sim: SimClient | null = null;
+  let liveSound: WorldSound | null = null;
   let wr: WorldRenderer | null = null;
   let seedText: string | null = null;
   let profile: string | null = null;
@@ -4820,7 +4832,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     failBeforeReveal({
       // In a saved world the lower RD reopens it (SP5b spec §3.2).
       show: () => loading.fail(cause, shown, { map: mapHref, lowerRd: lowerRdHref(rd, centre, hashPart, q.world) }),
-      release: { longTasks, sim, pool, renderer },
+      release: { longTasks, sound: liveSound, sim, pool, renderer },
       settle,
       onError: (err) => console.error('The world page\'s release after a failure:', err),
     });
@@ -4968,6 +4980,21 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     });
     pool = workers;
     await workers.attachStore(store.handles());
+    // What a load already over would make from here on, nothing would end.
+    if (state !== 'loading') return;
+    // The sound (SP8c1 spec §4.4, §7.1): its context and the echoes are made during the load. The routes that measure or
+    // capture are silent. Its one line waits for the notices, which come after the reveal.
+    let soundLine: string | null = null;
+    let soundNotice = (text: string): void => { soundLine = text; };
+    const sound = opts.flight !== undefined || opts.bench !== undefined || q.enterBench || q.shot ? null : createWorldSound({
+      store, biomes: SURFACE_BIOMES, generated: (x, y, z) => generatedValue(store, x, y, z), settings, host,
+      notice: (text) => soundNotice(text),
+    });
+    if (sound !== null) {
+      liveSound = sound;
+      teardown.push(() => sound.stop());
+      opts.wiTest?.sound(() => sound.counts());
+    }
     // The sim worker (SP5a spec §2.1, D17), thread 15 of the store, on every route but the flight's (which edits
     // nothing; its D has no read-through). Its failure handler is the route's: until the streaming route's notices and
     // edit path exist, thread 15 is marked dead (and, once the coordinator exists, every sim pin released). A sim that
@@ -5248,6 +5275,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     placeCamera();
     world.frame(frameState());
     state = 'revealed';
+    sound?.revealed();
     progressHook.revealed = true;
     stats.revealMs = performance.now() - t0;
     if (q.enterBench) window.__wiEnterResult = enterResult(stats.revealMs, enterTimes);
@@ -5891,6 +5919,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const reloader = createReloader(leaveAfterSave(() => autosave, (url) => navigateTo(url, location), () => askLeaveUnsaved(notices, armGuard, disarm)), disarm);
     const notices = createWorldNotices(host, reloader);
     teardown.push(() => notices.dispose());
+    soundNotice = (text) => notices.show(text, { kind: 'warn' });
+    if (soundLine !== null) soundNotice(soundLine);
     // A saved world's D14 notices and its load's counts (SP5b spec §3.4 steps 2-3), and the tiles' failure (SP8a spec
     // §4.4), until dismissed.
     for (const text of savedNotices) notices.show(text, { kind: 'warn' });
@@ -5900,7 +5930,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The edit path (SP5a spec §2.1, §2.6, §2.7): every edit of the page goes through it, and the sim's failure
     // disables it. The streaming route always has the sim (only the flight's has none, and it returned above).
     const editLatency = latency!;
-    const editPath = createEditPath({
+    const quietPath = createEditPath({
       sim: editsCounted(simClient!, simFigures),
       coordinator,
       latency: editLatency,
@@ -5908,6 +5938,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       notices: editPathNotices(notices),
       reveal,
     });
+    // Every edit sounds by its reply (SP8c1 spec §5.1): clicks, undo, redo and the tools.
+    const editPath = sound === null ? quietPath : sound.wrap(quietPath);
     simFailure = () => onSimFailure({ store, coordinator, editPath, notices, saved: saved !== null, simDisc: simDisc! });
     // The edit path's accepted replies, counted for the autosave (SP5b spec §3.2); every post below goes through it.
     const accepted = countAccepted(editPath.post);
@@ -5999,6 +6031,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           // After its last flush, before the sim: nothing posts again (the panel's Reload leaves at once).
           () => saving?.dispose(),
           () => simClient?.dispose(),
+          () => sound?.stop(),
           () => pool?.terminate(),
           () => renderer?.dispose(),
         ],
@@ -6013,6 +6046,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     });
     handleContextLoss(world, {
       stop,
+      stopSound: () => sound?.stop(),
       closeMap: () => closeOverlays(paletteRef, mapRef, placeDialogRef, settingsRef),
       onError: (e) => console.error('The world page\'s context loss:', e),
       notices,
@@ -6210,6 +6244,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       settings = change.settings;
       frame.brightness = s.brightness;
       saveSettings(storage, settings);
+      sound?.settings(settings);
       if (change.applyRd) rdControl.apply(s.rd);
     };
     // The Settings screen (SP5b spec §1.4, D9): G or the help's "Settings (G)" opens it; it pauses the world.
@@ -6406,6 +6441,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // K turns the sound off or on, saves it, the Settings checkbox follows and the notice shows (SP8c1 spec §7.2).
         case 'mute':
           settings = toggleMute(settings, { save: (next) => saveSettings(storage, next), panel: settingsPanel, notices });
+          sound?.settings(settings);
           break;
         default: break; // movement and sprint are held; Esc (releasePointer) is the browser's
       }
@@ -6480,6 +6516,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       // F5 after a teleport returns to where the user jumped (SP4c spec §1.6, D20); flight never rewrites the search.
       onArrive: (_x, _z, landing) => {
         worldUrl.arrived(fly);
+        sound?.jumped();
         opts.wiTest?.landed(landing);
       },
       // "Could not teleport" (D26): in `.world-notices`, or in the tool's row while the map covers the 3D (D27).
@@ -6488,13 +6525,18 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // A landing still pending at teardown settles silently: no write to the disposed page's camera, no notice.
     teleport = teleporter;
     teardown.push(() => teleporter.dispose());
+    // To an exact pose, which calls no `onArrive` (the URL stays): the sound hears the new place at once all the same.
+    const toPlace = (p: Place): void => {
+      teleporter.toPlace(p);
+      sound?.jumped();
+    };
     // The Caves tab's Find (SP6a spec §7.3, D16): a hit's pose by `toPlace`, in flight (F's switch first when walking).
     const caveFind = createCaveFind({
       pool: workers,
       camera: fly,
       arrive: (p) => {
         if (fly.mode === 'walk') switchMode({ fly, walk, world, repeat: holdRepeat });
-        teleporter.toPlace(p);
+        toPlace(p);
       },
     });
     teardown.push(() => caveFind.cancelFind());
@@ -6561,7 +6603,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       places: places === null ? null : {
         places,
         colours: PLACE_COLOURS,
-        toPlace: (p) => teleporter.toPlace(p),
+        toPlace,
         addAt: (x, z) => addPlaceAt({
           pool: workers, palette, help, settings: settingsPanel, dialog: placeDialog, places, camera: fly, notices,
         }, x, z),
@@ -6729,6 +6771,20 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       fly, world, locked: () => document.pointerLockElement === canvas, hud, clicks, repeat: { hold: holdRepeat, now: nowS },
       reach: () => aimReach(tool, fly), selection: selectActions, edits: store,
     });
+    // What the sound is told of each rendered frame, filled again each time; `paused` by the frame's `aim`.
+    const heardFrame: SoundFrame = { dtMs: 0, t: 0, eyeFluid: 0, paused: false, walk, walking: false, moving: false, x: 0, y: 0, z: 0 };
+    const soundFrame = (dtMs: number): void => {
+      if (sound === null) return;
+      heardFrame.dtMs = dtMs;
+      heardFrame.t = frame.t;
+      heardFrame.eyeFluid = frame.eyeFluid;
+      heardFrame.walking = fly.mode === 'walk';
+      heardFrame.moving = movementHeld(input.held);
+      heardFrame.x = fly.x;
+      heardFrame.y = fly.y;
+      heardFrame.z = fly.z;
+      sound.frame(heardFrame);
+    };
     const step = createFrameStep({
       fly,
       walk,
@@ -6749,7 +6805,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       store,
       // The walk, the eye and aim touch the fluid as the reveal shows it (SP7b spec §7, D8).
       reveal,
-      aim: (read, paused) => pageAim.aim(read, paused),
+      aim: (read, paused) => {
+        heardFrame.paused = paused;
+        pageAim.aim(read, paused);
+      },
+      ...(sound === null ? {} : { listen: (read) => sound.listen(read, fly) }),
       state: frame,
       timeSpeed,
       // The fog eases outward after a raise, following the filled radius (SP4b spec §5): scanned around the camera's
@@ -6770,6 +6830,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       },
       onRendered: (dtMs) => {
         frames.push(dtMs);
+        soundFrame(dtMs);
         // The map's arrow follows the camera while it is shown (SP4c spec §1.5).
         mapOverlay.tick(counts);
         // The crosshair follows the pointer lock (SP5a spec §4.3); nothing changes at rest.

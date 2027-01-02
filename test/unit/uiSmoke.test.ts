@@ -50,6 +50,8 @@ import {
   SMOKE_PLACE, SMOKE_PLACE_SAVED, SP5B_SHOTS, ADDED_PLACE_DOT, lookDiffers, PLACES_SHOT_DOTS, PLACES_SHOT_SOUTH_PX, worldsMenuFallback,
 } from '../tools/uiSmoke';
 import { CDP_SEND_MS, CDP_WAIT_MARGIN_MS, guardedCdp, READY_EVAL_MS, untilBoundMs } from '../tools/uiSmoke';
+import { SMOKE_SOUND_NOTICE, soundEnded } from '../tools/uiSmoke';
+import { NO_SOUND, SOUND_NOTICE } from '../../src/ui/world/worldSound';
 import {
   CAVE_AT, CAVE_EDIT, CAVE_LINE, CAVE_LINKS, CAVE_POSES, caveLink, cavePageQuery, reviewPose, CAVES_STEP_PITCH, ENTRANCE_SHOT_UP, entranceShotPose, cavesStepQuery, clearColour, firstStepBandOk, parseStripBand, SEED_42_HASH,
   SLIDER_LOW_START, SP6A_SHOTS, XRAY_ALL_TEXT, XRAY_CLEAR_RGB, XRAY_CLEAR_TOL, XRAY_SKY_PIXEL, xrayStripText,
@@ -420,11 +422,17 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
     expect(() => surfaceWaterSamples(new Uint8ClampedArray(16))).toThrow(/512 × 384/);
   });
 
+  test('the sound has ended when every count but `played` is 0, and the smoke waits for the page\'s own line (SP8c1 spec §7.2, §7.4)', () => {
+    expect(soundEnded({ ...NO_SOUND, played: 7 })).toBe(true);
+    for (const k of ['voices', 'beds', 'sources', 'contexts', 'workers'] as const) expect(soundEnded({ ...NO_SOUND, [k]: 1 }), k).toBe(false);
+    expect(SMOKE_SOUND_NOTICE).toBe(SOUND_NOTICE);
+  });
+
   test('the steps run in SMOKE_STEPS order: the Density steps after rule, then preset profiles (SP3e), then start, world and world-mesh (SP4a), then SP4b\'s stream, then SP4c\'s overlay and overlay-mesh, then SP5a\'s build and walk, then SP5b\'s menus, save, crash, two tabs, export/import, places, modify and settings-world, then SP5c\'s select, then SP6a\'s caves, then SP7a\'s water, then SP7b\'s reveal, then SP7c\'s sim before console (SP3d spec §6, SP3e spec §8, SP4a spec §9.6, SP4b spec §8.6, SP4c spec §8.6, SP5a spec §6.4, SP5b spec §6.5, SP5c spec §10.8, SP6a spec §10.9, SP7a spec §13.9, SP7b spec §13.6, SP7c spec §13.1, ruling P52)', () => {
     expect(SMOKE_STEPS).toEqual([
       'selftest', 'textures', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
       'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
-      'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
+      'preset profiles', 'start', 'world', 'world-sound', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
       'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
     ]);
     expect(SMOKE_STEPS.slice(SMOKE_STEPS.indexOf('walk'), SMOKE_STEPS.indexOf('console') + 1)).toEqual([
@@ -434,6 +442,8 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
     expect(SMOKE_STEPS.indexOf('density tab')).toBe(SMOKE_STEPS.indexOf('rule') + 1);
     expect(SMOKE_STEPS.indexOf('start')).toBe(SMOKE_STEPS.indexOf('preset profiles') + 1);
     expect(SMOKE_STEPS.indexOf('world')).toBe(SMOKE_STEPS.indexOf('start') + 1);
+    expect(SMOKE_STEPS.indexOf('world-sound')).toBe(SMOKE_STEPS.indexOf('world') + 1); // SP8c1 spec §7.2
+    expect(stepId('world-sound: a click, the beds, the ends')).toBe('world-sound');
     expect(SMOKE_STEPS.indexOf('stream')).toBe(SMOKE_STEPS.indexOf('world-mesh') + 1);
     expect(SMOKE_STEPS.indexOf('overlay')).toBe(SMOKE_STEPS.indexOf('stream') + 1);
     expect(SMOKE_STEPS.indexOf('build')).toBe(SMOKE_STEPS.indexOf('overlay-mesh') + 1);

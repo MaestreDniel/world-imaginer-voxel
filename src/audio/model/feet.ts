@@ -94,8 +94,10 @@ function overLoaded(blockAt: At, x: number, y: number, z: number): boolean {
 
 export function createFeetTracker(): FeetTracker {
   const ask: SoundAsk = { key: BLOCK_KEY.stone.step, gainDb: 0, delayS: 0, cutS: 0 };
+  /** The feet at the last frame, x, y and z. In an array: as fields of `last`, two of them were boxed at each frame. */
+  const at = new Float64Array(3);
   const last = {
-    x: 0, y: 0, z: 0, medium: 0, placed: Number.NaN,
+    medium: 0, placed: Number.NaN,
     /**
      * False from when the feet are put somewhere until the walk has told the medium there: on its next tick, up to three
      * frames later, and over columns not loaded, where the body moves sideways alone, not before they come.
@@ -138,12 +140,12 @@ export function createFeetTracker(): FeetTracker {
   return {
     frame(i, blockAt, nowS) {
       const { x, y, z, medium } = i;
-      const dx = x - last.x;
-      const dy = y - last.y;
-      const dz = z - last.z;
-      last.x = x;
-      last.y = y;
-      last.z = z;
+      const dx = x - at[0]!;
+      const dy = y - at[1]!;
+      const dz = z - at[2]!;
+      at[0] = x;
+      at[1] = y;
+      at[2] = z;
       if (!i.walking || i.snapPending || i.placed !== last.placed) {
         last.placed = i.placed;
         last.medium = medium;

@@ -28,13 +28,16 @@ import { createSprintTap } from './sprintTap';
  * `pointerlockchange` arrive on the document, `blur` on the window, clicks, mouse movement and the wheel on the target.
  *
  * `active` is whether the world owns the controls (SP4c spec §2.3, D15: owner === 'world'). It is checked for every
- * action but `map`: while it is false a world key is neither acted on nor default-prevented (Space presses a focused map
- * button, `-` types), and the wheel changes no speed (it is still prevented: the world never scrolls). M acts either
- * way. The page calls `clear()` on every change of owner, so no key stays held across the hand-over.
+ * action but `map` and `mute`: while it is false a world key is neither acted on nor default-prevented (Space presses a
+ * focused map button, `-` types), and the wheel changes no speed (it is still prevented: the world never scrolls). M and
+ * K act either way. The page calls `clear()` on every change of owner, so no key stays held across the hand-over.
  */
 
 /** The actions held while their keys are down; the others fire `onAction`. */
 const HELD: ReadonlySet<Action> = new Set<Action>(['forward', 'back', 'left', 'right', 'up', 'down', 'sprint']);
+
+/** The actions that act while the map owns the controls too: the ambience goes on under it (SP8c1 spec §7.2), so K mutes there. */
+const ANY_OWNER: ReadonlySet<Action> = new Set<Action>(['map', 'mute']);
 
 /** Ctrl+R or Cmd+R (Shift too): the browser's reload, never prevented nor resolved as sprint (ruling R61). */
 const isReload = (e: KeyboardEvent): boolean => e.code === 'KeyR' && (e.ctrlKey || e.metaKey);
@@ -97,7 +100,7 @@ export function attachInput(
     /** Whether a paste or a move is being placed: the placing context of keys and the wheel (SP5c spec §1.1). */
     placing?(): boolean;
     isTextFocus(): boolean;
-    /** Whether the world owns the controls (SP4c spec §2.3); checked for every action but `map`. */
+    /** Whether the world owns the controls (SP4c spec §2.3); checked for every action but `map` and `mute`. */
     active(): boolean;
     map?: readonly KeyEntry[];
     doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'pointerLockElement'>;
@@ -129,7 +132,7 @@ export function attachInput(
     const a = resolveKey(e, map, placingContext(o.placing?.() === true));
     // An unresolved key is not prevented: ↑ and ↓ off placing, Ctrl+N, Ctrl+Q and AltGr+C reach the browser.
     if (a === null) return;
-    if (a !== 'map' && !o.active()) return;
+    if (!ANY_OWNER.has(a) && !o.active()) return;
     e.preventDefault();
     if (HELD.has(a)) {
       if (a === 'forward') tap.press(e.timeStamp / 1000, e.repeat);
