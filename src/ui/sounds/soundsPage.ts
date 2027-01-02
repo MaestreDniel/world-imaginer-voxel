@@ -5,28 +5,32 @@
  * `data-wrong`, the names) says whether this browser makes the same sounds, and `#sounds-times` how long each part took.
  *
  * The echoes, the blocks and the place heard last are kept; the other places' samples are let go, and made again when one
- * is played. An engine's places are fixed when it is made, so one layer alone takes an engine of its own. No timer: the
- * walk's steps are set on the audio clock, and the page's frames feed the engine.
+ * is played. An engine's places are fixed when it is made, so one layer alone takes an engine of its own, and so does a
+ * comparison with a file (`compare.ts`). No timer: the walk's steps are set on the audio clock, and the page's frames feed
+ * the engine.
  */
 import lock from '../../../test/sounds.lock.json';
 import { PLACES, UNITS, variantsOf, type PlaceId } from '../../audio/keys';
 import { unitRefs } from '../../audio/model/stock';
 import { PLACE_SPECS } from '../../audio/places/index';
 import { createRand } from '../../audio/rand';
-import type { MadeSound, Scene, SoundAsk, SoundRef } from '../../audio/types';
+import type { MadeSound, PlaceTable, Scene, SoundAsk, SoundRef } from '../../audio/types';
 import { createSoundClient, type SoundWorkerLike } from '../../engine/soundClient';
 import { createSoundEngine, type SoundContext, type SoundEngine } from '../../sound/engine';
 import { createRunRule } from '../../sound/runRule';
 import { createDisposers } from '../common/disposers';
 import { el } from '../common/dom';
+import { createCompare, type Versus } from './compare';
 import './sounds.css';
 import {
   aloneTable, BLOCK_CARDS, ECHO_SIZE, echoShares, layersOf, needsEcho, nextSound, OTHER_LIGHT, SOUND_COUNT, soundName, TIMED_UNITS, titleOf, unitOf,
   wrongKeys, type TimedUnit,
 } from './soundsModel';
 
-/** What is heard: a place, or one layer of it alone. */
-interface Heard { readonly place: PlaceId; readonly layer: string | null }
+/** What is heard: a place, one layer of it alone, or a comparison (`place`: whose sounds it needs, if any). */
+interface Heard { readonly place: PlaceId | null; readonly layer: string | null; readonly versus: Versus | null }
+/** All the places, one at a time. */
+const WHOLE: Heard = { place: null, layer: null, versus: null };
 
 /** A place's card: what changes on it. */
 interface PlaceCard { readonly play: HTMLButtonElement; readonly layers: ReadonlyMap<string, HTMLButtonElement>; readonly time: HTMLElement }
@@ -94,8 +98,8 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
 
   // ---- what is heard
   let engine: SoundEngine | null = null;
-  /** The layer the engine was made for; null: all the places. */
-  let solo: Heard | null = null;
+  /** The layer or the comparison the engine was made for; `WHOLE`: all the places. */
+  let solo = WHOLE;
   /** The last click's sounds, until they are made and the clock runs. */
   let waiting: readonly SoundAsk[] = [];
 
@@ -122,7 +126,10 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
   const scene: Scene = { weight: new Float32Array(UNITS.length), wanted: new Uint8Array(UNITS.length), warmNight: 1, tunnel: 0, cave: 0 };
   function giveScene(): void {
     scene.weight.fill(0);
-    if (heard !== null) scene.weight[UNITS.indexOf(heard.place)] = 1;
+    if (heard !== null) {
+      const now = heard.versus === null ? { place: heard.place!, weight: 1 } : heard.versus.heard();
+      if (now !== null) scene.weight[UNITS.indexOf(now.place)] = now.weight;
+    }
     const shares = echoShares(size.value);
     scene.tunnel = shares.tunnel * amount.value / 100;
     scene.cave = shares.cave * amount.value / 100;
@@ -137,7 +144,12 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
     suspend: () => engine?.suspend(),
   }, () => {});
 
+  function tableOf({ place, layer, versus }: Heard): PlaceTable | undefined {
+    return versus?.table ?? (layer === null ? undefined : aloneTable(PLACE_SPECS[place!]!, layer));
+  }
+
   function startEngine(): void {
+    const specs = tableOf(solo);
     engine?.stop();
     engine = null;
     try {
@@ -145,7 +157,7 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
         rand: createRand((Math.random() * 2 ** 32) >>> 0),
         stored: () => {},
         changed: () => rule.changed(),
-        ...(solo === null ? {} : { specs: aloneTable(PLACE_SPECS[solo.place]!, solo.layer!) }),
+        ...(specs === undefined ? {} : { specs }),
         ...(o.context === undefined ? {} : { context: o.context }),
       });
     } catch (e) {
@@ -153,7 +165,7 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
       return;
     }
     engine.setUnder(under.checked);
-    for (const { ref, sound } of kept.values()) engine.load(ref, sound);
+    for (const { ref, sound } of [...kept.values(), ...solo.versus?.sounds ?? []]) engine.load(ref, sound);
   }
 
   function playWaiting(): void {
@@ -170,19 +182,28 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
     playWaiting();
   }
 
+  const isHeard = (place: PlaceId, layer: string | null): boolean => heard !== null && heard.versus === null && heard.place === place && heard.layer === layer;
+
   /** Asked again for what is heard, it stops. */
   function listen(place: PlaceId, layer: string | null): void {
+    hear(isHeard(place, layer) ? null : { place, layer, versus: null });
+  }
+
+  function hear(next: Heard | null): void {
     rule.gesture();
-    heard = heard?.place === place && heard.layer === layer ? null : { place, layer };
-    if (heard !== null) {
-      if (keptPlace !== null && keptPlace !== place) letGo(keptPlace);
-      keptPlace = place;
-      if (needsEcho(PLACE_SPECS[place]!) && amount.value === 0) { // its drops would be dry
-        size.set(ECHO_SIZE.max);
-        amount.set(100);
+    heard = next;
+    if (next !== null) {
+      const { place, layer, versus } = next;
+      if (place !== null) {
+        if (keptPlace !== null && keptPlace !== place) letGo(keptPlace);
+        keptPlace = place;
+        if (needsEcho(PLACE_SPECS[place]!) && amount.value === 0) { // its drops would be dry
+          size.set(ECHO_SIZE.max);
+          amount.set(100);
+        }
       }
-      const wanted = layer === null ? null : heard;
-      if (wanted?.place !== solo?.place || wanted?.layer !== solo?.layer) {
+      const wanted = layer === null && versus === null ? WHOLE : next;
+      if (wanted.place !== solo.place || wanted.layer !== solo.layer || wanted.versus !== solo.versus) {
         solo = wanted;
         startEngine();
         rule.gesture(); // the new context's, within the click
@@ -190,9 +211,10 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
     }
     giveScene();
     for (const [p, c] of places) {
-      c.play.textContent = heard?.place === p && heard.layer === null ? 'Stop' : 'Play';
-      for (const [l, b] of c.layers) b.setAttribute('aria-pressed', String(heard?.place === p && heard.layer === l));
+      c.play.textContent = isHeard(p, null) ? 'Stop' : 'Play';
+      for (const [l, b] of c.layers) b.setAttribute('aria-pressed', String(isHeard(p, l)));
     }
+    compare.shown(heard?.versus ?? null);
     makeNext();
   }
 
@@ -211,7 +233,7 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
     const playButton = button(`${id}-play`, 'Play', () => listen(place, null));
     const main = [playButton];
     if (other !== undefined && PLACE_SPECS[other.place] !== undefined) {
-      main.push(button(`${id}-other`, other.text, () => { if (heard?.place !== other.place || heard.layer !== null) listen(other.place, null); }));
+      main.push(button(`${id}-other`, other.text, () => { if (!isHeard(other.place, null)) listen(other.place, null); }));
     }
     const layers = new Map(layersOf(spec).map(({ layer, text }) => {
       const b = button(`${id}-layer-${layer}`, text, () => listen(place, layer));
@@ -223,6 +245,18 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
     return card(id, titleOf(place), row(main), el('p', 'sounds-note', 'One layer alone:'), row([...layers.values()]), time);
   });
 
+  const compare = createCompare({
+    cards: new Map([...blockCards, ...placeCards].map((c) => [c.id, c])),
+    sound: (ref) => (failed.has(soundName(ref)) ? null : kept.get(soundName(ref))?.sound),
+    hear: (versus) => hear(versus === null ? null : { place: versus.place, layer: null, versus }),
+    matched(versus) {
+      if (solo.versus === versus) for (const { ref, sound } of versus.sounds) engine?.load(ref, sound);
+      giveScene();
+    },
+    switched: () => { rule.gesture(); giveScene(); },
+  });
+  ends.add(() => compare.dispose());
+
   const heading = el('div');
   heading.append(el('h1', '', 'Sounds'), el('p', '', `${SOUND_COUNT} sounds, each made by the code in this browser`));
   const states = el('div', 'sounds-state');
@@ -230,7 +264,7 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
   const toolbar = el('header', 'sounds-toolbar');
   toolbar.append(heading, size.label, amount.label, underLabel, states);
   const main = el('main');
-  main.append(group('Blocks, water and lava', blockCards), group('Places', placeCards));
+  main.append(el('h2', '', 'Compare with a file'), el('p', 'sounds-note', 'The file stays on this device. Its card gets two buttons, and both sound equally loud.'), compare.panel, group('Blocks, water and lava', blockCards), group('Places', placeCards));
   const page = el('div', 'sounds');
   page.append(toolbar, main);
 
@@ -269,12 +303,14 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
       if (unit === 'echoes' || unit === 'blocks' || unit === keptPlace) {
         kept.set(name, { ref, sound });
         engine?.load(ref, sound);
+        compare.made();
       }
       makeNext();
     },
     failed(ref, error) {
       console.error(`The sound ${soundName(ref)}:`, error);
       failed.add(soundName(ref));
+      compare.made();
       makeNext();
     },
     dead: (error) => finish('failed', error),

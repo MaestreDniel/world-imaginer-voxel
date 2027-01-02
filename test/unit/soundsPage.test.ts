@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { PLACES, SOUND_SETS, UNITS, type PlaceId } from '../../src/audio/keys';
 import { unitRefs } from '../../src/audio/model/stock';
 import { PLACE_SPECS } from '../../src/audio/places/index';
-import type { PlaceTable, Scene } from '../../src/audio/types';
+import type { MadeSound, PlaceTable, Scene } from '../../src/audio/types';
 import type { SoundWorkerLike } from '../../src/engine/soundClient';
 import type { SoundEngine } from '../../src/sound/engine';
 import type { RunRule } from '../../src/sound/runRule';
+import { clipTarget, levelOf, matchGain } from '../../src/ui/sounds/compare';
 import { echoShares, wrongKeys } from '../../src/ui/sounds/soundsModel';
 import { mountSoundsPage } from '../../src/ui/sounds/soundsPage';
 import type { MakeSoundMsg, SoundFailedMsg, SoundMadeMsg } from '../../src/workers/protocol';
@@ -66,6 +67,47 @@ describe('wrongKeys', () => {
   test('the keys that differ, those not made, and those the record lacks', () => {
     expect(wrongKeys(new Map([['echo.air#0', 'a'], ['block.stone.step#1', 'x'], ['fluid.water.splash#0', 'd']]), lock))
       .toEqual(['block.stone.step#1', 'block.stone.step#2', 'fluid.water.splash#0']);
+  });
+});
+
+test('an approved clip\'s name gives its card; any other gives none', () => {
+  const clips = ['pradera', 'bosque', 'bosque-noche-con', 'selva-con', 'pantano-sin', 'sabana-con', 'desierto', 'nieve', 'montana', 'costa', 'rio',
+    'horno-a', 'cueva', 'cueva-frondosa', 'cueva-espeleotemas', 'abismo'];
+  expect(clips.map((c) => clipTarget(`amb-${c}.mp3`))).toEqual(PLACES.map((p) => `sounds-place-${p}`));
+  expect(['piedra-2', 'hierba-1', 'arena-3', 'madera-2', 'nieve-2', 'cristal-3', 'agua-1'].map((c) => clipTarget(`bloque-${c}.mp3`)))
+    .toEqual(['sounds-set-stone', 'sounds-set-grass', 'sounds-set-sand', 'sounds-set-wood', 'sounds-set-snow', 'sounds-set-glass', 'sounds-fluid-water']);
+  expect(['bloque-piedra-1.mp3', 'amb-selva.mp3', 'amb-pradera.wav', 'paseo.mp3', ''].map(clipTarget)).toEqual([null, null, null, null, null]);
+});
+
+describe('matchGain', () => {
+  const noise = (amplitude: number, spike = 0): MadeSound => {
+    let seed = 7;
+    const x = Float32Array.from({ length: 96_000 }, () => amplitude * ((seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1));
+    if (spike > 0) x[40_000] = spike;
+    return { rate: 48000, channels: [x, x] };
+  };
+  const turned = (s: MadeSound, db: number): MadeSound => ({ ...s, channels: s.channels.map((x) => x.map((v) => v * 10 ** (db / 20))) });
+  const after = (ours: MadeSound, file: MadeSound) => {
+    const gains = matchGain(levelOf(ours), levelOf(file));
+    return { gains, ours: levelOf(turned(ours, gains.ours)), file: levelOf(turned(file, gains.file)) };
+  };
+  test('two signals 12 dB apart come within 0.5 dB, either way round, and the game\'s stays as it is', () => {
+    for (const [a, b] of [[0.2, 0.05], [0.05, 0.2]] as const) {
+      const r = after(noise(a), noise(b));
+      expect(Math.abs(levelOf(noise(a)).lufs - levelOf(noise(b)).lufs)).toBeCloseTo(12.04, 1);
+      expect(Math.abs(r.ours.lufs - r.file.lufs)).toBeLessThan(0.5);
+      expect(r.gains.ours).toBeCloseTo(0, 9);
+    }
+  });
+  test('the louder one comes down rather than let the other pass a peak of −1 dBFS', () => {
+    const r = after(noise(0.2), noise(0.05, 0.5));
+    expect(r.file.peakDb).toBeCloseTo(-1, 3);
+    expect(r.gains.ours).toBeLessThan(-5);
+    expect(Math.abs(r.ours.lufs - r.file.lufs)).toBeLessThan(0.5);
+  });
+  test('the measure is BS.1770\'s: 1 kHz at full scale on one channel is −3 LUFS', () => {
+    const x = Float32Array.from({ length: 96_000 }, (_, i) => Math.sin(2 * Math.PI * 997 * i / 48_000));
+    expect(levelOf({ rate: 48000, channels: [x] }).lufs).toBeCloseTo(-3.01, 1);
   });
 });
 
@@ -356,6 +398,207 @@ describe('the page', () => {
     visible('visible');
     await run(1);
     expect(contextOf().state).toBe('running');
+  });
+
+  describe('compare with a file', () => {
+    /** What the browser reads in a file, by its text; absent: it cannot. */
+    let readable: Record<string, MadeSound>;
+    let decoded: string[];
+    const tone = (amplitude: number, seconds: number, rate: MadeSound['rate'] = 48000, sides = 1): MadeSound =>
+      ({ rate, channels: Array.from({ length: sides }, () => Float32Array.from({ length: seconds * rate }, (_, i) => amplitude * Math.sin(2 * Math.PI * 500 * i / rate))) });
+
+    beforeEach(() => {
+      readable = { meadow: tone(0.05, 2), stone: tone(0.4, 2, 48000, 2), six: tone(0.1, 1, 48000, 6) };
+      decoded = [];
+      reply = (m) => ({ ...good(m) as SoundMadeMsg, channels: tone(0.1, m.key.startsWith('ambient.') ? 5 : 0.1, 24000).channels });
+      vi.stubGlobal('OfflineAudioContext', class {
+        readonly rate: number;
+        constructor(_channels: number, _length: number, rate: number) { this.rate = rate; }
+        async decodeAudioData(bytes: ArrayBuffer): Promise<unknown> {
+          const text = new TextDecoder().decode(bytes), s = readable[text];
+          decoded.push(`${text} ${this.rate}`);
+          if (s === undefined) throw new DOMException('Unable to decode audio data', 'EncodingError');
+          return { numberOfChannels: s.channels.length, getChannelData: (c: number) => s.channels[c]!.slice() };
+        }
+      });
+    });
+    const pick = (id: string, ...files: [name: string, text: string][]): void => {
+      (dom.el(id) as unknown as { files: File[] }).files = files.map(([name, text]) => new File([text], name));
+      dom.el(id).dispatchEvent(new Event('change'));
+    };
+    /** Until a file is read: its bytes come after more than the page's own turns. */
+    const reading = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise((r) => { setImmediate(r); }); };
+    const line = (card: string): string => dom.el(`${card}-file`).textContent;
+    const pressed = (card: string): (string | null)[] => ['ours', 'file'].map((side) => dom.el(`${card}-hear-${side}`).getAttribute('aria-pressed'));
+    /** What the last context's sources play, those that loop: the seconds of each. */
+    const loops = (): number[] => contextOf().made.filter((s) => s.loop && s.live).map((s) => s.buffer!.duration);
+
+    test('one file goes to its card, is read at once at 48 kHz, and the card says it is ready; nothing sounds yet', async () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      await reading();
+      expect(line('sounds-place-meadow')).toBe('amb-pradera.mp3: ready');
+      expect(decoded).toEqual(['meadow 48000']);
+      expect(dom.el('sounds-place-meadow').scrolledIntoView).toHaveLength(1);
+      expect([engines.length, heard()]).toEqual([1, []]);
+    });
+
+    test('a place: an engine of its own holds it and a made-up one of one still bed, and the buttons move the weight', async () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      await reading();
+      click('sounds-place-meadow-hear-file');
+      await run(20);
+      expect(engines).toHaveLength(2);
+      expect(engines[0]!.engine.state).toBe('closed');
+      const specs = Object.values(engines[1]!.specs!);
+      expect(specs).toContain(PLACE_SPECS.meadow);
+      const own = specs.find((s) => s !== PLACE_SPECS.meadow)!;
+      expect([own.beds.length, own.beds[0]!.hop, own.beds[0]!.movement, own.loose]).toEqual([1, false, { kind: 'still' }, []]);
+      expect(heard()).toEqual([own.place]);
+      expect(loops()).toEqual([2]); // once, and not as two voices half a lap apart
+      expect(pressed('sounds-place-meadow')).toEqual(['false', 'true']);
+      expect(line('sounds-place-meadow')).toMatch(/ready, at the game's loudness \(file [+−]\d+\.\d dB/);
+      click('sounds-place-meadow-hear-ours');
+      expect(heard()).toEqual(['meadow']);
+      expect(pressed('sounds-place-meadow')).toEqual(['true', 'false']);
+      await run(5);
+      expect(loops()).toContain(2); // the two cross: the file is still going out
+      await run(50);
+      expect(loops().every((s) => s === 5)).toBe(true);
+      expect(engines).toHaveLength(2);
+      click('sounds-place-meadow-hear-ours');
+      expect([heard(), pressed('sounds-place-meadow')]).toEqual([[], ['false', 'false']]);
+    });
+
+    test('a set of blocks: its clip is a made-up place too, both as loud as the game plays blocks', async () => {
+      mount();
+      pick('sounds-file', ['bloque-piedra-2.mp3', 'stone']);
+      await reading();
+      click('sounds-set-stone-hear-ours');
+      await run(20);
+      const specs = Object.values(engines[1]!.specs!);
+      expect(specs.map((s) => s.beds.map((b) => [b.hop, b.level]))).toEqual([[[false, 19.5]], [[false, 19.5]]]);
+      expect(loops()).toEqual([3.9]);
+      click('sounds-set-stone-hear-file');
+      await run(60);
+      expect(loops()).toEqual([2]);
+    });
+
+    test('the game\'s sound not made yet: the card says so, and it is heard when it is', async () => {
+      held = true;
+      mount();
+      pick('sounds-file', ['amb-rio.mp3', 'meadow']);
+      await reading();
+      click('sounds-place-river-hear-file');
+      expect(line('sounds-place-river')).toContain('being made');
+      expect(heard()).toEqual([]);
+      held = false;
+      workers[0]!.answer();
+      await run(20);
+      expect(line('sounds-place-river')).toContain('at the game\'s loudness');
+      expect(loops()).toEqual([2]);
+    });
+
+    test('a file the browser cannot read, or of six channels, gives a line on its card, and the page goes on', async () => {
+      mount();
+      pick('sounds-file', ['amb-costa.mp3', 'no sound']);
+      click('sounds-place-coast-hear-file');
+      await reading();
+      expect(line('sounds-place-coast')).toBe('amb-costa.mp3 cannot be read: Unable to decode audio data');
+      expect((dom.el('sounds-place-coast-hear-file') as unknown as { disabled: boolean }).disabled).toBe(true);
+      expect([heard(), pressed('sounds-place-coast')]).toEqual([[], ['false', 'false']]);
+      pick('sounds-file', ['amb-costa.mp3', 'six']);
+      await reading();
+      expect(line('sounds-place-coast')).toContain('6 channels');
+      click('sounds-place-coast-play');
+      await run(20);
+      expect(heard()).toEqual(['coast']);
+    });
+
+    test('a name that is no clip\'s: the user picks the card', async () => {
+      mount();
+      const label = dom.el('sounds-file-card').parentElement!;
+      expect(label.hidden).toBe(true);
+      pick('sounds-file', ['mine.wav', 'meadow']);
+      expect(label.hidden).toBe(false);
+      dom.el('sounds-file-card').value = 'sounds-fluid-water';
+      dom.el('sounds-file-card').dispatchEvent(new Event('change'));
+      await reading();
+      expect(line('sounds-fluid-water')).toBe('mine.wav: ready');
+    });
+
+    test('a folder: each approved clip on its card, read when it is heard, and only the last one kept', async () => {
+      mount();
+      pick('sounds-folder', ['amb-pradera.mp3', 'meadow'], ['notes.txt', 'x'], ['bloque-piedra-2.mp3', 'stone'], ['bloque-piedra-1.mp3', 'x']);
+      await reading();
+      expect(dom.el('sounds-file-news').textContent).toBe('2 of its 4 files are on their cards');
+      expect(decoded).toEqual([]);
+      click('sounds-place-meadow-hear-file');
+      await reading();
+      click('sounds-set-stone-hear-file');
+      await reading();
+      await run(60);
+      expect(line('sounds-place-meadow')).toBe('amb-pradera.mp3: ready');
+      click('sounds-place-meadow-hear-file');
+      expect(heard()).toEqual([]); // to be read again
+      await reading();
+      await run(60);
+      expect(decoded).toEqual(['meadow 48000', 'stone 48000', 'meadow 48000']);
+      expect(loops()).toEqual([2]);
+      expect(pressed('sounds-set-stone')).toEqual(['false', 'false']);
+    });
+
+    test('from one card to another and back before the first file is read: a reading overtaken changes nothing', async () => {
+      mount();
+      pick('sounds-folder', ['amb-pradera.mp3', 'meadow'], ['bloque-piedra-2.mp3', 'stone']);
+      const decode = OfflineAudioContext.prototype.decodeAudioData, late: (() => void)[] = [];
+      vi.spyOn(OfflineAudioContext.prototype, 'decodeAudioData').mockImplementation(async function (this: OfflineAudioContext, bytes) {
+        await new Promise<void>((r) => { late.push(r); });
+        return decode.call(this, bytes);
+      });
+      click('sounds-place-meadow-hear-file');
+      click('sounds-set-stone-hear-file');
+      click('sounds-place-meadow-hear-file');
+      await reading();
+      expect(late).toHaveLength(3);
+      late[2]!();
+      await reading();
+      expect(line('sounds-place-meadow')).toContain('at the game\'s loudness');
+      late[0]!();
+      late[1]!();
+      await reading();
+      await run(40);
+      expect(line('sounds-place-meadow')).toContain('at the game\'s loudness');
+      expect(line('sounds-set-stone')).toBe('bloque-piedra-2.mp3: ready');
+      expect(loops()).toEqual([2]);
+    });
+
+    test('another file on the card that sounds: silence, and then the new one', async () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      click('sounds-place-meadow-hear-file');
+      await reading();
+      await run(20);
+      readable['longer'] = tone(0.05, 3);
+      pick('sounds-file', ['amb-pradera.mp3', 'longer']);
+      expect(heard()).toEqual([]);
+      await reading();
+      click('sounds-place-meadow-hear-file');
+      await run(60);
+      expect(loops()).toEqual([3]);
+    });
+
+    test('a file whose bytes come after dispose() starts nothing', async () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      click('sounds-place-meadow-hear-file');
+      page!.dispose();
+      const text = line.bind(null, 'sounds-place-meadow');
+      await reading();
+      expect(() => text()).toThrow();
+      expect(engines.map((e) => e.engine.counts().contexts)).toEqual([0, 0]);
+    });
   });
 
   test('dispose() leaves no listener, no frame, no context and no worker', async () => {

@@ -31,3 +31,12 @@ body:has(.sounds) { overflow: visible; background: #17181b; }
 @media (min-width: 1200px) and (min-height: 700px) {
   .sounds-toolbar { position: sticky; top: 0; z-index: 1; }
 }
+.sounds-files { display: flex; flex-wrap: wrap; gap: 12px 40px; align-items: end; margin-top: 12px; }
+.sounds-files > p { flex: 1 1 100%; color: #b0ada4; overflow-wrap: anywhere; }
+.sounds-files input, .sounds-files select { width: auto; max-width: min(100%, 340px); height: auto; min-height: 40px; color: inherit; font: inherit; }
+.sounds-files label { min-width: 0; max-width: 100%; }
+.sounds-files select { padding: 7px 10px; border: 1px solid #767a84; background: #2b2d33; }
+.sounds-files input::file-selector-button { min-height: 40px; margin-right: 10px; padding: 7px 14px; border: 1px solid #767a84; background: #2b2d33; color: #ece9e2; font: inherit; cursor: pointer; }
+.sounds button:disabled { border-color: #44474f; background: none; color: #8b8d94; cursor: default; }
+.sounds-compare { margin-top: 12px; padding-top: 2px; border-top: 1px solid #44474f; }
+.sounds-compare p { overflow-wrap: anywhere; }

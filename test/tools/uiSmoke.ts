@@ -17,8 +17,9 @@
  *   comes; at 360 × 740 (`PHONE_VIEWPORT`, put back to `VIEWPORT`) neither the index nor a block's detail is wider than
  *   the window; a search for `oak_log` leaves only its card drawn;
  * - sounds: `?sounds` (SP8c1 spec §7.3) makes every sound within 120 s (`SOUNDS_MADE_MS`), each matches
- *   `test/sounds.lock.json`; a click on a step plays one sound, a click on a place starts its beds; at `PHONE_VIEWPORT` the
- *   page is no wider than the window; no page error;
+ *   `test/sounds.lock.json`; a click on a step plays one sound, a click on a place starts its beds; a WAV of one second,
+ *   written in the OS's temporary folder and given to the meadow by `DOM.setFileInputFiles`, is ready on its card and then
+ *   sounds; at `PHONE_VIEWPORT` the page is no wider than the window; no page error;
  * - load: `?map` at seed 42, the default profile and view (0, 0, 64 blocks/px) settles its first preview;
  * - number: `rivers.gorgeDepth` typed in the Parameters tab;
  * - knot: a knot of `shape.offset` dragged in the spline drawer (one undo step; the statistics refresh);
@@ -996,7 +997,7 @@ export function walkSnapOk(feet: FeetRead | null, height: number | null, water: 
 
 // ---------------------------------------------------------------- the saved-world steps (SP5b spec §6.5)
 
-/** The worlds menu's start screen (`ui/worldsMenu.ts`, SP5b spec §1.1): its three buttons and three links (a unit test mounts it). */
+/** The worlds menu's start screen (`ui/worldsMenu.ts`, SP5b spec §1.1): its three buttons and four links (a unit test mounts it). */
 export const START_BUTTONS: ReadonlyArray<{ readonly id: string; readonly text: string; readonly href: string | null }> = [
   { id: 'start-new', text: 'New world', href: null },
   { id: 'start-load', text: 'Load world', href: null },
@@ -1004,6 +1005,7 @@ export const START_BUTTONS: ReadonlyArray<{ readonly id: string; readonly text: 
   { id: 'start-map', text: 'Map', href: '?map' },
   { id: 'start-selftest', text: 'Selftest', href: '?selftest=1' },
   { id: 'start-textures', text: 'Textures', href: '?textures' },
+  { id: 'start-sounds', text: 'Sounds', href: '?sounds' },
 ];
 
 /**
@@ -4292,6 +4294,50 @@ async function runTextures(t: Smoke): Promise<void> {
   t.check(t.errors.length === errorsBefore, 'textures: no page error', t.errors.slice(errorsBefore));
 }
 
+/** One second of a soft tone: one channel of 16 bits at 48 kHz. */
+export function smokeWav(): Buffer {
+  const n = 48_000, b = Buffer.alloc(44 + 2 * n);
+  b.write('RIFF', 0, 'latin1');
+  b.writeUInt32LE(b.length - 8, 4);
+  b.write('WAVEfmt ', 8, 'latin1');
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); // PCM
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(n, 24);
+  b.writeUInt32LE(2 * n, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36, 'latin1');
+  b.writeUInt32LE(2 * n, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(3000 * Math.sin(2 * Math.PI * 440 * i / n)), 44 + 2 * i);
+  return b;
+}
+
+/** A file of the user's on the meadow's card (SP8c1 spec §7.3), while the meadow sounds. */
+async function compareWithFile(t: Smoke): Promise<void> {
+  const p = t.page;
+  const dir = mkdtempSync(join(tmpdir(), 'wi10-smoke-clip-'));
+  try {
+    const file = join(dir, 'smoke.wav');
+    writeFileSync(file, smokeWav());
+    await pickFile(p, 'sounds-file', file);
+    await p.eval(`(() => {
+      const e = document.getElementById('sounds-file-card');
+      e.value = 'sounds-place-meadow';
+      return e.dispatchEvent(new Event('change'));
+    })()`);
+    const line = `(document.getElementById('sounds-place-meadow-file')?.textContent ?? '')`;
+    const ready = await p.until(`${line} === 'smoke.wav: ready'`, 'the file read', 10_000).catch(() => null);
+    t.check(ready !== null, 'sounds: a WAV given to the meadow is ready on its card', await p.eval(line));
+    await p.eval('(__wiStarts.loops = 0, true)');
+    await p.click('#sounds-place-meadow-hear-file');
+    const heard = await p.until(`__wiStarts.loops === 1 && ${line}.includes("at the game's loudness")`, 'the file heard', 20_000).catch(() => null);
+    t.check(heard !== null, 'sounds: a click on "Hear the file" starts it, once, at the game\'s loudness', { line: await p.eval(line), starts: await p.eval('__wiStarts') });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** The `sounds` step: the sounds' page at `/?sounds`. What plays is counted by the sources the page starts, loops apart. */
 async function runSounds(t: Smoke): Promise<void> {
   const p = t.page;
@@ -4318,6 +4364,7 @@ async function runSounds(t: Smoke): Promise<void> {
   const beds = await p.until('__wiStarts.loops > 0', 'the meadow\'s beds', 5000).catch(() => null);
   const shown = await p.eval<string>(`document.getElementById('sounds-place-meadow-play').textContent`);
   t.check(beds !== null && shown === 'Stop', 'sounds: a click on the meadow starts its beds', { shown, starts: await p.eval('__wiStarts') });
+  await compareWithFile(t);
   if (t.shots !== null) t.save('sounds.png', (await p.capture()).png);
   await setViewport(p, PHONE_VIEWPORT.width, PHONE_VIEWPORT.height);
   const wide = await p.eval<number>('document.documentElement.scrollWidth');
@@ -6594,11 +6641,11 @@ async function loadList(t: Smoke, what: string): Promise<void> {
   await p.until(`document.getElementById('load-world')?.hidden === false && document.querySelector('#load-list .world-row') !== null`, `${what}: the Load world list`, 10_000);
 }
 
-/** Picks `file` in the Load world screen's hidden file input through CDP (`DOM.setFileInputFiles`, which fires `change`). */
-async function pickImport(p: Page, file: string): Promise<void> {
-  const r = await p.cdp.send('Runtime.evaluate', { expression: `document.getElementById('load-import-file')`, returnByValue: false });
+/** Picks `file` in the file input `id` through CDP (`DOM.setFileInputFiles`, which fires `change`). */
+async function pickFile(p: Page, id: string, file: string): Promise<void> {
+  const r = await p.cdp.send('Runtime.evaluate', { expression: `document.getElementById(${JSON.stringify(id)})`, returnByValue: false });
   const objectId = (r['result'] as { objectId?: string }).objectId;
-  if (objectId === undefined) throw new Error('no #load-import-file');
+  if (objectId === undefined) throw new Error(`no #${id}`);
   await p.cdp.send('DOM.setFileInputFiles', { files: [file], objectId });
   await p.cdp.send('Runtime.releaseObject', { objectId });
 }
@@ -6678,7 +6725,7 @@ async function loadScrollChecks(t: Smoke, file: string): Promise<void> {
   const screen = `document.getElementById('start-screen')`;
   let rows = await p.eval<number>(`document.querySelectorAll('#load-list .world-row').length`);
   while (rows < SCROLL_ROWS_MAX && !(await p.eval<boolean>(`${screen}.scrollHeight > ${screen}.clientHeight + 200`))) {
-    await pickImport(p, file);
+    await pickFile(p, 'load-import-file', file);
     await p.until(`document.querySelectorAll('#load-list .world-row').length === ${rows + 1}`, `export/import: import ${rows + 1} into ${SCROLL_ROWS_DB}`, 15_000);
     rows++;
   }
@@ -6749,7 +6796,7 @@ async function exportImportChecks(t: Smoke, id: string): Promise<{ readonly impo
     'export/import: Delete (confirmed) takes the world off the list', 10_000, () => p.eval(LIST_ROWS)))) return null;
 
   const importOnce = async (what: string, known: readonly string[]): Promise<string | null> => {
-    await pickImport(p, file);
+    await pickFile(p, 'load-import-file', file);
     const fresh = `(${LIST_IDS}).filter((i) => !${JSON.stringify(known)}.includes(i))`;
     const ok = await holds(t, `(${LOAD_NOTICE}).includes(${JSON.stringify(importedNotice(name))}) && ${fresh}.length === 1`, what, 15_000,
       () => p.eval(`({ notice: ${LOAD_NOTICE}, rows: ${LIST_ROWS} })`));

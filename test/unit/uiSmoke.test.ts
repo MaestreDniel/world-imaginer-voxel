@@ -34,7 +34,7 @@ import {
   parseSliceStats, presetCentre, presetLine, PRESET_MAP, PRESET_SHOTS, PRESET_TOP_MIN, presetProblems, presetState, presetSummaryOk, readMapHash, READY_PROFILES,
   RULE_SAMPLE, sameJson, selftestAllMatch, KV_CONTRACT_CASES, KV_SELFTEST_DONE, kvSelftestPassed, SIZE_7, SIZE_8, SKY_RGB, sliceCellPoint, sliceColumn, SMOKE_PRESETS, SMOKE_STEPS, SQUARE_RGB, squareLabels, START, stepId,
   summaryTopMax, surfaceWaterSamples, timesText, VIEWPORT, viewportForDrawer, voxelLegendLabels, voxelReadoutOk, voxelRuleId, voxelSummaryOk, WATER_RGB, waterPixel, type MapUrlState,
-  type SmokePreset, pageBands, PAGE_BAND_PX, repeatedBands, MUTE_ARGS, SOUNDS_MADE_MS, pixelDiffShare, SWIFTSHADER_ARGS, START_SEED_7_HASH, PARITY_VIEW, PARITY_WATER_VIEW, PARITY_VIEWS, WORLD_RD, worldMeshQuery, PARITY_TOL, PARITY_MAX_SHARE, leaveGuardLog,
+  type SmokePreset, pageBands, PAGE_BAND_PX, repeatedBands, MUTE_ARGS, smokeWav, SOUNDS_MADE_MS, pixelDiffShare, SWIFTSHADER_ARGS, START_SEED_7_HASH, PARITY_VIEW, PARITY_WATER_VIEW, PARITY_VIEWS, WORLD_RD, worldMeshQuery, PARITY_TOL, PARITY_MAX_SHARE, leaveGuardLog,
   expectedRenderer, HUD_POLL_MS, hudMoved, hudOnce, parseHud, STREAM_HOLD_MS, STREAM_MIN_MOVE, STREAM_RD, STREAM_RD_MS, STREAM_REVEAL_MS, STREAM_RUNS, streamQuery,
   type HudRead,
   LANDING_ABOVE as SMOKE_LANDING_ABOVE, LANDING_MAX_Y as SMOKE_LANDING_MAX_Y, listenerDiff, listenerKey, listenersLeakFree, OVERLAY_APPLY_MS, OVERLAY_NARROW_WIDTH, CAVES_NARROW_VIEWPORT, MAP_NARROW_WIDTH, PAGE_SCROLLS, PANES_APART, SIDE_TAB_HIT, SLICE_IN_VIEW, TOOL_DISPOSE_REMOVES, TOOL_FREE_SESSION_LISTENERS, toolDisposeClean,
@@ -894,6 +894,10 @@ describe('UI smoke test: the 3D world steps (SP4a spec §9.6)', () => {
     expect(src).toContain('...SWIFTSHADER_ARGS, ...MUTE_ARGS], env: {} });');
     expect(src).toContain('  await runTextures(t);\n\n  await runSounds(t);\n');
     expect(SOUNDS_MADE_MS).toBe(120_000);
+    const wav = smokeWav();
+    expect([wav.toString('latin1', 0, 4), wav.readUInt32LE(4), wav.toString('latin1', 8, 16), wav.readUInt32LE(24), wav.readUInt32LE(40)])
+      .toEqual(['RIFF', wav.length - 8, 'WAVEfmt ', 48000, wav.length - 44]);
+    expect(src).toContain("const dir = mkdtempSync(join(tmpdir(), 'wi10-smoke-clip-'));"); // no audio file in the repository
   });
 
   test('the start step\'s second hash names seed 7 in ?map\'s encoding', () => {
@@ -1448,9 +1452,9 @@ describe('UI smoke test: the saved-world steps (SP5b spec §6.5)', () => {
     return { menu, navigate };
   }
 
-  test('`start` reads the menu\'s six ids: the three buttons and the three links, with their texts (SP5b spec §1.1)', () => {
+  test('`start` reads the menu\'s seven ids: the three buttons and the four links, with their texts (SP5b spec §1.1)', () => {
     const { menu } = mountMenu();
-    expect(START_BUTTONS.map((b) => b.id)).toEqual(['start-new', 'start-load', 'start-settings', 'start-map', 'start-selftest', 'start-textures']);
+    expect(START_BUTTONS.map((b) => b.id)).toEqual(['start-new', 'start-load', 'start-settings', 'start-map', 'start-selftest', 'start-textures', 'start-sounds']);
     for (const b of START_BUTTONS) {
       const e = dom.el(b.id);
       expect(e.textContent, b.id).toBe(b.text);
