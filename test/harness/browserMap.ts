@@ -116,6 +116,8 @@ export const NO_BROWSER_ROW: readonly string[] = [
   'src/ui/lab/statsPanel.ts', 'src/metrics/noiseStats.ts',
   // The gallery (`?textures`): a page only the smoke opens.
   'src/ui/textures/galleryPage.ts', 'src/ui/textures/galleryModel.ts', 'src/ui/textures/gallery.css', 'src/ui/common/tilePixels.ts',
+  // The sounds, their worker and its handler: the bench is silent by default.
+  'src/audio/', 'src/sound/', 'src/workers/sounds.worker.ts', 'src/workers/soundHandler.ts',
   // The spike page (`?spike=batch`) and its store worker: a page only the smoke opens.
   'src/ui/spike/spikePage.ts', 'src/ui/spike/verdict.ts', 'src/workers/spikeStore.worker.ts', 'src/workers/spikeStoreHandler.ts',
   // The worlds menu, the seed box, the panorama route (`?pano=`) and the loading screen: around a world, outside a leg's frames.

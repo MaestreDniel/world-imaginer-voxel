@@ -143,7 +143,7 @@ class FalsePanner extends FalseNode {
   readonly pan = new FalseParam(this.owner, 0);
 }
 
-class FalseFilter extends FalseNode {
+export class FalseFilter extends FalseNode {
   type = 'lowpass';
   readonly frequency = new FalseParam(this.owner, 350);
   readonly Q = new FalseParam(this.owner, 1);
@@ -163,6 +163,8 @@ export class FalseConvolver extends FalseNode {
   normalize = true;
   /** What `normalize` was when the buffer came: the browser scales it then, and not later. */
   normalized = false;
+  /** What the buffer held when it came: what is copied into it later is not heard. */
+  impulse: readonly Float32Array[] = [];
   private held: FalseBuffer | null = null;
 
   get buffer(): FalseBuffer | null { return this.held; }
@@ -172,6 +174,7 @@ export class FalseConvolver extends FalseNode {
     }
     this.held = b;
     this.normalized = this.normalize;
+    this.impulse = b === null ? [] : Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i).slice());
   }
 }
 

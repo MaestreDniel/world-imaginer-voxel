@@ -19,10 +19,10 @@ export interface TextureWorkerLike {
   onmessageerror?: ((e: unknown) => void) | null;
 }
 
-const text = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+export const text = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
 /** The text of an error event: its message when it has one (a failed module load has none). */
-const eventText = (e: unknown): string => {
+export const eventText = (e: unknown): string => {
   const m = typeof e === 'object' && e !== null ? (e as { message?: unknown }).message : undefined;
   return typeof m === 'string' && m !== '' ? m : 'error event without a message';
 };

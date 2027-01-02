@@ -1,11 +1,17 @@
 /** The engine on a false context: voices, fades, volumes, start and stop (SP8c1 spec §7.1, §7.2, §8.2). */
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createRand } from '../../src/audio/rand';
-import type { MadeSound, SoundAsk } from '../../src/audio/types';
-import type { SoundKey } from '../../src/audio/keys';
+import { kitAt } from '../../src/audio/synth/kit';
+import { makeSound } from '../../src/audio/synth';
+import type { MadeSound, Scene, SoundAsk, SoundRef } from '../../src/audio/types';
+import { ECHO_IDS, UNITS, type EchoId, type SoundKey } from '../../src/audio/keys';
+import { ECHO_DB } from '../../src/sound/echoes';
 import { createSoundEngine, type SoundEngine } from '../../src/sound/engine';
 import { AMBIENCE_DB, VOLUME_KINDS, volumeGain } from '../../src/sound/volumes';
-import { createFalseAudio, type FalseCompressor, type FalseConvolver, type FalseGain, type FalseNode, type FalseSource } from '../harness/falseAudio';
+import {
+  createFalseAudio, FalseBuffer, type FalseCompressor, type FalseConvolver, type FalseFilter, type FalseGain, type FalseNode, type FalseSource,
+} from '../harness/falseAudio';
+import { loudness } from '../harness/soundMeasure';
 
 const STONE: SoundKey = 'block.stone.step', GRASS: SoundKey = 'block.grass.step';
 const LEAD = 0.02;
@@ -22,6 +28,12 @@ function path(n: FalseNode): FalseNode[] {
   return all;
 }
 
+/** Frames until `stored` has been called `times` times in all. */
+function copyAll(engine: SoundEngine, stored: ReturnType<typeof vi.fn>, times: number): void {
+  for (let i = 0; i < 10 && stored.mock.calls.length < times; i++) engine.frame();
+  expect(stored).toHaveBeenCalledTimes(times);
+}
+
 interface Rig {
   audio: ReturnType<typeof createFalseAudio>;
   engine: SoundEngine;
@@ -34,6 +46,7 @@ interface Rig {
   /** The source, level and fade of the last sound played. */
   last(): { source: FalseSource; level: AudioNode; fade: AudioNode };
   gains: FalseGain[];
+  convolvers: FalseConvolver[];
   /** The gain that `quiet` moves: the limiter's entry. */
   hush: AudioNode;
 }
@@ -42,17 +55,19 @@ interface Rig {
 async function rig(o: { running?: boolean } = {}): Promise<Rig> {
   const option: { refuseResume?: boolean } = {};
   const audio = createFalseAudio(option);
-  const sources: FalseSource[] = [], gains: FalseGain[] = [];
-  const c = audio.context, source = c.createBufferSource.bind(c), gain = c.createGain.bind(c);
+  const sources: FalseSource[] = [], gains: FalseGain[] = [], convolvers: FalseConvolver[] = [];
+  const c = audio.context, source = c.createBufferSource.bind(c), gain = c.createGain.bind(c), convolver = c.createConvolver.bind(c);
   c.createBufferSource = () => { const s = source(); sources.push(s as unknown as FalseSource); return s; };
   c.createGain = () => { const g = gain(); gains.push(g as unknown as FalseGain); return g; };
+  c.createConvolver = () => { const v = convolver(); convolvers.push(v as unknown as FalseConvolver); return v; };
   const stored = vi.fn(), changed = vi.fn();
   const engine = createSoundEngine({ rand: createRand(1), stored, changed, context: () => c });
   for (let v = 0; v < 4; v++) engine.load({ key: STONE, variant: v }, made(1, (v + 1) / 8));
   for (let v = 0; v < 2; v++) engine.load({ key: GRASS, variant: v }, made(1));
+  copyAll(engine, stored, 6);
   if (o.running !== false) { engine.resume(); await turn(); audio.advance(1); }
   return {
-    audio, engine, option, stored, changed, sources, gains,
+    audio, engine, option, stored, changed, sources, gains, convolvers,
     now: () => c.currentTime,
     hush: gains.find((g) => out(g)?.kind === 'compressor') as unknown as AudioNode,
     last() {
@@ -61,9 +76,12 @@ async function rig(o: { running?: boolean } = {}): Promise<Rig> {
     },
   };
 }
+const scene = (o: Partial<Scene> = {}): Scene => ({
+  weight: new Float32Array(UNITS.length), wanted: new Uint8Array(UNITS.length), warmNight: 0, tunnel: 0, cave: 0, ...o,
+});
 const SILENT = { voices: 0, beds: 0, sources: 0, contexts: 0, workers: 0 };
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('the context and the way out', () => {
   test('one context at 48,000 Hz, made by createSoundEngine', () => {
@@ -156,6 +174,7 @@ describe('play', () => {
     const r = await rig();
     expect(r.engine.play(ask('block.wood.step'))).toBe(false);
     r.engine.load({ key: 'block.wood.step', variant: 2 }, made(0.1));
+    r.engine.frame();
     expect(r.stored).toHaveBeenLastCalledWith({ key: 'block.wood.step', variant: 2 });
     expect([1, 2, 3].map((v) => r.engine.has({ key: 'block.wood.step', variant: v }))).toEqual([false, true, false]);
     for (let i = 0; i < 3; i++) { expect(r.engine.play(ask('block.wood.step'))).toBe(true); r.audio.advance(0.2); }
@@ -165,6 +184,7 @@ describe('play', () => {
   test('a loaded sound keeps its own rate, its length and each of its channels', async () => {
     const r = await rig(), left = Float32Array.of(0.5, -0.25, 0.125), right = Float32Array.of(-0.5, 0.75, 0);
     r.engine.load({ key: 'block.wood.step', variant: 0 }, { rate: 24000, channels: [left, right] });
+    r.engine.frame();
     r.engine.play(ask('block.wood.step'));
     const b = r.last().source.buffer!;
     expect([b.sampleRate, b.length, b.numberOfChannels]).toEqual([24000, 3, 2]);
@@ -389,6 +409,11 @@ describe('stop', () => {
       r.engine.unquiet();
       r.engine.setVolumes({ master: 10, effects: 10, ambience: 10 });
       r.engine.load({ key: STONE, variant: 0 }, made(0.1));
+      r.engine.unload([{ key: STONE, variant: 1 }]);
+      r.engine.setScene(scene({ tunnel: 1 }));
+      r.engine.setUnder(true);
+      r.engine.setMenu(true);
+      r.engine.frame();
       expect(r.engine.play(ask(STONE))).toBe(false);
       expect(r.engine.has({ key: STONE, variant: 0 })).toBe(false);
       await turn();
@@ -410,7 +435,7 @@ describe('volumes', () => {
     r.engine.play(ask(STONE));
     const way = path(r.sources.at(-1)!), bus = way[3] as FalseGain, master = way[way.indexOf(r.hush as unknown as FalseNode) - 1] as FalseGain;
     const ambience = r.gains.find((g) => Math.abs(toDb(g.gain.value) - AMBIENCE_DB) < 1e-6)!;
-    expect(out(ambience)).toBe(master);
+    expect(out(out(ambience))).toBe(master);
     const t = r.now(), before = r.gains.map((g) => g.gain.events.length);
     expect([bus.gain.value, master.gain.value]).toEqual([1, 1]);
     r.engine.setVolumes({ master: 50, effects: 20, ambience: 100 });
@@ -420,6 +445,285 @@ describe('volumes', () => {
       expect(e.value).toBeCloseTo(v, 9);
     }
     expect(r.gains.map((g, i) => g.gain.events.length - before[i]!).reduce((a, b) => a + b)).toBe(3);
+  });
+});
+
+describe('load and frame', () => {
+  const BIG: SoundRef = { key: 'block.wood.step', variant: 0 }, SMALL: SoundRef = { key: 'block.sand.step', variant: 0 };
+  /** Two channels, no two samples near each other alike. */
+  const wide = (bytes: number): MadeSound => ({
+    rate: 48000, channels: [0, 1].map((c) => Float32Array.from({ length: bytes / 8 }, (_, i) => (i % 9973 + c) / 20000)),
+  });
+  /** The samples copied since the last call, by the slice. */
+  function slices(): () => number[] {
+    const copy = vi.spyOn(FalseBuffer.prototype, 'copyToChannel');
+    return () => {
+      const n = copy.mock.calls.map(([x]) => x.length);
+      copy.mockClear();
+      return n;
+    };
+  }
+  const sum = (x: readonly number[]): number => x.reduce((a, b) => a + b, 0);
+
+  test('2.5 MB: three frames of at most 1 MB, then stored once, and has only from then', async () => {
+    const r = await rig(), taken = slices(), s = wide(2_500_000);
+    r.stored.mockClear();
+    r.engine.load(BIG, s);
+    expect(taken()).toEqual([]);
+    const bytes: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      expect([r.engine.has(BIG), r.stored.mock.calls.length, r.engine.play(ask(BIG.key))]).toEqual([false, 0, false]);
+      r.engine.frame();
+      bytes.push(4 * sum(taken()));
+    }
+    expect(bytes).toEqual([1_000_000, 1_000_000, 500_000]);
+    expect([r.engine.has(BIG), r.stored.mock.calls]).toEqual([true, [[BIG]]]);
+    r.engine.frame();
+    expect([taken(), r.stored.mock.calls.length]).toEqual([[], 1]);
+    expect(r.engine.play(ask(BIG.key))).toBe(true);
+    const b = r.last().source.buffer!;
+    for (const c of [0, 1]) expect(Buffer.compare(Buffer.from(b.getChannelData(c).buffer), Buffer.from(s.channels[c]!.buffer))).toBe(0);
+  });
+
+  test('small ones share a frame\'s 1 MB, in the order they came', async () => {
+    const r = await rig(), taken = slices();
+    r.stored.mockClear();
+    for (const variant of [0, 1, 2]) r.engine.load({ key: BIG.key, variant }, wide(400_000));
+    r.engine.frame();
+    expect([4 * sum(taken()), r.stored.mock.calls.map(([x]) => (x as SoundRef).variant)]).toEqual([1_000_000, [0, 1]]);
+    r.engine.frame();
+    expect([4 * sum(taken()), r.stored.mock.calls.map(([x]) => (x as SoundRef).variant)]).toEqual([200_000, [0, 1, 2]]);
+  });
+
+  test('unload before the end leaves nothing and calls nothing; the next one is not held up', async () => {
+    const r = await rig(), taken = slices();
+    r.stored.mockClear();
+    r.engine.load(BIG, wide(2_500_000));
+    r.engine.load(SMALL, made(0.1));
+    r.engine.frame();
+    r.engine.unload([BIG]);
+    taken();
+    r.engine.frame();
+    expect([taken(), r.stored.mock.calls]).toEqual([[4800], [[SMALL]]]);
+    expect([r.engine.has(BIG), r.engine.has(SMALL), r.engine.play(ask(BIG.key))]).toEqual([false, true, false]);
+  });
+
+  test('a stored one unloaded, the last played among them: the others play, and with none left it does not sound', async () => {
+    const r = await rig();
+    r.engine.play(ask(GRASS));
+    const sounding = r.last().source, other = (): boolean => r.engine.play(ask(GRASS));
+    r.engine.unload([{ key: GRASS, variant: 0 }]);
+    expect([0, 1].map((variant) => r.engine.has({ key: GRASS, variant }))).toEqual([false, true]);
+    expect([other(), other()]).toEqual([true, true]);
+    r.engine.unload([{ key: GRASS, variant: 1 }, { key: GRASS, variant: 7 }, BIG]);
+    r.audio.advance(0.1);
+    expect([other(), r.engine.has({ key: GRASS, variant: 1 })]).toEqual([false, false]);
+    expect(sounding.live).toBe(true);
+  });
+
+  test('loaded again before its end: the later one, stored once', async () => {
+    const r = await rig();
+    r.stored.mockClear();
+    r.engine.load(BIG, wide(2_500_000));
+    r.engine.frame();
+    r.engine.load(BIG, made(0.1, 0.5));
+    for (let i = 0; i < 4; i++) r.engine.frame();
+    expect(r.stored.mock.calls).toEqual([[BIG]]);
+    r.engine.play(ask(BIG.key));
+    expect([r.last().source.buffer!.length, r.last().source.buffer!.getChannelData(0)[0]]).toEqual([4800, 0.5]);
+  });
+
+  test('a stop in the middle of a copy: nothing more is copied or stored', async () => {
+    const r = await rig(), taken = slices();
+    r.stored.mockClear();
+    r.engine.load(BIG, wide(2_500_000));
+    r.engine.frame();
+    r.engine.stop();
+    taken();
+    r.engine.frame();
+    expect([taken(), r.stored.mock.calls.length, r.engine.has(BIG)]).toEqual([[], 0, false]);
+  });
+
+  test('one echo a frame and nothing else in it, whole and not scaled; it is not a sound to play', async () => {
+    const r = await rig(), taken = slices(), e = (id: EchoId): SoundRef => ({ key: `echo.${id}`, variant: 0 });
+    const given = vi.fn(), tail = wide(80_000);
+    r.stored.mockClear();
+    r.stored.mockImplementation((ref: SoundRef) => { given(ref.key); });
+    r.engine.load(SMALL, made(0.1));
+    for (const id of ECHO_IDS) r.engine.load(e(id), tail);
+    r.engine.load({ ...SMALL, variant: 1 }, made(0.1));
+    const frames = Array.from({ length: 6 }, () => {
+      r.engine.frame();
+      const keys = given.mock.calls.flat();
+      given.mockClear();
+      return [keys, taken()];
+    });
+    expect(frames).toEqual([
+      [[SMALL.key], [4800]],
+      ...ECHO_IDS.map((id) => [[`echo.${id}`], [10_000, 10_000]]),
+      [[SMALL.key], [4800]],
+      [[], []],
+    ]);
+    expect(r.convolvers).toHaveLength(3);
+    for (const v of r.convolvers) expect([v.normalized, v.impulse]).toEqual([false, tail.channels]);
+    expect([r.engine.has(e('cave')), r.engine.play(ask('echo.cave'))]).toEqual([true, false]);
+    r.engine.unload([e('cave')]);
+    expect(ECHO_IDS.map((id) => r.engine.has(e(id)))).toEqual([true, false, true]);
+    r.engine.stop();
+    expect(ECHO_IDS.map((id) => r.engine.has(e(id)))).toEqual([false, false, false]);
+  });
+});
+
+describe('the echoes', () => {
+  /** What an effect passes: its bus, the low-pass, the high-pass before the sends, and tunnel's and cave's sends. */
+  async function sends(): Promise<{ r: Rig; bus: FalseNode; low: FalseNode; high: FalseFilter; tunnel: FalseGain; cave: FalseGain }> {
+    const r = await rig();
+    r.engine.load({ key: 'echo.tunnel', variant: 0 }, { rate: 48000, channels: [new Float32Array(8).fill(1), new Float32Array(8)] });
+    r.engine.frame();
+    r.engine.play(ask(STONE));
+    const bus = path(r.sources.at(-1)!)[3]!, [low, high, ...more] = bus.outs;
+    expect([low!.kind, high!.kind, more, high!.outs.length]).toEqual(['filter', 'filter', [], 2]);
+    const isTunnel = (n: FalseNode): boolean => (out(n) as FalseConvolver).buffer !== null;
+    return {
+      r, bus, low: low!, high: high as FalseFilter,
+      tunnel: high!.outs.find(isTunnel) as FalseGain, cave: high!.outs.find((n) => !isTunnel(n)) as FalseGain,
+    };
+  }
+
+  test('an effect goes dry to its bus and, after its volume, through a 300 Hz high-pass to the sends, whose echoes join it', async () => {
+    const { r, low, high, tunnel, cave } = await sends();
+    expect([high.type, high.frequency.value]).toEqual(['highpass', 300]);
+    // dB, not a factor: no bump at the corner.
+    expect(high.Q.value).toBeCloseTo(-3.01, 2);
+    for (const s of [tunnel, cave]) {
+      expect([s.kind, out(s).kind, out(out(s))]).toEqual(['gain', 'convolver', low]);
+      expect(s.gain.value).toBe(0);
+    }
+    r.engine.setScene(scene({ tunnel: 1 }));
+    r.audio.advance(1);
+    expect(toDb(tunnel.gain.value)).toBeCloseTo(ECHO_DB.tunnel, 6);
+    expect(cave.gain.value).toBe(0);
+    r.engine.setScene(scene({ tunnel: 0.5, cave: 1 }));
+    r.audio.advance(1);
+    expect(toDb(tunnel.gain.value)).toBeCloseTo(ECHO_DB.tunnel + toDb(0.5), 6);
+    expect(toDb(cave.gain.value)).toBeCloseTo(ECHO_DB.cave, 6);
+  });
+
+  test('a send moves by setTargetAtTime without a jump, is exactly 0 under -80 dB, and rests when nothing changed', async () => {
+    const { r, tunnel } = await sends(), full = 10 ** (ECHO_DB.tunnel / 20);
+    r.engine.setScene(scene({ tunnel: 1 }));
+    expect(tunnel.gain.events.at(-1)).toMatchObject({ kind: 'target', time: r.now() });
+    r.audio.advance(1);
+    const before = tunnel.gain.events.length;
+    for (const v of [1, 1, 0.995]) r.engine.setScene(scene({ tunnel: v }));
+    expect(tunnel.gain.events).toHaveLength(before);
+    for (const share of [0, 0.00009 / full]) {
+      const t = r.now();
+      r.engine.setScene(scene({ tunnel: share }));
+      expect(tunnel.gain.at(t)).toBeCloseTo(full, 6);
+      expect(tunnel.gain.at(t + 0.05)).toBeGreaterThan(full / 4);
+      const cut = tunnel.gain.events.at(-1)!;
+      expect(cut).toMatchObject({ kind: 'set', value: 0 });
+      // The cut itself is not heard: by then the send has fallen 60 dB and more.
+      expect(tunnel.gain.at(cut.time - 1e-6)).toBeLessThan(1e-3 * full);
+      r.audio.advance(1);
+      expect(tunnel.gain.value).toBe(0);
+      r.engine.setScene(scene({ tunnel: 1 }));
+      r.audio.advance(1);
+      expect(tunnel.gain.value).toBeCloseTo(full, 6);
+    }
+    r.engine.setScene(scene({ tunnel: 0.0002 / full }));
+    r.audio.advance(1);
+    expect(toDb(tunnel.gain.value), 'just above the floor').toBeCloseTo(toDb(0.0002), 3);
+  });
+
+  test('a slow fade, each step under 0.1 dB, still moves the send, never more than 0.1 dB behind', async () => {
+    const { r, tunnel } = await sends();
+    r.engine.setScene(scene({ tunnel: 1 }));
+    r.audio.advance(1);
+    for (let i = 1; i <= 200; i++) {
+      r.engine.setScene(scene({ tunnel: 10 ** (-0.05 * i / 20) }));
+      r.audio.advance(1 / 60);
+      const behind = toDb(tunnel.gain.events.at(-1)!.value) - (ECHO_DB.tunnel - 0.05 * i);
+      expect(Math.abs(behind), `step ${i}`).toBeLessThan(0.1 + 1e-9);
+    }
+    r.audio.advance(1);
+    expect(Math.abs(toDb(tunnel.gain.value) - (ECHO_DB.tunnel - 10))).toBeLessThan(0.1 + 1e-9);
+  });
+
+  test('back to 1 before it got to 0: it stays there', async () => {
+    const { r, tunnel } = await sends();
+    r.engine.setScene(scene({ tunnel: 1 }));
+    r.audio.advance(1);
+    r.engine.setScene(scene());
+    r.audio.advance(0.1);
+    r.engine.setScene(scene({ tunnel: 1 }));
+    r.audio.advance(1);
+    expect(toDb(tunnel.gain.value)).toBeCloseTo(ECHO_DB.tunnel, 6);
+  });
+
+  test('tunnel and cave lie 13 dB under the dry sound, by their loudest 0.4 s', () => {
+    // One noise moves the answer by up to 0.75 dB: of eight seeds (1 to 7 and 13), 2 is the nearest to their mean, -1.03 and -1.77.
+    const k = kitAt(48000), n = k.secs(0.25);
+    const dry = k.gain(k.white(n, createRand(2)), k.decay(n, { attack: 0, t60: 0.12 })), sent = k.hp(dry, 300);
+    expect(ECHO_DB.air).toBe(0);
+    for (const id of ['tunnel', 'cave'] as const) {
+      // The loudest 0.4 s is in the first 0.6.
+      const wet = makeSound({ key: `echo.${id}`, variant: 0 }).channels.map((x) => convolve(x.subarray(0, k.secs(0.6)), sent));
+      const under = loudness([dry], 48000).max - loudness(wet, 48000).max - ECHO_DB[id];
+      expect(Math.abs(under - 13), `${id}: ${under}`).toBeLessThan(0.3);
+    }
+  });
+});
+
+/** The two multiplied out; as long as both. */
+function convolve(a: Float32Array, b: Float32Array): Float32Array {
+  const y = new Float64Array(a.length + b.length);
+  for (let j = 0; j < b.length; j++) { const v = b[j]!; for (let i = 0; i < a.length; i++) y[i + j]! += a[i]! * v; }
+  return Float32Array.from(y);
+}
+
+describe('under water and in the menus', () => {
+  async function ambience(): Promise<{ r: Rig; low: FalseFilter; bus: FalseGain; level(): number }> {
+    const r = await rig(), bus = r.gains.find((g) => Math.abs(toDb(g.gain.value) - AMBIENCE_DB) < 1e-6)!;
+    return { r, bus, low: out(bus) as FalseFilter, level: () => toDb(bus.gain.value) };
+  }
+
+  test('the low-pass: 20,000 Hz, and 500 under water, over all but the master, by setTargetAtTime of 50 ms', async () => {
+    const { r, low } = await ambience();
+    r.engine.play(ask(STONE));
+    expect(path(r.sources.at(-1)!)[4]).toBe(low);
+    expect([low.type, low.frequency.value]).toEqual(['lowpass', 20_000]);
+    expect(low.Q.value).toBeCloseTo(-3.01, 2);
+    for (const [under, hz] of [[true, 500], [false, 20_000]] as const) {
+      r.engine.setUnder(under);
+      expect(low.frequency.events.at(-1)).toEqual({ kind: 'target', value: hz, time: r.now(), tau: 0.05 });
+      const n = low.frequency.events.length;
+      r.audio.advance(1);
+      r.engine.setUnder(under);
+      expect(low.frequency.events).toHaveLength(n);
+      expect(low.frequency.value).toBeCloseTo(hz, 3);
+    }
+  });
+
+  test('the ambience: -19.5 dB at 50, -7.5 at 100; 4 dB lower under water, 6 in a menu, 10 in both', async () => {
+    const { r, bus, level } = await ambience();
+    const after = (): number => { r.audio.advance(2); return level(); };
+    expect(level()).toBeCloseTo(-19.5, 6);
+    r.engine.setUnder(true);
+    expect(bus.gain.events.at(-1)).toMatchObject({ kind: 'target', time: r.now(), tau: 0.05 });
+    expect(after()).toBeCloseTo(-23.5, 6);
+    r.engine.setMenu(true);
+    expect(after()).toBeCloseTo(-29.5, 6);
+    r.engine.setVolumes({ master: 100, effects: 100, ambience: 100 });
+    expect(after()).toBeCloseTo(-17.5, 1);
+    r.engine.setUnder(false);
+    expect(after()).toBeCloseTo(-13.5, 1);
+    const n = bus.gain.events.length;
+    r.engine.setMenu(true);
+    expect(bus.gain.events).toHaveLength(n);
+    r.engine.setMenu(false);
+    expect(after()).toBeCloseTo(-7.5, 1);
   });
 });
 
