@@ -564,6 +564,8 @@ test('105 sounds, at most 7.5 MB', …);
 | abyss / wool | stone / snow | 0.78 / 0.95 | low-pass 1,500 / 1,400 |
 | lava, 1 splash, 2 strokes | water | 0.55 | low-pass 900; a third of the bubbles, twice as long |
 
+The parents of two are ready (5b): `STONE` of `hard.ts`, and `water({ share: 1 / 3, long: 2, pitch: 0.55 })` of `water.ts`, whose acts take 0.55 as `p` too: `p` moves the wash, `pitch` the bubbles.
+
 ### Task 7: The worker, its client and the stock
 **Files:** *Create:* `src/workers/sounds.worker.ts`, `src/workers/soundHandler.ts`, `src/engine/soundClient.ts`, `src/audio/model/stock.ts`, `src/audio/places/index.ts` (the empty table). *Modify:* `src/workers/protocol.ts`, `test/harness/browserMap.ts`. *Test:* `test/unit/soundClient.test.ts`, `test/unit/soundStock.test.ts`.
 **Interfaces:** Worker and client; Stock; Making and the lock; Shapes.
@@ -817,6 +819,9 @@ Loose, snow only: `snow`, 24 k, 3 × 2.2 s, 1.5 a minute, `minGap` 12, loudest �
 **Interfaces:** Command lines; Recipes (for the repairs).
 - [ ] **Clips.** `H node test/tools/sound.ts clips --out $S/midway/wav --blocks`, then MP3 with ffmpeg. Each place beside the chosen clip, at one loudness; alone, the high wind and lava; the relatives beside their parents.
 - [ ] **Page,** from `$S/samples/ronda6/page/index.html`, in Spanish, for a phone, in the order of D §11 item 1, with a note where a figure missed. The controller publishes it as a private artifact.
+- [ ] **To listen for,** told on the page, as the thirds cannot show it (5b):
+  - *Stone* is pressed harder than the approved takes, as the level table asks: steps at −26.0 LUFS against −26.9, −28.4 and −26.6, place at −25.0 against −27.1. In 5 ms levels the toe peaks 0 to 1 dB from the heel (approved: 2 to 3 under it), and the heel dies more slowly. Does a step still sound like heel, then toe?
+  - *Glass, break:* its draws are the best of 32, not of 16 (D §8.2): mean 0.77 dB and worst 3.17, where 16 leave 1.16 and 5.56, over the bound of 5.
 - [ ] **The long metrics once:** the controller runs `gh workflow run ci.yml --ref sp8c1/sound -f full=true`, not while a cold pair is measured.
 - [ ] **The message,** in Spanish, by the controller: both links, what nobody has heard yet, and the questions of D §11 item 1.
 - [ ] **The answer** goes word for word into `$MAIN/.superpowers/sp8c1/notes.md`.
