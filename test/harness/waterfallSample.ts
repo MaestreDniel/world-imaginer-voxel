@@ -23,7 +23,8 @@
 import { MIN_Y } from '../../src/core/constants';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
-import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
+import { buildColumnSample, latticeIndex, newColumnSample, readField } from '../../src/gen/column/columnStage';
+import { offset0At, steepFrom } from '../../src/gen/column/steep';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf, fluidAt } from '../../src/gen/fluids/aquifer';
@@ -48,6 +49,32 @@ export interface SampleChunk {
   readonly quadrant: number;
 }
 
+const OFFSET0 = new Float64Array(49);
+const COORDS = new Float64Array(6);
+
+/**
+ * Whether chunk (cx, cz) can hold a position with `steep` ≥ `STEEP_MIN`: whether one of its 5 × 5 quart corners has it,
+ * from the 45 `offset0` values that `buildColumnSample` would take their `steep` from (the same functions, so the same
+ * values). `readField` stays between its corners but for rounding, which the margin covers. About 9 chunks in 10 of the
+ * scan end here, without the rest of their column sample (SP8b1 spec §8).
+ */
+function canBeSteep(ctx: GenContext, cx: number, cz: number): boolean {
+  for (let j = -1; j <= 5; j++) {
+    for (let i = -1; i <= 5; i++) {
+      // The halo's four corners are no corner's neighbour.
+      if ((i === -1 || i === 5) && (j === -1 || j === 5)) continue;
+      OFFSET0[latticeIndex(i, j)] = offset0At(ctx, 16 * cx + 4 * i, 16 * cz + 4 * j, COORDS);
+    }
+  }
+  for (let j = 0; j <= 4; j++) {
+    for (let i = 0; i <= 4; i++) {
+      const k = latticeIndex(i, j);
+      if (steepFrom(OFFSET0[k + 1]!, OFFSET0[k - 1]!, OFFSET0[k - 7]!, OFFSET0[k + 7]!) >= STEEP_MIN * (1 - 1e-9)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * The sample's chunks of (seed, params), in the scan's order (see the header); `half` narrows the scan (tests), and
  * `b0` … `b1` − 1 limit it to those lattice rows (a slice; default every row).
@@ -60,6 +87,7 @@ export function waterfallSampleChunks(seed: string, params: Params, half = WATER
     for (let a = -half; a < half; a++) {
       const cx = WATERFALL_SAMPLE_STRIDE * a;
       const cz = WATERFALL_SAMPLE_STRIDE * b;
+      if (!canBeSteep(ctx, cx, cz)) continue;
       buildColumnSample(ctx, cx, cz, sample);
       let steep = 0;
       for (let z = 16 * cz; z < 16 * cz + 16; z++) {

@@ -11,6 +11,9 @@
  *   their size would hide a small change).
  * - With `moveColumns` the camera then flies that many columns east, one at a time, each step filled, no longer strict
  *   (as the page after its reveal): the columns left behind stay held, so this reads the store a moving player needs.
+ * - With `terrain` (only `loadRun.test.ts` sets it, SP8b1 spec §8) the workers are `loadRunWorker.ts`': a T job whose column
+ *   an earlier run kept there is answered with it (`terrainMemo.ts`), so the run's CPU is not a load's. Every job still
+ *   goes through the pool and every column into the store.
  * - A store too small for the run fails it: the first `StoreFull` throws with the coordinator's count in the message (in
  *   the first, strict fill it arrives as the coordinator's fatal error, which names STORE_FULL).
  */
@@ -21,6 +24,7 @@ import { createCoordinator, createCoordinatorCounts, worldJobsOf } from '../../s
 import { createThrottle } from '../../src/engine/throttle';
 import { createWorkerPool, type WorkerLike } from '../../src/engine/workerPool';
 import { createStore } from '../../src/world/store/store';
+import type { KeepMsg, KeptColumns, KeptReply } from './loadRunWorker';
 import { buildNodeTaskWorker } from './nodeWorker';
 
 const MiB = 1 << 20;
@@ -47,22 +51,33 @@ export interface LoadRun {
   storeFull: number;
 }
 
+/** The two workers' scripts, each built once per process: runs side by side share them. */
+const SCRIPTS: { real: Promise<string> | null; keeping: Promise<string> | null } = { real: null, keeping: null };
+const realScript = (): Promise<string> => (SCRIPTS.real ??= buildNodeTaskWorker('loadRun'));
+const keepingScript = (): Promise<string> => (SCRIPTS.keeping ??= buildNodeTaskWorker('loadRunKeeping', { entry: 'test/harness/loadRunWorker.ts', node: true }));
+
 export async function loadRun(o: {
-  rd: number; workers: number; profile?: ProfileId; reservation?: StoreReservation; moveColumns?: number;
+  rd: number; workers: number; profile?: ProfileId; reservation?: StoreReservation; moveColumns?: number; terrain?: KeptColumns;
 }): Promise<LoadRun> {
-  const script = await buildNodeTaskWorker('loadRun');
+  const { terrain } = o;
+  const script = await (terrain === undefined ? realScript() : keepingScript());
   const threads: Worker[] = [];
   /** A worker_threads Worker behind the browser Worker's surface that the pool uses. */
   const spawn = (): WorkerLike => {
     const w = new Worker(script);
     threads.push(w);
+    if (terrain !== undefined) w.postMessage({ type: 'keep', columns: terrain } satisfies KeepMsg);
     const like: WorkerLike = {
       postMessage: (msg, transfer) => { w.postMessage(msg, transfer as never); },
       onmessage: null,
       onerror: null,
       terminate: () => { void w.terminate(); },
     };
-    w.on('message', (data: unknown) => like.onmessage?.({ data }));
+    w.on('message', (data: unknown) => {
+      const kept = terrain === undefined ? undefined : (data as KeptReply).kept;
+      if (kept !== undefined) terrain!.set(kept.key, kept.column);
+      like.onmessage?.({ data });
+    });
     w.on('error', (e: unknown) => like.onerror?.(e));
     return like;
   };

@@ -80,8 +80,9 @@ export const SHARDS = {
   // (`METRICS_CAVE_PART`, SP7d Task 11c), the two cheapest of its six regions (Task 11d, `CAVE_PART_SHARES`).
   // waterfalls.metric.ts reads neither cave variable, caves.metric.ts neither the profile nor the slice. Slice 1's job then
   // runs loadRun.test.ts, an integration file of `check`, as a step of its own (SP7f §10, Task 26b). On a 7763 slice 0
-  // read 4:19, and slice 1 4:35 with that step (runs 52889953851 and 52922066893). Slice 1 takes nothing
-  // more: a third worker is idle, but not the CPUs, as its two files run 4 threads each.
+  // read 4:19 (run 52889953851), and slice 1 4:34 and 5:03 with that step. Since then the sample's scan rejects most chunks
+  // early and loadRun's runs share their terrain (SP8b1's spec §8): slice 1 is projected to 4:26 where it read 5:03, the
+  // budget 4:40. It takes nothing more: a third worker is idle, but not the CPUs, as its two files run 4 threads each.
   'waterfalls-light-slice-0': {
     files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },
