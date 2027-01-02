@@ -29,7 +29,7 @@ Worth keeping from 09: the 6D multi-noise box picker (matches MC's; in practice 
 | D7 | **three r186 WebGLRenderer + custom GLSL3 ShaderMaterials**; all GLSL isolated in one module (TSL/WebGPU port seam). |
 | D8 | Scope includes **rivers, cave biomes, composite (jigsaw-lite) structures, extreme terrains**. |
 | D9 | Architecture: **hybrid synthesis** (typed column stage + data-driven 3D density composition, surface rules, features and structure pools as preset data; tooling-first build order). |
-| D10 | **Audio is in scope**: block SFX, environmental ambience, positional 3D sources, music. **Procedural by default + loadable sound packs**. Music frequency setting: Always / Frequent / Standard / Never. |
+| D10 | **Audio is in scope**: block SFX, environmental ambience, positional 3D sources, music. **Procedural by default + loadable sound packs**. Music frequency setting (SP8c3): Always / Frequent / Standard / Never. The ambience has a setting of its own with the same four words and shorter times, "Ambience plays", Frequent to start with (the SP8c1 spec §5.6) (amended by SP8c1). |
 | D11 | Hosting: Vite dev/preview, Docker, and **Vercel** (static, headers via `vercel.json`, project linked to the repository root). No header-less hosting. |
 | D12 | **u16 block-state ids** (orientation states for stairs, slabs, doors, fences, logs…). |
 | D13 | Rivers at sea level + elevated lakes; highland rivers fade into gorges. Mountain streams with local levels are out of scope (seam: `surfaceWaterLevel`). |
@@ -1405,7 +1405,7 @@ Target: edit → visible ≤ 50 ms p95, measured in the HUD (SP5a: gated from th
 
 - **World:** seed (typed seed is authoritative; separate "Regenerate same seed" and "New seed" buttons), profile, presets, worlds (the start screen's menus, SP5b).
 - **Parameters:** sections collapsed by default, slider plus numeric input, reset per parameter and per section, tooltips. Inline dialogs replace `prompt()` and `alert()`.
-- **Settings:** Graphics and Controls (SP5b), Audio (SP8c1: Master, Effects, Ambience and Mute; SP8c3 adds the music's volume, its frequency Always / Frequent / Standard / Never, and the sound pack) (amended by SP8c1).
+- **Settings:** Graphics and Controls (SP5b), Audio (SP8c1: Master, Effects, Ambience and Mute, and how often the ambience plays; SP8c3 adds the music's volume, its frequency Always / Frequent / Standard / Never, and the sound pack) (amended by SP8c1).
 - **Help:** key map (H / F1).
 
 ### 5.3 Spline editor (nested Hermite)
@@ -2125,7 +2125,7 @@ SP8c was split on 2027-01-01 into SP8c1 (effects and ambience), SP8c2 (placed so
 
 **SP8c1 — Effects and ambience** (L; SP7a, SP5a; can run in parallel with SP8a and SP8b1 to SP8b3; amended by SP8b1). Spec: `2027-01-01-sp8c1-effects-and-ambience-design.md` (amended by SP8c1).
 - `audio/synth` DSP generators, in a worker of their own and not on the pool; `audio/model` pure decision logic; `sound/engine` with buses, gesture resume and persisted volumes; block SFX by `SOUND` group and footsteps; splash/swim/lava; ambience estimator, beds (wind, surf, cave, abyss) and grains (drips, crickets; no birds and no abyss rumbles) with the three fixed reverbs (amended by SP8c1).
-- Adds the **Audio** tab to SP5b's `ui/settingsPanel.ts` (Master, Effects, Ambience and Mute) and, to `core/params/graphicsPresets.ts`, which SP4a created as pure data, the cap on the voices alone (`audioVoices`, 24 at Medium). The sound is as Medium's row says, equal-power and with the echoes on, and nothing reads a field for either: SP11 adds the rows of spatialisation and reverb with the other presets (amended by SP8c1).
+- Adds the **Audio** tab to SP5b's `ui/settingsPanel.ts` (Master, Effects, Ambience and Mute, and how often the ambience plays) and, to `core/params/graphicsPresets.ts`, which SP4a created as pure data, the cap on the voices alone (`audioVoices`, 24 at Medium). The sound is as Medium's row says, equal-power and with the echoes on, and nothing reads a field for either: SP11 adds the rows of spatialisation and reverb with the other presets (amended by SP8c1).
 - **Deliverable:** an immersive soundscape that follows biome, depth, time and water (amended by SP8c1).
 - Received from SP5c (its spec §14; amended by SP5c): a cut, paste or move is one accepted batch and so one break-or-place event (the SP5a spec §10's rule), unless SP8c1 decides a bulk sound (amended by SP8c1).
 - Received from SP6a (its spec §14; amended by SP6a): the cave ambience may read the tag and the enclosure; AU3's cave labels (amended by SP8c1).

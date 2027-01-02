@@ -1,10 +1,11 @@
 /**
  * The settings schema (SP4a spec §7.4, D31; SP5b spec §1.4): render distance, FPS cap, field of view, mouse sensitivity,
  * brightness, night vision (SP6a spec §6.2), the water tier (SP7a spec §7, D10), the simulation distance (SP7b spec
- * §8, D10) and the sound's volumes and mute (SP8c1 spec §7.2), persisted in `localStorage` behind try/catch (master
- * §4.16), shared by every world of this browser. SP5b's Settings screen (`settingsPanel.ts`) shows and changes them; the
+ * §8, D10), the sound's volumes and mute and how often its ambience plays (SP8c1 spec §7.2, §5.6), persisted in
+ * `localStorage` behind try/catch (master §4.16), shared by every world of this browser. SP5b's Settings screen (`settingsPanel.ts`) shows and changes them; the
  * map's mode and Watch live stay in the map.
  */
+import type { AmbienceTurns } from '../audio/model/turns';
 import { MEDIUM } from '../core/params/graphicsPresets';
 import { RD_MAX, RD_MIN, SIM_MIN } from '../engine/renderDistance';
 import { VOLUME_KINDS, type VolumeKind, type Volumes } from '../sound/volumes';
@@ -44,6 +45,8 @@ export interface WorldSettings {
   volumes: Volumes;
   /** The sound off (SP8c1 spec §7.2): K or Settings › Audio. The volumes stay as they are. */
   muted: boolean;
+  /** How often the ambience sounds (SP8c1 spec §5.6): Settings › Audio's "Ambience plays", live. */
+  ambienceTurns: AmbienceTurns;
 }
 
 /** One volume for each of `VOLUME_KINDS`. */
@@ -56,11 +59,14 @@ export const SETTINGS_KEY = 'wi.world.settings';
 export const SETTINGS_DEFAULTS: Readonly<WorldSettings> = Object.freeze({
   rd: null, fpsCap: 0, fov: 70, sensitivity: 1, brightness: 0.3, mapMode: 'full', watchLive: true, holdRepeat: false,
   nightVision: false, water: MEDIUM.water, simDistance: MEDIUM.simDistance,
-  volumes: Object.freeze(volumesFrom((_, start) => start)), muted: false,
+  volumes: Object.freeze(volumesFrom((_, start) => start)), muted: false, ambienceTurns: 'frequent',
 });
 
 /** The FPS caps offered, in order (spec §6.8). */
 export const FPS_CAPS: readonly WorldSettings['fpsCap'][] = [0, 30, 60, 120, 144];
+
+/** How often the ambience sounds, as offered, in order (SP8c1 spec §5.6). */
+export const AMBIENCE_TURNS: readonly AmbienceTurns[] = ['always', 'frequent', 'standard', 'never'];
 
 /** The ranges of the continuous settings (spec §7.4: field of view 50-100°). */
 export const SETTING_RANGES = Object.freeze({
@@ -80,11 +86,11 @@ const fieldsOf = (v: unknown): Record<string, unknown> =>
 /**
  * Settings from any value: each field clamped to its range (rd an integer in 4-16, the cap one of `FPS_CAPS`, the map's
  * mode 'full' or 'split', Watch live, hold to repeat and night vision booleans, the water tier 'fast' or 'fancy', the
- * simulation distance an integer in 2-16, each volume an integer in 0-100, mute a boolean); a field that is missing,
- * non-numeric or of the wrong type takes its default (so an object stored before SP4c gets the map's defaults, one stored
+ * simulation distance an integer in 2-16, each volume an integer in 0-100, mute a boolean, the ambience's
+ * turns one of `AMBIENCE_TURNS`); a field that is missing, non-numeric or of the wrong type takes its default (so an object stored before SP4c gets the map's defaults, one stored
  * before SP5a hold to repeat off, one stored before SP6a night vision off, one stored before SP7a Fancy water, one stored
- * before SP7b the simulation distance 6, and one stored before SP8c1 the sound on at its starting volumes, with no
- * migration), and a non-object gives the defaults.
+ * before SP7b the simulation distance 6, and one stored before SP8c1 the sound on at its starting volumes and
+ * the ambience 'frequent', with no migration), and a non-object gives the defaults.
  */
 export function normalizeSettings(raw: unknown): WorldSettings {
   const o = fieldsOf(raw);
@@ -111,6 +117,7 @@ export function normalizeSettings(raw: unknown): WorldSettings {
       return isNumber(v) ? clamp(Math.round(v), VOLUME_RANGE.min, VOLUME_RANGE.max) : start;
     }),
     muted: typeof o.muted === 'boolean' ? o.muted : SETTINGS_DEFAULTS.muted,
+    ambienceTurns: AMBIENCE_TURNS.find((a) => a === o.ambienceTurns) ?? SETTINGS_DEFAULTS.ambienceTurns,
   };
 }
 

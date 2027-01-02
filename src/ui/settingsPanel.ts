@@ -4,8 +4,9 @@
  * distance (applied live since SP4b, spec §5), the simulation distance (SP7b spec §8, D10), the FPS cap, the field of
  * view, the brightness, "Night vision (L)" (SP6a spec §6.2, D15) and "Water" (Fast / Fancy, SP7a spec §7, D10), then the
  * rows SP11 fills, greyed (disabled elements with no setting behind them); **Controls**, the mouse sensitivity and "Hold
- * mouse button to repeat" (SP5a spec §4.1); **Audio**, a volume for each of `VOLUME_KINDS` (`#setting-volume-<kind>`) and
- * "Mute (K)" (`#setting-muted`; SP8c1 spec §7.2). The rows keep the help's ids (`#setting-rd`, `#setting-fps-cap`,
+ * mouse button to repeat" (SP5a spec §4.1); **Audio**, a volume for each of `VOLUME_KINDS` (`#setting-volume-<kind>`),
+ * "Ambience plays" (`#setting-ambience-turns`; SP8c1 spec §5.6) and "Mute (K)" (`#setting-muted`; SP8c1 spec
+ * §7.2). The rows keep the help's ids (`#setting-rd`, `#setting-fps-cap`,
  * `#setting-fov`, `#setting-brightness`, `#setting-sensitivity`, `#setting-hold-repeat`), night vision's is
  * `#setting-night-vision`, the water's `#setting-water` and the simulation distance's `#setting-sim-distance`. Every
  * change applies at once: `onSettings` gets the whole new settings, which its owner keeps in this browser
@@ -15,10 +16,11 @@
  * stored RD, else the default RD, else the RD select's last choice), rebuilt when the RD changes. Esc closes it and is
  * consumed. All text goes through `textContent`.
  */
+import { TURNS, type AmbienceTurns } from '../audio/model/turns';
 import { RD_MAX, RD_MIN, SIM_MIN } from '../engine/renderDistance';
 import { VOLUME_KINDS } from '../sound/volumes';
 import { el } from './common/dom';
-import { FPS_CAPS, normalizeSettings, SETTING_RANGES, SETTINGS_DEFAULTS, VOLUME_RANGE, type WorldSettings } from './settings';
+import { AMBIENCE_TURNS, FPS_CAPS, normalizeSettings, SETTING_RANGES, SETTINGS_DEFAULTS, VOLUME_RANGE, type WorldSettings } from './settings';
 
 export interface SettingsPanelOptions {
   readonly settings: WorldSettings;
@@ -70,6 +72,21 @@ export const GREYED_NOTE = 'Coming in SP11';
 const QUALITY_PRESETS = ['Low', 'Medium', 'High', 'Ultra'] as const;
 /** The Water row's choices (SP7a spec §7, D10): the setting's value and its label. */
 const WATER_TIERS: readonly (readonly [WorldSettings['water'], string])[] = [['fast', 'Fast'], ['fancy', 'Fancy']];
+
+/** The labels of "Ambience plays" (SP8c1 spec §5.6). */
+const TURN_LABELS: Readonly<Record<AmbienceTurns, string>> = { always: 'Always', frequent: 'Frequent', standard: 'Standard', never: 'Never' };
+
+/** A range of seconds in words, in minutes where both its ends are whole ones. */
+function spanText([from, to]: readonly [number, number]): string {
+  return from % 60 === 0 && to % 60 === 0 ? `${from / 60} to ${to / 60} min` : `${from} to ${to} s`;
+}
+
+/** What each choice of "Ambience plays" does. */
+function turnsHint(often: AmbienceTurns): string {
+  if (often === 'always') return 'Without a pause';
+  if (often === 'never') return 'Blocks, steps and water still sound';
+  return `${spanText(TURNS[often].on)}, then ${spanText(TURNS[often].off)} of silence`;
+}
 
 /** The RD choices: "Default (n)" (or "Default"), then RD_MIN … rdMax (SP4b spec §5). */
 function rdSelect(defaultRd: number | null, rdMax: number): HTMLSelectElement {
@@ -269,7 +286,8 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
   holdRepeat.addEventListener('change', () => change({ holdRepeat: holdRepeat.checked }));
   controls.append(settingRow('Hold mouse button to repeat', holdRepeat));
 
-  // Audio (SP8c1 spec §7.2): a slider for each kind of sound, then Mute; K changes it too (`setMuted`).
+  // Audio (SP8c1 spec §7.2): a slider for each kind of sound, how often the ambience plays (§5.6), then Mute; K changes
+  // it too (`setMuted`).
   const audio = el('section', 'help-settings');
   audio.id = 'settings-audio';
   for (const { id, label, hint } of VOLUME_KINDS) {
@@ -283,6 +301,22 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
     if (hint !== '') row.append(el('span', 'help-setting-hint', hint));
     audio.append(row);
   }
+  const turns = el('select');
+  turns.id = 'setting-ambience-turns';
+  for (const often of AMBIENCE_TURNS) {
+    const opt = el('option', '', TURN_LABELS[often]);
+    opt.value = often;
+    turns.append(opt);
+  }
+  turns.value = settings.ambienceTurns;
+  const turnsShown = el('span', 'help-setting-hint', turnsHint(settings.ambienceTurns));
+  turns.addEventListener('change', () => {
+    change({ ambienceTurns: turns.value as AmbienceTurns });
+    turnsShown.textContent = turnsHint(settings.ambienceTurns);
+  });
+  const turnsRow = settingRow('Ambience plays', turns);
+  turnsRow.append(turnsShown);
+  audio.append(turnsRow);
   const muted = el('input');
   muted.id = 'setting-muted';
   muted.type = 'checkbox';

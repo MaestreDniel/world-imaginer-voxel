@@ -13,6 +13,7 @@ import { editSounds } from '../../audio/model/editSounds';
 import { createFeetTracker, type FeetInput } from '../../audio/model/feet';
 import { createHeard, listen, type ListenReader } from '../../audio/model/listen';
 import { createStock, type StockUnit } from '../../audio/model/stock';
+import { createTurns } from '../../audio/model/turns';
 import { createRand } from '../../audio/rand';
 import type { At, Rand, Scene, SoundAsk } from '../../audio/types';
 import { dayFactor } from '../../daynight/dayNight';
@@ -59,7 +60,7 @@ export interface WorldSound {
   jumped(): void;
   /** The same path, whose replies sound. */
   wrap(path: EditPath): EditPath;
-  settings(s: Pick<WorldSettings, 'volumes' | 'muted'>): void;
+  settings(s: Pick<WorldSettings, 'volumes' | 'muted' | 'ambienceTurns'>): void;
   play(ask: SoundAsk): void;
   counts(): SoundCounts;
   /** It turned itself off, or was stopped: nothing sounds again on this page. Not so when the worker alone is dead. */
@@ -74,7 +75,7 @@ interface Options {
   biomes: readonly string[];
   /** A voxel's generated value; −1 where it is not known. */
   generated: At;
-  settings: Pick<WorldSettings, 'volumes' | 'muted'>;
+  settings: Pick<WorldSettings, 'volumes' | 'muted' | 'ambienceTurns'>;
   host: HTMLElement;
   notice(text: string): void;
   spawn?: () => SoundWorkerLike;
@@ -261,6 +262,7 @@ function start(o: Options, ends: (() => void)[], guard: (f: () => void) => void,
   const biomes = createBiomeTable(o.biomes);
   const heard = createHeard();
   const director = createDirector(biomes);
+  const turns = createTurns(rand.fork('turns'), o.settings.ambienceTurns);
   const input: DirectorInput = { heard, x: 0, y: 0, z: 0, night: 0, dt: 0, jumped: false, ready: (u) => stock.ready(UNITS[u]!) };
   /** A jump that the listener has not been told yet. */
   let jump = false;
@@ -374,6 +376,7 @@ function start(o: Options, ends: (() => void)[], guard: (f: () => void) => void,
       }
       input.dt = dt;
       const scene = director.step(input);
+      turns.step(scene, dt, input.jumped); // before anything reads the scene: in a silence nothing holds or plays a place
       input.jumped = false;
       giveScene(scene);
       hold(scene);
@@ -396,6 +399,7 @@ function start(o: Options, ends: (() => void)[], guard: (f: () => void) => void,
         volumes = s.volumes;
         engine.setVolumes(volumes);
       }
+      turns.set(s.ambienceTurns);
       rule.set({ muted: s.muted });
     },
     play(ask) { engine.play(ask); },

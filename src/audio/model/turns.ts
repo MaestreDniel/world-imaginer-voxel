@@ -56,12 +56,12 @@ function placeOf(w: Float32Array): number {
 }
 
 // The numbers with a fraction, in an array: a closure's own would be boxed at each write.
-/** Seconds left of a stretch of sound or silence; how far in the sound is, 0…1, before its curve; seconds in `other`. */
-const LEFT = 0, IN = 1, OTHER_S = 2;
+/** Seconds left of a stretch of sound or silence; how far in the sound is, 0…1, before its curve; seconds in `other`; of this step. */
+const LEFT = 0, IN = 1, OTHER_S = 2, DT = 3;
 
 /** Rand as `createRand` gives it. */
 export function createTurns(rand: Rand, often: AmbienceTurns): Turns {
-  const now = new Float64Array(3);
+  const now = new Float64Array(4);
   let setting = often;
   let state = SOUND;
   /** The place the player is in, and another one that is not entered yet. */
@@ -81,49 +81,53 @@ export function createTurns(rand: Rand, often: AmbienceTurns): Turns {
   }
 
   /** Whether another place has just been entered. Followed in every state, so that a silence knows where it began. */
-  function entered(w: Float32Array, dt: number): boolean {
+  function entered(w: Float32Array): boolean {
     const at = placeOf(w);
     if (at !== other) now[OTHER_S] = 0;
     other = at === place ? NO_PLACE : at;
     if (other === NO_PLACE) return false;
-    now[OTHER_S]! += dt;
+    now[OTHER_S]! += now[DT]!;
     if (now[OTHER_S]! < ENTER_S) return false;
     place = other;
     other = NO_PLACE;
     return true;
   }
 
-  function advance(dt: number): void {
+  function advance(): void {
     if (state === SOUND || state === SILENCE) {
-      now[LEFT]! -= dt;
+      now[LEFT]! -= now[DT]!;
       if (now[LEFT]! <= 0) state = state === SOUND ? FADE_OUT : FADE_IN;
     } else if (state === FADE_OUT) {
-      now[IN]! -= dt / FADE_OUT_S;
+      now[IN]! -= now[DT]! / FADE_OUT_S;
       if (now[IN]! <= 0) begin(SILENCE);
     } else {
-      now[IN]! += dt / FADE_IN_S;
+      now[IN]! += now[DT]! / FADE_IN_S;
       if (now[IN]! >= 1) begin(SOUND);
+    }
+  }
+
+  function turn({ weight, wanted }: Scene, jumped: boolean): void {
+    const enters = entered(weight) || jumped;
+    if (enters && setting !== 'never' && (state === SILENCE || state === FADE_OUT)) state = FADE_IN;
+    advance();
+    if (state === SILENCE) {
+      weight.fill(0);
+      if (setting === 'never') wanted.fill(0);
+    } else if (state !== SOUND) {
+      // Flat at both ends, so that neither is heard as a corner; 1.5 times a straight line's slope at the most.
+      const x = now[IN]!;
+      const gain = x * x * (3 - 2 * x);
+      for (let u = 0; u < weight.length; u++) weight[u]! *= gain;
     }
   }
 
   begin(often === 'never' ? SILENCE : SOUND);
 
   return {
+    // No more than this, so that it is compiled into its caller: the seconds of a call to it would be boxed each frame.
     step(scene, dt, jumped) {
-      const { weight, wanted } = scene;
-      const s = dt > 0 ? dt : 0; // NaN too
-      const enters = entered(weight, s) || jumped;
-      if (enters && setting !== 'never' && (state === SILENCE || state === FADE_OUT)) state = FADE_IN;
-      advance(s);
-      if (state === SILENCE) {
-        weight.fill(0);
-        if (setting === 'never') wanted.fill(0);
-      } else if (state !== SOUND) {
-        // Flat at both ends, so that neither is heard as a corner; 1.5 times a straight line's slope at the most.
-        const x = now[IN]!;
-        const gain = x * x * (3 - 2 * x);
-        for (let u = 0; u < weight.length; u++) weight[u]! *= gain;
-      }
+      now[DT] = dt > 0 ? dt : 0; // NaN too
+      turn(scene, jumped);
     },
     set(to) {
       if (to === setting) return;

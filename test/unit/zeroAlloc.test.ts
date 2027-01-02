@@ -869,7 +869,7 @@ function expectSp5aAtRest(f: AtRest, still: () => void): void {
   expect(f.counts.T.done).toBe(f.counts.T.needed);
 }
 
-/** The world's sound over `store`, on the DOM shim and the false audio; its worker answers at once. */
+/** The world's sound over `store`, on the DOM shim and the false audio; its worker answers at once. Its ambience makes no pause, in which no bed would sound. */
 function soundOver(store: VoxelStore): { sound: WorldSound; audio: ReturnType<typeof createFalseAudio>; notices: readonly string[]; stop(): void } {
   const before = globalThis.document as Document | undefined;
   installDom();
@@ -885,7 +885,7 @@ function soundOver(store: VoxelStore): { sound: WorldSound; audio: ReturnType<ty
   };
   const notices: string[] = [];
   const sound = createWorldSound({
-    store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: SETTINGS_DEFAULTS.volumes, muted: false },
+    store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { ...SETTINGS_DEFAULTS, ambienceTurns: 'always' },
     host: document.body, notice: (t) => notices.push(t), spawn: () => worker, context: () => audio.context, rand: createRand(1),
   });
   return {

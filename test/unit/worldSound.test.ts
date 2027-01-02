@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { PLACES, UNITS } from '../../src/audio/keys';
 import { createFeetTracker, type FeetInput } from '../../src/audio/model/feet';
+import { TURNS, type AmbienceTurns } from '../../src/audio/model/turns';
 import { unitRefs } from '../../src/audio/model/stock';
 import { createRand } from '../../src/audio/rand';
 import type { PlaceTable, SoundRef } from '../../src/audio/types';
@@ -145,13 +146,14 @@ interface Rig {
 }
 
 const open: WorldSound[] = [];
-function rig(o: { biomeOf?: (x: number) => SurfaceBiome; held?: boolean; muted?: boolean; audio?: Rig['audio']; context?: () => AudioContext; spawn?: () => FalseWorker } = {}): Rig {
+/** Its ambience without a pause, but where a test asks for turns. */
+function rig(o: { biomeOf?: (x: number) => SurfaceBiome; held?: boolean; muted?: boolean; often?: AmbienceTurns; audio?: Rig['audio']; context?: () => AudioContext; spawn?: () => FalseWorker } = {}): Rig {
   const world = flatWorld(o.biomeOf ?? (() => 'plains')), worker = new FalseWorker(), audio = o.audio ?? createFalseAudio(), notices: string[] = [];
   worker.held = o.held ?? false;
   const walk = createWalkState();
   Object.assign(walk, { x: 0.5, y: GROUND, z: 0.5, onGround: true });
   const sound = createWorldSound({
-    store: world.store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: FULL, muted: o.muted ?? false },
+    store: world.store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: FULL, muted: o.muted ?? false, ambienceTurns: o.often ?? 'always' },
     host: document.body, notice: (t) => notices.push(t),
     spawn: (o.spawn ?? (() => worker)) as never, context: o.context ?? (() => audio.context), rand: createRand(5),
   });
@@ -342,13 +344,13 @@ describe('the edits (SP8c1 spec §5.1)', () => {
   test('an edit while suspended gives none, also after the resume', async () => {
     const r = rig(), p = path(), wrapped = r.sound.wrap(p.path);
     await r.ready();
-    r.sound.settings({ volumes: FULL, muted: true });
+    r.sound.settings({ volumes: FULL, muted: true, ambienceTurns: 'always' });
     r.run(10);
     await turn();
     expect(r.audio.context.state).toBe('suspended');
     void wrapped.post([edit]);
     await p.answer(accepted);
-    r.sound.settings({ volumes: FULL, muted: false });
+    r.sound.settings({ volumes: FULL, muted: false, ambienceTurns: 'always' });
     await turn();
     r.run(30);
     expect(r.audio.context.state).toBe('running');
@@ -470,20 +472,89 @@ describe('steps, water and menus (SP8c1 spec §5.2, §5.5, §7.2)', () => {
   });
 });
 
+describe('how often the ambience sounds (SP8c1 spec §5.6)', () => {
+  const SECOND = 60, FADES = { out: 8, in: 5 }, REST = 1; // the engine ends a bed 0.8 s after its weight is 0
+  /** Runs until the beds sound, or do not, and gives the seconds it took; `limit` is too long. */
+  function until(r: Rig, sounds: boolean, limit: number, each?: () => void): number {
+    let n = 0;
+    for (; n < limit * SECOND && r.sound.counts().beds > 0 !== sounds; n++) r.run(1, each);
+    expect(r.sound.counts().beds > 0, `${sounds ? 'sound' : 'silence'} within ${limit} s`).toBe(sounds);
+    return n / SECOND;
+  }
+
+  test('with `frequent` a stretch of sound, then a silence with no bed and no source, and sound again with nothing made anew; the steps and the echoes go on', async () => {
+    const r = rig({ often: 'frequent' }), { on, off } = TURNS.frequent;
+    let scene = { most: 0, tunnel: 0, cave: 0 };
+    const set = r.engine.setScene.bind(r.engine);
+    vi.spyOn(r.engine, 'setScene').mockImplementation((s) => { scene = { most: Math.max(...s.weight), tunnel: s.tunnel, cave: s.cave }; set(s); });
+    await r.ready();
+    expect(r.sound.counts().beds).toBe(1);
+    const sends = [scene.tunnel, scene.cave], asked = r.worker.asked.length, wishesMade = wishes.length;
+    const sounded = until(r, false, on[1] + FADES.out + REST);
+    expect(sounded).toBeGreaterThan(on[0] - 400 / SECOND);
+    expect([r.sound.counts().sources, scene.most, [scene.tunnel, scene.cave]]).toEqual([0, 0, sends]);
+    const before = r.sound.counts().played;
+    const silent = until(r, true, off[1] + 1, () => { r.f.walk.x += 0.05; r.f.moving = true; });
+    expect(silent).toBeGreaterThan(off[0] - 1);
+    expect(r.sound.counts().played - before).toBeGreaterThan(silent); // 3 blocks a second, a step each 1.6
+    r.run((FADES.in + 1) * SECOND);
+    expect(scene.most).toBeCloseTo(1, 2);
+    expect([r.worker.asked.length, wishes.length]).toEqual([asked, wishesMade]);
+  });
+
+  test('a change is heard at once: `never` fades out and stays, `always` fades in and stays; the same again, or a volume, changes nothing', async () => {
+    const r = rig({ often: 'frequent' });
+    await r.ready();
+    const tell = (often: AmbienceTurns, ambience = 50): void => r.sound.settings({ volumes: { ...FULL, ambience }, muted: false, ambienceTurns: often });
+    tell('never');
+    expect(until(r, false, FADES.out + REST)).toBeGreaterThan(FADES.out - 1);
+    tell('never', 80);
+    r.run(200 * SECOND);
+    expect(r.sound.counts().beds).toBe(0);
+    tell('always');
+    until(r, true, 1);
+    r.run(200 * SECOND);
+    expect(r.sound.counts().beds).toBe(1);
+  });
+
+  test('`never` from the start: no place is made; the blocks and the echoes are, and a step sounds', async () => {
+    const r = rig({ often: 'never' });
+    await r.ready();
+    expect(r.worker.ids).toEqual([...ids(unitRefs('echoes')), ...ids(unitRefs('blocks'))]);
+    expect(r.sound.counts()).toMatchObject({ beds: 0, sources: 0 });
+    r.run(SECOND, () => { r.f.walk.x += 0.1; r.f.moving = true; });
+    expect(r.sound.counts().played).toBeGreaterThan(0);
+    r.sound.settings({ volumes: FULL, muted: false, ambienceTurns: 'standard' });
+    until(r, true, 5);
+    expect(r.worker.ids).toContain('ambient.meadow.bed#0');
+  });
+
+  test('a teleport in a silence is heard', async () => {
+    const r = rig({ often: 'standard', biomeOf: (x) => (x < 400 ? 'plains' : 'desert') });
+    await r.ready();
+    until(r, false, TURNS.standard.on[1] + FADES.out + REST);
+    r.run(SECOND);
+    expect(r.sound.counts().beds).toBe(0);
+    r.sound.jumped();
+    r.f.walk.x += 1000;
+    until(r, true, 5);
+  });
+});
+
 describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
   test('mute and a hidden tab suspend it, and back; equal volumes in a new object change nothing', async () => {
     const r = rig();
     await r.ready();
     const volumes = vi.spyOn(r.engine, 'setVolumes');
     const settle = async (): Promise<void> => { r.run(10); await turn(); };
-    r.sound.settings({ volumes: { ...FULL }, muted: true });
+    r.sound.settings({ volumes: { ...FULL }, muted: true, ambienceTurns: 'always' });
     await settle();
     expect(r.audio.context.state).toBe('suspended');
-    r.sound.settings({ volumes: { ...FULL }, muted: false });
+    r.sound.settings({ volumes: { ...FULL }, muted: false, ambienceTurns: 'always' });
     await settle();
     expect(r.audio.context.state).toBe('running');
     expect(volumes).not.toHaveBeenCalled();
-    r.sound.settings({ volumes: { ...FULL, ambience: 80 }, muted: false });
+    r.sound.settings({ volumes: { ...FULL, ambience: 80 }, muted: false, ambienceTurns: 'always' });
     expect(volumes.mock.calls).toEqual([[{ ...FULL, ambience: 80 }]]);
     const doc = document as unknown as { hidden: boolean; visibilityState: string; dispatchEvent(e: Event): boolean };
     for (const [state, wanted] of [['hidden', 'suspended'], ['visible', 'running']] as const) {
@@ -502,7 +573,7 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
     await r.ready();
     const old = sources.filter((s) => s.loop && s.live);
     expect(old.length).toBeGreaterThan(0);
-    r.sound.settings({ volumes: FULL, muted: true });
+    r.sound.settings({ volumes: FULL, muted: true, ambienceTurns: 'always' });
     r.run(10);
     await turn();
     expect(c.state).toBe('suspended');
@@ -511,7 +582,7 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
     r.f.walk.x = 1000;
     r.run(300);
     const made = sources.length;
-    r.sound.settings({ volumes: FULL, muted: false });
+    r.sound.settings({ volumes: FULL, muted: false, ambienceTurns: 'always' });
     await turn();
     expect(c.state).toBe('running');
     r.run(60);
@@ -574,7 +645,7 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
     const make = audio.context.createGain.bind(audio.context);
     audio.context.createGain = () => { const g = make(); gains.push(g); return g; };
     const sound = createWorldSound({
-      store: flatWorld(() => 'plains').store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: { ...FULL, master: 50 }, muted: true },
+      store: flatWorld(() => 'plains').store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: { ...FULL, master: 50 }, muted: true, ambienceTurns: 'always' },
       host: document.body, notice: () => {}, spawn: () => new FalseWorker() as never, context: () => audio.context, rand: createRand(1),
     });
     open.push(sound);
@@ -619,7 +690,7 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
     r.sound.revealed();
     r.run(2);
     r.sound.jumped();
-    r.sound.settings({ volumes: FULL, muted: true });
+    r.sound.settings({ volumes: FULL, muted: true, ambienceTurns: 'always' });
     r.sound.play({ key: 'block.stone.step', gainDb: 0, delayS: 0, cutS: 0 });
     expect(r.sound.counts()).toEqual({ voices: 0, beds: 0, sources: 0, contexts: 0, workers: 0, played: 0 });
     expect(r.notices).toHaveLength(1);
@@ -671,7 +742,7 @@ describe('the guard (SP8c1 spec §7.4)', () => {
       r.run(10);
       await turn();
     }
-    r.sound.settings({ volumes: { ...FULL, master: 20 }, muted: true });
+    r.sound.settings({ volumes: { ...FULL, master: 20 }, muted: true, ambienceTurns: 'always' });
     r.run(10);
     await turn();
     expect([wrapped.pending(), wrapped.enabled]).toEqual([false, true]);
@@ -736,7 +807,7 @@ describe('the guard (SP8c1 spec §7.4)', () => {
       audio.context.createGain = () => { if (++calls >= n) throw new Error(`planted in call ${n}`); return make(); };
       const r = rig({ audio });
       await playAll(r);
-      r.sound.settings({ volumes: FULL, muted: false });
+      r.sound.settings({ volumes: FULL, muted: false, ambienceTurns: 'always' });
       await turn();
       for (let i = 0; i < 60; i++) { // two gains each: past the 100th
         r.sound.play({ key: 'block.stone.step', gainDb: 0, delayS: 0, cutS: 0 });
@@ -815,7 +886,7 @@ describe('the guard (SP8c1 spec §7.4)', () => {
 
   test('a notice that throws ends nothing', () => {
     const sound = createWorldSound({
-      store: flatWorld(() => 'plains').store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: FULL, muted: false },
+      store: flatWorld(() => 'plains').store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: FULL, muted: false, ambienceTurns: 'always' },
       host: document.body, notice: () => { throw new Error('no row'); }, context: () => { throw new Error('none'); },
     });
     expect(() => sound.revealed()).not.toThrow();

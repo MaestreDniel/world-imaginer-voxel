@@ -266,6 +266,9 @@ describe('the sound\'s four ends in the page (SP8c1 spec §7.2)', () => {
   test('the bench makes its own, only under `&sound=1`: its edits, its frames and its teleports reach it, and it ends with the script, a failure and the teardown (SP8c1 spec §9)', () => {
     const bench = between('      const bench = opts.bench;\n', '\n    }\n\n    // Every navigation the page starts');
     expect(bench).toContain('const benchSound = bench.sound ? makeSound(() => {}) : null;');
+    // Its ambience makes no pause: the bench would measure a silence (spec §5.6).
+    expect(src).toContain("opts.bench === undefined ? loadSettings(storage) : { ...SETTINGS_DEFAULTS, ambienceTurns: 'always' };");
+    expect(between('    const makeSound = ', '    });')).toContain(' settings, host, notice,');
     expect(bench).toContain('teardown.push(() => benchSound?.stop());\n      benchSound?.revealed();');
     expect(bench).toMatch(/const stop = \(\): void => \{\s+stopped = true;\s+cancelAnimationFrame\(raf\);\s+benchSound\?\.stop\(\);\s+\};/);
     expect(bench.slice(bench.indexOf('release: ['), bench.indexOf('onError:'))).toContain('() => benchSound?.stop(),');

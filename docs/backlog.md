@@ -136,7 +136,7 @@ What SP8c1 hands on (its spec §12).
 - **Left and right for blocks (→ SP8c2).** In SP8c1 they sound in the centre.
 - **A fall heard as it is revealed (→ SP8c2).** The reveal table gives the moment.
 - **AU2's scene (→ SP8c2).** Waterfalls, lava and clusters; SP8c1's scene, the busiest hour of edits, steps and loose sounds, reads 15, under the cap of 24; the unit tests hold the cap. Creatures will own a source of the same kind later.
-- **The music's bus, volume and frequency (→ SP8c3).**
+- **The music's bus, volume and frequency (→ SP8c3).** The frequency takes the same four words as the ambience's "Ambience plays" (`AMBIENCE_TURNS`, SP8c1's spec §5.6), with the master's longer gaps.
 - **Sound packs and their store (→ SP8c3).** The `packs` store comes with a new version of `wi10`.
 - **Files in place of any key (→ SP8c3).** The player takes a sound by its key and does not know where the samples came from.
 - **AU4's gaps (→ SP8c3).** Those between pieces of music.

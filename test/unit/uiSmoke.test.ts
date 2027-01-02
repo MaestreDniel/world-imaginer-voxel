@@ -84,7 +84,7 @@ import { PLACEABLE } from '../../src/world/blocks/tags';
 import { paletteGroups } from '../../src/ui/palette';
 import { LANDING_ABOVE, LANDING_MAX_Y, landingY } from '../../src/ui/world/teleport';
 import { WORLD_MAP_BPP } from '../../src/ui/world/mapOverlay';
-import { SETTING_RANGES, SETTINGS_KEY, SETTINGS_DEFAULTS } from '../../src/ui/settings';
+import { AMBIENCE_TURNS, SETTING_RANGES, SETTINGS_KEY, SETTINGS_DEFAULTS } from '../../src/ui/settings';
 import { previewStatusText } from '../../src/ui/map/toolbar';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { columnPoint } from '../../src/gen/column/columnPoint';
@@ -4790,6 +4790,18 @@ describe('SP8c1\'s review links: the sound (SP8c1 plan, Task 24b)', () => {
     };
     expect(body('linkShots<')).toMatch(/\n      for \(const r of set\.readings\?\.\[id\] \?\? \[\]\) if \(r\.kind === 'beds'\) await checkBeds\(t, `\$\{set\.label\}: \$\{id\}`, r\);\n    \}\n  \} finally/);
     expect(body('checkBeds(')).toMatch(/\n  await p\.clickAt\(VIEWPORT\.width \/ 2, VIEWPORT\.height \/ 2\);\n  await p\.until\('window\.__wiBeds\.at !== null'[^\n]*\n  const r = bedsReading\([^\n]*\n  t\.check\(r\.ok, /);
+  });
+
+  test('where the smoke waits for a bed the ambience makes no pause, stored before the page opens and put back after (SP8c1 spec §5.6)', () => {
+    const body = (name: string): string => src.slice(src.indexOf(`async function ${name}`), src.indexOf('\n}\n', src.indexOf(`async function ${name}`)));
+    for (const [name, opens] of [['runWorldSound(', "await sounding('the fatal')"], ['linkShots<', 'await openCavePage(']] as const) {
+      const run = body(name), put = run.indexOf("const turns = await storeTurns(p, 'always');\n  try {");
+      expect(put, name).toBeGreaterThan(-1);
+      expect(run.indexOf(opens), name).toBeGreaterThan(put);
+      expect(run.slice(run.lastIndexOf('} finally {')), name).toContain('await storeTurns(p, turns)');
+    }
+    expect(AMBIENCE_TURNS).toContain('always');
+    expect(Object.keys(SETTINGS_DEFAULTS)).toContain('ambienceTurns');
   });
 
   test('a reading of the beds: enough at its second, never too many on the way, one context and one worker', () => {
