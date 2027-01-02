@@ -1,6 +1,7 @@
 /**
- * Two tables the sound tool prints, never written by hand (SP8c1 spec §4.2, §8.2): `node test/tools/sound.ts seeds`
- * gives the rows of `DRAWS`, then `levels` those of `GAINS`.
+ * Two tables the sound tool prints (SP8c1 spec §4.2, §8.2): `node test/tools/sound.ts seeds` gives the rows of `DRAWS`,
+ * but where a row says otherwise, then `levels` those of `GAINS`. `seeds` does not look at how a sound ends: one of its
+ * draws in each act of grass stops while it is heard, and `test/unit/soundBank.test.ts` refuses it.
  */
 import type { SoundKey } from '../keys';
 
