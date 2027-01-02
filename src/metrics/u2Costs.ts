@@ -11,6 +11,8 @@
  * part's sum reads about 6 s high (69.4 and 69.3 s); spread evenly, it keeps the balance (SP7c Task 2's review, minor 3).
  * The 11 leaves of the ores and the lava lakes (SP8b1 Task 22b) were timed the same way on 2026-12-31, over the same
  * class columns: 1.1 s in all, the base of their own in the first.
+ * SP8b1 (its spec §8) made `caves.biomes.abyss.cMin`'s search cheaper (31.2 to 12.8 s on the laptop). Its entry stays: a new
+ * one would move leaves between the parts, whose jobs are placed by them.
  */
 export const U2_LEAF_COST: Readonly<Record<string, number>> = {
   'climate.scaleMul': 0.1,

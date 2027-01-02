@@ -366,7 +366,9 @@ const WORM_ONLY: ReadonlySet<string> = new Set(['caves.worms.chance', 'caves.wor
  * one of its voxels on a grid (every `BIOME_GRID` blocks across, every `BIOME_GRID` up from y −63 to its highest Y0 + 4);
  * up to `BIOME_EXAMINED` such columns examined (T generated: its tagged voxels and their stored biomes) and
  * `BIOME_CHECKS` T columns hashed; the witness is the first examined column whose tagged air holds a biome the leaf reads
- * (`biomesOf`), where a step changes the pick at a tagged voxel, and whose T column the step changes.
+ * (`biomesOf`), where a step changes the pick at a tagged voxel, and whose T column the step changes. For a leaf of one box
+ * (its `hMin`, `cMin`, `eMax` or depths) a column that the box cannot hold across fails the prefilter without its grid
+ * (`changedBoxes`, SP8b1 spec §8): the draws, the columns examined and the witness are the same.
  */
 const BIOME_LEAF = /^caves\.biomes\./;
 const BIOME_STREAM = 'sp6b.liveness.caveBiomes';
@@ -1410,6 +1412,54 @@ function taggedDiffers(step: CavePickerInputs, pass: CaveColumnPass, t: TaggedCo
   return false;
 }
 
+/** One cave-biome box, by what it tests across (the position's C′, E′, H′), its depth range aside. */
+type BoxName = 'lush' | 'dripstone' | 'abyss';
+
+/**
+ * The boxes a step of a cave-biome leaf changes when that is all it changes (SP8b1 spec §8), null when it changes what a
+ * column pass is built from (`fillCaveColumnPass`: the noises, `borderWarp`, `depthWarp`, `edgeJitter`) or `depthScale`.
+ * With only boxes changed the step's pass is the base's, number for number, and `pickCaveBiome` gives both the same biome
+ * wherever no changed box holds the position across: such a box is skipped and every other is read alike.
+ */
+function changedBoxes(base: GenContext, step: GenContext): readonly BoxName[] | null {
+  const a = base.params.caves.biomes, b = step.params.caves.biomes;
+  if (base.seed !== step.seed || CANON(a.noises) !== CANON(b.noises)) return null;
+  if (a.borderWarp !== b.borderWarp || a.depthWarp !== b.depthWarp || a.edgeJitter !== b.edgeJitter || a.depthScale !== b.depthScale) return null;
+  return (['lush', 'dripstone', 'abyss'] as const).filter((n) => CANON(a[n]) !== CANON(b[n]));
+}
+
+/** Whether box `n` of `st` holds a position across (`pickCaveBiome`'s tests but the depth's), its C′, E′ and H′ widened by `m`. */
+function holdsAcross(st: CavePickerInputs['settings'], n: BoxName, c: number, e: number, h: number, m: number): boolean {
+  if (n === 'lush') return h + m >= st.lush.hMin;
+  if (n === 'dripstone') return c + m >= st.dripstone.cMin;
+  return e - m <= st.abyss.eMax && c + m > st.abyss.cMin;
+}
+
+/** The rounding a bilinear readout of |C|, |E|, |H| ≤ 4 or so can add past its corners, with room to spare. */
+const ACROSS_SLACK = 1e-9;
+
+/**
+ * Whether a changed box (`changedBoxes`) of the base or of a step can hold a position of the sample's column across: its
+ * fields lie between the lattice's extremes (`readFieldHalo` is bilinear) and the border noises add at most `borderWarp`.
+ * False means that no step moves the column's pick, without sampling a noise.
+ */
+function mayHoldAcross(s: ColumnSample, all: readonly CavePickerInputs['settings'][], boxes: readonly BoxName[]): boolean {
+  let c = -Infinity, e = Infinity, h = -Infinity;
+  for (let k = 0; k < 49; k++) { c = Math.max(c, s.f.C[k]!); e = Math.min(e, s.f.E[k]!); h = Math.max(h, s.f.H[k]!); }
+  return boxes.some((n) => all.some((st) => holdsAcross(st, n, c, e, h, Math.abs(st.borderWarp) + ACROSS_SLACK)));
+}
+
+/** `mayHoldAcross`, exact: whether a changed box holds one of the positions of `pass` (J around the column) across. */
+function holdsSomewhere(pass: CaveColumnPass, all: readonly CavePickerInputs['settings'][], boxes: readonly BoxName[]): boolean {
+  for (let z = 4 - pass.j; z < 20 + pass.j; z++) {
+    for (let x = 4 - pass.j; x < 20 + pass.j; x++) {
+      const k = 24 * z + x;
+      if (boxes.some((n) => all.some((st) => holdsAcross(st, n, pass.c[k]!, pass.e[k]!, pass.h[k]!, 0)))) return true;
+    }
+  }
+  return false;
+}
+
 /** The figures of a cave-biome leaf's witness search: the deciding column, the draws taken, the columns examined and hashed. */
 export interface BiomeWitnessScan { readonly via: string | null; readonly draws: number; readonly examined: number; readonly checks: number }
 
@@ -1443,6 +1493,12 @@ function biomeWitnessSearch(base: GenContext, info: LeafInfo, variants: readonly
   const want = biomesOf(info.path).reduce((m, b) => m | (1 << b), 0);
   const inp = PICKER_OF(base);
   const steps = variants.map((v) => PICKER_OF(v));
+  // A step that changes boxes alone reads the base's pass; when every step does, a column no changed box can hold across
+  // is passed over as the grid would pass it over (SP8b1 spec §8; `abyss.cMin` takes 21,291 draws, few of them near its box).
+  const byStep = variants.map((v) => changedBoxes(base, v));
+  const boxes = byStep.every((b) => b !== null) ? [...new Set(byStep.flat())] : null;
+  const settings = [inp, ...steps].map((p) => p.settings);
+  const passOf = (i: number, s: ColumnSample): CaveColumnPass => (byStep[i] === null ? FILL_PASS(steps[i]!, s, STEP_PASS) : BASE_PASS);
   const pts = POINTS(BIOME_STREAM, BIOME_DRAWS);
   const seen = new Set<number>(skip.map((c) => (c.cx + 32768) * 65536 + (c.cz + 32768)));
   let examined = 0, checks = 0, n = 0;
@@ -1454,13 +1510,15 @@ function biomeWitnessSearch(base: GenContext, info: LeafInfo, variants: readonly
     seen.add(key);
     // The cave-biome leaves move no ColumnSample (they are hashed by the T stage only): one sample serves every step.
     const s = BUILD(base, cx, cz, BIOME_SAMPLE);
+    if (boxes !== null && !mayHoldAcross(s, settings, boxes)) continue;
     FILL_PASS(inp, s, BASE_PASS);
-    const moved = steps.filter((st) => gridDiffers(inp, st, FILL_PASS(st, s, STEP_PASS), cx, cz));
+    if (boxes !== null && !holdsSomewhere(BASE_PASS, settings, boxes)) continue;
+    const moved = steps.map((_, i) => i).filter((i) => gridDiffers(inp, steps[i]!, passOf(i, s), cx, cz));
     if (moved.length === 0) continue;
     examined++;
     const t = taggedColumn(base, cx, cz);
     if ((t.mask & want) === 0) continue;
-    if (!moved.some((st) => taggedDiffers(st, FILL_PASS(st, s, STEP_PASS), t, cx, cz))) continue;
+    if (!moved.some((i) => taggedDiffers(steps[i]!, passOf(i, s), t, cx, cz))) continue;
     checks++;
     const h = baseHash(stage, cx, cz);
     if (variants.some((v) => stageOutputHash(v, stage, cx, cz) !== h)) return { via: `biome witness column (${cx}, ${cz})`, draws: n + 1, examined, checks };

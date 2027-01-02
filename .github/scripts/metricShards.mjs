@@ -61,10 +61,14 @@ export const SHARDS = {
   // profile world whatever `METRICS_PROFILES` says). Projected 3:47 and 4:07, the budget 4:40. Since SP7e's Task 6 slice 0
   // also runs, whole too, U2's leaf range 2/3 (params.metric.ts): twenty leaves out of `caves-presets-params`, about
   // 124 s of one thread on a 7763 beside terrain's four. Slice 0's job then read 2:34-4:27 in four runs (51827993060,
-  // 51837205394, 51837953842 and 51846850462). Slice 1 runs, whole too, E5's session part (editSession.metric.ts, one
+  // 51837205394, 51837953842 and 51846850462), and on a Xeon 8370C 4:37 and 4:51 (53192346343 and 53226375055), the second
+  // over its 4:40. Since then (SP8b1's spec §8) the flight's second run takes its terrain from the first
+  // (test/harness/terrainMemo.ts), U2's costliest leaf there skips the columns its box cannot hold, and terrain's two
+  // analyses share one ColumnSample: projected 4:21 there, its vitest part times the laptop's 141.0 and 140.8 s over 159.0
+  // and 158.8. No CI run has confirmed it. Slice 1 runs, whole too, E5's session part (editSession.metric.ts, one
   // thread, on the idle third worker), out of `caves-biomes-edit` since SP8b1 (its spec §8). With B5's lake windows after
   // it the job read 5:03 on a 7763. Since then they are in `terrain-surface-default`, and the Apply part's second run takes
-  // its terrain from the first (test/harness/terrainMemo.ts): projected 4:20 there, the laptop's 158.1 and 147.9 s over
+  // its terrain from the first as well: projected 4:20 there, the laptop's 158.1 and 147.9 s over
   // 184.8 and 176.9. In `waterfalls-caves-slice-1`, at the 4:35 it read before its own cut (below), the lake windows would
   // have brought 5:02.
   'terrain-surface-large-slice-0': {
