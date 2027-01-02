@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { effectiveSimDistance } from '../../src/engine/renderDistance';
-import { loadSettings, normalizeSettings, saveSettings, SETTINGS_DEFAULTS, SETTINGS_KEY, type WorldSettings } from '../../src/ui/settings';
+import { AMBIENCE_TURNS, loadSettings, normalizeSettings, saveSettings, SETTINGS_DEFAULTS, SETTINGS_KEY, type WorldSettings } from '../../src/ui/settings';
 
 /** The sound's defaults (SP8c1 spec §7.2), which an older stored object takes. */
-const SOUND = { volumes: { master: 100, effects: 100, ambience: 50 }, muted: false };
+const SOUND = { volumes: { master: 100, effects: 100, ambience: 50 }, muted: false, ambienceTurns: 'frequent' as const };
 
 /** A storage holding `text` under the settings key. */
 const holding = (text: string | null) => ({ getItem: (k: string) => (k === SETTINGS_KEY ? text : null) });
@@ -128,6 +128,19 @@ describe('the sound\'s settings (SP8c1 spec §7.2)', () => {
     for (const bad of [undefined, null, 1, 'true', {}]) expect(normalizeSettings({ muted: bad }).muted, String(bad)).toBe(false);
   });
 
+  test('`ambienceTurns`: \'frequent\' for settings stored before it and for an unknown value; each of the four kept (SP8c1 spec §5.6)', () => {
+    // As stored before it: the volumes and the mute, and nothing of the turns.
+    expect(normalizeSettings({ volumes: { master: 80, effects: 30, ambience: 10 }, muted: true }))
+      .toMatchObject({ volumes: { master: 80, effects: 30, ambience: 10 }, muted: true, ambienceTurns: 'frequent' });
+    for (const bad of [undefined, null, 0, true, 'Always', 'sometimes', '', ['always'], {}]) expect(normalizeSettings({ ambienceTurns: bad }).ambienceTurns, String(bad)).toBe('frequent');
+    expect(AMBIENCE_TURNS).toEqual(['always', 'frequent', 'standard', 'never']);
+    for (const often of AMBIENCE_TURNS) {
+      const storage = memoryStorage();
+      saveSettings(storage, { ...SETTINGS_DEFAULTS, ambienceTurns: often });
+      expect(loadSettings(storage)).toEqual({ ...SETTINGS_DEFAULTS, ambienceTurns: often });
+    }
+  });
+
   test('the defaults cannot be changed through their volumes', () => {
     expect(Object.isFrozen(SETTINGS_DEFAULTS)).toBe(true);
     expect(Object.isFrozen(SETTINGS_DEFAULTS.volumes)).toBe(true);
@@ -137,7 +150,7 @@ describe('the sound\'s settings (SP8c1 spec §7.2)', () => {
 describe('saveSettings', () => {
   test('a round-trip', () => {
     const storage = memoryStorage();
-    const s: WorldSettings = { rd: 10, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast', simDistance: 9, volumes: { master: 80, effects: 0, ambience: 65 }, muted: true };
+    const s: WorldSettings = { rd: 10, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast', simDistance: 9, volumes: { master: 80, effects: 0, ambience: 65 }, muted: true, ambienceTurns: 'standard' };
     saveSettings(storage, s);
     expect([...storage.items.keys()]).toEqual(['wi.world.settings']);
     expect(loadSettings(storage)).toEqual(s);

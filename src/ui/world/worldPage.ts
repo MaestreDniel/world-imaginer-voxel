@@ -4984,8 +4984,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     profile = session.state.profile;
     if (session.initNotice !== null) loading.warn(session.initNotice);
     const storage = storageOrNull();
-    // The flight and bench routes measure with the defaults, never a user's stored cap or FOV (spec §9.5; SP4b spec §8.3).
-    let settings: WorldSettings = opts.flight === undefined && opts.bench === undefined ? loadSettings(storage) : { ...SETTINGS_DEFAULTS };
+    // The flight and bench routes measure with the defaults, never a user's stored cap or FOV (spec §9.5; SP4b spec §8.3),
+    // but for the ambience, which makes no pause: the bench's `&sound=1` would measure a silence (SP8c1 spec §5.6).
+    let settings: WorldSettings = opts.flight === undefined && opts.bench === undefined ? loadSettings(storage) : { ...SETTINGS_DEFAULTS, ambienceTurns: 'always' };
     const loadRd = resolveRenderDistance(caps, q.rd, settings.rd);
     rd = loadRd;
     // The largest RD the store's fixed maxima allow (SP4b spec §5): the coordinator's and the Settings screen's cap,

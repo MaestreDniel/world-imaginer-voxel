@@ -1995,7 +1995,7 @@ describe('master spec amendments (SP5b §9)', () => {
     // §4.16's "Every setting can be overridden" line: pinned in the SP7a describe since SP7a rewords it (SP7a spec §16 item 14).
     const at52 = text.indexOf('### 5.2 ');
     const lines52 = text.slice(at52, text.indexOf('### 5.3 ', at52)).split('\n');
-    expect(lines52).toContain('- **Settings:** Graphics and Controls (SP5b), Audio (SP8c1: Master, Effects, Ambience and Mute; SP8c3 adds the music\'s volume, its frequency Always / Frequent / Standard / Never, and the sound pack) (amended by SP8c1).');
+    expect(lines52).toContain('- **Settings:** Graphics and Controls (SP5b), Audio (SP8c1: Master, Effects, Ambience and Mute, and how often the ambience plays; SP8c3 adds the music\'s volume, its frequency Always / Frequent / Standard / Never, and the sound pack) (amended by SP8c1).');
   });
 
   test('§6.4\'s E1-E6 row ends with E6 as SP5b redefines it and E7 restores time, history and places per world; §6.3\'s Persistence names E1-E7 and the Palette\'s hotbar round-trips per world (SP5b spec §6.1, §9)', () => {
@@ -7350,6 +7350,9 @@ describe('master spec amendments (SP8c1 §12)', () => {
     ['§4.1: the sounds\' worker', '  ├─ Sounds worker (1): ', ['the effects and the ambience', 'one sound at a time', 'places made on arrival'], []],
     ['§4.3: no cap for the sounds', '- LOD, MAP, SLICE and METRIC ≤ 1 ', ['SP8c3\'s `AUDIO_SYNTH` jobs obey this cap too, for music alone', 'the effects and the ambience have a worker of their own'], ['AUDIO_SYNTH ≤ 1']],
     ['§4.16: of the audio rows SP8c1 adds the voices\'', '- `core/params/graphicsPresets.ts` is created by SP4a', ['SP8c1 adds `audioVoices`, SP11 the other rows, spatialisation and reverb among them'], []],
+    ['D10: the ambience\'s own setting, in the music\'s four words', '| D10 | ', [
+      'Music frequency setting (SP8c3): Always / Frequent / Standard / Never.', 'The ambience has a setting of its own with the same four words and shorter times', 'Frequent to start with (the SP8c1 spec §5.6)',
+    ], []],
     ['§4.18: the split', '**Split.** ', ['SP8c1: where the listener is', 'SP8c2: the sources of the placed sounds', 'SP8c3: when the music plays'], ['ambience weights, emitter clustering and voice selection']],
     ['§4.18: the making', '**Making the sounds.** ', [
       'a worker of their own, which stays alive, and not on the pool', 'While the loading screen is up: the three echoes alone', 'every other place is made on arrival',
@@ -7374,7 +7377,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     ['§4.18: the keys', '**Sound packs (SP8c3).** ', [
       '`block.<set>.<step|break|place>`', '`fluid.<water|lava>.<splash|stroke>`', '`echo.<tunnel|cave|air>`', '`ambient.<place>.<layer>`', 'SP8c2 adds its own',
     ], ['<break|place|step|hit>', '`fluid.<splash|swim|lavaPop>`', '`ambient.<wind|surf|cave|birds|crickets|abyss>`']],
-    ['§5.2: the Audio tab', '- **Settings:** ', ['Master, Effects, Ambience and Mute'], ['Audio (SP8c)', 'master, music, sfx and ambient volumes']],
+    ['§5.2: the Audio tab', '- **Settings:** ', ['Master, Effects, Ambience and Mute, and how often the ambience plays'], ['Audio (SP8c)', 'master, music, sfx and ambient volumes']],
     ['§5.9: the key K', 'WASD; ', ['K (mute; SP8c1)', 'Audio volumes (SP8c1) and music frequency (SP8c3) live in Settings'], []],
     ['§6.3: the unit tests', '- **Audio:** DSP ', ['`test/sounds.lock.json`', 'the sound-pack manifest\'s fallbacks and the music\'s schedule per frequency setting (SP8c3)'], []],
     ['§7: the memory', '- Audio: ', ['at most 17 MB (15.7 by', 'water and lava 6.3 MB', 'echoes (0.5 / 1.0 / 2.2 s', 'at most 8 MB of places', 'About 8.3 MB', 'Audio total ≤ 24 MB'], ['4 ambience loops of 8 s', '3 reverb IRs (0.4 / 1.2 / 2.5 s stereo)']],

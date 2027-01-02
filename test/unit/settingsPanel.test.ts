@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { defaultRenderDistance, RD_MAX, reservationRdCap } from '../../src/engine/renderDistance';
 import type { CapabilityReport } from '../../src/engine/capabilityRules';
 import { SETTINGS_DEFAULTS, SETTINGS_KEY, loadSettings, saveSettings, type WorldSettings } from '../../src/ui/settings';
+import { TURNS } from '../../src/audio/model/turns';
 import { VOLUME_KINDS } from '../../src/sound/volumes';
 import { GREYED_NOTE, GREYED_ROWS, mountSettingsPanel } from '../../src/ui/settingsPanel';
 import { installDom, type FakeElement } from './fixtures/domShim';
@@ -58,7 +59,7 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     expect(shown()).toEqual([true, false, false]);
     for (const id of ['setting-rd', 'setting-fps-cap', 'setting-fov', 'setting-brightness']) expect(graphics.querySelector(`#${id}`), id).not.toBeNull();
     for (const id of ['setting-sensitivity', 'setting-hold-repeat']) expect(controls.querySelector(`#${id}`), id).not.toBeNull();
-    for (const id of [...VOLUME_KINDS.map((k) => `setting-volume-${k.id}`), 'setting-muted']) expect(audio.querySelector(`#${id}`), id).not.toBeNull();
+    for (const id of [...VOLUME_KINDS.map((k) => `setting-volume-${k.id}`), 'setting-ambience-turns', 'setting-muted']) expect(audio.querySelector(`#${id}`), id).not.toBeNull();
     dom.el('settings-tab-controls').click();
     expect(shown()).toEqual([false, true, false]);
     dom.el('settings-tab-audio').click();
@@ -69,11 +70,12 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     expect(selected()).toEqual(['true', 'false', 'false']);
   });
 
-  test('Audio: a slider for each of VOLUME_KINDS, 0 to 100, with its value and its hint, then "Mute (K)" and nothing else (SP8c1 spec §7.2)', () => {
+  test('Audio: a slider for each of VOLUME_KINDS, 0 to 100, with its value and its hint, then "Ambience plays", "Mute (K)" and nothing else (SP8c1 spec §7.2)', () => {
     mount({ settings: { ...SETTINGS_DEFAULTS, volumes: { master: 80, effects: 100, ambience: 25 } } });
     const rows = dom.el('settings-audio').children;
     expect(rows.map((r) => r.querySelectorAll('span').map((sp) => sp.textContent))).toEqual([
-      ['Master', '80 %'], ['Effects', '100 %', 'Blocks, steps and water'], ['Ambience', '25 %'], ['Mute (K)'],
+      ['Master', '80 %'], ['Effects', '100 %', 'Blocks, steps and water'], ['Ambience', '25 %'],
+      ['Ambience plays', '2 to 3 min, then 30 to 60 s of silence'], ['Mute (K)'],
     ]);
     for (const [i, k] of VOLUME_KINDS.entries()) {
       const input = dom.el(`setting-volume-${k.id}`);
@@ -98,6 +100,39 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     box.dispatchEvent(new Event('change'));
     expect(o.onSettings).toHaveBeenCalledTimes(3);
     expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, volumes: { master: 100, effects: 40, ambience: 0 }, muted: true });
+  });
+
+  test('"Ambience plays": Always, Frequent, Standard and Never, Frequent to start with; the hint says what the chosen one does, with TURNS\' own numbers; a change calls onSettings and is saved (SP8c1 spec §5.6)', () => {
+    const items = new Map<string, string>();
+    const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v); } };
+    const { o } = mount({ settings: loadSettings(storage) });
+    o.onSettings.mockImplementation((s) => saveSettings(storage, s));
+    const select = dom.el('setting-ambience-turns');
+    expect(select.tagName).toBe('SELECT');
+    expect(select.options.map((op) => [op.value, op.textContent])).toEqual([['always', 'Always'], ['frequent', 'Frequent'], ['standard', 'Standard'], ['never', 'Never']]);
+    expect(select.value).toBe('frequent');
+    const hint = () => dom.el('settings-audio').children[VOLUME_KINDS.length]!.querySelectorAll('span')[1]!.textContent;
+    // The words below are for these numbers; the seconds are told in whole minutes where both are.
+    expect(TURNS).toEqual({ frequent: { on: [120, 180], off: [30, 60] }, standard: { on: [60, 120], off: [120, 180] } });
+    const seen = [hint()];
+    for (const often of ['standard', 'always', 'never', 'frequent'] as const) {
+      change('setting-ambience-turns', often);
+      expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, ambienceTurns: often });
+      expect(loadSettings(storage).ambienceTurns).toBe(often);
+      seen.push(hint());
+    }
+    expect(o.onSettings).toHaveBeenCalledTimes(4);
+    expect(seen).toEqual([
+      '2 to 3 min, then 30 to 60 s of silence', '1 to 2 min, then 2 to 3 min of silence', 'Without a pause', 'Blocks, steps and water still sound',
+      '2 to 3 min, then 30 to 60 s of silence',
+    ]);
+    // A saved one shows on the next page, and a volume's change sends it back.
+    change('setting-ambience-turns', 'never');
+    dom.body.replaceChildren();
+    const again = mount({ settings: loadSettings(storage) });
+    expect([dom.el('setting-ambience-turns').value, hint()]).toEqual(['never', 'Blocks, steps and water still sound']);
+    change('setting-volume-master', '70', 'input');
+    expect(again.o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, ambienceTurns: 'never', volumes: { master: 70, effects: 100, ambience: 50 } });
   });
 
   test('setMuted(on) only ticks the box and the screen\'s copy, without calling onSettings (K follows into the screen)', () => {

@@ -188,7 +188,7 @@ export const SHARDS = {
     'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker',
     'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks', 'soundMeasure',
     'soundClient', 'soundStock', 'soundEdits', 'soundDirector', 'soundRun', 'soundFeet', 'soundLayers',
-    'soundRules', 'soundBeds', 'worldSound', 'soundsPage'),
+    'soundRules', 'soundBeds', 'worldSound', 'soundsPage', 'soundTurns'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',

@@ -161,6 +161,23 @@ Share: of the ground, 6 × 6 km, seed 42 [m].
 ### 5.5 Under water
 With the eye in a fluid, the steps, blocks and ambience pass a low-pass at about 500 Hz and the ambience falls 4 dB [g]. It follows `eyeFluid`, which the frame already has. A world that opens under open water has the open's ambience, with neither the roof's drop nor a cave's echo: the water's own dimming is no roof.
 
+### 5.6 How often the ambience sounds
+The user on 2027-01-02: between always and never "faltan algunas opciones intermedias". Four settings, in `audio/model/turns.ts`, pure and on an injected clock; each stretch is drawn anew, evenly from its range.
+
+| Setting | Sound | Silence |
+|---|---|---|
+| always | without end | – |
+| frequent (to start with) | 2 to 3 min | 30 to 60 s |
+| standard | 1 to 2 min | 2 to 3 min |
+| never | – | without end |
+
+- **The turn:** a stretch of sound, a fade out of 8 s, a silence, a fade in of 5 s, and again. The fades are outside the two stretches, flat at both ends, and make no step of gain over 0.0183 in 10 ms. A world opens sounding; with `never` it opens silent.
+- **The place entered is heard.** The place is the strongest of the director's weights, before the turn's gain: the river is left out, and the forest and its night are one, with the power of both. Another one for 2 s on end, in a silence or a fade out, starts a new stretch of sound, from where the gain is. In a stretch of sound or a fade in it changes nothing but which place is the last: the director crosses them. The 2 s may begin before the fade out does. A jump counts as entering at once, also into the same place. Nothing heard at all is no place, and the last one stands.
+- **The setting changed:** to `always` it fades in and stays; to `never` it fades out and stays; from `never` a new stretch begins, and from `always` one is drawn from then on; between `frequent` and `standard` what is left of a stretch is cut to the new one's longest, and a fade goes on.
+- **What it leaves alone:** the echoes' sends, the warm nights, and what is wanted, so that a silent place stays made. Only with `never`, once silent, is nothing wanted.
+- **In the game:** the setting `ambienceTurns`, "Ambience plays" in the Audio tab (§7.2). `worldSound` puts the turns between the director and all that reads the scene, so beds and loose sounds fall silent together and a silence has no bed playing at 0; blocks, steps, water and the echoes go on.
+- **Always, where a silence would be measured:** the bench (`&sound=1`) and the smoke's steps that wait for a bed. AU1, AU2, the mixer and `/?sounds` go by no turns: they make the sounds or run the engine without `worldSound`.
+
 ## 6. Where the listener is
 - `listen(...)` in `audio/model/`: pure, whole numbers, writes into a given array. It runs in the frame's second read section, two rays and one row of the biome grid a frame, two rows until the first grid is whole: **about 3 µs a frame** and no allocation of its own [m, Node, memory not shared]; on shared memory 4 to 9, and 8 to 17 while the first grid is read [m, Node]. **It reads:** 14 fixed rays of 24 blocks; light, fluid and cave byte at the eye; the height of the ground below; a grid of 33 × 33 points, 4 blocks apart. A full answer takes 7 frames, the first grid 17 (0.57 s at 30 a second), each later one 33.
 - The store gains two point reads, `caveAt` and `surfaceBiomeAt`, about 6 lines each. Today's ways build a view at each call. **`lightAt` throws outside y −64 to 319** and flight reaches 400, so y is held in range first, as `eyeSkyLight` does, and `caveAt` answers "none" there.
@@ -188,7 +205,7 @@ effects and loose, sends ───────┴─► 3 echoes ──┘   (ea
 - **Silent echoes cost nothing** once their tail is over and their send is exactly 0: with two beds 27 ms of audio thread a second in place of 69 to 88 [m]. `setTargetAtTime` never reaches 0, so a send under −80 dB is set to 0.
 
 ### 7.2 Settings, first click, menus, ends
-- **A third tab, Audio:** Master, Effects ("Blocks, steps and water"), Ambience, and Mute. They come from one table of kinds, so weather and creatures get a slider the day they exist. No dead rows for them or for music. Stored in `wi.world.settings`; old settings take the defaults. A slider counts squared. Master and Effects start at 100. **Ambience starts at 50,** the faint level chosen; 100 is 12 dB more.
+- **A third tab, Audio:** Master, Effects ("Blocks, steps and water"), Ambience, "Ambience plays" (Always, Frequent, Standard, Never; §5.6), and Mute. The volumes come from one table of kinds, so weather and creatures get a slider the day they exist. No dead rows for them or for music. Stored in `wi.world.settings`; old settings take the defaults. A slider counts squared. Master and Effects start at 100. **Ambience starts at 50,** the faint level chosen; 100 is 12 dB more.
 - **One rule for start and stop:** the context runs only if the sound is not muted, the tab is visible and a click or key has been given. One function reads the three at every change, and again when a fade ends, so a late fade cannot suspend a tab that came back, nor a click wake a muted game. **Mute is the key K** (free, with J, O and U) and saves the setting, as L does for night vision.
 - **First click.** Chrome keeps the menu's click and can sound from the first frame. Firefox does not [m]. So `resume()` is tried at once and again at each click or key until the state is `running`. Until then, and only if not muted, a small sign says "Click to turn the sound on".
 - **Menus and map:** the ambience goes on, 6 dB lower [g]; the player stops, so steps stop. **Hidden tab:** a fade of 50 ms, then `suspend()`, called from the end of a silent source (a timer takes 1,000 ms there [m]). Loose sounds already scheduled are dropped first.
@@ -311,6 +328,7 @@ Target 25 to 30 minutes each. Every push runs GitHub's tests; the laptop runs wh
 | M:1370 | the keys of §4.1 |
 | M:1331, M:1407, M:1550; M:1636-1639; M:1793 | the voices' row (`audioVoices`; spatialisation and reverb stay with SP11) and the tab of §7.2; §8.3; §4.5 |
 | M:254-262 (Banned APIs) | `audio/` under the determinism rules |
+| D10; the Audio tab's two lines | the ambience has the music's four steps, in numbers of its own (§5.6) |
 
 The pins in `masterSpec.test.ts` that read these lines change with them, in the same commit. What goes on:
 - **To SP8c2:** waterfalls and lava falls, near lava, currents; a short capped list of hardened lava from the sim; sounds muffled by rock; left and right for blocks; a fall heard as it is revealed; AU2's scene. Creatures will own a source of the same kind.
@@ -335,6 +353,7 @@ The pins in `masterSpec.test.ts` that read these lines change with them, in the 
 11. **Ice broken by hand** gives glass and a small splash; taken with the tool, glass alone, as it leaves no water.
 12. **In Firefox** the game is silent until your first click or key: the browser's rule. A small sign says so.
 13. **The sounds page is public,** at `/?sounds`, like the textures' one.
+14. **How often the ambience sounds:** you said that between always and never "faltan algunas opciones intermedias", and chose, on 2027-01-02, the music's four steps, that a place you enter is heard, "Frequent" to start with, and shorter stretches than first proposed (§5.6). Made here: the fades of 8 and 5 s, the 2 s before a place counts as entered, and the words of the tab.
 
 ## 15. Not established
 - **Nobody has listened to a layered place.** All likeness is figures. Mountain and coast were not built whole, nor the creaks, leaves, snow falls and the abyss's sounds.

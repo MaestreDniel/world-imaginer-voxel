@@ -76,10 +76,11 @@
  *   - world: `/?rd=4` shows no start screen and reveals (`window.__wiWorld.revealed`, set by the page), with no page
  *     error (`world.png`); the canvas's `data-renderer` is the page's choice (`expectedRenderer`: RegionBatch where the
  *     browser has `WEBGL_multi_draw`, SP4b spec §8.6);
- *   - world-sound (SP8c1 spec §7.2, §7.4), at RD 4 inside a cave (the `worm` pose), read with `__wiTest.sound()`: after a click one context,
- *     one worker and, within 30 s, a bed; a placed block sounds. Every count but `played` is 0 after a forced fatal,
- *     after a lost WebGL context, and after a load that fails once the sound is there; with `createGain` broken in the
- *     live page an edit brings the sound's one notice, and the world's frames go on;
+ *   - world-sound (SP8c1 spec §7.2, §7.4), at RD 4 inside a cave (the `worm` pose), read with `__wiTest.sound()`, the
+ *     ambience set to make no pause (§5.6): after a click one context, one worker and, within 30 s, a bed; a placed
+ *     block sounds. Every count but `played` is 0 after a forced fatal, after a lost WebGL context, and after a load
+ *     that fails once the sound is there; with `createGain` broken in the live page an edit brings the sound's one
+ *     notice, and the world's frames go on;
  *   - world-mesh: `?renderer=mesh` and `?renderer=batch` at RD 4 and two fixed cameras (`PARITY_VIEWS`: seed 42's
  *     spawn, and the ocean site over open water and a shore), in the capture mode (`&shot=1`: 08:00 paused, no HUD, no
  *     overlay), each read back after the reveal and three frames (`__wiWorld.frames`): the canvas's `data-renderer` is
@@ -5302,6 +5303,15 @@ export const FAIL_LOAD_SCRIPT = `(() => {
   };
 })()`;
 
+/**
+ * Stores how often the ambience sounds (SP8c1 spec §5.6), null for what a page finds with nothing stored, on the current
+ * page's origin, for the next page; gives what was stored. A check that waits for a bed stores 'always': the turns of
+ * the default would let it meet a silence.
+ */
+async function storeTurns(p: Page, often: string | null): Promise<string | null> {
+  return p.eval<string | null>(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } const was = s.ambienceTurns ?? null; ${often === null ? 'delete s.ambienceTurns;' : `s.ambienceTurns = ${JSON.stringify(often)};`} localStorage.setItem(k, JSON.stringify(s)); return was; })()`);
+}
+
 /** The `world-sound` step: the sound in a live world, its ends, and a throw in it (SP8c1 spec §7.2, §7.4). */
 async function runWorldSound(t: Smoke): Promise<void> {
   const p = t.page;
@@ -5327,56 +5337,61 @@ async function runWorldSound(t: Smoke): Promise<void> {
   t.step('world-sound: a click and the beds, an edit that sounds; the counts after a fatal, a lost context and a failed load; a throw in the sound');
   const errors0 = t.errors.length;
 
-  if (await sounding('the fatal')) {
-    await p.eval('(__wiTest.forceFatal(), true)');
-    await p.until(`document.getElementById('world-failed') !== null`, 'the failure panel', 5000);
-    await ended('after a forced fatal');
-  }
-
-  if (await sounding('the lost context')) {
-    await p.eval(`(document.querySelector('canvas[data-renderer]').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(), true)`);
-    await p.until(`document.getElementById('world-context-lost') !== null`, 'the lost context\'s notice', 5000);
-    await ended('after a lost WebGL context');
-  }
-
-  if (await sounding('the throw')) {
-    // A block put and taken where the eye is, in the air, until one sounds: the blocks are made after the place.
-    const placed = await p.eval<SoundRead>(`(async () => {
-      const at = __wiTest.pose(), x = Math.floor(at.x), y = Math.floor(at.y), z = Math.floor(at.z), until = performance.now() + ${SOUND_EDIT_MS};
-      window.__wiSoundEdit = async () => {
-        await __wiTest.edit(x, y, z, ${SMOKE_STATE.stone}, 0);
-        await __wiTest.edit(x, y, z, ${SMOKE_STATE.air}, 0);
-      };
-      while (__wiTest.sound().played === 0 && performance.now() < until) await __wiSoundEdit();
-      return __wiTest.sound();
-    })()`);
-    t.check(placed.played > 0, 'the throw: a placed block sounds', placed);
-    const errors1 = t.errors.length;
-    const frames = await p.eval<number>(`(async () => {
-      AudioContext.prototype.createGain = () => { throw new Error('planted by the smoke'); };
-      await __wiSoundEdit();
-      return window.__wiWorld.frames;
-    })()`);
-    const seen = await p.until(`document.getElementById('world-notices').textContent.includes(${JSON.stringify(SMOKE_SOUND_NOTICE)})`, 'the sound\'s notice', 10_000).then(() => true, () => false);
-    t.check(seen, `the throw: an edit with \`createGain\` broken brings "${SMOKE_SOUND_NOTICE}"`, await p.eval<string>(`document.getElementById('world-notices').textContent`));
-    await ended('after the throw');
-    const on = await p.until(`window.__wiWorld.frames >= ${frames + 30}`, 'thirty more frames', 30_000).then(() => true, () => false);
-    t.check(on, 'the throw: the world\'s frames go on', { frames, now: await p.eval<number>('window.__wiWorld.frames') });
-    const told = t.expected(errors1, 'planted by the smoke');
-    t.check(told === 1, `the throw: the console tells it once`, told);
-  }
-
-  const script = await p.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: FAIL_LOAD_SCRIPT });
+  const turns = await storeTurns(p, 'always');
   try {
-    await p.goto(url, `window.__wiWorld !== undefined`);
-    await p.until(WORLD_SETTLED, 'the failed load settled', WORLD_MS);
-    const failed = await p.eval<{ shown: boolean; before: SoundRead | null }>(`({ shown: document.getElementById('loading-fail')?.hidden === false, before: window.__wiSoundAtFailure ?? null })`);
-    t.check(failed.shown && failed.before?.contexts === 1, 'a load that fails once the sound is there shows its panel', failed);
-    await ended('after a failed load');
-    const died = t.expected(errors0, 'a task worker killed by the smoke');
-    t.check(died === 1, 'the failed load: the console tells the worker\'s death once', died);
+    if (await sounding('the fatal')) {
+      await p.eval('(__wiTest.forceFatal(), true)');
+      await p.until(`document.getElementById('world-failed') !== null`, 'the failure panel', 5000);
+      await ended('after a forced fatal');
+    }
+
+    if (await sounding('the lost context')) {
+      await p.eval(`(document.querySelector('canvas[data-renderer]').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(), true)`);
+      await p.until(`document.getElementById('world-context-lost') !== null`, 'the lost context\'s notice', 5000);
+      await ended('after a lost WebGL context');
+    }
+
+    if (await sounding('the throw')) {
+      // A block put and taken where the eye is, in the air, until one sounds: the blocks are made after the place.
+      const placed = await p.eval<SoundRead>(`(async () => {
+        const at = __wiTest.pose(), x = Math.floor(at.x), y = Math.floor(at.y), z = Math.floor(at.z), until = performance.now() + ${SOUND_EDIT_MS};
+        window.__wiSoundEdit = async () => {
+          await __wiTest.edit(x, y, z, ${SMOKE_STATE.stone}, 0);
+          await __wiTest.edit(x, y, z, ${SMOKE_STATE.air}, 0);
+        };
+        while (__wiTest.sound().played === 0 && performance.now() < until) await __wiSoundEdit();
+        return __wiTest.sound();
+      })()`);
+      t.check(placed.played > 0, 'the throw: a placed block sounds', placed);
+      const errors1 = t.errors.length;
+      const frames = await p.eval<number>(`(async () => {
+        AudioContext.prototype.createGain = () => { throw new Error('planted by the smoke'); };
+        await __wiSoundEdit();
+        return window.__wiWorld.frames;
+      })()`);
+      const seen = await p.until(`document.getElementById('world-notices').textContent.includes(${JSON.stringify(SMOKE_SOUND_NOTICE)})`, 'the sound\'s notice', 10_000).then(() => true, () => false);
+      t.check(seen, `the throw: an edit with \`createGain\` broken brings "${SMOKE_SOUND_NOTICE}"`, await p.eval<string>(`document.getElementById('world-notices').textContent`));
+      await ended('after the throw');
+      const on = await p.until(`window.__wiWorld.frames >= ${frames + 30}`, 'thirty more frames', 30_000).then(() => true, () => false);
+      t.check(on, 'the throw: the world\'s frames go on', { frames, now: await p.eval<number>('window.__wiWorld.frames') });
+      const told = t.expected(errors1, 'planted by the smoke');
+      t.check(told === 1, `the throw: the console tells it once`, told);
+    }
+
+    const script = await p.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: FAIL_LOAD_SCRIPT });
+    try {
+      await p.goto(url, `window.__wiWorld !== undefined`);
+      await p.until(WORLD_SETTLED, 'the failed load settled', WORLD_MS);
+      const failed = await p.eval<{ shown: boolean; before: SoundRead | null }>(`({ shown: document.getElementById('loading-fail')?.hidden === false, before: window.__wiSoundAtFailure ?? null })`);
+      t.check(failed.shown && failed.before?.contexts === 1, 'a load that fails once the sound is there shows its panel', failed);
+      await ended('after a failed load');
+      const died = t.expected(errors0, 'a task worker killed by the smoke');
+      t.check(died === 1, 'the failed load: the console tells the worker\'s death once', died);
+    } finally {
+      await p.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script['identifier'] });
+    }
   } finally {
-    await p.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script['identifier'] });
+    await storeTurns(p, turns).catch(() => undefined);
   }
   t.check(t.errors.length === errors0, 'world-sound: no other page error', t.errors.slice(errors0));
 }
@@ -9362,11 +9377,13 @@ async function checkBeds(t: Smoke, what: string, reading: BedsReading): Promise<
  * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); SP8c1's
  * `beds` are read last of all, after a click and on the wall clock (`checkBeds`). A set with readings runs
  * without --shots too, and then takes no picture and records the frame times of `set.framesS`' links before and from
- * their action. The stored settings are put back as read (an absent tier deleted).
+ * their action. The ambience makes no pause (`storeTurns`). The stored settings are put back as read (an absent tier
+ * deleted).
  */
 async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Promise<void> {
   const p = t.page;
   const stored = await p.eval<{ nightVision: boolean; water: 'fast' | 'fancy' | null }>(`(() => { let s = {}; try { s = JSON.parse(localStorage.getItem(${JSON.stringify(SETTINGS_KEY)}) ?? '{}'); } catch { s = {}; } return { nightVision: s.nightVision === true, water: s.water ?? null }; })()`);
+  const turns = await storeTurns(p, 'always');
   try {
     for (const id of set.ids) {
       const night = set.nightVision.includes(id);
@@ -9439,6 +9456,7 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
     }
   } finally {
     await p.eval(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } s.nightVision = ${stored.nightVision}; ${stored.water === null ? 'delete s.water;' : `s.water = ${JSON.stringify(stored.water)};`} localStorage.setItem(k, JSON.stringify(s)); return true; })()`).catch(() => undefined);
+    await storeTurns(p, turns).catch(() => undefined);
   }
 }
 
