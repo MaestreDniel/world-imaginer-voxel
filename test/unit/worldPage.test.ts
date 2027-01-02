@@ -236,8 +236,11 @@ describe('the sound\'s four ends in the page (SP8c1 spec §7.2)', () => {
     expect(bench).toMatch(/onArrive: \(\) => \{\s+landing = false;\s+benchSound\?\.jumped\(\);\s+\},/);
     expect(bench).toContain('listen: (read) => timedBenchSound.listen(read, fly)');
     // Before the recorder takes the row, so that the frame's main time holds the sound's.
-    expect(bench.indexOf('timedBenchSound.frame(')).toBeLessThan(bench.indexOf('bench.record.soundMs[bench.record.n] = soundTiming[0]!;'));
-    expect(bench.indexOf('bench.record.soundMs[bench.record.n] = soundTiming[0]!;')).toBeLessThan(bench.indexOf('recorder.frame('));
+    // The timed `frame`, then the record, then the time back to 0: each row holds its own frame's.
+    expect(bench).toMatch(/\n\s+timedBenchSound\.frame\(heardFrame\);\s+if \(bench\.record\.n < bench\.record\.capacity\) bench\.record\.soundMs\[bench\.record\.n\] = soundTiming\[0\]!;\s+soundTiming\[0\] = 0;\s+\}\s+recorder\.frame\(/);
+    // A camera on a script: no feet and no menu, and nothing sets either later.
+    expect(bench).toContain('const heardFrame: SoundFrame = { dtMs: 0, t: 0, eyeFluid: 0, paused: false, walk, walking: false, moving: false,');
+    expect(bench).not.toMatch(/heardFrame\.(?:paused|walking|moving) = /);
     expect(bench).toContain('sound: { play: timedBenchSound.play, played: () => benchSound.counts().played },');
   });
 });
