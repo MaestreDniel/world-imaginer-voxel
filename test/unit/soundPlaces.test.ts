@@ -204,6 +204,13 @@ test('a sound through a space: as multiplied out, and cut where asked', () => {
   });
 });
 
+test('the jungle\'s drops, pressed in their recipe as no layer has a limiter: with their echo they stay under -8 dBFS in the mix', () => {
+  for (const seed of [1, 2, 3]) {
+    const mix = mixLayer(PLACE_SPECS.jungle!, 'pat', { ...MIX, seed }), peak = peakDb(mix);
+    expect(peak, `seed ${seed}: ${peak.toFixed(2)} dBFS`).toBeLessThanOrEqual(-8);
+  }
+});
+
 test('a row for each `ambient.` recipe, and a recipe for each layer of a row', () => {
   const names = (refs: readonly { key: SoundKey; variant: number }[]): string[] => refs.map(soundName).sort();
   expect(names(allRefs().filter(({ key }) => key.startsWith('ambient.')))).toEqual(names(PLACES.flatMap((id) => unitRefs(id))));

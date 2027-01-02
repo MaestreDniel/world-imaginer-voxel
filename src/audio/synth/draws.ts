@@ -41,6 +41,16 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.forest-night.leaf': [2, 12, 13],
   'ambient.volcano.ember': [11, 12, 15, 2, 1, 5, 0, 7],
   'ambient.volcano.bubble': [3, 0, 2, 0, 0],
+  'ambient.snow.snow': [5, 9, 15],
+  // Of 64 draws, the nearest thirds among those whose peak, at the layer's `level`, is about -8 dBFS or less.
+  'ambient.jungle.pat': [20, 17, 58, 6, 17, 39, 48, 31],
+  'ambient.jungle.puddle': [12, 38, 26],
+  // Two beds whose bubbles one tells apart, which the thirds do not show. The swamp's: of 160 draws, the one whose bubbles
+  // stand out least among those with 7 or more in a lap and no long silence: the same few would be known again. The
+  // river's: of 16 draws, the nearest by how many stand out.
+  'ambient.swamp.small': [94],
+  'ambient.swamp.bubble': [3, 3, 10, 12, 11, 9, 4, 0],
+  'ambient.river.small': [4],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -115,4 +125,31 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.volcano.breath': [-10.3],
   'ambient.volcano.ember': [-16, -15, -13, -10, -9.5, -8, -16, -7.5],
   'ambient.volcano.bubble': [-19.65, -20.85, -18.46, -20.52, -19.15],
+  'ambient.desert.air': [-8.32],
+  'ambient.desert.sand': [14.67],
+  'ambient.snow.low': [-8.44],
+  'ambient.snow.high': [-9.19],
+  'ambient.snow.snow': [-4.28, -3.55, -3.38],
+  'ambient.savanna.warm': [-8.63],
+  'ambient.savanna.dry': [-11.66],
+  'ambient.savanna.stems': [-10.33],
+  'ambient.savanna.cicada0': [-11.71],
+  'ambient.savanna.cicada1': [-11.76],
+  'ambient.jungle.damp': [-8.37],
+  'ambient.jungle.big': [-9.51],
+  'ambient.jungle.small': [-11.48],
+  'ambient.jungle.insect0': [-11.69],
+  'ambient.jungle.insect1': [-11.71],
+  'ambient.jungle.insect2': [-11.73],
+  'ambient.jungle.pat': [1.04, 0.85, 1.23, 1.19, 1.18, 1.23, 1.28, 1.22],
+  'ambient.jungle.puddle': [0.98, 1.11, 0.94],
+  'ambient.swamp.still': [-8.11],
+  'ambient.swamp.reeds': [-10.68],
+  'ambient.swamp.water0': [-8.4],
+  'ambient.swamp.water1': [-8.5],
+  'ambient.swamp.small': [-10.46],
+  'ambient.swamp.bubble': [2.51, 1.19, 0.73, -0.27, 1.02, 2.15, -0.34, 3.27],
+  'ambient.river.run': [-9.21],
+  'ambient.river.small': [-8.29],
+  'ambient.river.big': [-7.06],
 };
