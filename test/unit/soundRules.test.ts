@@ -4,7 +4,7 @@ import { createMoments, type Shot } from '../../src/audio/model/moments';
 import { createMover, SKY_DB, type Mover } from '../../src/audio/model/movement';
 import { CROSS_S, nextPiece, type Piece } from '../../src/audio/model/pieces';
 import { createRand } from '../../src/audio/rand';
-import type { BedSpec, LooseSpec, Movement, PlaceSpec } from '../../src/audio/types';
+import type { BedSpec, LooseSpec, Movement, PlaceSpec, Rand, Span } from '../../src/audio/types';
 
 const TEN_HOURS = 36_000;
 const factor = (d: number): number => 10 ** (d / 20);
@@ -175,6 +175,53 @@ describe('movements', () => {
     }
   });
 
+  /** A slow curve of the spell, 0…1, read from a drift that is given the same draws: `name` is its fork in the mover. */
+  const slowOf = (name: string, hz: Span): ((t: number) => number) => {
+    const draws = createRand(1).fork('spell').fork(name);
+    const given = { fork: () => ({ fork: () => draws }) } as unknown as Rand;
+    const m = createMover({ place: 'meadow', beds: [bed('slow', { kind: 'drift', hz, apart: false }, 20)], loose: [] }, given);
+    return (t) => 1 + inDb(m.gain(0, 0, t)) / 20;
+  };
+
+  test('a spell lies between its calm and its storm, and each lasts 0.8 to 1.25 of its stretch', () => {
+    const m = moverOf(WINDS);
+    const storm = slowOf('storm', [0.045, 0.55]);
+    const rest = slowOf('rest', [0.075, 0.15]);
+    /** How long the wind stays on the curve at each visit, in steps of 20 ms. */
+    const visits = (on: (g: number, t: number) => boolean): number[] => {
+      const found: number[] = [];
+      let since = -1;
+      for (let i = 0; i < 150_000; i++) {
+        const t = i / 50;
+        if (on(strength(m, t), t)) since = since < 0 ? t : since;
+        else if (since >= 0) {
+          if (t - since > 1) found.push(t - since);
+          since = -1;
+        }
+      }
+      return found;
+    };
+    const top = (t: number): number => 0.5 + 0.5 * storm(t) ** 1.1;
+    for (let t = 0; t < 4000; t += 0.3) {
+      const g = strength(m, t);
+      expect(g).toBeLessThan(top(t) + 1e-5);
+      expect(g).toBeGreaterThan(0.26 * rest(t) - 1e-5);
+    }
+    const calms = visits((g, t) => Math.abs(g - 0.26 * rest(t)) < 1e-5);
+    const storms = visits((g, t) => Math.abs(g - top(t)) < 1e-5);
+    expect(calms.length).toBeGreaterThan(64);
+    expect(Math.abs(storms.length - 2 * calms.length)).toBeLessThanOrEqual(2);
+    // The calm is 6.7 s long before its factor, the two storms 8 and 5.
+    expect(Math.min(...calms)).toBeGreaterThan(0.8 * 6.7 - 0.05);
+    expect(Math.min(...calms)).toBeLessThan(0.85 * 6.7);
+    expect(Math.max(...calms)).toBeGreaterThan(1.2 * 6.7);
+    expect(Math.max(...calms)).toBeLessThan(1.25 * 6.7 + 0.05);
+    expect(Math.min(...storms)).toBeGreaterThan(0.8 * 5 - 0.05);
+    expect(Math.min(...storms)).toBeLessThan(0.85 * 5);
+    expect(Math.max(...storms)).toBeGreaterThan(1.2 * 8);
+    expect(Math.max(...storms)).toBeLessThan(1.25 * 8 + 0.05);
+  });
+
   test('a wave: the surf in three colours, the foam just after the crest, the wash between', () => {
     const m = moverOf(SURF);
     const [all, foam, wash, ...surf] = reach((t) => together(m, t), (t) => m.gain(FOAM, 0, t), (t) => m.gain(WASH, 0, t), ...LOOPS.map((_, i) => (t: number) => m.gain(i, 0, t)));
@@ -207,6 +254,30 @@ describe('movements', () => {
       expect(swell(m, t)).toBeGreaterThan(0.75 ** 1.5 - 0.01);
       if (i > 0) expect(Math.abs(t - crests[i - 1]! - 7.15)).toBeLessThan(0.371);
     });
+    // Each wave by itself, its strength read from its crest: no other swells from 2.1 s before that to 4.1 s
+    // after, and the last one's foam is gone 1.2 s before.
+    const strengths = crests.map((near) => {
+      let low = near - 0.02;
+      let high = near + 0.02;
+      for (let i = 0; i < 60; i++) {
+        const a = low + (high - low) / 3;
+        const b = high - (high - low) / 3;
+        if (swell(m, a) < swell(m, b)) low = a;
+        else high = b;
+      }
+      const s = swell(m, low) ** (1 / 1.5);
+      for (let x = -2.1; x < 4.1; x += 0.25) {
+        const up = x < 0 ? 1 + x / 2.6 : 1 - x / 4.6;
+        expect(swell(m, low + x)).toBeCloseTo((s * up) ** 1.5, 5);
+        if (x < -1.19) continue;
+        const u = x < -0.5 ? 0 : x < 0.6 ? (x + 0.5) / 1.1 : (5.6 - x) / 5;
+        expect(m.gain(FOAM, 0, low + x)).toBeCloseTo(Math.min(1, s * u * u + 0.03), 5);
+      }
+      return s;
+    });
+    expect(Math.min(...strengths)).toBeGreaterThan(0.75 - 1e-6);
+    expect(Math.min(...strengths)).toBeLessThan(0.76);
+    expect(Math.max(...strengths)).toBeGreaterThan(0.99);
   });
 
   const LED: readonly (readonly [string, readonly BedSpec[], (m: Mover, t: number) => number])[] = [
@@ -221,8 +292,9 @@ describe('movements', () => {
     // The steepest line there is, the foam's 2 ÷ 1.1 s at its crest, makes 0.0182 in 10 ms.
     expect(largestStep((t) => read(m, t), (a, b) => b - a)).toBeLessThan(0.0183);
   });
-  // The plan's bound, which the plan's own curves miss: at worst 0.12 dB in the winds, 0.27 in the horn, 0.12 in the surf,
-  // 0.46 in the foam and 0.28 in the wash, where each is faint. It stands as written, for the day either changes.
+  // The plan's bound, which the plan's own curves miss. At worst, with seeds 1 and 2: 0.12 dB in the winds, 0.22 in the horn, 0.12 in the surf,
+  // 0.46 in the foam and 0.28 in the wash. The last four are faint there; the winds are not, at a gain of 0.72 to 0.75.
+  // It stands as written until the curves or the bound are ruled on.
   test.fails.each(LED)('no step over 0.1 dB in 10 ms in %s', (_name, beds, read) => {
     const m = moverOf(beds, 2);
     const [[, most]] = reach((t) => Math.abs(dbStep(read(m, t), read(m, t + 0.01)))) as [readonly [number, number]];
@@ -268,12 +340,15 @@ describe('moments', () => {
     const counts = new Set<number>();
     let ends = 0;
     let gapBefore = 0;
+    let longest = 0;
+    let widest = 0;
     events.forEach((shots, i) => {
       const gap = i === 0 ? 0 : shots[0]!.at - events[i - 1]![0]!.at;
       if (i > 0) {
         check(within(gap, [l.minGap, 3 * mean]), 'gap', i);
         check(gapBefore === 0 || Math.abs(gap / gapBefore - 1) >= 0.15 - 1e-9, 'beat', i);
         gapBefore = gap;
+        longest = Math.max(longest, gap);
       }
       const own = shots.filter((s) => s.layer === l.layer);
       const end = l.run?.end;
@@ -284,6 +359,7 @@ describe('moments', () => {
       check(tail.length === 0 || (tail.length === 1 && tail[0] === shots.at(-1) && tail[0]!.layer === end?.layer), 'end', i);
       const fall = l.run?.fall ?? [0, 0];
       const top = own.map((s) => s.db).reduce((a, b) => Math.max(a, b));
+      widest = Math.max(widest, top - own.map((s) => s.db).reduce((a, b) => Math.min(a, b)));
       shots.forEach((s, k) => {
         const variants = s.layer === l.layer ? l.variants : end!.variants;
         check(Number.isInteger(s.variant) && within(s.variant, [0, variants - 1]), 'variant', i);
@@ -301,8 +377,14 @@ describe('moments', () => {
     expect(wrong).toEqual([]);
     const perMinute = events.length / (TEN_HOURS / 60);
     expect(Math.abs(perMinute / l.perMinute - 1)).toBeLessThanOrEqual(0.04);
-    expect(events[0]![0]!.at).toBeGreaterThanOrEqual(FROM);
-    expect(events[0]![0]!.at).toBeLessThan(FROM + mean);
+    expect(longest).toBeGreaterThan(2.9 * mean);
+    const fall = l.run?.fall ?? [0, 0];
+    expect(widest).toBeGreaterThanOrEqual(0.9 * (fall[1] - fall[0]));
+    const firsts = Array.from({ length: 200 }, (_, i) => (createMoments(l, createRand(i), FROM).next()[0]!.at - FROM) / mean);
+    expect(Math.min(...firsts)).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...firsts)).toBeLessThan(0.05);
+    expect(Math.max(...firsts)).toBeGreaterThan(0.95);
+    expect(Math.max(...firsts)).toBeLessThan(1);
     if (l.run) expect(counts.size).toBe(l.run.count[1] - l.run.count[0] + 1);
     if (l.run?.end) expect(Math.abs(ends / events.length - l.run.end.chance)).toBeLessThan(0.02);
   });
