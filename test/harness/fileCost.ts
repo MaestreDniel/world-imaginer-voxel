@@ -108,9 +108,10 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // (the file was 94.4). Its split of `caves`: B5's test in `caves-clipboard-dt1`, 4.4 s on a 9V45;
     // `caves` keeps its entry, which still counts them, as they do not change the order.
     // SP8b1's shared terrain (its spec §8): `persistCopies`, `persist` and `clipboard` take about a quarter less on the
-    // laptop, `caves` about a twentieth, and quick `apply`, whose second run takes its terrain from the first, a third;
-    // fast `apply` about a quarter. Not read on CI yet, so they keep their entries, here and on quick. In each quick job the
-    // order would stay. Here `clipboard` would start after `regionSettle`, and `apply` after `light` and `stream`.
+    // laptop, `caves` about a twentieth, and quick `apply` and `stream`, whose second run takes its terrain from the first, a
+    // third; fast `apply` and `stream` about a quarter. Quick `params`' part 2/3 takes a third less too; its entry is the
+    // longest part's. Not read on CI yet, so they keep their entries, here and on quick. In each quick job the order would
+    // stay. Here `clipboard` would start after `regionSettle`, `apply` after `light`, and `stream` after `edit`.
     terrain: 268.7, caves: 195, lakeWindows: 4.4, persistCopies: 173.6, persist: 117.3, edit: 30.9, editSession: 54, clipboard: 92.3,
     region: 46.6, regionSettle: 79.8, dt2: 4.2, dt1Sim: 63, render: 64.3, fluidSim: 15, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
     noise: 17.9, biomes: 15,
@@ -144,6 +145,10 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP8b1 Task cheap (rulings R49): times the laptop's reading after over the one before, no region
     // cached: `cavesMetric` (was 185.1) 0.65, one pair pinned to 4 CPUs (76.3 and 49.3 s; 63.5 and 38.1 s unpinned); the
     // other three by the median of three each, `water` (87.1) 0.746, `refsReveal` (43.3) 0.754 and `refsSettle` (64.7) 0.853.
+    // SP8b1's box shortcut in U2's biome witness search (its spec §8): `livenessCaveBiomes` takes 0.70 of its time on the
+    // laptop, its new comparison with the whole grid included (34.9 and 35.4 s to 24.9 and 24.4 s). Not read on CI yet, so
+    // it keeps its entry, as the metric files above do; at 62 it would start after `relight` and
+    // `workerPool`, still among the first four of `heavy-c`.
     surfaceFuzz: 193.7, cavesMetric: 120.3, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 65, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,

@@ -2,7 +2,8 @@
  * The terrain of a world opened more than once, generated once (SP8b1 spec §8). A test file that saves a world and opens
  * it again, or opens several over one place, had each open run the same T jobs; T was 42 of `caveSavedWorld.test.ts`' 62 s
  * of CPU. T depends on the seed and the parameters alone (the genKey), never on the saved edits, which D overlays.
- * `apply.metric.ts` runs one script once per section renderer, so its second run takes its columns from the first.
+ * `apply.metric.ts` and `stream.metric.ts` each run one script once per section renderer, so their second run takes its
+ * columns from the first.
  *
  * `withTerrainMemo` wraps one worker's handler: while `sharing()` holds (an open's first fill), a `terrain` job whose
  * column `memo` has under the configured genKey is answered by writing that column through the store's own writer
@@ -25,7 +26,7 @@ import { encodeRegionDump, parseRegionDump, rebuildRegion, type RegionCacheHeade
 
 type Column = NonNullable<ReturnType<typeof parseRegionDump>>[number];
 
-/** The columns kept, by genKey and column; one per test file (`persistWorld.ts`, `apply.metric.ts`). */
+/** The columns kept, by genKey and column; one per test file (`persistWorld.ts`, `apply.metric.ts`, `stream.metric.ts`). */
 export type TerrainMemo = Map<string, Column>;
 
 /** What `withTerrainMemo` reads and keeps: a `TerrainMemo`, or `loadRunWorker.ts`' dumps, which cross threads. */

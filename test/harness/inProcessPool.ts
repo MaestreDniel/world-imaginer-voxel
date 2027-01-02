@@ -9,7 +9,7 @@
 import type { WorkerLike } from '../../src/engine/workerPool';
 import { createTaskHandler, drainAfterReply, type TaskHandler } from '../../src/workers/taskHandler';
 
-/** `h`: the handler behind the worker, a fresh one by default (`persistWorld.ts` and `apply.metric.ts` wrap it, `terrainMemo.ts`). */
+/** `h`: the handler behind the worker, a fresh one by default (`persistWorld.ts`, `apply.metric.ts` and `stream.metric.ts` wrap it, `terrainMemo.ts`). */
 export function inProcessWorker(h: TaskHandler = createTaskHandler()): WorkerLike {
   let terminated = false;
   const w: WorkerLike = {

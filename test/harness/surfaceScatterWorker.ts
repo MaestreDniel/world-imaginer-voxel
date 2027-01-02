@@ -12,7 +12,8 @@
  *
  * With `terrain: true` (SP7d Task 27d, rulings R47: one generation for both metrics) each column also goes through
  * T1-T5's and B3's `analyseColumn`, before the surface analyser and on the same voxels, its callbacks built as
- * `regionWorker.ts`' 'scatter' message builds them, and `take` also answers `scattered`, the `Scattered` since the last
+ * `regionWorker.ts`' 'scatter' message builds them, and the surface analyser reads the ColumnSample that the first one
+ * rebuilt (the stage's own stays the stage's; SP8b1 spec §8); `take` also answers `scattered`, the `Scattered` since the last
  * take (`seconds` 0).
  */
 import type { Params } from '../../src/core/params/schema';
@@ -20,7 +21,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { cavePickerOf, newCaveColumnPass } from '../../src/gen/biomes/cavePicker';
 import { surfaceEst3 } from '../../src/gen/column/surfaceEstimate';
 import { createGenContext, type GenContext } from '../../src/gen/context';
-import { createDensityContext } from '../../src/gen/density/context';
+import { createDensityContext, type DensityContext } from '../../src/gen/density/context';
 import { fillColumnT } from '../../src/metrics/region';
 import type { ColumnView } from '../../src/world/store/api';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
@@ -63,9 +64,8 @@ const NEVER = (): boolean => false;
 
 type TerrainColumnAnalyser = (s: Scattered, view: ColumnView, cx: number, cz: number) => void;
 
-/** `analyseColumn` on `ctx`, with `regionWorker.ts`' callbacks: a DensityContext of its own, built once. */
-function createTerrainColumnAnalyser(ctx: GenContext): TerrainColumnAnalyser {
-  const density = createDensityContext(ctx);
+/** `analyseColumn` on `ctx`, with `regionWorker.ts`' callbacks over `density`, a DensityContext of the analysers' own. */
+function createTerrainColumnAnalyser(ctx: GenContext, density: DensityContext): TerrainColumnAnalyser {
   const scratch = newScatterScratch();
   const est = (x: number, z: number): number => surfaceEst3(density, x, z);
   const pre = (x: number, z: number, top: number): number => preCaveTop(density, x, z, top);
@@ -88,10 +88,11 @@ export function createTaskHandler(): { handle(raw: unknown): Reply } {
           const a = raw as SurfaceScatterAttachMsg;
           const ctx = createGenContext(seedFromInput(a.seedText), a.params);
           store = createStore({ shared: false, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
-          state = {
-            ctx, analyse: createSurfaceColumnAnalyser(a.seedText, ctx),
-            terrain: a.terrain === true ? createTerrainColumnAnalyser(ctx) : null,
-          };
+          if (a.terrain === true) {
+            const density = createDensityContext(ctx);
+            const analyse = createSurfaceColumnAnalyser(a.seedText, ctx, (cx, cz) => density.columns.get(cx, cz));
+            state = { ctx, analyse, terrain: createTerrainColumnAnalyser(ctx, density) };
+          } else state = { ctx, analyse: createSurfaceColumnAnalyser(a.seedText, ctx), terrain: null };
           acc = newSurfaceAcc();
           scattered = newScattered();
           return reply({ type: 'ready' });

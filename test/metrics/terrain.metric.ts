@@ -433,8 +433,8 @@ metricTest('T4', ['floorSd', 'exposedBedrock', 'deepFloor'], async () => {
  * every accumulator is order-independent; `ymod16`'s position choice depends only on the seed and (cx, cz)). S1-S3's
  * values per profile are the part bodies of `surfaceAnalysis.ts` (`s1Values` …, `'enforce'` mode); B4 and B2 stay here.
  *
- * Readouts (§5.2): each column's ColumnSample is rebuilt in the worker (`buildColumnSample`, as the stage builds it)
- * and its voxels re-scanned with the stage's SurfaceContext settings (`scanColumn` over the stored solidity, the stored
+ * Readouts (§5.2): each column's ColumnSample is rebuilt in the worker (`buildColumnSample`, as the stage builds it; once
+ * for T1-T5's analysis and this one, SP8b1 spec §8) and its voxels re-scanned with the stage's SurfaceContext settings (`scanColumn` over the stored solidity, the stored
  * water and aux A's `surfaceBiome`), so T, steep, T_eff, the cliff predicate (`steepHolds` ∧ `yAboveHolds{runTop}` at
  * the top), the biome, `lake` and the nearest quart corner are the rules' own; C, offset0 and offset are bilinear
  * `readField` readouts. A land top is the top of a position with no water above it (`WORLD_SURFACE_WG ==
