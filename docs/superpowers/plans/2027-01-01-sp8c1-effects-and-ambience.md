@@ -932,7 +932,7 @@ test('plants and torches are not stepped on; the ladder is, though it does not c
   - **Afresh** when `placed` changed, while `snapPending`, when `walking` is false: distance 0, highest y = y, `medium` taken without a splash.
   - **Ground:** the block at y − 0.5 under the centre; if `STATE_STEPS` is 0, the nearest other of the up to four under a body 0.6 wide. None: no sound.
   - **Landing:** `onGround` now, and the highest y since the last ground, that one included, more than 1 above y: 6 dB × `clamp((fall − 1) / 9)` [g]. It counts as a step.
-  - **Water:** in, −6 dB rising to 0 at a fall of 5 blocks; out, −9 dB; 0.4 s apart. Strokes each 1.8 blocks in three dimensions, `moving` only. All [g].
+  - **Water:** in, −6 dB rising to 0 at a fall of 5 blocks; out, −9 dB; 0.4 s apart. Strokes each 1.8 blocks in three dimensions, `moving` only; up and down counts only past the last block of height swum through (24g). All [g].
   - **Order in a frame:** splash, landing, step or stroke; one ask at most.
 - [ ] **No allocation:** 10,000 `frame` calls, steps among them, in `zeroAlloc.test.ts`.
 
@@ -1076,7 +1076,7 @@ Found by Task 24b's links. **Files:** `src/audio/model/listen.ts`, its tests, an
 
 ### Task 24g: Branch review, what is heard
 **Files:** `src/audio/model/{feet,director,listen,editSounds}.ts`, their tests, `test/unit/zeroAlloc.test.ts`; D §5.2-5.4, §6. A failing test first for each, through the real modules.
-- [ ] **Afloat with the jump key held there is no splash at each bob** (R1; now one each 0.85 s): the leaving splash comes only once the body has really left: on the ground or a ladder, or over 0.5 block from where it came out, up or down. Back in the same fluid first: neither splash. A bank, a waterfall and a fall from above keep theirs. Swimming strokes stay.
+- [ ] **Afloat with the jump key held there is no splash at each bob** (R1; now one each 0.85 s): the leaving splash comes only once the body has really left: on the ground or a ladder, or over 0.5 block from where it came out, up or down. Back in the same fluid first: neither splash. A bank, a waterfall and a fall from above keep theirs. Swimming strokes stay, but for a bob in place: up and down within one block is no stroke.
 - [ ] **High ground is the natural ground** (R2): the director reads `naturalY`, so a tower or a bridge over a plain brings no storm wind. Plan lines on `groundY` corrected.
 - [ ] **A world that opens under open water** (R3) gets neither the roof's drop nor a cave's echo.
 - [ ] **A hole in a frozen sea is not a sea** (R4): an open-water point about to be the nearest, with ice at one of its 4 neighbours at the sea's level, counts as ice.

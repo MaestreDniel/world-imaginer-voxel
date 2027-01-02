@@ -477,12 +477,18 @@ describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
       const s = play(reader(hole(b)), 4.5, 65.6, 0.5, 600);
       expect([weight(s, 'snow'), weight(s, 'coast'), weight(s, 'river')], b).toEqual([1, 0, 0]);
     }
-    // Ice up to x 19 and open water from 20 on: the point at 20 has ice beside it, the next one has not.
-    const edge: Fake = { block: (x, y) => (y === 63 && x < 20 ? ICE : AIR), fluid: (x, y) => (y < 63 || (y === 63 && x >= 20) ? WATER_SOURCE : 0) };
-    const sea = settle(reader({ ...edge, biome: () => SEA }));
-    expect([sea[HEARD.seaX], sea[HEARD.seaZ]]).toEqual([24, 0]);
-    const river = settle(reader({ ...edge, biome: () => RIVER }));
-    expect([river[HEARD.riverX], river[HEARD.riverZ]]).toEqual([24, 0]);
+    // Ice up to 19 and open water from 20 on, to each side: the point at 20 has ice beside it, the next one has not.
+    for (const at of [[24, 0], [-24, 0], [0, 24], [0, -24]] as const) {
+      const on = (x: number, z: number): number => (x * at[0] + z * at[1]) / 24;
+      const edge: Fake = {
+        block: (x, y, z) => (y === 63 && on(x, z) < 20 ? ICE : AIR),
+        fluid: (x, y, z) => (y < 63 || (y === 63 && on(x, z) >= 20) ? WATER_SOURCE : 0),
+      };
+      const sea = settle(reader({ ...edge, biome: () => SEA }));
+      expect([sea[HEARD.seaX], sea[HEARD.seaZ]]).toEqual(at);
+      const river = settle(reader({ ...edge, biome: () => RIVER }));
+      expect([river[HEARD.riverX], river[HEARD.riverZ]]).toEqual(at);
+    }
   });
 
   test('points that are not published count nowhere', () => {

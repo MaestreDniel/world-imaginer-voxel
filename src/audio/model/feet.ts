@@ -31,6 +31,8 @@ const ON_LADDER = 3;
 
 const STEP_BLOCKS = 1.6;
 const STROKE_BLOCKS = 1.8;
+/** Up and down within this is no swimming: a body afloat with the jump key held is in the water over 0.9 of it. */
+const BOB_BLOCKS = 1;
 const BODY_HALF = 0.3;
 
 /** A fall lands from over a block. The slack is for the sweep, which leaves the feet a hair above or below a whole y. */
@@ -75,7 +77,9 @@ const GONE = 7;
 const SPLASH_AT = 8;
 /** Between these heights the body came out of the fluid it has not left yet: the frame's two, as it holds up to 5 ticks. */
 const OUT_LOW = 9, OUT_HIGH = 10;
-const FRACTIONS = 11;
+/** The heights swum through, `BOB_BLOCKS` of them at most: in a fluid only what goes past them counts as up or down. */
+const SWUM_LOW = 11, SWUM_HIGH = 12;
+const FRACTIONS = 13;
 
 /** The state half a block under the feet: the centre's, else the nearest other one under the body; `NO_GROUND`: none. */
 function groundUnder(blockAt: At, f: Float64Array): number {
@@ -172,6 +176,7 @@ export function createFeetTracker(): FeetTracker {
       f[TOP] = y;
       f[LANDED] = 0;
       f[GONE] = 0;
+      f[SWUM_LOW] = f[SWUM_HIGH] = y;
       return null;
     }
 
@@ -209,14 +214,20 @@ export function createFeetTracker(): FeetTracker {
       splash = last.out;
       last.out = 0;
     }
-    if (splash !== 0) f[GONE] = 0;
+    if (splash !== 0) {
+      f[GONE] = 0;
+      f[SWUM_LOW] = f[SWUM_HIGH] = y;
+    }
     if (splash !== 0 && nowS - f[SPLASH_AT]! >= SPLASH_GAP_S) {
       f[SPLASH_AT] = nowS;
       return fluidAsk(splash === LAVA ? 'fluid.lava.splash' : 'fluid.water.splash',
         wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(splashFall / SPLASH_FALL) : SPLASH_OUT_DB);
     }
     if (wet) {
-      if (i.moving) f[GONE]! += Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const swum = Math.max(f[SWUM_LOW]! - y, y - f[SWUM_HIGH]!, 0);
+      f[SWUM_LOW] = Math.max(Math.min(f[SWUM_LOW]!, y), y - BOB_BLOCKS);
+      f[SWUM_HIGH] = Math.min(Math.max(f[SWUM_HIGH]!, y), y + BOB_BLOCKS);
+      if (i.moving) f[GONE]! += Math.sqrt(dx * dx + swum * swum + dz * dz);
       return due(STROKE_BLOCKS) ? fluidAsk(medium === LAVA ? 'fluid.lava.stroke' : 'fluid.water.stroke', 0) : null;
     }
     if (i.onGround) {

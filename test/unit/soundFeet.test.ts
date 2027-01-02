@@ -5,7 +5,7 @@ import type { At, SoundAsk } from '../../src/audio/types';
 import { toggleMode } from '../../src/player/fly';
 import { arriveFeet, createWalkState, setFeet, walkTick, type WalkReader, type WalkState } from '../../src/player/walk';
 import { AIR, GRASS_BLOCK, ICE, LADDER, SAND, STONE, WHITE_WOOL } from '../../src/world/blocks/index';
-import { WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 
 type Point = readonly [number, number, number];
 
@@ -320,13 +320,14 @@ describe('fed by the real walk', () => {
     return { blockAt: block, fluidAt: fluid, publishedAt: (x, z) => block(x, TOP, z) >= 0, heightAt: () => TOP };
   }
 
-  /** Runs frames of `ticks` ticks; the sounds. */
+  /** Runs frames of `ticks` ticks; the sounds. Space and Shift are movement keys too, as in the page's `movementHeld`. */
   function play(w: WalkState, r: WalkReader, frames: number, ticks: number, k: { x?: number; jump?: boolean; down?: boolean } = {}): SoundAsk[] {
     const asks: SoundAsk[] = [];
+    const moving = k.x !== undefined || k.jump === true || k.down === true;
     for (let i = 0; i < frames; i++) {
       for (let n = 0; n < ticks; n++) walkTick(w, r, k.x ?? 0, 0, k.jump ?? false, k.down ?? false, false);
       now += Math.max(ticks, 1 / 3) * 0.05;
-      const a = feet.frame({ ...w, walking: true, moving: k.x !== undefined }, r.blockAt, now);
+      const a = feet.frame({ ...w, walking: true, moving }, r.blockAt, now);
       if (a) asks.push({ ...a });
     }
     return asks;
@@ -386,31 +387,58 @@ describe('fed by the real walk', () => {
     (x, y) => (x < 12 && y >= TOP - deep && y < TOP ? WATER_SOURCE : 0));
   const LEFT = { key: 'fluid.water.splash', gainDb: -9, delayS: 0, cutS: 0 };
 
-  test.each([24, 2, 1])('afloat in water %i deep with the jump key held for 60 s, still or swimming on: no splash at each bob', (deep) => {
-    const sea = world((_x, y) => (y < TOP - deep ? STONE : AIR), (_x, y) => (y >= TOP - deep && y < TOP ? WATER_SOURCE : 0));
-    for (const move of [{}, { x: 1 }]) {
+  test.each([
+    ['water', 24], ['water', 2], ['water', 1], ['lava', 24], ['lava', 1],
+  ] as const)('afloat in %s %i deep with the jump key held for 60 s: no splash at each bob, and strokes only where it swims on', (kind, deep) => {
+    const source = kind === 'water' ? WATER_SOURCE : LAVA_SOURCE;
+    /** From x 1 on a wall, where there is one. */
+    const sea = (wall: boolean): WalkReader => world((x, y) => (y < TOP - deep || (wall && x >= 1 && y < TOP + 5) ? STONE : AIR),
+      (x, y) => (y >= TOP - deep && y < TOP && !(wall && x >= 1) ? source : 0));
+    for (const [r, move] of [[sea(false), {}], [sea(true), { x: 1 }], [sea(false), { x: 1 }]] as const) {
       // Ticks in each frame: 60 a second, 30, 20, and 4, the walk's most.
       for (const ticks of [[1, 0, 0], [1, 1, 0], [1], [5]]) {
         const w = stand(TOP - Math.min(deep, 5));
-        expect(play(w, sea, 20, 1)).toEqual([]);
+        expect(play(w, r, 20, 1)).toEqual([]);
+        // Up to the surface first, by its strokes alone.
+        for (const a of play(w, r, 200, 1, { ...move, jump: true })) expect(a.key).toBe(`fluid.${kind}.stroke`);
+        const from = w.x;
         let out = 0;
         let strokes = 0;
-        let wet = true;
+        let wet = w.medium !== 0;
         for (let n = 0; n < 1200;) {
           for (const t of ticks) {
             n += t;
-            for (const a of play(w, sea, 1, t, { ...move, jump: true })) {
-              if (a.key === 'fluid.water.stroke') strokes++;
+            for (const a of play(w, r, 1, t, { ...move, jump: true })) {
+              if (a.key === `fluid.${kind}.stroke`) strokes++;
               else expect(`${a.key} at ${n / 20} s, ${ticks.join('')}`).toBe('none');
             }
             if (wet && w.medium === 0) out++;
-            wet = w.medium === 1;
+            wet = w.medium !== 0;
           }
         }
-        // It does bob, and it swims.
+        // It does bob.
         expect(out).toBeGreaterThan(20);
-        if (move.x) expect(strokes).toBeGreaterThan(50);
-        else expect(strokes).toBe(0);
+        const swum = (w.x - from) / 1.8;
+        if (swum < 1) expect(strokes, ticks.join('')).toBe(0);
+        else {
+          expect(swum).toBeGreaterThan(kind === 'water' ? 60 : 25);
+          expect(strokes, ticks.join('')).toBeLessThanOrEqual(swum + 1);
+          expect(strokes, ticks.join('')).toBeGreaterThan(0.6 * swum);
+        }
+      }
+    }
+  });
+
+  test('straight down 20 blocks under water and up again: a stroke each 1.8 blocks, both ways', () => {
+    const sea = world((_x, y) => (y < TOP - 24 ? STONE : AIR), (_x, y) => (y >= TOP - 24 && y < TOP ? WATER_SOURCE : 0));
+    for (const ticks of [1, 5]) {
+      const w = stand(TOP - 2);
+      play(w, sea, 2, 1);
+      for (const k of [{ down: true }, { jump: true }]) {
+        const from = w.y;
+        let strokes = 0;
+        while (Math.abs(w.y - from) < 20) strokes += play(w, sea, 1, ticks, k).length;
+        expect([10, 11]).toContain(strokes);
       }
     }
   });
