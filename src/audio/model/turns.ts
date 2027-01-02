@@ -14,8 +14,8 @@ export type AmbienceTurns = 'always' | 'frequent' | 'standard' | 'never';
 
 /** Seconds of sound and of silence, drawn anew each time, evenly. */
 export const TURNS: Readonly<Record<'frequent' | 'standard', { readonly on: readonly [number, number]; readonly off: readonly [number, number] }>> = {
-  frequent: { on: [120, 180], off: [30, 60] },
-  standard: { on: [60, 120], off: [120, 180] },
+  frequent: { on: [60, 90], off: [15, 30] },
+  standard: { on: [30, 60], off: [60, 90] },
 };
 
 export interface Turns {

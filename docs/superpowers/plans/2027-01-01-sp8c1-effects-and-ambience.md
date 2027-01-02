@@ -1120,7 +1120,7 @@ The user, walking the world on 2027-01-02: "cuando salgo de nadar del agua y ate
 - [ ] Commit `fix(sound): landing after a swim plays the block`.
 
 ### Task 24l: How often the ambience sounds, the rule
-The user on 2027-01-02: between always and never "faltan algunas opciones intermedias". Chosen: the four steps of the master's music setting (D10), the place entered is heard, "Frequent" to start with, and the stretches shorter than first proposed.
+The user on 2027-01-02: between always and never "faltan algunas opciones intermedias". Chosen: the four steps of the master's music setting (D10), the place entered is heard, "Frequent" to start with, and the stretches shorter than first proposed; later that day, after a walk with them, both halved (the figures below).
 **Files:** *Create:* `src/audio/model/turns.ts`. *Test:* `test/unit/soundTurns.test.ts` (in `heavy-b`, and the list and count of `shards.test.ts`); `browserMap.ts` if arch asks for a row. D gains §5.6.
 **Interfaces:** Produces
 ```ts
@@ -1128,8 +1128,8 @@ The user on 2027-01-02: between always and never "faltan algunas opciones interm
 export type AmbienceTurns = 'always' | 'frequent' | 'standard' | 'never';
 /** Seconds of sound and of silence, drawn anew each time, evenly. */
 export const TURNS: Readonly<Record<'frequent' | 'standard', { readonly on: readonly [number, number]; readonly off: readonly [number, number] }>> = {
-  frequent: { on: [120, 180], off: [30, 60] },
-  standard: { on: [60, 120], off: [120, 180] },
+  frequent: { on: [60, 90], off: [15, 30] },
+  standard: { on: [30, 60], off: [60, 90] },
 };
 export interface Turns {
   /** Once a frame, after the director: multiplies the scene's weights by the turn's gain, in place. */
@@ -1148,7 +1148,7 @@ export function createTurns(rand: Rand, often: AmbienceTurns): Turns;   // Rand 
 ### Task 24m: How often the ambience sounds, in the game
 **Files:** `src/ui/settings.ts`, `src/ui/settingsPanel.ts`, `src/ui/styles.css` if needed, `src/ui/world/worldSound.ts`, `src/ui/world/worldPage.ts` (the bench), their tests, `test/unit/help.test.ts` if it lists the tab, `test/tools/uiSmoke.ts` where it reads the Audio tab; D §5.6, §7.2, §14; `README.md`'s line on the sound; `docs/backlog.md`.
 **Interfaces:** Task 24l's.
-- [ ] **The setting** `ambienceTurns`, `'frequent'` to start with and for settings stored before it or with an unknown value. In the Audio tab, under the volumes, as the panel does its other choices of a few: "Ambience plays": Always, Frequent, Standard, Never, with a hint that says what the chosen one does ("2 to 3 min, then 30 to 60 s of silence"), its numbers taken from `TURNS`. A change is heard at once and saved.
+- [ ] **The setting** `ambienceTurns`, `'frequent'` to start with and for settings stored before it or with an unknown value. In the Audio tab, under the volumes, as the panel does its other choices of a few: "Ambience plays": Always, Frequent, Standard, Never, with a hint that says what the chosen one does ("60 to 90 s, then 15 to 30 s of silence"), its numbers taken from `TURNS`. A change is heard at once and saved.
 - [ ] **In the world:** `turns.step` after `director.step`, before the scene is given on. Beds and loose sounds fall silent together; blocks, steps, water and echoes go on. In a silence no bed plays on at gain 0 and none is made again when it ends. `worldSound`'s own 8 B a frame stand.
 - [ ] **The bench** with `&sound=1` and every metric or smoke that waits for a bed run with `always`, or they would measure a silence: find them all (`SETTINGS_DEFAULTS`, AU1, AU2, `benchSound`, the smoke's sound checks). `/?sounds` has no turns.
 - [ ] **Documents:** D §5.6 and §14 (the user's words and choice); the master's D10 keeps the music's setting for SP8c3, which takes the same four words: one line there says so, with its pins.

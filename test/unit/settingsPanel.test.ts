@@ -75,7 +75,7 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     const rows = dom.el('settings-audio').children;
     expect(rows.map((r) => r.querySelectorAll('span').map((sp) => sp.textContent))).toEqual([
       ['Master', '80 %'], ['Effects', '100 %', 'Blocks, steps and water'], ['Ambience', '25 %'],
-      ['Ambience plays', '2 to 3 min, then 30 to 60 s of silence'], ['Mute (K)'],
+      ['Ambience plays', '60 to 90 s, then 15 to 30 s of silence'], ['Mute (K)'],
     ]);
     for (const [i, k] of VOLUME_KINDS.entries()) {
       const input = dom.el(`setting-volume-${k.id}`);
@@ -112,8 +112,8 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     expect(select.options.map((op) => [op.value, op.textContent])).toEqual([['always', 'Always'], ['frequent', 'Frequent'], ['standard', 'Standard'], ['never', 'Never']]);
     expect(select.value).toBe('frequent');
     const hint = () => dom.el('settings-audio').children[VOLUME_KINDS.length]!.querySelectorAll('span')[1]!.textContent;
-    // The words below are for these numbers; the seconds are told in whole minutes where both are.
-    expect(TURNS).toEqual({ frequent: { on: [120, 180], off: [30, 60] }, standard: { on: [60, 120], off: [120, 180] } });
+    // The words below are for these numbers.
+    expect(TURNS).toEqual({ frequent: { on: [60, 90], off: [15, 30] }, standard: { on: [30, 60], off: [60, 90] } });
     const seen = [hint()];
     for (const often of ['standard', 'always', 'never', 'frequent'] as const) {
       change('setting-ambience-turns', often);
@@ -123,8 +123,8 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     }
     expect(o.onSettings).toHaveBeenCalledTimes(4);
     expect(seen).toEqual([
-      '2 to 3 min, then 30 to 60 s of silence', '1 to 2 min, then 2 to 3 min of silence', 'Without a pause', 'Blocks, steps and water still sound',
-      '2 to 3 min, then 30 to 60 s of silence',
+      '60 to 90 s, then 15 to 30 s of silence', '30 to 60 s, then 60 to 90 s of silence', 'Without a pause', 'Blocks, steps and water still sound',
+      '60 to 90 s, then 15 to 30 s of silence',
     ]);
     // A saved one shows on the next page, and a volume's change sends it back.
     change('setting-ambience-turns', 'never');

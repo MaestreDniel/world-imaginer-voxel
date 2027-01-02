@@ -115,7 +115,7 @@ describe('the stretches (SP8c1 spec §5.6)', () => {
   }
 
   test('the four settings\' figures', () => {
-    expect(TURNS).toEqual({ frequent: { on: [120, 180], off: [30, 60] }, standard: { on: [60, 120], off: [120, 180] } });
+    expect(TURNS).toEqual({ frequent: { on: [60, 90], off: [15, 30] }, standard: { on: [30, 60], off: [60, 90] } });
   });
 
   test.each((['frequent', 'standard'] as const).flatMap((o) => [60, 30].map((fps) => [o, fps] as const)))(
@@ -236,7 +236,8 @@ describe('the place entered is heard (SP8c1 spec §5.6)', () => {
   test('in a stretch of sound and in a fade in it changes nothing', () => {
     const plain = stage('standard');
     const moved = stage('standard');
-    for (let i = 0; i < 60 * 60; i++) {
+    // Inside the shortest stretch there is.
+    for (let i = 0; i < 60 * (TURNS.standard.on[0] - 5); i++) {
       if (i % 300 === 0) moved.be(i % 600 === 0 ? MEADOW : DESERT);
       moved.step();
       plain.step();
@@ -257,7 +258,7 @@ describe('the place entered is heard (SP8c1 spec §5.6)', () => {
     s.run(10);
     s.be(DESERT);
     s.until((g) => g === 0);
-    expect(s.run(60)).toBe(0);
+    expect(s.run(TURNS.standard.off[0] / 2)).toBe(0);
     s.be(MEADOW);
     expect(s.run(2.1)).toBeGreaterThan(0);
   });

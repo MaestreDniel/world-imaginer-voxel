@@ -76,16 +76,12 @@ const WATER_TIERS: readonly (readonly [WorldSettings['water'], string])[] = [['f
 /** The labels of "Ambience plays" (SP8c1 spec §5.6). */
 const TURN_LABELS: Readonly<Record<AmbienceTurns, string>> = { always: 'Always', frequent: 'Frequent', standard: 'Standard', never: 'Never' };
 
-/** A range of seconds in words, in minutes where both its ends are whole ones. */
-function spanText([from, to]: readonly [number, number]): string {
-  return from % 60 === 0 && to % 60 === 0 ? `${from / 60} to ${to / 60} min` : `${from} to ${to} s`;
-}
-
 /** What each choice of "Ambience plays" does. */
 function turnsHint(often: AmbienceTurns): string {
   if (often === 'always') return 'Without a pause';
   if (often === 'never') return 'Blocks, steps and water still sound';
-  return `${spanText(TURNS[often].on)}, then ${spanText(TURNS[often].off)} of silence`;
+  const { on, off } = TURNS[often];
+  return `${on[0]} to ${on[1]} s, then ${off[0]} to ${off[1]} s of silence`;
 }
 
 /** The RD choices: "Default (n)" (or "Default"), then RD_MIN … rdMax (SP4b spec §5). */

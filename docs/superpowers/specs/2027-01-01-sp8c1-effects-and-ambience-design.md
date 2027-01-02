@@ -167,8 +167,8 @@ The user on 2027-01-02: between always and never "faltan algunas opciones interm
 | Setting | Sound | Silence |
 |---|---|---|
 | always | without end | – |
-| frequent (to start with) | 2 to 3 min | 30 to 60 s |
-| standard | 1 to 2 min | 2 to 3 min |
+| frequent (to start with) | 60 to 90 s | 15 to 30 s |
+| standard | 30 to 60 s | 60 to 90 s |
 | never | – | without end |
 
 - **The turn:** a stretch of sound, a fade out of 8 s, a silence, a fade in of 5 s, and again. The fades are outside the two stretches, flat at both ends, and make no step of gain over 0.0183 in 10 ms. A world opens sounding; with `never` it opens silent.
@@ -353,7 +353,7 @@ The pins in `masterSpec.test.ts` that read these lines change with them, in the 
 11. **Ice broken by hand** gives glass and a small splash; taken with the tool, glass alone, as it leaves no water.
 12. **In Firefox** the game is silent until your first click or key: the browser's rule. A small sign says so.
 13. **The sounds page is public,** at `/?sounds`, like the textures' one.
-14. **How often the ambience sounds:** you said that between always and never "faltan algunas opciones intermedias", and chose, on 2027-01-02, the music's four steps, that a place you enter is heard, "Frequent" to start with, and shorter stretches than first proposed (§5.6). Made here: the fades of 8 and 5 s, the 2 s before a place counts as entered, and the words of the tab.
+14. **How often the ambience sounds:** you said that between always and never "faltan algunas opciones intermedias", and chose, on 2027-01-02, the music's four steps, that a place you enter is heard, "Frequent" to start with, and shorter stretches than first proposed (§5.6); then, having walked with 2 to 3 min of sound and 30 to 60 s of silence, both about halved. Made here: the fades of 8 and 5 s, the 2 s before a place counts as entered, and the words of the tab.
 
 ## 15. Not established
 - **Nobody has listened to a layered place.** All likeness is figures. Mountain and coast were not built whole, nor the creaks, leaves, snow falls and the abyss's sounds.
