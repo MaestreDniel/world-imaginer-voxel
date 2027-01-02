@@ -5,7 +5,8 @@
  *
  * The file plays through the page's engine as a made-up place with one bed, and a set of blocks as another: the clip's four
  * steps, a break and a place. So to switch is to move the two places' weights, and the engine fades. A file is read when its
- * card is first used, and only the last one's samples are kept: a minute of sound is 23 MB.
+ * card is first used, and only the last one's samples are kept: a minute of sound is 23 MB. So while a card is compared, a
+ * file given to another one waits for its own first use.
  */
 import { BLOCK_KEY, PLACES, SOUND_SETS, type PlaceId, type SoundKey } from '../../audio/keys';
 import { createMoments } from '../../audio/model/moments';
@@ -193,7 +194,7 @@ const nameOf = (f: File): string => f.webkitRelativePath || f.name;
 export interface Compare {
   /** The two inputs, and the line for a file that no card takes. */
   readonly panel: HTMLElement;
-  /** The page has made another sound. */
+  /** The page has made another sound, or will make no more. */
   made(): void;
   /** What the page plays now. */
   shown(v: Versus | null): void;
@@ -289,16 +290,18 @@ export function createCompare(o: {
       return;
     }
     const sound = (r: SoundRef): MadeSound | null => o.sound(r) ?? null;
+    const lacking = refs.filter((r) => sound(r) === null).length, silent = lacking === refs.length;
     const mixed = place === null ? clipOf(row.target, sound) : null;
     const ours = mixed === null ? placeLufs(PLACE_SPECS[place!]!, (layer, variant) => sound({ key: `ambient.${place!}.${layer}`, variant })) : levelOf(mixed).lufs;
-    const gains = matchGain({ lufs: ours }, levelOf(row.read)), by = dbGain(gains.file);
+    const gains = silent ? { ours: 0, file: 0 } : matchGain({ lufs: ours }, levelOf(row.read)), by = dbGain(gains.file); // to silence nothing can be matched
     for (const x of new Set(row.read.channels)) for (let i = 0; i < x.length; i++) x[i]! *= by;
     row.gains = gains;
     row.sounds = [
       ...(mixed === null ? [] : [{ ref: { key: `ambient.${row.places.ours}.clip`, variant: 0 } as const, sound: mixed }]),
       { ref: { key: `ambient.${row.places.file}.file`, variant: 0 }, sound: row.read },
     ];
-    row.line.textContent = `${nameOf(row.file)}: ready, at the game's loudness (file ${signed(gains.file)}${gains.ours < 0 ? `, game ${signed(gains.ours)}` : ''})`;
+    const levels = `at the game's loudness (file ${signed(gains.file)}${gains.ours < 0 ? `, game ${signed(gains.ours)}` : ''})`;
+    row.line.textContent = `${nameOf(row.file)}: ready${silent ? '; the game\'s sound cannot be made' : `, ${levels}${lacking > 0 ? '; part of the game\'s sound cannot be made' : ''}`}`;
     o.matched(row);
   }
 
@@ -336,10 +339,10 @@ export function createCompare(o: {
     return row;
   }
 
-  /** One file: read at once, and its card brought into view. */
+  /** One file: its card is brought into view, and it is read at once, unless that would let go the one being compared. */
   function giveOne(target: Target, file: File): void {
     const row = give(target, file);
-    void read(row);
+    if (playing === null) void read(row);
     o.cards.get(target.card)!.scrollIntoView({ block: 'center' });
     news.textContent = `${file.name} is on the card ${target.title}`;
   }
@@ -374,6 +377,7 @@ export function createCompare(o: {
     field.type = 'file';
     field.addEventListener('change', () => {
       const files = [...(field.files ?? [])];
+      field.value = ''; // the same file chosen again is a change again
       if (files.length === 0) return;
       homeless = null;
       pickLabel.hidden = true;
@@ -392,14 +396,13 @@ export function createCompare(o: {
   });
   one.input.accept = 'audio/*,.mp3,.wav,.ogg';
   const folder = input('sounds-folder', 'A folder of clips', (files) => {
-    let given = 0;
+    const given = new Map<Target, File>(); // of two with one name, in two folders, the last
     for (const file of files) {
       const target = targetOf(file);
-      if (target === undefined) continue;
-      give(target, file);
-      given++;
+      if (target !== undefined) given.set(target, file);
     }
-    news.textContent = `${given} of its ${files.length} files are on their cards`;
+    for (const [target, file] of given) give(target, file);
+    news.textContent = `${given.size} of its ${files.length} files are on their cards`;
   });
   folder.input.setAttribute('webkitdirectory', '');
 

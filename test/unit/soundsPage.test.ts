@@ -4,14 +4,16 @@ import { PLACES, SOUND_SETS, UNITS, type PlaceId } from '../../src/audio/keys';
 import { unitRefs } from '../../src/audio/model/stock';
 import { PLACE_SPECS } from '../../src/audio/places/index';
 import type { MadeSound, PlaceTable, Scene } from '../../src/audio/types';
+import { makeSound } from '../../src/audio/synth/index';
 import type { SoundWorkerLike } from '../../src/engine/soundClient';
 import type { SoundEngine } from '../../src/sound/engine';
 import type { RunRule } from '../../src/sound/runRule';
-import { clipTarget, levelOf, matchGain } from '../../src/ui/sounds/compare';
+import { clipTarget, levelOf, matchGain, placeLufs } from '../../src/ui/sounds/compare';
 import { echoShares, wrongKeys } from '../../src/ui/sounds/soundsModel';
 import { mountSoundsPage } from '../../src/ui/sounds/soundsPage';
 import type { MakeSoundMsg, SoundFailedMsg, SoundMadeMsg } from '../../src/workers/protocol';
 import { createFalseAudio, type FalseContext } from '../harness/falseAudio';
+import { mixPlace } from '../harness/soundMixer';
 import { installDom } from './fixtures/domShim';
 
 /** The mountain has no row here, whether it has one in the game or not: a place without one must not break the page. */
@@ -109,6 +111,13 @@ describe('matchGain', () => {
     const x = Float32Array.from({ length: 96_000 }, (_, i) => Math.sin(2 * Math.PI * 997 * i / 48_000));
     expect(levelOf({ rate: 48000, channels: [x] }).lufs).toBeCloseTo(-3.01, 1);
   });
+});
+
+/** dB. The volcano without its loose sounds is 0.5 lower; the coast's slow swells make its 120 s louder or softer than its mean. */
+test.each([['meadow', 0.25], ['volcano', 0.25], ['cave', 0.25], ['coast', 0.5]] as const)('placeLufs: %s, from its parts, is as loud as its mix', (place, most) => {
+  const channels = mixPlace(place, { seconds: 120, seed: 1 });
+  const parts = placeLufs(PLACE_SPECS[place]!, (layer, variant) => makeSound({ key: `ambient.${place}.${layer}`, variant }));
+  expect(Math.abs(parts - levelOf({ rate: 48000, channels }).lufs)).toBeLessThan(most);
 });
 
 test('the echo goes from the tunnel alone at 2 blocks to the cave alone at 8, with equal power between', () => {
@@ -407,10 +416,13 @@ describe('the page', () => {
     const tone = (amplitude: number, seconds: number, rate: MadeSound['rate'] = 48000, sides = 1): MadeSound =>
       ({ rate, channels: Array.from({ length: sides }, () => Float32Array.from({ length: seconds * rate }, (_, i) => amplitude * Math.sin(2 * Math.PI * 500 * i / rate))) });
 
+    /** The game's sounds, the same for all of them: to make each its own took most of these tests' time. */
+    const long = tone(0.1, 5, 24000).channels, short = tone(0.1, 0.1, 24000).channels;
+
     beforeEach(() => {
       readable = { meadow: tone(0.05, 2), stone: tone(0.4, 2, 48000, 2), six: tone(0.1, 1, 48000, 6) };
       decoded = [];
-      reply = (m) => ({ ...good(m) as SoundMadeMsg, channels: tone(0.1, m.key.startsWith('ambient.') ? 5 : 0.1, 24000).channels });
+      reply = (m) => ({ ...good(m) as SoundMadeMsg, channels: m.key.startsWith('ambient.') ? long : short });
       vi.stubGlobal('OfflineAudioContext', class {
         readonly rate: number;
         constructor(_channels: number, _length: number, rate: number) { this.rate = rate; }
@@ -424,6 +436,7 @@ describe('the page', () => {
     });
     const pick = (id: string, ...files: [name: string, text: string][]): void => {
       (dom.el(id) as unknown as { files: File[] }).files = files.map(([name, text]) => new File([text], name));
+      dom.el(id).value = `C:\\fakepath\\${files[0]![0]}`;
       dom.el(id).dispatchEvent(new Event('change'));
     };
     /** Until a file is read: its bytes come after more than the page's own turns. */
@@ -432,6 +445,130 @@ describe('the page', () => {
     const pressed = (card: string): (string | null)[] => ['ours', 'file'].map((side) => dom.el(`${card}-hear-${side}`).getAttribute('aria-pressed'));
     /** What the last context's sources play, those that loop: the seconds of each. */
     const loops = (): number[] => contextOf().made.filter((s) => s.loop && s.live).map((s) => s.buffer!.duration);
+
+    /** LUFS of the one sound that loops now, as it was loaded and by its place's weight. */
+    const loudnessHeard = (): number => {
+      const [source, ...others] = contextOf().made.filter((s) => s.loop && s.live), buffer = source!.buffer!;
+      expect([others.length, heard().length]).toEqual([0, 1]);
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+      return levelOf({ rate: 48000, channels }).lufs + 20 * Math.log10(Math.max(...scene().weight));
+    };
+
+    test('both sides are as loud: the file by what is loaded, the game by its weight when the file may not go higher', async () => {
+      const spiked = tone(0.02, 2);
+      spiked.channels[0]![40_000] = 0.7;
+      readable['spiked'] = spiked;
+      mount();
+      for (const [text, lowered] of [['stone', false], ['spiked', true]] as const) {
+        pick('sounds-file', ['bloque-piedra-2.mp3', text]);
+        await reading();
+        click('sounds-set-stone-hear-ours');
+        await run(60);
+        const ours = loudnessHeard(), weight = Math.max(...scene().weight);
+        if (lowered) expect(weight, text).toBeLessThan(0.9);
+        else expect(weight, text).toBeCloseTo(1, 6);
+        click('sounds-set-stone-hear-file');
+        await run(60);
+        expect(Math.abs(loudnessHeard() - ours), text).toBeLessThan(0.1);
+      }
+    });
+
+    test('a place\'s file is as loud as the place', async () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      await reading();
+      click('sounds-place-meadow-hear-file');
+      await run(60);
+      expect(loudnessHeard()).toBeCloseTo(placeLufs(PLACE_SPECS.meadow!, () => ({ rate: 24000, channels: long })), 1);
+    });
+
+    test('a set of blocks\' clip: four steps, a break and a place, at the approved clips\' times', async () => {
+      const loud: Record<string, number> = { 'block.stone.step#0': 0.1, 'block.stone.step#1': 0.2, 'block.stone.step#2': 0.3, 'block.stone.step#3': 0.4, 'block.stone.break#0': 0.5, 'block.stone.place#0': 0.6 };
+      reply = (m) => ({ ...good(m) as SoundMadeMsg, channels: tone(loud[nameOf(m)] ?? 0.9, 0.1, 24000).channels });
+      mount();
+      pick('sounds-file', ['bloque-piedra-2.mp3', 'stone']);
+      await reading();
+      click('sounds-set-stone-hear-ours');
+      await run(20);
+      const x = contextOf().made.find((s) => s.loop && s.live)!.buffer!.getChannelData(0), found: [number, number][] = [];
+      for (let i = 0; i < x.length; i++) if (Math.abs(x[i]!) > 1e-4) { // each sound: its start and its peak
+        const from = i, to = i + 4800;
+        let peak = 0;
+        for (; i < to; i++) peak = Math.max(peak, Math.abs(x[i]!));
+        found.push([Number((from / 48_000).toFixed(2)), Number(peak.toFixed(2))]);
+      }
+      expect(found).toEqual([[0.2, 0.1], [0.56, 0.2], [0.91, 0.3], [1.27, 0.4], [1.95, 0.5], [3.05, 0.6]]);
+    });
+
+    test('a file given to a second card while the first is compared: the first goes on, and the second is read when it is heard', async () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      await reading();
+      click('sounds-place-meadow-hear-ours');
+      await run(20);
+      pick('sounds-file', ['bloque-piedra-2.mp3', 'stone']);
+      await reading();
+      expect(line('sounds-set-stone')).toBe('bloque-piedra-2.mp3: ready');
+      dom.el('sounds-echo-size').dispatchEvent(new Event('input')); // gives the scene again
+      expect(heard()).toEqual(['meadow']);
+      click('sounds-place-meadow-hear-file');
+      await run(200);
+      expect([heard().length, loops(), pressed('sounds-place-meadow')]).toEqual([1, [2], ['false', 'true']]);
+      expect(line('sounds-place-meadow')).toContain('at the game\'s loudness');
+      expect(decoded).toEqual(['meadow 48000']);
+      readable['longer'] = tone(0.05, 3);
+      pick('sounds-file', ['bloque-piedra-2.mp3', 'longer']);
+      click('sounds-set-stone-hear-file');
+      await reading();
+      await run(60);
+      expect([loops(), decoded]).toEqual([[3], ['meadow 48000', 'longer 48000']]);
+    });
+
+    test('the same file can be chosen again: the inputs are cleared', () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      pick('sounds-folder', ['amb-pradera.mp3', 'meadow']);
+      expect([dom.el('sounds-file').value, dom.el('sounds-folder').value]).toEqual(['', '']);
+    });
+
+    test('the worker dead before the game\'s sound is made: the card says that it cannot be, and the file is heard as it is', async () => {
+      held = true;
+      mount();
+      pick('sounds-file', ['amb-rio.mp3', 'meadow']);
+      await reading();
+      click('sounds-place-river-hear-file');
+      expect(line('sounds-place-river')).toContain('being made');
+      held = false;
+      reply = () => 'die';
+      workers[0]!.answer();
+      expect(dom.el('sounds-status').dataset.state).toBe('failed');
+      await run(60);
+      expect(line('sounds-place-river')).toBe('amb-rio.mp3: ready; the game\'s sound cannot be made');
+      expect(loops()).toEqual([2]);
+      const given = readable['meadow']!.channels[0]!;
+      expect(loudnessHeard()).toBeCloseTo(levelOf({ rate: 48000, channels: [given, given] }).lufs, 6);
+      pick('sounds-file', ['bloque-piedra-2.mp3', 'stone']);
+      click('sounds-set-stone-hear-file');
+      await reading();
+      expect(line('sounds-set-stone')).toContain('cannot be made');
+    });
+
+    test('one of the game\'s sounds cannot be made: the file is matched to the others, and the card says so', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const all = reply;
+      reply = (m) => (nameOf(m) === 'block.stone.break#0' ? { type: 'soundFailed', id: m.id, error: 'RangeError: no' } : all(m));
+      mount();
+      pick('sounds-file', ['bloque-piedra-2.mp3', 'stone']);
+      await reading();
+      click('sounds-set-stone-hear-ours');
+      expect(line('sounds-set-stone')).toMatch(/at the game's loudness \(.*\); part of the game's sound cannot be made$/);
+    });
+
+    test('a folder with one name twice: the cards are counted, not the files', async () => {
+      mount();
+      pick('sounds-folder', ['amb-pradera.mp3', 'meadow'], ['amb-pradera.mp3', 'stone'], ['bloque-piedra-2.mp3', 'stone']);
+      expect(dom.el('sounds-file-news').textContent).toBe('2 of its 3 files are on their cards');
+    });
 
     test('one file goes to its card, is read at once at 48 kHz, and the card says it is ready; nothing sounds yet', async () => {
       mount();

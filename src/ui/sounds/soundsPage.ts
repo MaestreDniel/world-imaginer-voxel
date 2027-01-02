@@ -247,7 +247,7 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
 
   const compare = createCompare({
     cards: new Map([...blockCards, ...placeCards].map((c) => [c.id, c])),
-    sound: (ref) => (failed.has(soundName(ref)) ? null : kept.get(soundName(ref))?.sound),
+    sound: (ref) => kept.get(soundName(ref))?.sound ?? (state === 'failed' || failed.has(soundName(ref)) ? null : undefined),
     hear: (versus) => hear(versus === null ? null : { place: versus.place, layer: null, versus }),
     matched(versus) {
       if (solo.versus === versus) for (const { ref, sound } of versus.sounds) engine?.load(ref, sound);
@@ -313,7 +313,10 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
       compare.made();
       makeNext();
     },
-    dead: (error) => finish('failed', error),
+    dead(error) {
+      finish('failed', error);
+      compare.made();
+    },
     ...(o.spawn === undefined ? {} : { spawn: o.spawn }),
   });
 
