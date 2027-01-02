@@ -276,7 +276,8 @@ export function createBeds(o: {
       const now = context.currentTime;
       for (let i = 0; i < layers.length; i++) {
         const l = layers[i]!, to = s.weight[l.unit]! * (l.warm ? s.warmNight : 1);
-        if (sameLevel(weights[i]!, to)) continue;
+        // First what has not changed at all, as most layers have not: `sameLevel` may box both its numbers.
+        if (weights[i] === to || sameLevel(weights[i]!, to)) continue;
         weights[i] = to;
         if (to === 0) l.zeroAt = now;
         if (l.out !== null) aim(i, now);

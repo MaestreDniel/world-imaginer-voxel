@@ -101,6 +101,8 @@ body { background: #0f1629; color: var(--text); font: 13px/1.4 system-ui, sans-s
 .help-key-table td { padding: 2px 4px; border-bottom: 1px solid var(--line); }
 .help-key-bindings { text-align: right; font-family: ui-monospace, monospace; }
 .help-setting { display: grid; grid-template-columns: 11rem 1fr 4rem; gap: .5rem; align-items: center; margin: .3rem 0; }
+/* Left as it is, a checkbox fills its column and its box is drawn in the middle: Mute stands where the sliders begin. */
+#setting-muted { justify-self: start; }
 .help-setting-hint { grid-column: 2 / -1; margin-top: -.4rem; font-size: .85em; opacity: .7; }
 .help-links { grid-column: 1 / -1; display: flex; gap: 1rem; align-items: center; }
 .help-links a { color: #8ab4ff; }

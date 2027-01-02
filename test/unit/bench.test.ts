@@ -30,7 +30,7 @@ import {
   REVIEW_SHOTS, benchHouse, caveRoute, createBenchSimLog, reviewSceneEdits, summarizeBench, type BenchCaveHooks, type BenchCaveRun, type BenchEditsRecord, type BenchError, type BenchFixed, type BenchFlush,
   type BenchPasteHooks, type BenchPasteRun, type BenchPose, type BenchRecord, type BenchResult, type BenchSaveRun, type BenchSources, type BenchWorld,
   type BenchXrayHooks, type BenchXrayRun, type BenchWaterHooks, type BenchWaterRun, type ReviewShot, type SceneVoxel,
-  benchSimRd, type BenchRevealHooks, type BenchRevealRun,
+  benchSimRd, benchSound, BENCH_STEPS, type BenchRevealHooks, type BenchRevealRun, type BenchSoundHooks,
   ALL_LEGS, BENCH_FLOOD, BENCH_FLOOD_LEG, BENCH_FLOOD_POSE, REVEAL_LEG, createSimBusyLog, createSimIssueLog, type BenchFloodHooks, type BenchFloodRun,
   BENCH_QUIET, BENCH_QUIET_SPAN_MS, BENCH_UNIT_LEGS, parseBenchLegs, simQuiet, type BenchUnit,
 } from '../../src/ui/world/bench';
@@ -44,8 +44,10 @@ import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import {
   BENCH_DB, benchCaves, benchReveal, benchWater, benchXray, closeBenchSave, createBenchPaste, createBenchSave, enterResult, newWorldRecord, openBenchSave, revealSimDistance,
-  timedRevealStep, type GhostHost,
+  timedRevealStep, timedSound, type GhostHost,
 } from '../../src/ui/world/worldPage';
+import { BLOCK_KEY, SOUND_SETS } from '../../src/audio/keys';
+import type { SoundAsk } from '../../src/audio/types';
 import { ENTER_PAIRS as TOOL_ENTER_PAIRS, enterOrder as toolEnterOrder, enterPaths as toolEnterPaths, enterSummary, type EnterPair } from '../tools/measureChrome';
 import { BENCH_UNIT_LEGS as BROWSER_BENCH_UNIT_LEGS } from '../harness/browserMap';
 import { genRegion } from '../harness/region';
@@ -259,6 +261,7 @@ interface Frame {
   revealBytes?: number;
   revealRemeshes?: number;
   revealStore?: number;
+  soundMs?: number;
 }
 
 function recordOf(frames: readonly Frame[]): BenchRecord {
@@ -299,6 +302,7 @@ function recordOf(frames: readonly Frame[]): BenchRecord {
     rec.revealBytes[i] = f.revealBytes ?? 0;
     rec.revealRemeshes[i] = f.revealRemeshes ?? 0;
     rec.revealStore[i] = f.revealStore ?? 0;
+    rec.soundMs[i] = f.soundMs ?? 0;
   }
   return rec;
 }
@@ -797,6 +801,8 @@ describe('createBenchRecorder: one frame\'s fields, nothing allocated per frame 
       // The reveal manager's step ms, the page's; with no manager and no reveal write, its writes, upload bytes,
       // remeshes and store read 0 (SP7b spec §13.4).
       revealMs: 0, revealWrites: 0, revealBytes: 0, revealRemeshes: 0, revealStore: 0,
+      // The sound's share, the page's (SP8c1 spec §9).
+      soundMs: 0,
     });
     src.gpu.draw();
     recorder.frame(HZ240, 1, 0, 0, 0, 4);
@@ -5511,5 +5517,101 @@ describe('the bench units (SP7d §6.2, D10)', () => {
     expect([r.legs.L6.frames.count, r.legs.LW.frames.count]).toEqual([0, 0]);
     expect(r.legs.L7.frames.count).toBeGreaterThan(0);
     expect(r.legs.L10.frames.count).toBeGreaterThan(0);
+  });
+});
+
+describe('the bench with sound, `&sound=1` (SP8c1 spec §9)', () => {
+  /** A fake of the page's sound: each ask with the script's time; every one plays but the first `lost`. */
+  function fakeSound(at: () => number, lost = 0) {
+    const asks: Array<{ readonly t: number; readonly ask: SoundAsk }> = [];
+    let extra = 0;
+    const sound: BenchSoundHooks = { play: (ask) => { asks.push({ t: at(), ask }); }, played: () => Math.max(0, asks.length - lost) + extra };
+    /** A sound that the script did not ask for by `play`: an edit's, by the page's wrap. */
+    return { sound, asks, edited: () => { extra++; } };
+  }
+
+  test('only `sound=1` turns it on, and the driver carries it', () => {
+    expect(benchSound(new URLSearchParams('bench=medium&sound=1'))).toBe(true);
+    expect(benchSound(new URLSearchParams('bench=medium'))).toBe(false);
+    expect(benchSound(new URLSearchParams('bench=medium&sound=0'))).toBe(false);
+    const publish = { result() {}, shotReady() {} };
+    expect(createBenchDriver({ shot: null, publish, sound: true }).sound).toBe(true);
+    expect(createBenchDriver({ shot: null, publish }).sound).toBe(false);
+  });
+
+  test('a silent run\'s JSON has no `sound`; with it, `stream.sound` is L1-L6\'s and `edit.sound` L10\'s', () => {
+    const quiet = summarizeBench(recordOf([{ leg: 1, soundMs: 1 }, { leg: 10 }]), FIXED);
+    expect(quiet.stream).not.toHaveProperty('sound');
+    expect(quiet.edit).not.toHaveProperty('sound');
+    const rec = recordOf([
+      { leg: 0, soundMs: 9 }, ...Array.from({ length: 39 }, () => ({ leg: 3, soundMs: 0.2 })), { leg: 4, soundMs: 1.5 },
+      { leg: 10, soundMs: 0.1 }, { leg: 10, soundMs: 0.4 }, { leg: 11, soundMs: 8 },
+    ]);
+    const r = summarizeBench(rec, FIXED, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      { stream: { asked: 185, played: 185 }, edit: { asked: 120, played: 119 } });
+    expect(r.stream.sound).toEqual({ asked: 185, played: 185, p95Ms: 0.2, worstMs: 1.5 });
+    expect(r.edit.sound).toEqual({ asked: 120, played: 119, p95Ms: 0.4, worstMs: 0.4 });
+    expect(r.live).not.toHaveProperty('sound');
+    expect(r.edit.frames).not.toHaveProperty('sound');
+  });
+
+  test('185 steps from L1 to L4, one each 0.35 s of script time, the sets in turn; the run tells how many played', async () => {
+    expect(BENCH_STEPS).toEqual({ everyS: 0.35, fromS: 5, count: 185 });
+    let s: ReturnType<typeof fakeSound> | null = null;
+    // The sim is quiet after 2 s, so the unit's clock starts there.
+    const u = unitDriver('L0-L6', (frame) => ticked(frame < 20 ? 1 : 0), (at) => ({ sound: (s = fakeSound(at, 1)).sound }));
+    await u.run();
+    const { asks } = s!;
+    expect(asks).toHaveLength(185);
+    expect(asks.map(({ ask }) => ask.key)).toEqual(asks.map((_, k) => BLOCK_KEY[SOUND_SETS[k % SOUND_SETS.length]!].step));
+    asks.forEach(({ t }, k) => {
+      const due = 2 + 5 + 0.35 * (k + 1);
+      expect(t, `step ${k}`).toBeGreaterThanOrEqual(due - 1e-6);
+      expect(t, `step ${k}`).toBeLessThan(due + 0.1 + 1e-6); // the frames are 0.1 s apart
+    });
+    const r = u.published[0] as BenchResult;
+    expect(r.stream.sound).toEqual({ asked: 185, played: 184, p95Ms: 0, worstMs: 0 });
+    expect(r.edit).not.toHaveProperty('sound');
+  });
+
+  test('a frame that comes late asks for every step that is due', () => {
+    let now = 0;
+    const { driver } = driverOf(null);
+    const s = fakeSound(() => now);
+    driver.bind({ rdMax: 12, heightAt: () => null, live: fakeLive().live, edit: fakeEdit().edit, sound: s.sound, ...NO_SCENE });
+    const out: BenchPose = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 };
+    for (now of [0, 5.34, 5.36, 6.41]) driver.pose(now, out, 12);
+    expect(s.asks.map((a) => a.t)).toEqual([5.36, 6.41, 6.41, 6.41]);
+  });
+
+  test('L10 asks once for each edit accepted, its flight\'s too; L11\'s sounds are not counted', async () => {
+    let s: ReturnType<typeof fakeSound> | null = null;
+    let n = 0;
+    const fake = fakeEdit({ outcome: () => (++n > 117 ? { ok: false, why: 'regenerating' } : undefined) });
+    const edit: BenchWorld['edit'] = { ...fake.edit, post: (edits) => fake.edit.post(edits).then((r) => { if (r.ok && n !== 3) s!.edited(); return r; }) };
+    const save = fakeSave();
+    const u = unitDriver('L7-L14', () => ticked(0), (at) => ({
+      sound: (s = fakeSound(at)).sound, edit, save: { ...save.save, post: (edits) => { s!.edited(); return save.save.post(edits); } },
+    }));
+    for (const k of [7, 8, 9] as const) u.live.settle[k] = true;
+    await u.run({ each: () => u.live.arrive() });
+    expect(save.posts.length).toBeGreaterThan(0);
+    expect(s!.asks).toEqual([]);
+    const r = u.published[0] as BenchResult;
+    // 117 of the 120 accepted; the third edit made no sound.
+    expect(r.edit.sound).toEqual({ asked: 117, played: 116, p95Ms: 0, worstMs: 0 });
+    expect(r.stream).not.toHaveProperty('sound');
+  });
+
+  test('`timedSound`: a frame\'s `listen`, `frame` and `play` are timed together', () => {
+    let clock = 0;
+    const calls: string[] = [];
+    const took = (name: string, ms: number) => (): void => { calls.push(name); clock += ms; };
+    const slot = new Float64Array(1);
+    const t = timedSound({ listen: took('listen', 0.25), frame: took('frame', 0.5), play: took('play', 1) }, () => clock, slot);
+    t.play({ key: 'block.stone.step', gainDb: 0, delayS: 0, cutS: 0 });
+    t.listen({} as Parameters<typeof t.listen>[0], { x: 0, y: 0, z: 0 });
+    t.frame({} as Parameters<typeof t.frame>[0]);
+    expect([calls, slot[0]]).toEqual([['play', 'listen', 'frame'], 1.75]);
   });
 });

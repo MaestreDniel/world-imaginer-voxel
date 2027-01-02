@@ -114,11 +114,12 @@ import { createFeetTracker, type FeetInput } from '../../src/audio/model/feet';
 import { createHeard, HEARD, listen, NONE, WHERE } from '../../src/audio/model/listen';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, GLASS, LADDER, STONE } from '../../src/world/blocks/index';
-import { createStore } from '../../src/world/store/store';
+import { createStore, type VoxelStore } from '../../src/world/store/store';
+import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
 import type { SoundWorkerLike } from '../../src/engine/soundClient';
 import { SURFACE_BIOMES } from '../../src/gen/biomes/registry';
-import { createWorldSound, type SoundFrame } from '../../src/ui/world/worldSound';
+import { createWorldSound, movementHeld, type SoundFrame, type WorldSound } from '../../src/ui/world/worldSound';
 import type { MakeSoundMsg } from '../../src/workers/protocol';
 import { createFalseAudio } from '../harness/falseAudio';
 import { installDom } from './fixtures/domShim';
@@ -192,8 +193,17 @@ vi.mock('../../src/ui/map/mapTool', async () => {
  * `update`), and any one added per tick on top of the boxing (16-40 B and more) shows here as a rise of the reading.
  * SP5a's frame (the aim, the build HUD's refresh, the walk step) read 171 B per tick flying and 178 B walking (Node 24),
  * once the aim passes its ray to the DDA in an array (`castRayFrom`: six doubles boxed at a `castRay` call read 265 B).
+ * With the world's sound (SP8c1 spec §4.4) the walking frame reads 212 to 254 B on the attempt that meets the bound.
+ * While the feet took their place and the time as numbers in calls it read about as much (227 to 247 B), so this budget
+ * does not show that boxing: `SOUND_ALLOC_MAX` does.
  */
 const FRAME_STEP_ALLOC_MAX = 256 * N;
+/**
+ * The world's sound on its own, `listen` and `frame`: 8 B a call, under one boxed double (16 B) a frame. It settles at 3
+ * to 4 B; while the feet took their place and the time as numbers in calls it settled at 18 to 50 B, in part under the
+ * general 26 B.
+ */
+const SOUND_ALLOC_MAX = 8 * N;
 /**
  * Calls before a cheap part's measurement. 10·N, not N: measured on Node 24 (V8 13.6), the throttle's `push` and the
  * limiter's `tick` are still in Maglev with a TurboFan job compiling concurrently after 10,000 calls, and a job finalised
@@ -365,6 +375,10 @@ interface AtRest {
   setRender(fn: (() => void) | null): void;
   /** The reveal manager `frame` steps (`WorldRenderer.setReveal`, SP7b spec §4.5): none until its test sets one. */
   setReveal(m: RevealManager | null): void;
+  /** The store the frame reads: one column, meadow in its western half and desert in its eastern one. */
+  readonly store: VoxelStore;
+  /** The world's sound as the page wires it (SP8c1 spec §4.4): none until its test sets one. */
+  setSound(s: WorldSound | null): void;
 }
 
 /**
@@ -435,6 +449,10 @@ async function buildAtRest(): Promise<AtRest> {
   // (103 + 8/9) only in SP7a's crossing test (spec §8).
   const store = createStore({ shared: false, maxBlockBytes: 1 << 20, maxByteBytes: 1 << 20 });
   const w = store.claimColumn(0, 0, 0);
+  // Its ground and its two biomes are for the sound alone (SP8c1 spec §6).
+  w.aux().worldSurfaceWG.fill(100);
+  w.aux().motionBlocking.fill(100);
+  for (let i = 0; i < 256; i++) w.aux().surfaceBiome[i] = SURFACE_BIOMES.indexOf((i & 15) < 8 ? 'plains' : 'desert');
   const fluid10 = new Uint8Array(4096);
   fluid10[7 * 256 + 8 * 16 + 8] = WATER_SOURCE;
   w.setFinal(10, new Uint16Array(4096).fill(STONE, 3 * 256, 4 * 256), new Uint8Array(4096).fill(0xc0), fluid10);
@@ -665,6 +683,23 @@ async function buildAtRest(): Promise<AtRest> {
     strip: xrayStrip, notices: { show() {} }, cameraY: () => fly.y, keyName: pageKeyName,
   });
 
+  // The world's sound (SP8c1 spec §4.4), as the page wires it: `aim` tells it of a pause, `listen` is the step's own, and
+  // the frame comes after the render.
+  let sound: WorldSound | null = null;
+  const heardFrame: SoundFrame = { dtMs: 0, t: 0, eyeFluid: 0, paused: false, walk, walking: false, moving: false, x: 0, y: 0, z: 0 };
+  const soundFrame = (dtMs: number): void => {
+    if (sound === null) return;
+    heardFrame.dtMs = dtMs;
+    heardFrame.t = state.t;
+    heardFrame.eyeFluid = state.eyeFluid;
+    heardFrame.walking = fly.mode === 'walk';
+    heardFrame.moving = movementHeld(none);
+    heardFrame.x = fly.x;
+    heardFrame.y = fly.y;
+    heardFrame.z = fly.z;
+    sound.frame(heardFrame);
+  };
+
   const step = createFrameStep({
     fly,
     // Flying, the walk state is only held (rulings R22); SP5a's walk test steps it.
@@ -683,7 +718,11 @@ async function buildAtRest(): Promise<AtRest> {
     // The masked readers consult the manager `frame` steps (SP7b spec §7, D8): the store's bytes while none is set.
     reveal: { fluidAt: (x, y, z, byte) => (reveal === null ? byte : reveal.fluidAt(x, y, z, byte)) },
     // The page's aim once SP5a's tests switch it on; SP4c's frame at rest has none.
-    aim: (read, paused) => { if (sp5aOn) pageAim.aim(read, paused); },
+    aim: (read, paused) => {
+      heardFrame.paused = paused;
+      if (sp5aOn) pageAim.aim(read, paused);
+    },
+    listen: (read) => { if (sound !== null) sound.listen(read, fly); },
     state,
     timeSpeed: () => TIME_SPEEDS[speed60]!,
     fogStep: (dtMs) => fog.step(dtMs, 12),
@@ -692,6 +731,7 @@ async function buildAtRest(): Promise<AtRest> {
     afterCounts,
     onRendered: (dtMs) => {
       frames.push(dtMs);
+      soundFrame(dtMs);
       overlay.tick(counts);
       if (sp5aOn) buildHud.refresh();
       rendered++;
@@ -713,6 +753,8 @@ async function buildAtRest(): Promise<AtRest> {
     xray: pageXray,
     setRender(fn) { render = fn; },
     setReveal(m) { reveal = m; },
+    store,
+    setSound(s) { sound = s; },
     setNightVision(on) { nightVision = on; },
     setWaterTier(tier) { materials.setWaterTier(tier); },
     waterState: () => ({
@@ -822,6 +864,44 @@ function expectSp5aAtRest(f: AtRest, still: () => void): void {
   expect(f.hotbar.active).toBe(0);
   expect(f.state.eyeSky).toBe(0xc);
   expect(f.counts.T.done).toBe(f.counts.T.needed);
+}
+
+/** The world's sound over `store`, on the DOM shim and the false audio; its worker answers at once. */
+function soundOver(store: VoxelStore): { sound: WorldSound; audio: ReturnType<typeof createFalseAudio>; notices: readonly string[]; stop(): void } {
+  const before = globalThis.document as Document | undefined;
+  installDom();
+  vi.stubGlobal('window', new EventTarget());
+  const audio = createFalseAudio();
+  const worker: SoundWorkerLike = {
+    onmessage: null, onerror: null, onmessageerror: null, terminate() {},
+    postMessage(m: unknown) {
+      const { id, key } = m as MakeSoundMsg;
+      const channels = Array.from({ length: key.startsWith('echo.') ? 2 : 1 }, () => new Float32Array(480));
+      this.onmessage?.({ data: { type: 'soundMade', id, rate: 48000, channels, print: 'x', ms: 1 } } as MessageEvent);
+    },
+  };
+  const notices: string[] = [];
+  const sound = createWorldSound({
+    store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: SETTINGS_DEFAULTS.volumes, muted: false },
+    host: document.body, notice: (t) => notices.push(t), spawn: () => worker, context: () => audio.context, rand: createRand(1),
+  });
+  return {
+    sound, audio, notices,
+    stop() {
+      sound.stop();
+      vi.stubGlobal('window', undefined);
+      if (before !== undefined) vi.stubGlobal('document', before);
+    },
+  };
+}
+
+/**
+ * The clock stands still from here on: a bed's next piece, every 5 to 9 s, is made of the browser's objects. Its time is
+ * boxed before, as `boxedTimes`' are: the harness would box it on each read.
+ */
+function stopClock(audio: ReturnType<typeof createFalseAudio>): void {
+  const now: unknown[] = [{}, audio.context.currentTime];
+  Object.defineProperty(audio.context, 'currentTime', { get: () => now[1] });
 }
 
 describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
@@ -1716,7 +1796,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     for (let n = 0; n < keys.length; n++) expect(counts[n], keys[n]).toBeGreaterThan(100);
   }, TIMEOUT_MS);
 
-  test(`${N} frames of the world's sound (SP8c1 spec §4.4), its \`listen\` and \`frame\` for a player at rest in a cave, all made and the bed sounding, grow the heap by less than 256 KB`, async () => {
+  test(`${N} frames of the world's sound (SP8c1 spec §4.4), its \`listen\` and \`frame\` for a player at rest in a cave, all made and the bed sounding, grow the heap by less than 8 B per frame`, async () => {
     // A room cut in the stone of the eye's column; the columns around are absent, so that its rays meet both.
     const s = createStore({ shared: true, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
     const w = s.claimColumn(0, 0, 0);
@@ -1727,23 +1807,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     w.aux().surfaceBiome.fill(9);
     w.aux().worldSurfaceWG.fill(320);
     w.commit(3);
-    const before = globalThis.document as Document | undefined;
-    installDom();
-    vi.stubGlobal('window', new EventTarget());
-    const audio = createFalseAudio();
-    const worker: SoundWorkerLike = {
-      onmessage: null, onerror: null, onmessageerror: null, terminate() {},
-      postMessage(m: unknown) {
-        const { id, key } = m as MakeSoundMsg;
-        const channels = Array.from({ length: key.startsWith('echo.') ? 2 : 1 }, () => new Float32Array(480));
-        this.onmessage?.({ data: { type: 'soundMade', id, rate: 48000, channels, print: 'x', ms: 1 } } as MessageEvent);
-      },
-    };
-    const notices: string[] = [];
-    const sound = createWorldSound({
-      store: s, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: SETTINGS_DEFAULTS.volumes, muted: false },
-      host: document.body, notice: (t) => notices.push(t), spawn: () => worker, context: () => audio.context, rand: createRand(1),
-    });
+    const { sound, audio, notices, stop } = soundOver(s);
     const walk = createWalkState();
     Object.assign(walk, { x: 8.5, y: 20, z: 8.5, onGround: true });
     const f: SoundFrame = { dtMs: 1000 / 144, t: 0.25, eyeFluid: 0, paused: false, walk, walking: true, moving: false, x: 8.5, y: 21.62, z: 8.5 };
@@ -1761,16 +1825,37 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     }
     expect(sound.counts()).toMatchObject({ contexts: 1, workers: 1, played: 0 });
     expect(sound.counts().beds).toBeGreaterThan(0);
-    // The clock stands still: a bed's next piece, every 5 to 9 s, is made of the browser's objects. Its time is boxed
-    // before, as `boxedTimes`' are: the harness would box it on each read.
-    const now: unknown[] = [{}, audio.context.currentTime];
-    Object.defineProperty(audio.context, 'currentTime', { get: () => now[1] });
-    expectAtRest(allocationOver(frame, WARM_UP, ZERO_ALLOC_MAX));
+    stopClock(audio);
+    expectAtRest(allocationOver(frame, WARM_UP, SOUND_ALLOC_MAX), SOUND_ALLOC_MAX);
     expect(sound.counts().beds).toBeGreaterThan(0);
     expect(notices).toEqual([]);
-    sound.stop();
-    vi.stubGlobal('window', undefined);
-    if (before !== undefined) vi.stubGlobal('document', before);
+    stop();
+  }, TIMEOUT_MS);
+
+  test(`${N} frame steps at rest in walk mode with the world's sound (its \`listen\` and \`frame\`, two places sounding at a border of meadow and desert) grow the heap by less than the boxing budget of 256 B per tick (SP8c1 spec §4.4, D25)`, async () => {
+    const f = await atRest();
+    const { sound, audio, notices, stop } = soundOver(f.store);
+    await flush();
+    sound.revealed();
+    f.setSound(sound);
+    try {
+      // Its warm-up is the sound's too: all is made and both places have come in. Then the audio's clock runs for a while.
+      f.sp5a('walk');
+      for (let i = 0; i < 1000; i++) {
+        f.tick();
+        audio.advance(1 / 144);
+      }
+      // Both voices of each bed of both places.
+      const beds = sound.counts().beds;
+      expect(beds).toBe(PLACE_SPECS.meadow!.beds.length + PLACE_SPECS.desert!.beds.length);
+      stopClock(audio);
+      expectSp5aAtRest(f, () => { expect([f.fly.mode, f.walk.onGround]).toEqual(['walk', true]); });
+      expect(sound.counts()).toMatchObject({ beds, contexts: 1, workers: 1, played: 0 });
+      expect(notices).toEqual([]);
+    } finally {
+      f.setSound(null);
+      stop();
+    }
   }, TIMEOUT_MS);
 
   test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {

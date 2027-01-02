@@ -110,8 +110,8 @@ describe('the conditions', () => {
 });
 
 describe('the table', () => {
-  test('the 17 parts once each, each with its text; only L0 has no command', () => {
-    expect(PARTS.map((p) => p.id)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'LA', 'L7', 'L8', 'FP1', 'FP2', 'FP3', 'FP4', 'FP5', 'FP6', 'FP7']);
+  test('the 18 parts once each, each with its text; only L0 has no command', () => {
+    expect(PARTS.map((p) => p.id)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'LA', 'LS', 'L7', 'L8', 'FP1', 'FP2', 'FP3', 'FP4', 'FP5', 'FP6', 'FP7']);
     for (const p of PARTS) expect(p.what, p.id).not.toBe('');
     expect(PARTS.filter((p) => p.commands.length === 0).map((p) => p.id)).toEqual(['L0']);
   });
@@ -130,7 +130,7 @@ describe('the table', () => {
   });
 
   test('the artifacts are the files that the commands write', () => {
-    for (const id of ['L3', 'L4', 'L5', 'L6', 'LA'] as const) {
+    for (const id of ['L3', 'L4', 'L5', 'L6', 'LA', 'LS'] as const) {
       const p = PARTS.find((q) => q.id === id)!;
       const argv = p.commands[0]!.split(' -- ')[1]!.split(' ');
       expect(p.artifacts, id).toEqual([`${ASSETS}/${outputName(parseMeasureArgs(argv))}`]);
@@ -150,6 +150,13 @@ describe('the table', () => {
     for (const p of PARTS) expect(p.length, p.id).not.toBe('');
   });
 
+  test('LS is LA with the sound on, and neither writes over the other', () => {
+    const [la, ls] = ['LA', 'LS'].map((id) => PARTS.find((p) => p.id === id)!);
+    expect(ls!.commands).toEqual(la!.commands.map((c) => `${c} --sound`));
+    expect(ls!.needs).toEqual(la!.needs);
+    expect(ls!.artifacts).not.toEqual(la!.artifacts);
+  });
+
   test('FP1 gives npm test at most 6 workers: with no limit it was killed for memory under the 6 GB scope', () => {
     expect(PARTS.find((p) => p.id === 'FP1')!.commands).toEqual(['npm run typecheck', 'npm test -- --maxWorkers=6']);
   });
@@ -161,11 +168,11 @@ describe('the table', () => {
 });
 
 test('the result has its own name', () => expect(resultPath('LA', '7e84dedc00112233', new Date(2026, 11, 26, 9, 5, 7)))
-  .toBe('.superpowers/sp8b1/runs/LA-7e84dedc-20261226-090507.json'));
+  .toBe('.superpowers/sp8c1/runs/LA-7e84dedc-20261226-090507.json'));
 
 describe('runPart', () => {
   const COMMIT = '7e84dedc00112233';
-  const RUNS = '.superpowers/sp8b1/runs';
+  const RUNS = '.superpowers/sp8c1/runs';
   const FIRST = `${RUNS}/L1-7e84dedc-20261226-090507`;
   const SECOND = `${RUNS}/L1-7e84dedc-20261226-090508`;
   const part = (o: Partial<LaptopPart> = {}): LaptopPart => ({ id: 'L1', what: 'a part', length: 'a second', commands: ['one'], needs: ['ac', 'clock'], artifacts: [], ...o });

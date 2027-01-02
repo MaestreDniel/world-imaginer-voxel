@@ -86,8 +86,6 @@ const ROOF_DB = -15;
 const RAYS = 14;
 const SKY_LIGHT = 15;
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-
 // What needs an exponential, a logarithm or a sine is reckoned once, here: a call left uninlined boxes its numbers.
 const factor = (db: number): number => detExp((db * Math.LN10) / 20);
 const SKY_GAIN = factor(SKY_DB);
@@ -107,24 +105,30 @@ const CAVE_SHARE = Float64Array.from({ length: LARGE - SMALL + 1 }, (_v, i) => (
 /** All but the caves and the abyss. */
 const outdoors = (u: number): boolean => u < CAVE || u === SKY;
 
+// These two write their fraction into `near`: one that a call returns may be boxed. So is the clamp written out.
+const SEA_NEAR = 0, RIVER_NEAR = 1, LAND_FAR = 2;
+
 /** How near open water is, 0…1; its point is at the sea's level. */
-function nearWater(i: DirectorInput, at: number): number {
+function nearWater(i: DirectorInput, at: number, near: Float64Array, to: number): void {
   const wx = i.heard[at]!;
-  if (wx === NONE) return 0;
+  near[to] = 0;
+  if (wx === NONE) return;
   const dx = wx - i.x;
   const dy = SEA_LEVEL - i.y;
   const dz = i.heard[at + 1]! - i.z;
-  return clamp01((WATER_NONE - Math.sqrt(dx * dx + dy * dy + dz * dz)) / (WATER_NONE - WATER_FULL));
+  near[to] = Math.max(0, Math.min(1, (WATER_NONE - Math.sqrt(dx * dx + dy * dy + dz * dz)) / (WATER_NONE - WATER_FULL)));
 }
 
 /** How far the deep sea has fallen, 0…1. */
-function farFromLand(i: DirectorInput): number {
+function farFromLand(i: DirectorInput, near: Float64Array): void {
   const h = i.heard;
-  if (h[HEARD.seaX] === NONE || h[HEARD.deep] === 0) return 0;
-  if (h[HEARD.landX] === NONE) return 1;
+  near[LAND_FAR] = 0;
+  if (h[HEARD.seaX] === NONE || h[HEARD.deep] === 0) return;
+  near[LAND_FAR] = 1;
+  if (h[HEARD.landX] === NONE) return;
   const dx = h[HEARD.landX]! - i.x;
   const dz = h[HEARD.landZ]! - i.z;
-  return clamp01((Math.sqrt(dx * dx + dz * dz) - DEEP_FROM) / (DEEP_TO - DEEP_FROM));
+  near[LAND_FAR] = Math.max(0, Math.min(1, (Math.sqrt(dx * dx + dz * dz) - DEEP_FROM) / (DEEP_TO - DEEP_FROM)));
 }
 
 /** The weakest place of `p` over 0, among those that do not sound where `but` is given; −1: none. */
@@ -152,6 +156,8 @@ export function createDirector(t: BiomeTable): Director {
   /** Seconds each has been wanted without a break. */
   const wantedS = new Float64Array(UNITS.length);
   const ahead = new Uint8Array(UNITS.length);
+  /** `SEA_NEAR`, `RIVER_NEAR` and `LAND_FAR`. */
+  const near = new Float64Array(3);
   /** Aims of what moves on its own, the gains where they are now, and for how long a place has been missing. */
   const own = { tunnel: 0, cave: 0, warm: 0, roofAim: 1, deepAim: 1, roof: 1, deep: 1, late: 0 };
   /** False until the first answer, and from a jump to the next. */
@@ -164,7 +170,7 @@ export function createDirector(t: BiomeTable): Director {
   function aimLand(i: DirectorInput): void {
     const h = i.heard;
     const cells = h[HEARD.cells]!;
-    const up = clamp01((h[HEARD.groundY]! - HIGH_FROM) / (HIGH_TO - HIGH_FROM));
+    const up = Math.max(0, Math.min(1, (h[HEARD.groundY]! - HIGH_FROM) / (HIGH_TO - HIGH_FROM)));
     let wood = 0;
     let warm = 0;
     for (let b = 0; b < biomes; b++) {
@@ -179,16 +185,18 @@ export function createDirector(t: BiomeTable): Director {
       if (t.coldNight[b] === 0) warm += n;
     }
     if (wood > 0) own.warm = warm / wood;
-    const night = clamp01(i.night);
+    const night = Math.max(0, Math.min(1, i.night));
     aim[FOREST_NIGHT] = aim[FOREST]! * night;
     aim[FOREST]! *= 1 - night;
 
-    const sea = nearWater(i, HEARD.seaX);
+    nearWater(i, HEARD.seaX, near, SEA_NEAR);
+    const sea = near[SEA_NEAR]!;
     for (let u = 0; u < PLACES.length; u++) aim[u]! *= 1 - sea;
     aim[COAST]! += sea;
-    aim[RIVER]! += nearWater(i, HEARD.riverX);
+    nearWater(i, HEARD.riverX, near, RIVER_NEAR);
+    aim[RIVER]! += near[RIVER_NEAR]!;
 
-    const height = clamp01((i.y - h[HEARD.groundY]! - SKY_FROM) / (SKY_TO - SKY_FROM));
+    const height = Math.max(0, Math.min(1, (i.y - h[HEARD.groundY]! - SKY_FROM) / (SKY_TO - SKY_FROM)));
     for (let u = 0; u < PLACES.length; u++) aim[u]! *= 1 - height;
     aim[SKY] = height;
     for (let u = 0; u < UNITS.length; u++) if (aim[u]! < LEAST) aim[u] = 0;
@@ -213,7 +221,8 @@ export function createDirector(t: BiomeTable): Director {
     lookAhead(h);
     const at = h[HEARD.sky]! * (RAYS + 1) + h[HEARD.blocked]!;
     own.roofAim = ROOF_GAIN[at]!;
-    own.deepAim = DEEP_GAIN[Math.round(farFromLand(i) * DEEP_STEPS)]!;
+    farFromLand(i, near);
+    own.deepAim = DEEP_GAIN[Math.round(near[LAND_FAR]! * DEEP_STEPS)]!;
     const size = Math.max(0, Math.min(LARGE - SMALL, h[HEARD.mean]! - SMALL));
     own.tunnel = SHUT[at]! * TUNNEL_SHARE[size]!;
     own.cave = SHUT[at]! * CAVE_SHARE[size]!;
