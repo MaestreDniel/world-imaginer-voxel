@@ -6,6 +6,7 @@ import { PLACE_SPECS } from '../../src/audio/places/index';
 import type { PlaceTable, Scene } from '../../src/audio/types';
 import type { SoundWorkerLike } from '../../src/engine/soundClient';
 import type { SoundEngine } from '../../src/sound/engine';
+import type { RunRule } from '../../src/sound/runRule';
 import { echoShares, wrongKeys } from '../../src/ui/sounds/soundsModel';
 import { mountSoundsPage } from '../../src/ui/sounds/soundsPage';
 import type { MakeSoundMsg, SoundFailedMsg, SoundMadeMsg } from '../../src/workers/protocol';
@@ -34,6 +35,16 @@ vi.mock('../../src/sound/engine', async (original) => {
     engine.setUnder = (on) => { made.under.push(on); setUnder(on); };
     engines.push(made);
     return engine;
+  } };
+});
+/** The run rules made. */
+const rules = vi.hoisted((): RunRule[] => []);
+vi.mock('../../src/sound/runRule', async (original) => {
+  const real = await original<typeof import('../../src/sound/runRule')>();
+  return { ...real, createRunRule: (...a: Parameters<typeof real.createRunRule>) => {
+    const rule = real.createRunRule(...a);
+    rules.push(rule);
+    return rule;
   } };
 });
 
@@ -81,6 +92,7 @@ describe('the page', () => {
     audios = [];
     workers = [];
     engines.length = 0;
+    rules.length = 0;
     frames = new Map();
     page = null;
     reply = good;
@@ -241,6 +253,7 @@ describe('the page', () => {
     click('sounds-place-meadow-play');
     await run(20);
     expect(asked().slice(made)).toEqual(namesOf('meadow'));
+    expect(dom.el('sounds-place-meadow').textContent).toContain('Made in 4 ms'); // the first making's alone
     expect(heard()).toEqual(['meadow']);
     expect(engine.counts().beds).toBe(PLACE_SPECS.meadow!.beds.length);
     expect(dom.el('sounds-place-meadow-play').textContent).toBe('Stop');
@@ -352,12 +365,14 @@ describe('the page', () => {
     await run(20);
     click('sounds-place-meadow-layer-air');
     await run(20);
+    const stop = vi.spyOn(rules[0]!, 'stop');
     page!.dispose();
     page!.dispose();
     await turn();
     expect(audios.map((a) => a.context.state)).toEqual(['closed', 'closed']);
     expect(engines.map((e) => e.engine.counts().contexts)).toEqual([0, 0]);
     expect(workers.map((w) => w.ended)).toEqual([true]);
+    expect([rules.length, stop.mock.calls.length]).toEqual([1, 1]);
     expect(added.mock.calls.length).toBeGreaterThan(0);
     expect(removed.mock.calls.map((c) => [c[0], c[1]])).toEqual(added.mock.calls.map((c) => [c[0], c[1]]));
     expect(frames.size).toBe(0);
