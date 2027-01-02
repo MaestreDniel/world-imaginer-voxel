@@ -100,6 +100,8 @@ const cross = (h: Heard, t: number): number => (t < h.source.startsAt ? 0 : (h.w
 const swing = (h: Heard, t: number): number => (h.way[2] as FalseGain).gain.at(t);
 /** Where the ambience's bus is in a way: two before the low-pass is a place's own gain. */
 const busAt = (h: Heard): number => h.way.findIndex((n) => n.kind === 'filter') - 1;
+/** A loose sound's own, in dB: the node after its source. */
+const shotDb = (h: Heard): number => toDb((h.way[1] as FalseGain).gain.at(h.madeAt));
 const weight = (h: Heard, t: number): number => (h.way[busAt(h) - 1] as FalseGain).gain.at(t);
 
 describe('beds', () => {
@@ -296,8 +298,10 @@ describe('loose sounds', () => {
     expect(drops.length).toBeLessThan(130);
     expect(Math.max(...drops.map((h) => Math.abs(pan(h)!)))).toBeLessThanOrEqual(0.6);
     expect(new Set(drops.map(pan)).size).toBeGreaterThan(100);
+    const levels = drops.map(shotDb);
+    expect(Math.max(...levels.map(Math.abs))).toBeLessThanOrEqual(2 + 1e-9);
+    expect(Math.max(...levels) - Math.min(...levels)).toBeGreaterThan(2);
     for (const h of drops) {
-      expect(Math.abs(toDb((h.way[1] as FalseGain).gain.at(h.madeAt)))).toBeLessThanOrEqual(2 + 1e-9);
       expect(h.source.playbackRate.value).toBeGreaterThanOrEqual(0.94);
       expect(h.source.playbackRate.value).toBeLessThanOrEqual(1.06);
     }
@@ -329,6 +333,9 @@ describe('loose sounds', () => {
       for (const a of ahead.slice(0, 2)) expect(a).toBeCloseTo(LEAD, 9);
       expect(Math.min(...ahead.slice(2))).toBeGreaterThanOrEqual(AHEAD);
       expect(r.of('puddle').length).toBeGreaterThan(3);
+      // The run's fall, 5 dB at most, and the end's -3 reach the gain.
+      expect(Math.min(...r.of('drop').map(shotDb))).toBeLessThan(-3);
+      expect(Math.max(...r.of('puddle').map(shotDb))).toBeLessThanOrEqual(-3 + 2 + 1e-9);
     }
   });
 
@@ -356,7 +363,7 @@ describe('loose sounds', () => {
 
   test('after quiet and a resume 60 s later: at most one event in the first second, whether the clock stood or not', async () => {
     for (const stands of [true, false]) {
-      const r = await rig(meadow([BED], [DENSE])), s = scene({ meadow: 1 });
+      const r = await rig(meadow([BED], [LOOSE])), s = scene({ meadow: 1 });
       r.run(10, s);
       r.engine.quiet(() => { if (stands) r.engine.suspend(); });
       r.run(0.1, s);
@@ -368,11 +375,11 @@ describe('loose sounds', () => {
       await turn();
       const t = r.now();
       r.run(1, s);
-      expect(r.of('drop').filter((h) => h.source.startsAt >= t && h.source.startsAt < t + 1).length).toBeLessThanOrEqual(2);
-      const starts = r.of('drop').slice(-2).map((h) => h.source.startsAt);
-      if (starts[0]! > t) expect(starts[1]! - starts[0]!).toBeGreaterThan(0.5);
-      r.run(10, s);
-      expect(r.of('drop').filter((h) => h.source.startsAt > t).length).toBeGreaterThan(5);
+      const starts = (): number[] => r.of('drop').map((h) => h.source.startsAt).filter((at) => at >= t);
+      expect(starts().filter((at) => at < t + 1).length).toBeLessThanOrEqual(1);
+      r.run(60, s);
+      expect(starts().length).toBeGreaterThan(3);
+      starts().slice(1).forEach((at, i) => expect(at - starts()[i]!).toBeGreaterThanOrEqual(LOOSE.minGap - 1e-9));
       expect(r.live('bed').length).toBeGreaterThanOrEqual(2);
     }
   });
@@ -404,13 +411,18 @@ describe('the echoes of loose sounds', () => {
   });
 
   test('place: through the high-pass to tunnel and cave, as blocks', async () => {
-    const { r, sends } = await send({ to: 'place', db: -2 });
+    const { r, drop, sends } = await send({ to: 'place', db: -2 });
     expect(sends).toHaveLength(1);
-    const high = sends[0]!.outs[0]!.outs[0] as FalseFilter;
+    const wet = sends[0]!.outs[0] as FalseGain, high = wet.outs[0] as FalseFilter, bus = drop.way[busAt(drop)] as FalseGain;
     expect(toDb((sends[0] as FalseGain).gain.value)).toBeCloseTo(-2, 6);
     expect([high.type, high.outs.map((n) => n.outs[0]!.kind)]).toEqual(['highpass', ['convolver', 'convolver']]);
     r.run(1, scene({ meadow: 0.5 }, { cave: 1 }));
     expect(high.outs.map((n) => (n as FalseGain).gain.value > 0.5)).toEqual([false, true]);
+    r.engine.setUnder(true);
+    r.engine.setVolumes({ master: 100, effects: 100, ambience: 30 });
+    r.audio.advance(2);
+    expect(toDb(wet.gain.value)).toBeLessThan(AMBIENCE_DB - 4);
+    expect(wet.gain.value).toBe(bus.gain.value);
   });
 
   test('null, and a bed: nowhere but the bus', async () => {
@@ -431,6 +443,22 @@ describe('no leak', () => {
     }
     expect(most).toBeLessThanOrEqual(5);
     for (const h of r.heard.filter((x) => !x.source.live)) expect([h.source.outs, h.way[1]!.outs]).toEqual([[], []]);
+    const over = r.of('drop').filter((x) => !x.source.live);
+    expect(over.length).toBeGreaterThan(5);
+    for (const h of over) expect(h.way.slice(0, busAt(h) - 1).map((n) => [n.kind, n.outs.length])).toEqual([['source', 0], ['gain', 0], ['gain', 0], ['panner', 0]]);
+  });
+
+  test('a place that has gone to rest leaves no node on the bus or on the echo', async () => {
+    const r = await rig(meadow([BED], [{ ...LOOSE, perMinute: 60, minGap: 0.5, echo: { to: 'place', db: 0 } }]));
+    for (let i = 0; i < 3; i++) {
+      const n = r.of('drop').length;
+      r.until(scene({ meadow: 1 }), () => r.of('drop').length > n && r.live('bed').length > 0);
+      const drop = r.of('drop').at(-1)!, own = drop.way[busAt(drop) - 1]!.outs[1]!;
+      expect(own.outs).toHaveLength(1);
+      r.run(1, scene({}));
+      expect(own.outs).toEqual([]);
+      for (const h of r.heard) for (const node of h.way.slice(0, busAt(h))) expect(node.outs).toEqual([]);
+    }
   });
 
   test('stop in the middle of a cross: 0, and later calls make nothing', async () => {
