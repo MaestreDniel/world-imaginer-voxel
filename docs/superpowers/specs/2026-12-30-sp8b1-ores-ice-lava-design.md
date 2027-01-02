@@ -313,9 +313,9 @@ Every job in the table was projected under 5:00 before the push; `caves-biomes-e
 
 **After the push (run 53175487607).** `caves-biomes-edit` read 309 s on an EPYC 7763, over 5:00: `caves` 282 s, `edit` 281 and `features` 228. Two parts left it, unchanged, each in a file of its own. The times are projected from the laptop, each job on four of its CPUs before and after, two runs each:
 - **E5's session part** (69 s of `edit`), now `editSession.metric.ts`, runs whole in `terrain-surface-large-slice-1`: 4:12 from 4:07, 4:25 at worst, of its 4:40. `caves-biomes-edit` stayed at 5:02, as `caves` alone is as long.
-- **B5's lake windows** (33 s of `caves`), now `lakeWindows.metric.ts`, run whole in `terrain-surface-large-slice-1` too on quick, and in `caves-clipboard-dt1` on fast. `caves-biomes-edit` comes to **4:32**, under its 5:00, and `terrain-surface-large-slice-1` to **4:38** of its 4:40 (175.0 s against 157.3 on the laptop), 4:51 at worst.
+- **B5's lake windows** (33 s of `caves`), now `lakeWindows.metric.ts`, first went whole to `terrain-surface-large-slice-1` too on quick (since then `terrain-surface-default`, below), and in `caves-clipboard-dt1` on fast. `caves-biomes-edit` comes to **4:32**, under its 5:00, and `terrain-surface-large-slice-1` to **4:38** of its 4:40 (175.0 s against 157.3 on the laptop), 4:51 at worst.
 
-Two other places for the lake windows were dropped. In `waterfalls-caves-slice-1`, which already read 4:35 on a 7763 with its `loadRun` step, they bring 5:02, over its 4:40, and `metrics-merge` waits for it: it has an idle worker but no idle CPU (138.8 s against 121.5). Taking `loadRun` (about 54 s) out of that job first leaves `loadRun` without a place: no other job has 54 s to spare under its limit, by its worst reading or its projection on a 7763 (the unit shards stand at 4:35 to 4:48 there).
+Two other places for the lake windows were dropped. In `waterfalls-caves-slice-1`, which then read 4:35 on a 7763 with its `loadRun` step, they bring 5:02, over its 4:40, and `metrics-merge` waits for it: it has an idle worker but no idle CPU (138.8 s against 121.5). Taking `loadRun` (about 54 s) out of that job first leaves `loadRun` without a place: no other job has 54 s to spare under its limit, by its worst reading or its projection on a 7763 (the unit shards stand at 4:35 to 4:48 there).
 
 **The cold pair on 8714bb5b.** Both green: **380 s** (run 53192346343, over the limit of 360) and **327 s** (run 53193485013). `caves-biomes-edit` read 259 and 264 s on a 7763, and `terrain-surface-large-slice-1` at most 230 s, on other machines. Two jobs held the first run, `caves` and fast `caves-clipboard-dt1`; fast `rest` held the second (it read 203 s in the first, on a Xeon 6975P-C):
 
@@ -332,7 +332,21 @@ The projection is the job's reading times the laptop's ratio after over before (
 
 Left: `caveSavedWorld` beside the metric instead of after it, about 27 s less in `caves`. `shards.test.ts` holds that step to come after the record's upload, so that rule would have to change first.
 
-`OPEN:` the three jobs' readings on the next cold pair (no CI run has confirmed a projection yet), and `terrain-surface-large-slice-1`'s on a 7763: 4:38 leaves 2 s there, less than the projection's error.
+**The cold pair on 7457f6fc.** Both green, **326 s** (run 53216275566) and **357 s** (run 53216957205): the wall held. On an EPYC 7763 the three jobs above read 259, 281 and 267 s. Two other jobs that `metrics-merge` waits for read 303 s on a 7763, over their 4:40: `terrain-surface-large-slice-1` (push run 53213084103) and `waterfalls-caves-slice-1` (the second cold run; 274 s on another 7763 in the first). Again no case, sample, seed or threshold changed:
+- **B5's lake windows** run whole in `terrain-surface-default` on quick; on fast they stay in `caves-clipboard-dt1`. They start when terrain or `persist` ends and end before F2's flood.
+- **The Apply part's terrain.** `apply.metric.ts` runs one script once for each section renderer, and T was 85 of its 119 s, 58 s of them columns the file had already made. The first run still generates every column, and compares those it makes again; the second takes its columns from the first, but for one in 16, generated again and compared. A T fault that showed only in the second run, on a column not compared, would not be seen there; T does not depend on the renderer. R7's recorded values are the same. The file goes from 183 and 175 s to 125 and 118 s inside its job.
+- **`loadRun.test.ts` shares its terrain** in the same way (`test/harness/loadRunWorker.ts`): T was 54 to 61 % of its runs' CPU. The store too small keeps the page's own worker, so STORE_FULL is met as in the page, and `test/tools/loadCost.ts` never shares. The default profile's cases go beside the amplified ones. A worker that fails now fails the run with its own error. 33.5 to 23.3 s on four of the laptop's CPUs.
+- **The waterfall sample's scan rejects early.** A chunk whose 5 × 5 quart corners are not steep, 92 % of them, is dropped before the rest of its column sample is built: the same chunks and the same counts for half the scan's CPU.
+
+| Job | Read on a 7763 | Projected |
+|---|---|---|
+| `terrain-surface-large-slice-1` (limit 4:40) | 303 s | 260 s |
+| `waterfalls-caves-slice-1` (limit 4:40) | 274 and 303 s | 241 and 266 s |
+| `terrain-surface-default` (limit 5:00) | 251 and 258 s, before `persist` got cheaper | 278 to 285 s |
+
+Projected as above, good to about 15 s. `terrain-surface-default` is the job to watch: two 7763s can differ by 10 %. No merge waits for it, and F2's flood, one serial run, sets its length, so that file is the one to make cheaper.
+
+`OPEN:` the three jobs' readings on a 7763.
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
