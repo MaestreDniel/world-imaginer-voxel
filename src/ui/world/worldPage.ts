@@ -187,6 +187,7 @@ import { paintTilesInWorker } from '../../engine/textureClient';
 import { createThrottle } from '../../engine/throttle';
 import { createUploadBudget } from '../../engine/uploadBudget';
 import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize, type FindCaveHandle, type WorkerPool } from '../../engine/workerPool';
+import { SURFACE_BIOMES } from '../../gen/biomes/registry';
 import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
@@ -273,6 +274,7 @@ import { STATE_BOUNDS } from './stateBounds';
 import {
   TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE, createTeleport, landAt, walkFeetY, type PointLanding, type Teleport, type TeleportLanding,
 } from './teleport';
+import { createWorldSound, movementHeld, type SoundFrame } from './worldSound';
 import { LOCKED_NOTICE, holdWorld, withWorldIfFree, type LockManagerLike, type WorldHold } from './worldLock';
 import {
   BLOCKED_NOTICE, NO_STORAGE, RELOAD_NOTICE, UNSAVED_NO_STORAGE_NOTICE, invalidParamsReason, refusalText, refusalUrl, sessionStorageOrNull,
@@ -4968,6 +4970,15 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     });
     pool = workers;
     await workers.attachStore(store.handles());
+    // The sound (SP8c1 spec §4.4, §7.1): its context and the echoes are made during the load. The routes that measure or
+    // capture are silent. Its one line waits for the notices, which come after the reveal.
+    let soundLine: string | null = null;
+    let soundNotice = (text: string): void => { soundLine = text; };
+    const sound = opts.flight !== undefined || opts.bench !== undefined || q.enterBench || q.shot ? null : createWorldSound({
+      store, biomes: SURFACE_BIOMES, generated: (x, y, z) => generatedValue(store, x, y, z), settings, host,
+      notice: (text) => soundNotice(text),
+    });
+    if (sound !== null) teardown.push(() => sound.stop());
     // The sim worker (SP5a spec §2.1, D17), thread 15 of the store, on every route but the flight's (which edits
     // nothing; its D has no read-through). Its failure handler is the route's: until the streaming route's notices and
     // edit path exist, thread 15 is marked dead (and, once the coordinator exists, every sim pin released). A sim that
@@ -5248,6 +5259,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     placeCamera();
     world.frame(frameState());
     state = 'revealed';
+    sound?.revealed();
     progressHook.revealed = true;
     stats.revealMs = performance.now() - t0;
     if (q.enterBench) window.__wiEnterResult = enterResult(stats.revealMs, enterTimes);
@@ -5891,6 +5903,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const reloader = createReloader(leaveAfterSave(() => autosave, (url) => navigateTo(url, location), () => askLeaveUnsaved(notices, armGuard, disarm)), disarm);
     const notices = createWorldNotices(host, reloader);
     teardown.push(() => notices.dispose());
+    soundNotice = (text) => notices.show(text, { kind: 'warn' });
+    if (soundLine !== null) soundNotice(soundLine);
     // A saved world's D14 notices and its load's counts (SP5b spec §3.4 steps 2-3), and the tiles' failure (SP8a spec
     // §4.4), until dismissed.
     for (const text of savedNotices) notices.show(text, { kind: 'warn' });
@@ -5900,7 +5914,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The edit path (SP5a spec §2.1, §2.6, §2.7): every edit of the page goes through it, and the sim's failure
     // disables it. The streaming route always has the sim (only the flight's has none, and it returned above).
     const editLatency = latency!;
-    const editPath = createEditPath({
+    const quietPath = createEditPath({
       sim: editsCounted(simClient!, simFigures),
       coordinator,
       latency: editLatency,
@@ -5908,6 +5922,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       notices: editPathNotices(notices),
       reveal,
     });
+    // Every edit sounds by its reply (SP8c1 spec §5.1): clicks, undo, redo and the tools.
+    const editPath = sound === null ? quietPath : sound.wrap(quietPath);
     simFailure = () => onSimFailure({ store, coordinator, editPath, notices, saved: saved !== null, simDisc: simDisc! });
     // The edit path's accepted replies, counted for the autosave (SP5b spec §3.2); every post below goes through it.
     const accepted = countAccepted(editPath.post);
@@ -6210,6 +6226,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       settings = change.settings;
       frame.brightness = s.brightness;
       saveSettings(storage, settings);
+      sound?.settings(settings);
       if (change.applyRd) rdControl.apply(s.rd);
     };
     // The Settings screen (SP5b spec §1.4, D9): G or the help's "Settings (G)" opens it; it pauses the world.
@@ -6406,6 +6423,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // K turns the sound off or on, saves it, the Settings checkbox follows and the notice shows (SP8c1 spec §7.2).
         case 'mute':
           settings = toggleMute(settings, { save: (next) => saveSettings(storage, next), panel: settingsPanel, notices });
+          sound?.settings(settings);
           break;
         default: break; // movement and sprint are held; Esc (releasePointer) is the browser's
       }
@@ -6480,6 +6498,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       // F5 after a teleport returns to where the user jumped (SP4c spec §1.6, D20); flight never rewrites the search.
       onArrive: (_x, _z, landing) => {
         worldUrl.arrived(fly);
+        sound?.jumped();
         opts.wiTest?.landed(landing);
       },
       // "Could not teleport" (D26): in `.world-notices`, or in the tool's row while the map covers the 3D (D27).
@@ -6729,6 +6748,20 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       fly, world, locked: () => document.pointerLockElement === canvas, hud, clicks, repeat: { hold: holdRepeat, now: nowS },
       reach: () => aimReach(tool, fly), selection: selectActions, edits: store,
     });
+    // What the sound is told of each rendered frame, filled again each time; `paused` by the frame's `aim`.
+    const heardFrame: SoundFrame = { dtMs: 0, t: 0, eyeFluid: 0, paused: false, walk, walking: false, moving: false, x: 0, y: 0, z: 0 };
+    const soundFrame = (dtMs: number): void => {
+      if (sound === null) return;
+      heardFrame.dtMs = dtMs;
+      heardFrame.t = frame.t;
+      heardFrame.eyeFluid = frame.eyeFluid;
+      heardFrame.walking = fly.mode === 'walk';
+      heardFrame.moving = movementHeld(input.held);
+      heardFrame.x = fly.x;
+      heardFrame.y = fly.y;
+      heardFrame.z = fly.z;
+      sound.frame(heardFrame);
+    };
     const step = createFrameStep({
       fly,
       walk,
@@ -6749,7 +6782,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       store,
       // The walk, the eye and aim touch the fluid as the reveal shows it (SP7b spec §7, D8).
       reveal,
-      aim: (read, paused) => pageAim.aim(read, paused),
+      aim: (read, paused) => {
+        heardFrame.paused = paused;
+        pageAim.aim(read, paused);
+      },
+      ...(sound === null ? {} : { listen: (read) => sound.listen(read, fly) }),
       state: frame,
       timeSpeed,
       // The fog eases outward after a raise, following the filled radius (SP4b spec §5): scanned around the camera's
@@ -6770,6 +6807,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       },
       onRendered: (dtMs) => {
         frames.push(dtMs);
+        soundFrame(dtMs);
         // The map's arrow follows the camera while it is shown (SP4c spec §1.5).
         mapOverlay.tick(counts);
         // The crosshair follows the pointer lock (SP5a spec §4.3); nothing changes at rest.

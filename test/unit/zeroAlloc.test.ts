@@ -115,6 +115,12 @@ import { createHeard, HEARD, listen, NONE, WHERE } from '../../src/audio/model/l
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, GLASS, LADDER, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
+import { createRand } from '../../src/audio/rand';
+import type { SoundWorkerLike } from '../../src/engine/soundClient';
+import { SURFACE_BIOMES } from '../../src/gen/biomes/registry';
+import { createWorldSound, type SoundFrame } from '../../src/ui/world/worldSound';
+import type { MakeSoundMsg } from '../../src/workers/protocol';
+import { createFalseAudio } from '../harness/falseAudio';
 import { installDom } from './fixtures/domShim';
 
 /**
@@ -1708,6 +1714,66 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     }, WARM_UP, ZERO_ALLOC_MAX);
     expectAtRest(g);
     for (let n = 0; n < keys.length; n++) expect(counts[n], keys[n]).toBeGreaterThan(100);
+  }, TIMEOUT_MS);
+
+  test(`${N} frames of the world's sound (SP8c1 spec §4.4), its \`listen\` and \`frame\` for a player at rest in a cave, all made and the bed sounding, grow the heap by less than what the walking frame step leaves of its boxing budget: 78 B of 256`, async () => {
+    // A room cut in the stone of the eye's column; the columns around are absent, so that its rays meet both.
+    const s = createStore({ shared: true, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
+    const w = s.claimColumn(0, 0, 0);
+    const stone = new Uint16Array(4096).fill(STONE);
+    const room = Uint16Array.from({ length: 4096 }, (_, i) => ((i & 15) >= 4 && (i & 15) < 12 && (i >> 8) >= 4 && (i >> 8) < 9 ? AIR : STONE));
+    const dark = new Uint8Array(4096);
+    for (let sy = 0; sy < 24; sy++) w.setFinal(sy, sy === 5 ? room : stone, dark, dark);
+    w.aux().surfaceBiome.fill(9);
+    w.aux().worldSurfaceWG.fill(320);
+    w.commit(3);
+    const before = globalThis.document as Document | undefined;
+    installDom();
+    vi.stubGlobal('window', new EventTarget());
+    const audio = createFalseAudio();
+    const worker: SoundWorkerLike = {
+      onmessage: null, onerror: null, onmessageerror: null, terminate() {},
+      postMessage(m: unknown) {
+        const { id, key } = m as MakeSoundMsg;
+        const channels = Array.from({ length: key.startsWith('echo.') ? 2 : 1 }, () => new Float32Array(480));
+        this.onmessage?.({ data: { type: 'soundMade', id, rate: 48000, channels, print: 'x', ms: 1 } } as MessageEvent);
+      },
+    };
+    const notices: string[] = [];
+    const sound = createWorldSound({
+      store: s, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: SETTINGS_DEFAULTS.volumes, muted: false },
+      host: document.body, notice: (t) => notices.push(t), spawn: () => worker, context: () => audio.context, rand: createRand(1),
+    });
+    const walk = createWalkState();
+    Object.assign(walk, { x: 8.5, y: 20, z: 8.5, onGround: true });
+    const f: SoundFrame = { dtMs: 1000 / 144, t: 0.25, eyeFluid: 0, paused: false, walk, walking: true, moving: false, x: 8.5, y: 21.62, z: 8.5 };
+    const frame = (): void => {
+      s.enterRead();
+      sound.listen(s, f);
+      s.exitRead();
+      sound.frame(f);
+    };
+    await flush();
+    sound.revealed();
+    for (let i = 0; i < 2000; i++) {
+      frame();
+      audio.advance(1 / 144);
+    }
+    expect(sound.counts()).toMatchObject({ contexts: 1, workers: 1, played: 0 });
+    expect(sound.counts().beds).toBeGreaterThan(0);
+    // The sound runs inside the frame step's budget, of which the walking frame takes 178 B (`FRAME_STEP_ALLOC_MAX`). Its own
+    // 35 to 50 B per call are numbers boxed at calls: the feet's clock, the engine's, and the director's step.
+    const left = FRAME_STEP_ALLOC_MAX - 178 * N;
+    // The clock stands still: a bed's next piece, every 5 to 9 s, is made of the browser's objects. Its time is boxed
+    // before, as `boxedTimes`' are: the harness would box it on each read.
+    const now: unknown[] = [{}, audio.context.currentTime];
+    Object.defineProperty(audio.context, 'currentTime', { get: () => now[1] });
+    expectAtRest(allocationOver(frame, WARM_UP, left), left);
+    expect(sound.counts().beds).toBeGreaterThan(0);
+    expect(notices).toEqual([]);
+    sound.stop();
+    vi.stubGlobal('window', undefined);
+    if (before !== undefined) vi.stubGlobal('document', before);
   }, TIMEOUT_MS);
 
   test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {

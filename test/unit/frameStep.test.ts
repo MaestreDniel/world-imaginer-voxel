@@ -62,7 +62,7 @@ interface Rig {
 }
 
 /** A frame step over fakes: every call it makes is logged in order; the clock, limiter and throttle are real. */
-function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; paused?: () => boolean; fatalInUpdate?: () => boolean; hooks?: boolean; mode?: FlyState['mode']; timing?: boolean; timeSpeed?: number; reveal?: Pick<RevealManager, 'fluidAt'>; carried?: () => boolean } = {}): Rig {
+function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; paused?: () => boolean; fatalInUpdate?: () => boolean; hooks?: boolean; mode?: FlyState['mode']; timing?: boolean; timeSpeed?: number; reveal?: Pick<RevealManager, 'fluidAt'>; carried?: () => boolean; listen?: (read: unknown, state: FrameStepDeps['state']) => void } = {}): Rig {
   const log: string[] = [];
   const counts = createCoordinatorCounts();
   const throttle = createThrottle({ max: o.max ?? 3 });
@@ -199,6 +199,8 @@ function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; pause
     fogStep: () => 12,
     nightVision: () => r.nightVision,
     onRendered: (dt) => { r.rendered.push(dt); },
+    // The sound's listener (SP8c1 spec §6), when the case gives one.
+    ...(o.listen === undefined ? {} : { listen: (read: unknown) => { log.push('listen'); o.listen!(read, state); } }),
     // The page's apply control and aux policy (SP4c spec §4.3, §6.2), logged when the case asks for them.
     beforeUpdate: () => { if (o.hooks === true) log.push('beforeUpdate'); },
     afterCounts: (c) => { if (o.hooks === true) log.push(c === counts ? 'afterCounts' : 'afterCounts (another object)'); },
@@ -250,6 +252,21 @@ describe('createFrameStep (SP4b spec §7.2)', () => {
     ]);
     // aim reads through the frame's store, inside its read section.
     expect(r.aimReads).toEqual([r.store]);
+  });
+
+  test('the sound listens once a rendered frame, last in the second read section, through the masked reader and after `eyeFluid` is written (SP8c1 spec §6)', () => {
+    const heard: Array<[fluid: number, through: number]> = [];
+    const r = rig({
+      cap: 30, reveal: { fluidAt: (_x, _y, _z, byte) => byte },
+      listen: (read, state) => heard.push([state.eyeFluid, (read as { fluidAt(x: number, y: number, z: number): number }).fluidAt(8, 100, 8)]),
+    });
+    r.fluid = () => WATER_SOURCE;
+    r.fly.y = 100.5;
+    r.step.tick(HZ60);
+    expect(r.log.slice(r.log.indexOf('enterRead'))).toEqual(['enterRead', 'aim', 'lightAt 8,100,8', 'read', 'listen', 'read', 'exitRead', 'frame']);
+    expect(heard).toEqual([[FLUID_WATER, WATER_SOURCE]]);
+    r.step.tick(2 * HZ60); // skipped by the limiter
+    expect(heard).toHaveLength(1);
   });
 
   test('paused: `aim` called with `paused` true (the page hides the outline); a skipped tick: `aim` not called (SP5a spec §3.5)', () => {

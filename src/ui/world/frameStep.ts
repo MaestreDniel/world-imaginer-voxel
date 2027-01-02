@@ -25,8 +25,8 @@
  * 5. the floating origin (`setOrigin` on a rebase, O(regions)) and the camera; the store's reclamation drain (§2.5);
  * 6. the frame's second read section (SP5a spec §3.5): `aim` (the page's DDA, queued clicks and outline), then the
  *    eye's sky light (`lightAt` >> 4; its last value, `state.eyeSky`, for a column not Published, SP4c spec §3.4; 15
- *    above y 319, 0 below −64) and the eye's fluid (`eyeFluidAt`, SP7a spec §8, D29); then the time, the fog's RD
- *    (`fogStep`), night vision eased toward the setting (`easeNightVision`, SP6a spec §6.2), the frame clock
+ *    above y 319, 0 below −64), the eye's fluid (`eyeFluidAt`, SP7a spec §8, D29) and the sound's `listen` (SP8c1
+ *    spec §6); then the time, the fog's RD (`fogStep`), night vision eased toward the setting (`easeNightVision`, SP6a spec §6.2), the frame clock
  *    (`advanceSeconds`, SP7a spec §7), `world.frame` (materials, translucent sort, render), then `onRendered`. A skipped
  *    tick never aims. Every tick that reaches the limiter's verdict writes the reveal's step, `state.stepS` (SP7b spec
  *    §4.5, D22): min(dt / 1000, `MAX_STEP_S`) of the rendered delta, paused or not, 0 on a skipped tick.
@@ -130,6 +130,11 @@ export interface FrameStepDeps {
    * outline and runs no queued clicks (the frame keeps rendering behind the help, the palette and the map's mode B).
    */
   aim(read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, paused: boolean): void;
+  /**
+   * The sound's listener (SP8c1 spec §6), on every rendered tick, last in the second read section, after `eyeFluid` is
+   * written; it reads through the masked reader. Absent: none.
+   */
+  listen?(read: FrameReader): void;
   /**
    * The one reused FrameState (SP4b spec §3.10): `t`, `eyeSky`, `rd`, `nightVision`, `seconds`, `eyeFluid` and `stepS`
    * are written here, `brightness` by the page; a teleport resets `eyeSky` to 15 (SP4c spec §3.4) and `eyeFluid` to 0
@@ -290,6 +295,7 @@ export function createFrameStep(d: FrameStepDeps): { tick(now: number): void } {
         // x and z cross floored (small integers, unboxed); only y, whose fraction the test needs, crosses as a double
         // (each fresh double at a call not inlined is a 16 B HeapNumber, the frame's boxing budget, SP4b D25).
         state.eyeFluid = eyeFluidAt(read, Math.floor(fly.x), fly.y, Math.floor(fly.z), state.eyeFluid);
+        d.listen?.(read);
       } finally {
         store.exitRead();
       }

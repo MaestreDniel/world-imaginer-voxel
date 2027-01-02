@@ -492,6 +492,27 @@ describe('input (SP4a spec §7.1, master §4.17)', () => {
       input.dispose();
     });
 
+    test('inactive: K still fires onAction(\'mute\'), prevented, once a press: the ambience goes on under the map (SP8c1 spec §7.2); in a text field it types', () => {
+      const { doc, actions, input, setText } = setup(false, false);
+      const k = key('keydown', 'KeyK', 'k');
+      doc.dispatchEvent(k);
+      doc.dispatchEvent(key('keydown', 'KeyK', 'k', { repeat: true }));
+      expect([k.defaultPrevented, actions]).toEqual([true, ['mute']]);
+      setText(true);
+      const typed = key('keydown', 'KeyK', 'k');
+      doc.dispatchEvent(typed);
+      expect([typed.defaultPrevented, actions]).toEqual([false, ['mute']]);
+      input.dispose();
+    });
+
+    test('inactive: L does nothing and is not prevented: night vision is the world\'s', () => {
+      const { doc, actions, input } = setup(false, false);
+      const l = key('keydown', 'KeyL', 'l');
+      doc.dispatchEvent(l);
+      expect([l.defaultPrevented, actions]).toEqual([false, []]);
+      input.dispose();
+    });
+
     test('M in a text field does nothing, active or not', () => {
       for (const active of [true, false]) {
         const { doc, actions, input } = setup(true, active);
