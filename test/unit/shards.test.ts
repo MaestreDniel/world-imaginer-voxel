@@ -161,7 +161,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
   test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4; SP7d Task 27e, rulings R47): terrain (T1-T5, S1-S3) by profile and column slice, waterfalls by slice, the caves by group and part, U2 by leaf range; the other files whole, in the shards with room', () => {
     const m = (n: string): string => `test/metrics/${n}.metric.ts`;
     const [T, S, C, W, F2] = [m('terrain'), m('surface'), m('caves'), m('waterfalls'), m('fluidSimF2')];
-    const [APPLY, STREAM, LIGHT, PARAMS, SESSION, LAKES, SOUND] = [m('apply'), m('stream'), m('light'), m('params'), m('editSession'), m('lakeWindows'), m('sound')];
+    const [APPLY, STREAM, LIGHT, PARAMS, SESSION, LAKES, SOUND, LISTEN] = [m('apply'), m('stream'), m('light'), m('params'), m('editSession'), m('lakeWindows'), m('sound'), m('listen')];
     expect(Object.keys(METRIC_SHARDS)).toEqual([
       'terrain-surface-default', 'terrain-surface-large-slice-0', 'terrain-surface-large-slice-1', 'waterfalls-light-slice-0',
       'waterfalls-caves-slice-1', 'caves', 'caves-presets-params', 'caves-biomes-edit', 'persist-render', 'region-params', 'rest',
@@ -176,7 +176,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       // SP8b1 (its spec §8): E5's session part, out of `caves-biomes-edit`, on this job's third worker.
       'terrain-surface-large-slice-1': { files: [T, APPLY, SESSION], env: large('1/2'), whole: [APPLY, SESSION] },
       // SP7a Task 55's lever (0): A5.waterfalls' sample in two halves, summed by the merge.
-      'waterfalls-light-slice-0': { files: [W, LIGHT, SOUND], env: large('0/2'), whole: [LIGHT, SOUND] },
+      'waterfalls-light-slice-0': { files: [W, LIGHT, SOUND, LISTEN], env: large('0/2'), whole: [LIGHT, SOUND, LISTEN] },
       // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides a slice.
       'waterfalls-caves-slice-1': { files: [W, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
       caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
@@ -206,7 +206,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(mergeRun(METRIC_MERGES, [C, 'test/metrics/fluidSim.metric.ts'])).toEqual({ files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } });
     expect(mergeRun(METRIC_MERGES, [W])).toEqual({ files: [W], env: large('merge/2') });
     expect(mergeRun(METRIC_MERGES, ['test/metrics/fluidSim.metric.ts'])).toEqual({ files: [], env: {} });
-    for (const f of [S, F2, APPLY, STREAM, LIGHT, PARAMS, SESSION, LAKES, SOUND]) expect(mergeRun(METRIC_MERGES, [f]), f).toEqual({ files: [], env: {} });
+    for (const f of [S, F2, APPLY, STREAM, LIGHT, PARAMS, SESSION, LAKES, SOUND, LISTEN]) expect(mergeRun(METRIC_MERGES, [f]), f).toEqual({ files: [], env: {} });
     // An env shard selects its files and sets its env; a plain shard sets none.
     expect(shardArgs(METRIC_SHARDS, 'terrain-surface-default')).toEqual([T, S, m('persist'), F2, LAKES]);
     expect(shardEnv(METRIC_SHARDS, 'terrain-surface-default')).toEqual({ METRICS_PROFILES: 'default' });
@@ -230,7 +230,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     for (const f of [T, C, W, PARAMS, F2]) expect(rest.filter((a) => a === f), f).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/noise.metric.ts');
     expect(rest).not.toContain('test/metrics/fluidSim.metric.ts');
-    expect(rest).toHaveLength(2 * 24);
+    expect(rest).toHaveLength(2 * 25);
   });
 
   test('the caves\' default-group part beside another file is the split\'s smallest (SP7d Task 11d, rulings R24): `caves` alone holds the four costliest regions, the rider the two cheapest', () => {
@@ -274,7 +274,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^terrain-surface-default: test\/metrics\/fluidSimF2\.metric\.ts test\/metrics\/lakeWindows\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^terrain-surface-large-slice-0: test\/metrics\/params\.metric\.ts test\/metrics\/stream\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^terrain-surface-large-slice-1: test\/metrics\/apply\.metric\.ts test\/metrics\/editSession\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^waterfalls-light-slice-0: test\/metrics\/light\.metric\.ts test\/metrics\/sound\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^waterfalls-light-slice-0: test\/metrics\/light\.metric\.ts test\/metrics\/listen\.metric\.ts test\/metrics\/sound\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/dt1Lava\.metric\.ts test\/metrics\/lavaSim\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
@@ -722,7 +722,7 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(selectedShards(METRIC_SHARDS, lakes, onDiskMetrics)).toEqual(['terrain-surface-default']);
     expect(runsSplit(METRIC_SHARDS, 'terrain-surface-default', lakes)).toBe(false);
     // And the sounds' metrics, in the waterfalls' first slice (SP8c1).
-    const sound = ['test/metrics/sound.metric.ts'];
+    const sound = ['test/metrics/sound.metric.ts', 'test/metrics/listen.metric.ts'];
     expect(selectedShards(METRIC_SHARDS, sound, onDiskMetrics)).toEqual(['waterfalls-light-slice-0']);
     expect(runsSplit(METRIC_SHARDS, 'waterfalls-light-slice-0', sound)).toBe(false);
     expect(runsSplit(METRIC_SHARDS, 'waterfalls-caves-slice-1', quick)).toBe(true);
