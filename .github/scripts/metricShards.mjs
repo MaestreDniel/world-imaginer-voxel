@@ -62,7 +62,7 @@ export const SHARDS = {
   // laptop reads with it over without (158.9 and 155.7 s of vitest on four CPUs), 4:25 if its 69 s all add CPU time. After
   // it on that worker, whole too, B5's lake windows (lakeWindows.metric.ts, 4 threads), out of `caves-biomes-edit` as well:
   // 4:38 by the laptop's 175.0 s with them over 157.3 without, 4:51 if all of it adds CPU time. In
-  // `waterfalls-caves-slice-1` they would bring 5:02. It takes nothing more.
+  // `waterfalls-caves-slice-1`, at the 4:35 it read before its own cut (below), they would have brought 5:02. It takes nothing more.
   'terrain-surface-large-slice-0': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2', METRICS_U2_PART: '2/3' },
@@ -80,9 +80,10 @@ export const SHARDS = {
   // (`METRICS_CAVE_PART`, SP7d Task 11c), the two cheapest of its six regions (Task 11d, `CAVE_PART_SHARES`).
   // waterfalls.metric.ts reads neither cave variable, caves.metric.ts neither the profile nor the slice. Slice 1's job then
   // runs loadRun.test.ts, an integration file of `check`, as a step of its own (SP7f §10, Task 26b). On a 7763 slice 0
-  // read 4:19 (run 52889953851), and slice 1 4:34 and 5:03 with that step. Since then the sample's scan rejects most chunks
-  // early and loadRun's runs share their terrain (SP8b1's spec §8): slice 1 is projected to 4:26 where it read 5:03, the
-  // budget 4:40. It takes nothing more: a third worker is idle, but not the CPUs, as its two files run 4 threads each.
+  // read 4:19 (run 52889953851), and slice 1 4:34 and 5:03 with that step (runs 53216275566 and 53216957205). Since then the
+  // sample's scan rejects most chunks early and loadRun's runs share their terrain (SP8b1's spec §8): slice 1 is projected
+  // to 4:26 where it read 5:03, the budget 4:40, and no CI run has confirmed it. It takes nothing more: a third worker is
+  // idle, but not the CPUs, as its two files run 4 threads each.
   'waterfalls-light-slice-0': {
     files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },

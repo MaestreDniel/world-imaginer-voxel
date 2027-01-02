@@ -16,6 +16,8 @@
  *   goes through the pool and every column into the store.
  * - A store too small for the run fails it: the first `StoreFull` throws with the coordinator's count in the message (in
  *   the first, strict fill it arrives as the coordinator's fatal error, which names STORE_FULL).
+ * - A worker that fails fails the run, with its error's text. No longer strict, the coordinator would give its job to
+ *   another worker, and a kept column that differs (`terrainMemo.ts`) could pass unseen.
  */
 import { Worker } from 'node:worker_threads';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
@@ -33,8 +35,8 @@ const FULL: StoreReservation = { blockBytes: 768 * MiB, byteBytes: 512 * MiB };
 /** One frame's turn of the event loop, in ms. */
 const FRAME_MS = 2;
 /**
- * Each fill's deadline, in ms (RD 16 on 6 workers takes about 8 s here): under the integration project's 120 s timeout, so
- * a run that stalls fails with its own message.
+ * Each fill's deadline, in ms (RD 16 on 6 workers takes about 8 s here): 20 s under the integration project's timeout, which
+ * each case of `loadRun.test.ts` has for its own runs, so a fill that stalls in a case's first 20 s fails with its own message.
  */
 const FILL_MS = 100_000;
 
@@ -83,7 +85,10 @@ export async function loadRun(o: {
   };
   const { blockBytes, byteBytes } = o.reservation ?? FULL;
   const store = createStore({ shared: true, maxBlockBytes: blockBytes, maxByteBytes: byteBytes });
-  const pool = createWorkerPool(o.workers, spawn, { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
+  let failed: string | null = null;
+  const pool = createWorkerPool(o.workers, spawn, {
+    epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t), onFailure: (e) => { failed ??= e.message; },
+  });
   try {
     await pool.attachStore(store.handles());
     const ready = await pool.configure('42', resolveProfile(o.profile ?? 'default'));
@@ -113,6 +118,7 @@ export async function loadRun(o: {
         coordinator.update({ x: cx * 16, z: 0, yawDeg: 45 });
         store.drain();
         await new Promise((r) => setTimeout(r, FRAME_MS));
+        if (failed !== null) throw new Error(`loadRun: at (${cx}, 0), ${failed}`);
         if (fatal !== null) throw new Error(`loadRun: fatal at (${cx}, 0): ${fatal}`);
         if (full) throw new Error(`loadRun: storeFull ${coordinator.counts(createCoordinatorCounts()).storeFull} at (${cx}, 0), RD ${o.rd}`);
         if (coordinator.firstFill()) return;
