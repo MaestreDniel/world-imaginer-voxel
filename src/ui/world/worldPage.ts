@@ -6507,13 +6507,18 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // A landing still pending at teardown settles silently: no write to the disposed page's camera, no notice.
     teleport = teleporter;
     teardown.push(() => teleporter.dispose());
+    // To an exact pose, which calls no `onArrive` (the URL stays): the sound hears the new place at once all the same.
+    const toPlace = (p: Place): void => {
+      teleporter.toPlace(p);
+      sound?.jumped();
+    };
     // The Caves tab's Find (SP6a spec §7.3, D16): a hit's pose by `toPlace`, in flight (F's switch first when walking).
     const caveFind = createCaveFind({
       pool: workers,
       camera: fly,
       arrive: (p) => {
         if (fly.mode === 'walk') switchMode({ fly, walk, world, repeat: holdRepeat });
-        teleporter.toPlace(p);
+        toPlace(p);
       },
     });
     teardown.push(() => caveFind.cancelFind());
@@ -6580,7 +6585,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       places: places === null ? null : {
         places,
         colours: PLACE_COLOURS,
-        toPlace: (p) => teleporter.toPlace(p),
+        toPlace,
         addAt: (x, z) => addPlaceAt({
           pool: workers, palette, help, settings: settingsPanel, dialog: placeDialog, places, camera: fly, notices,
         }, x, z),

@@ -2162,8 +2162,11 @@ describe('"+ Add at the pin" opens B\'s dialog on the pin\'s ground (SP5b spec �
   test('the page hands the overlay its places: the model, the colours, the place teleport and `addAt`', () => {
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
     const overlay = src.slice(src.indexOf('    const mapOverlay = createMapOverlay({'));
-    expect(overlay.slice(0, overlay.indexOf('    });'))).toMatch(/places: places === null \? null : \{\s+places,\s+colours: PLACE_COLOURS,\s+toPlace: \(p\) => teleporter\.toPlace\(p\),\s+addAt: \(x, z\) => addPlaceAt\(\{/);
+    expect(overlay.slice(0, overlay.indexOf('    });'))).toMatch(/places: places === null \? null : \{\s+places,\s+colours: PLACE_COLOURS,\s+toPlace,\s+addAt: \(x, z\) => addPlaceAt\(\{/);
     expect(src).toContain('setFeet: (x, feetY, z) => setFeet(walk, x, feetY, z),');
+    // The ↗ and the Caves tab's Find both go this way, and the sound hears of it (SP8c1 spec §5.3).
+    expect(src).toMatch(/const toPlace = \(p: Place\): void => \{\s+teleporter\.toPlace\(p\);\s+sound\?\.jumped\(\);\s+\};/);
+    expect(src.split('teleporter.toPlace(')).toHaveLength(2);
   });
 });
 
@@ -8244,7 +8247,7 @@ describe('the Caves tab\'s Find on the page (SP6a spec §7.3, D12, D16; Task 44)
     expect(src).toContain([
       '      arrive: (p) => {',
       "        if (fly.mode === 'walk') switchMode({ fly, walk, world, repeat: holdRepeat });",
-      '        teleporter.toPlace(p);',
+      '        toPlace(p);',
       '      },',
     ].join('\n'));
     expect(src).toContain('    teardown.push(() => caveFind.cancelFind());');

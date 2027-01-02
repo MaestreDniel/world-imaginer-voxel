@@ -81,7 +81,7 @@ interface Options {
 }
 
 /** The one line for the player, whatever failed. */
-export const SOUND_NOTICE = 'The sound had an error: some or all of it is off.';
+export const SOUND_NOTICE = 'The sound stopped working; the world goes on';
 
 const GESTURES = ['keydown', 'pointerdown', 'pointerup'] as const;
 const LISTEN_OPTIONS = { capture: true, passive: true } as const;

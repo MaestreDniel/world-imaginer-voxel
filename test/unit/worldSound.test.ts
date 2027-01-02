@@ -5,14 +5,15 @@ import { createFeetTracker, type FeetInput } from '../../src/audio/model/feet';
 import { unitRefs } from '../../src/audio/model/stock';
 import { createRand } from '../../src/audio/rand';
 import type { PlaceTable, SoundRef } from '../../src/audio/types';
+import { SEA_LEVEL } from '../../src/core/constants';
 import { biomeId, SURFACE_BIOMES, type SurfaceBiome } from '../../src/gen/biomes/registry';
 import { createWalkState, EYE } from '../../src/player/walk';
 import type { SoundEngine } from '../../src/sound/engine';
-import { createWorldSound, movementHeld, type SoundFrame, type WorldSound } from '../../src/ui/world/worldSound';
+import { createWorldSound, movementHeld, SOUND_NOTICE, type SoundFrame, type WorldSound } from '../../src/ui/world/worldSound';
 import type { EditOutcome, EditPath } from '../../src/ui/world/editPath';
 import type { FrameReader } from '../../src/ui/world/frameStep';
 import type { Edit, MakeSoundMsg, SoundMadeMsg } from '../../src/workers/protocol';
-import { FLUID_WATER } from '../../src/world/blocks/fluid';
+import { FLUID_WATER, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import type { VoxelStore } from '../../src/world/store/store';
 import { createFalseAudio } from '../harness/falseAudio';
@@ -31,6 +32,17 @@ vi.mock('../../src/sound/engine', async (original) => {
     const e = real.createSoundEngine(o);
     engines.push(e);
     return e;
+  } };
+});
+
+/** The stock's `wish` lists, in the order they came. */
+const wishes = vi.hoisted((): (readonly string[])[] => []);
+vi.mock('../../src/audio/model/stock', async (original) => {
+  const real = await original<typeof import('../../src/audio/model/stock')>();
+  return { ...real, createStock: (...a: Parameters<typeof real.createStock>) => {
+    const s = real.createStock(...a), wish = s.wish;
+    s.wish = (needed, ahead) => { wishes.push([...needed]); wish(needed, ahead); };
+    return s;
   } };
 });
 
@@ -96,6 +108,8 @@ interface Rig {
   readonly notices: string[];
   readonly f: SoundFrame;
   readonly world: ReturnType<typeof flatWorld>;
+  /** What `listen` is given; the store itself at first. */
+  read: FrameReader;
   /** `n` frames, as the page's: the listener in the frame's read section, then `frame`, then the clock. */
   run(n: number, each?: (i: number) => void): void;
   /** Revealed, all made and copied, the context running. */
@@ -116,7 +130,7 @@ function rig(o: { biomeOf?: (x: number) => SurfaceBiome; held?: boolean; muted?:
   open.push(sound);
   const f: SoundFrame = { dtMs: 1000 * DT, t: 0.25, eyeFluid: 0, paused: false, walk, walking: true, moving: false, x: 0.5, y: GROUND + EYE, z: 0.5 };
   const r: Rig = {
-    sound, worker, audio, engine: engines.at(-1)!, notices, f, world,
+    sound, worker, audio, engine: engines.at(-1)!, notices, f, world, read: world.store as FrameReader,
     run(n, each) {
       for (let i = 0; i < n; i++) {
         each?.(i);
@@ -124,7 +138,7 @@ function rig(o: { biomeOf?: (x: number) => SurfaceBiome; held?: boolean; muted?:
         f.y = walk.y + EYE;
         f.z = walk.z;
         world.store.enterRead();
-        sound.listen(world.store as FrameReader, f);
+        sound.listen(r.read, f);
         world.store.exitRead();
         sound.frame(f);
         audio.advance(DT);
@@ -151,6 +165,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const s of open.splice(0)) s.stop();
   engines.length = 0;
+  wishes.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -196,9 +211,13 @@ describe('what is made, and when (SP8c1 spec §4.4)', () => {
     });
     r.sound.revealed();
     r.run(600);
-    // Four biomes one after another, and back: 400 blocks in 20 s, and 10 s in each.
-    for (const way of [1, 1, 1, -1, -1, -1]) {
-      r.run(1200, () => { r.f.walk.x += way / 3; });
+    // Four biomes one after another, and back: on foot 400 blocks in 20 s, then 10 s in each. Then by jumps, where the
+    // place that still sounds is wished for no longer, and the stock must drop another one.
+    for (const [way, jumps] of [...[1, 1, 1, -1, -1, -1].map((w) => [w, false] as const), ...[1, 1, 1, -1, -1, -1].map((w) => [w, true] as const)]) {
+      if (jumps) {
+        r.sound.jumped();
+        r.f.walk.x += 400 * way;
+      } else r.run(1200, () => { r.f.walk.x += way / 3; });
       r.run(600);
       const here = UNITS.indexOf((['meadow', 'forest', 'desert', 'savanna'] as const)[Math.round(r.f.walk.x / 400)]!);
       expect(weight[here]).toBeCloseTo(1, 2);
@@ -206,6 +225,51 @@ describe('what is made, and when (SP8c1 spec §4.4)', () => {
     expect(gone.length).toBeGreaterThanOrEqual(3);
     expect(gone.every((p) => (PLACES as readonly string[]).includes(p))).toBe(true);
     expect(r.notices).toEqual([]);
+  });
+});
+
+describe('what the ambience goes by (SP8c1 spec §5.3, §6)', () => {
+  /** The engine's weight of a place, as last set. */
+  function weightOf(r: Rig, place: (typeof UNITS)[number]): () => number {
+    let w = 0;
+    const scene = r.engine.setScene.bind(r.engine);
+    vi.spyOn(r.engine, 'setScene').mockImplementation((s) => { w = s.weight[UNITS.indexOf(place)]!; scene(s); });
+    return () => w;
+  }
+
+  test('water not yet revealed is not heard: the fluid is the frame\'s reader\'s, not the store\'s', () => {
+    const r = rig({ biomeOf: () => 'ocean' }), coast = weightOf(r, 'coast');
+    r.world.store.fluidAt = (_x, y) => (y < GROUND ? 0 : FLUID_WATER);
+    r.read = { ...r.world.store, fluidAt: () => 0 } as FrameReader;
+    r.sound.revealed();
+    r.run(300);
+    expect(coast()).toBe(0);
+    r.read = { ...r.world.store, fluidAt: (_x, y) => (y === SEA_LEVEL ? WATER_SOURCE : 0) } as FrameReader;
+    r.run(600);
+    expect(coast()).toBeGreaterThan(0.5);
+  });
+
+  test('a place that is not made has no weight', () => {
+    const r = rig({ held: true }), meadow = weightOf(r, 'meadow');
+    r.sound.revealed();
+    r.run(300);
+    expect(meadow()).toBe(0);
+    while (r.worker.answered < r.worker.asked.length && !r.worker.ids.slice(0, r.worker.answered).includes('ambient.meadow.bed#0')) r.worker.answer();
+    r.run(300);
+    expect(meadow()).toBeCloseTo(1, 2);
+  });
+
+  test('of the places needed the heaviest is wished for first', () => {
+    const r = rig({ biomeOf: (x) => (x < 410 ? 'forest' : 'plains') });
+    r.sound.revealed();
+    r.run(600);
+    expect(wishes.at(-1)!.slice(0, 1)).toEqual(['forest']);
+    r.f.walk.x = 400;
+    r.run(600);
+    expect(wishes.at(-1)!.slice(0, 2)).toEqual(['forest', 'meadow']);
+    r.f.walk.x = 420;
+    r.run(600);
+    expect(wishes.at(-1)!.slice(0, 2)).toEqual(['meadow', 'forest']);
   });
 });
 
@@ -302,6 +366,23 @@ describe('steps, water and menus (SP8c1 spec §5.2, §5.5, §7.2)', () => {
     expect(r.world.reading).toBe(0);
   });
 
+  test('water under the feet gives its splash and strokes; a landing not yet settled gives nothing', async () => {
+    const r = rig();
+    await r.ready();
+    // Each key when it is asked for: the tracker fills the same object again.
+    const keys: string[] = [], real = r.engine.play.bind(r.engine);
+    vi.spyOn(r.engine, 'play').mockImplementation((a) => { keys.push(a.key); return real(a); });
+    r.run(2, walkOn(r));
+    r.f.walk.medium = 1;
+    r.run(40, walkOn(r));
+    expect(keys).toEqual(['fluid.water.splash', 'fluid.water.stroke', 'fluid.water.stroke']);
+    r.f.walk.medium = 0;
+    r.f.walk.snapPending = true;
+    keys.length = 0;
+    r.run(60, walkOn(r));
+    expect(keys).toEqual([]);
+  });
+
   test('each of the walk\'s six keys counts as moving, sprint and the others do not', () => {
     for (const key of ['forward', 'back', 'left', 'right', 'up', 'down'] as const) expect(movementHeld(new Set([key])), key).toBe(true);
     expect([movementHeld(new Set()), movementHeld(new Set(['sprint', 'map']))]).toEqual([false, false]);
@@ -385,6 +466,21 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
     }
   });
 
+  test('made in a hidden tab, it runs only once the tab is seen', async () => {
+    const doc = document as unknown as { hidden: boolean; visibilityState: string; dispatchEvent(e: Event): boolean };
+    doc.visibilityState = 'hidden';
+    doc.hidden = true;
+    const r = rig();
+    r.run(10);
+    await turn();
+    expect(r.audio.context.state).toBe('suspended');
+    doc.visibilityState = 'visible';
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await turn();
+    expect(r.audio.context.state).toBe('running');
+  });
+
   test('the first volumes are the settings\'', () => {
     const gains: GainNode[] = [], audio = createFalseAudio();
     const make = audio.context.createGain.bind(audio.context);
@@ -431,7 +527,7 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
 
   test('no AudioContext, or a throw in a frame: one notice, and every call is silent', () => {
     const r = rig({ context: () => { throw new Error('none'); } });
-    expect(r.notices).toHaveLength(1);
+    expect(r.notices).toEqual([SOUND_NOTICE]);
     r.sound.revealed();
     r.run(2);
     r.sound.jumped();

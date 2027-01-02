@@ -59,8 +59,7 @@ interface Layer {
   readonly level: number;
   /** Null while it is at rest. */
   out: GainNode | null;
-  /** The last one set, and since when it is 0. */
-  weight: number;
+  /** Since when its weight is 0. */
   zeroAt: number;
   /** Sources of its own; a loose sound's are its voices'. */
   readonly sources: number;
@@ -160,7 +159,7 @@ export function createBeds(o: {
     }
 
     return {
-      unit, warm: spec.warmNights === true, level: dbGain(spec.level), out: null, weight: 0, zeroAt: 0, isBed: true,
+      unit, warm: spec.warmNights === true, level: dbGain(spec.level), out: null, zeroAt: 0, isBed: true,
       get sources() {
         let n = 0;
         for (let i = 0; i < sides.length; i++) n += sides[i]!.playing.length;
@@ -213,7 +212,7 @@ export function createBeds(o: {
     }
 
     return {
-      unit, warm: false, level: dbGain(spec.level), out: null, weight: 0, zeroAt: 0, isBed: false, sources: 0,
+      unit, warm: false, level: dbGain(spec.level), out: null, zeroAt: 0, isBed: false, sources: 0,
       open(out, now) {
         moments = createMoments(spec, r, now + AHEAD_S);
         event = moments.next();
@@ -257,8 +256,12 @@ export function createBeds(o: {
     addUnit('sky', 'ambient.mountain.', { place: 'mountain', beds: [sky], loose: [] }, o.rand.fork('sky'));
   }
 
-  function aim(l: Layer, now: number): void {
-    l.out!.gain.setTargetAtTime(l.weight * l.level, now, WEIGHT_TAU_S);
+  /** By layer, the last one set. Not the layer's own: that is read each frame, and a fraction read from objects of two shapes is boxed. */
+  const weights = new Float64Array(layers.length);
+
+  function aim(i: number, now: number): void {
+    const l = layers[i]!;
+    l.out!.gain.setTargetAtTime(weights[i]! * l.level, now, WEIGHT_TAU_S);
   }
 
   function close(l: Layer): void {
@@ -273,10 +276,10 @@ export function createBeds(o: {
       const now = context.currentTime;
       for (let i = 0; i < layers.length; i++) {
         const l = layers[i]!, to = s.weight[l.unit]! * (l.warm ? s.warmNight : 1);
-        if (sameLevel(l.weight, to)) continue;
-        l.weight = to;
+        if (sameLevel(weights[i]!, to)) continue;
+        weights[i] = to;
         if (to === 0) l.zeroAt = now;
-        if (l.out !== null) aim(l, now);
+        if (l.out !== null) aim(i, now);
       }
     },
     frame(now) {
@@ -284,7 +287,7 @@ export function createBeds(o: {
       if (moves) movesAt = now + MOVE_S;
       for (let i = 0; i < layers.length; i++) {
         const l = layers[i]!;
-        if (l.weight === 0) {
+        if (weights[i] === 0) {
           if (l.out !== null && now >= l.zeroAt + REST_S) close(l);
           continue;
         }
@@ -292,7 +295,7 @@ export function createBeds(o: {
           l.out = context.createGain();
           l.out.gain.value = 0;
           l.out.connect(o.bus);
-          aim(l, now);
+          aim(i, now);
           l.open(l.out, now);
         }
         l.play(now, moves);
