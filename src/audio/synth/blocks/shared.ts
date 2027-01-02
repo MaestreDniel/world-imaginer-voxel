@@ -186,18 +186,24 @@ export function finish(k: Kit, x: Float32Array, { hp, out, ceiling }: End): Floa
 /** Of a step or a stroke, by variant. The other acts differ by their draws alone. */
 const PITCH = [1, 0.95, 1.05, 0.98] as const;
 
-/** A key's row in `RECIPES`: `act` at 48 kHz, finished. */
-export function row(key: SoundKey, act: Act, end: End): readonly [SoundKey, { readonly variants: number; readonly make: Recipe }] {
+/**
+ * Every other sample of `x`: a sound that a low-pass has closed already, at half its rate. Made at 24 kHz instead, it would be
+ * another sound: white noise keeps its level in half the width, 3 dB up, and a low-pass closes far steeper near its top.
+ */
+const halved = (x: Float32Array): Float32Array => Float32Array.from({ length: Math.ceil(x.length / 2) }, (_, i) => x[2 * i]);
+
+/** A key's row in `RECIPES`: `act` at 48 kHz, finished. `dull`: kept at 24 kHz, for what a low-pass of 2,400 Hz or less closes. */
+export function row(key: SoundKey, act: Act, end: End, dull = false): readonly [SoundKey, { readonly variants: number; readonly make: Recipe }] {
   const moved = key.endsWith('.step') || key.endsWith('.stroke');
   return [key, {
     variants: VARIANTS(key),
     make: (r, variant) => {
-      const k = KIT(48000);
-      return { rate: 48000, channels: [finish(k, act(k, r, moved ? PITCH[variant] : 1), end)] };
+      const k = KIT(48000), x = finish(k, act(k, r, moved ? PITCH[variant] : 1), end);
+      return dull ? { rate: 24000, channels: [halved(x)] } : { rate: 48000, channels: [x] };
     },
   }];
 }
 
 /** A set's three rows. */
-export const rows = (set: SoundSet, acts: Readonly<Record<BlockAct, Act>>, end: (act: BlockAct) => End): ReturnType<typeof row>[] =>
-  ACTS.map((act) => row(KEY[set][act], acts[act], end(act)));
+export const rows = (set: SoundSet, acts: Readonly<Record<BlockAct, Act>>, end: (act: BlockAct) => End, dull?: boolean): ReturnType<typeof row>[] =>
+  ACTS.map((act) => row(KEY[set][act], acts[act], end(act), dull));

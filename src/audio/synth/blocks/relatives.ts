@@ -29,15 +29,18 @@ const lower = (act: Act, pitch: number, top?: number): Act => (k, r, p) => {
 const all = (acts: Readonly<Record<BlockAct, Act>>, pitch: number, top?: number): Readonly<Record<BlockAct, Act>> =>
   Object.fromEntries(ACTS.map((act) => [act, lower(acts[act], pitch, top)])) as Record<BlockAct, Act>;
 
+/** Kept at 24 kHz, which is enough for what a low-pass closes (SP8c1 spec §4.2). Gravel has none, and stays at 48. */
+const DULL = true;
+
 const LAVA = WATER({ share: 1 / 3, long: 2, pitch: 0.55 });
 
 /** Their rows in `RECIPES`. */
 export const RELATIVE_RECIPES = [
-  ...ROWS('dirt', all(GRASS({ pitch: 0.9, low: 3 }), 0.9, 1800), () => OF_GRASS),
-  ...ROWS('mud', all(GRASS({ pitch: 0.75, low: 3 }), 0.75, 1100), () => OF_GRASS),
+  ...ROWS('dirt', all(GRASS({ pitch: 0.9, low: 3 }), 0.9, 1800), () => OF_GRASS, DULL),
+  ...ROWS('mud', all(GRASS({ pitch: 0.75, low: 3 }), 0.75, 1100), () => OF_GRASS, DULL),
   ...ROWS('gravel', all(SAND({ share: 0.5, long: 1.8, pitch: 0.65 }), 0.65), () => OF_LOOSE),
-  ...ROWS('ash', all(SAND({ share: 1, long: 1, pitch: 0.8 }), 0.8, 2200), () => OF_LOOSE),
-  ...ROWS('abyss', all(STONES, 0.78, 1500), OF_STONE),
-  ...ROWS('wool', all(SNOWS, 0.95, 800), () => OF_LOOSE),
-  ROW('fluid.lava.splash', lower(LAVA.splash, 0.55, 900), OF_WATER), ROW('fluid.lava.stroke', lower(LAVA.stroke, 0.55, 900), OF_WATER),
+  ...ROWS('ash', all(SAND({ share: 1, long: 1, pitch: 0.8 }), 0.8, 2200), () => OF_LOOSE, DULL),
+  ...ROWS('abyss', all(STONES, 0.78, 1500), OF_STONE, DULL),
+  ...ROWS('wool', all(SNOWS, 0.95, 800), () => OF_LOOSE, DULL),
+  ROW('fluid.lava.splash', lower(LAVA.splash, 0.55, 900), OF_WATER, DULL), ROW('fluid.lava.stroke', lower(LAVA.stroke, 0.55, 900), OF_WATER, DULL),
 ];

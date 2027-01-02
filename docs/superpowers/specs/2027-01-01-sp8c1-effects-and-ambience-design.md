@@ -53,7 +53,7 @@ Today the game is silent. The user (2026-12-30): "El mundo presentaría sonidos 
 - The chosen recipes are ported, not invented again. What makes them fast [m]: short filter warm-ups, filter coefficients each 16 samples, small sounds taken from a bank of 16 to 64, and no loudness measured while making.
 - **Beds:** laps of 3 to 7 s (0.6 times the trial's), each layer of a place with its own length, closed on themselves. A bed holds nothing one could recognise; such things are loose sounds.
 - **Movement** slower than about 0.5 Hz is done by the player (§5.3); faster is inside the loop.
-- **Blocks:** 4 steps, 2 breaks and 2 places for each of the 12 sets, plus 6 of water and 3 of lava: 105 sounds [e]. Mono, 48 kHz, cut where they have fallen 50 dB. A step keeps its two contacts, heel and toe, as chosen.
+- **Blocks:** 4 steps, 2 breaks and 2 places for each of the 12 sets, plus 6 of water and 3 of lava: 105 sounds [e]. Mono, 48 kHz, cut where they have fallen 50 dB; the six that a low-pass of 2,400 Hz or less closes (dirt, mud, ash, abyss, wool, lava) are made so too, then kept at 24 kHz, every other sample. A step keeps its two contacts, heel and toe, as chosen.
 
 **Levels** are constants in the recipes, written by a tool; a test measures them again. Each target is the level the user heard [r]:
 - **Places:** −20 LUFS over the whole clip, so the mountain's calm and its strong wind count together; caves −22, −22 and dripstone −23; the abyss as its recipe leaves it, −34 with its loudest moment at −27. **One** constant, −19.5 dB, takes them all to the game: a place at −20 then lies 12 dB under a step on grass (−27.5), and caves and abyss stay as far below it as in the clips.
@@ -71,10 +71,10 @@ Chrome draws a straight line between samples when it changes the rate [m]. That 
 ### 4.5 Memory
 | Part | MB |
 |---|---|
-| Blocks, water, lava: 105 sounds / three stereo echoes, 0.5, 1.0 and 2.2 s | 7.2 / 1.4 [e] |
+| Blocks, water, lava: 105 sounds / three stereo echoes, 0.5, 1.0 and 2.2 s | 6.3 / 1.4 [m] |
 | Places kept, **at most** | 8.0 |
-| **This part** | **16.6** |
-| Left for music and placed sounds, of the master's 24 | 7.4 |
+| **This part** | **15.7** |
+| Left for music and placed sounds, of the master's 24 | 8.3 |
 
 - Measured again with the laps and rates above: all 16 take 24.2 MB; the three dearest, jungle 2.5, savanna 2.3 and abyss 2.1, take 6.9 [m]. So three always fit, which is also the most that sound at once (§5.3), with the high wind's 0.2 beside them.
 - **Dropping:** a place that sounds, fades or is needed now is never dropped. To make one that is needed, the one unheard for longest goes, and one that the director wishes for ahead of need only after all the others. A place ahead of need is made only if it fits with nothing dropped, so a border cannot make and drop places without end.

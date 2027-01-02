@@ -67,25 +67,29 @@ test('lava is duller than water', () => {
   }
 });
 
-// Their size has no test yet: 7,815,936 bytes of samples, over the plan's 7.5 MB, which is 7,500,000 (MB are decimal, as in
-// `PLACES_MAX_BYTES`). What gives way is the user's to say; then the bound goes here, in bytes.
-test('105 sounds', () => {
+/** Bytes: 7.5 MB, decimal as in `PLACES_MAX_BYTES`. */
+const BANK_MAX_BYTES = 7_500_000;
+
+test('105 sounds, at most 7.5 MB', () => {
   expect(SINGLES.reduce((sum, [, { variants }]) => sum + variants, 0)).toBe(105);
+  const bytes = SINGLES.flatMap(([key, { variants }]) => Array.from({ length: variants }, (_, variant) => makeSound({ key, variant }).channels))
+    .flat().reduce((sum, x) => sum + x.byteLength, 0);
+  expect(bytes).toBeLessThanOrEqual(BANK_MAX_BYTES);
 });
 
-/** The level of each 5 ms of a sound at 48 kHz, one each `hop` samples, with 10 ms of silence before it: dB. */
-function levels(x: Float32Array, hop: number): number[] {
-  const list: number[] = [];
-  for (let at = -480; at < x.length; at += hop) {
-    const e = x.subarray(Math.max(0, at), Math.max(0, at + 240)).reduce((sum, v) => sum + v * v, 0);
-    list.push(10 * Math.log10(e / 240 + 1e-9));
+/** The level of each 5 ms of a sound's first channel, one each `hop` ms, with 10 ms of silence before it: dB. */
+function levels({ channels, rate }: MadeSound, hop: number): number[] {
+  const x = channels[0]!, ms = rate / 1000, list: number[] = [];
+  for (let at = -10 * ms; at < x.length; at += hop * ms) {
+    const e = x.subarray(Math.max(0, at), Math.max(0, at + 5 * ms)).reduce((sum, v) => sum + v * v, 0);
+    list.push(10 * Math.log10(e / (5 * ms) + 1e-9));
   }
   return list;
 }
 
 test('a step keeps its two contacts', () => {
   for (let variant = 0; variant < 4; variant++) {
-    const level = levels(makeSound({ key: 'block.stone.step', variant }).channels[0]!, 48);
+    const level = levels(makeSound({ key: 'block.stone.step', variant }), 1);
     // ms: where 5 ms are the most louder than the 5 before them.
     const rise = (from: number, to: number): { ms: number; db: number } => {
       let ms = from;
@@ -104,7 +108,7 @@ test('a step keeps its two contacts', () => {
 
 test('no sound of a block goes on after it has fallen 50 dB, nor ends while it is heard', () => {
   for (const [key, { variants }] of SINGLES) for (let variant = 0; variant < variants; variant++) {
-    const level = levels(makeSound({ key, variant }).channels[0]!, 240), top = Math.max(...level);
+    const level = levels(makeSound({ key, variant }), 5), top = Math.max(...level);
     // What is left is the fade out, 15 ms at most.
     expect(level.length - 1 - level.findLastIndex((v) => v > top - 50), `${key}#${variant}`).toBeLessThanOrEqual(3);
     expect(level[level.length - 4]! - top, `${key}#${variant}`).toBeLessThan(-40);
