@@ -152,6 +152,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // laptop, its new comparison with the whole grid included (34.9 and 35.4 s to 24.9 and 24.4 s). Not read on CI yet, so
     // it keeps its entry, as the metric files above do; at 62 it would start after `relight` and
     // `workerPool`, still among the first four of `heavy-c`.
+    // SP8c1: `soundPlaces` and `soundBank` read 37.6 and 10.8 s on a 9V74 (run 53259447886), times 0.53 and 0.31, what
+    // Task 15c left of each on the laptop.
     surfaceFuzz: 193.7, cavesMetric: 120.3, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 65, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
@@ -188,6 +190,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     applyControl: 0.4, inspectCost: 0.4, mapSession: 0.4, materials: 0.4, pasteBatch: 0.4, revealManager: 0.4, sab: 0.4,
     splineEditorModel: 0.4, storeReopen: 0.4, surfaceReferenceNodes: 0.4, capTrees: 0.3, colFieldBounds: 0.3,
     cappedOffers: 0.3, current: 0.1, bucketSlot: 0.1, 'goldens.sp7e': 0, 'goldens.sp8b1': 4.6,
+    soundPlaces: 20, soundBank: 3.3,
     densityExpr: 0.3, jobHeap: 0.3, lakes: 0.3, mapState: 0.3, packing: 0.3, paramTrees: 0.3, previewDriver: 0.3,
     renderer: 0.3, schemaSp2a: 0.3, selftestPage: 0.3, sliceCost: 0.3, streamScore: 0.3, blockRegistry: 0.2,
     clipboardStore: 0.2, crossSectionModel: 0.2, editPath: 0.2, editWriter: 0.2, fieldSliceGeometry: 0.2,

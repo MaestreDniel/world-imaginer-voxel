@@ -169,7 +169,9 @@ const DIR = 'test/unit';
  * `select` move there from `rest`. Projected as above, before and after: heavy-a 4:52 and 4:44, heavy-b 4:52 and 4:48,
  * heavy-c 4:42 and 4:35, liveness 4:36, rest 4:43 and 4:40. `surfaceFuzz` alone (264 s there) now sets `heavy-b`.
  * SP8b1 Task caves: `terrainMemo` and `carverPathScan` (under 1 s each on the laptop) join `heavy-b`; then `loadRunWorker`.
- * SP8c1's new unit files join `heavy-b`: the names after `loadRunWorker`.
+ * SP8c1's new unit files join `heavy-b`: the names after `loadRunWorker`. Its two long ones, `soundPlaces` and `soundBank`,
+ * join `heavy-c` with a FILE_COST: `heavy-b` read 310 s on an EPYC 9V74 (run 53259447886), `soundPlaces` alone at its end
+ * for 38 s, and `heavy-c` 158 s.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -181,13 +183,13 @@ export const SHARDS = {
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
     'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker',
-    'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks', 'soundMeasure', 'soundBank',
+    'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks', 'soundMeasure',
     'soundClient', 'soundStock', 'soundEdits', 'soundDirector', 'soundRun', 'soundFeet', 'soundLayers',
-    'soundRules', 'soundPlaces', 'soundBeds', 'worldSound', 'soundsPage'),
+    'soundRules', 'soundBeds', 'worldSound', 'soundsPage'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
-    'paintCore', 'painters', 'tilePaint', 'textureClient', 'gallery'),
+    'paintCore', 'painters', 'tilePaint', 'textureClient', 'gallery', 'soundPlaces', 'soundBank'),
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
     'terrainScatter', 'laptopParts', 'current', 'wake', 'fluidReturn', 'evaporation',

@@ -77,14 +77,14 @@ const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'ca
 // 5:21 on an EPYC 7763: localFlow leaves for heavy-a and Task 25a's v11World for rest.
 // Task cheap (rulings R49): cavesMetric at 0.65 of its cost leaves this shard the least summed FILE_COST, so impactMap and
 // select join from rest. Task caves: its new terrainMemo and carverPathScan join, then loadRunWorker.
-// SP8c1's new unit files join: the names after loadRunWorker.
+// SP8c1's new unit files join: the names after loadRunWorker, but soundPlaces and soundBank (heavy-c).
 const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
   'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
   'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker',
-  'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks', 'soundMeasure', 'soundBank',
+  'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks', 'soundMeasure',
   'soundClient', 'soundStock', 'soundEdits', 'soundDirector', 'soundRun', 'soundFeet', 'soundLayers',
-  'soundRules', 'soundPlaces', 'soundBeds', 'worldSound', 'soundsPage');
+  'soundRules', 'soundBeds', 'worldSound', 'soundsPage');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -108,11 +108,11 @@ const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessSp7a', 'liveness
 // SP7f §10 (Task 26a, lever 5): decorateStage, regionHarness and surfaceScatter join from rest, whose job projected
 // about 5:12 on an EPYC 7763; impactMap and select leave for rest, by FILE_COST's re-read the least summed without them.
 // SP8a Task 3: its new textureTiles joins; Task 5a: paintCore and painters; Task 5b: tilePaint; Task 7a: textureClient;
-// Task 8a: gallery.
+// Task 8a: gallery. SP8c1: soundPlaces and soundBank, its two long files, as heavy-b read 310 s.
 const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
   'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
   'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
-  'paintCore', 'painters', 'tilePaint', 'textureClient', 'gallery');
+  'paintCore', 'painters', 'tilePaint', 'textureClient', 'gallery', 'soundPlaces', 'soundBank');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14; SP7d Task 27e, rulings R47): heavy-a, heavy-b, heavy-c and liveness are their files, rest excludes each of them', () => {
@@ -144,9 +144,9 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // SP8b1 Task 8's generatedBlocks joins heavy-b: 44. Task 2b's goldens.sp8b1: 45. Task 10a: 46. Task 4: 47. Task 6: 48.
     // Task 15's freeze: 49. Task 16a's brokenIce: 50. Task 25a's v11World: 51; Task 25b moves it to rest: 50. Task cheap
     // brings impactMap and select from rest, by FILE_COST's new entries: 52. Task caves' terrainMemo and carverPathScan: 54.
-    // loadRunWorker: 55. SP8c1 adds its new unit files.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(75);
-    expect(HEAVY_C).toHaveLength(23);
+    // loadRunWorker: 55. SP8c1 adds its new unit files, two of them to heavy-c: 25 there.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(73);
+    expect(HEAVY_C).toHaveLength(25);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
     expect(new Set(named).size).toBe(120);
