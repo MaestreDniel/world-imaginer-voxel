@@ -227,7 +227,6 @@ export function createFeetTracker(): FeetTracker {
       if (!wet) {
         last.out = was;
         last.ashore = true;
-        last.touched = false;
         f[OUT_LOW] = Math.min(y, y - dy);
         f[OUT_HIGH] = Math.max(y, y - dy);
       } else {

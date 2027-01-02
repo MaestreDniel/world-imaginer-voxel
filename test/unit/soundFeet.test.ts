@@ -243,6 +243,22 @@ describe('water, lava and ladders', () => {
     }
   });
 
+  test.each([
+    ['a teleport, a late snap or unstuck', []],
+    ['F and F again', [{ walking: false }, { walking: true }]],
+    ['a snap that is pending', [{ snapPending: true }, { snapPending: false }]],
+  ] as const)('out of the water, in the air or just down, then %s: the first ground there is silent', (_name, changes) => {
+    for (const down of [false, true]) {
+      outAt(0.3);
+      if (down) expect(frame({ y: TOP, onGround: true })).toBeNull();
+      if (changes.length === 0) expect(frame({ placed: at.placed + 1, y: TOP + 0.3, onGround: false })).toBeNull();
+      for (const change of changes) expect(frame({ ...change, y: TOP + 0.3, onGround: false })).toBeNull();
+      expect(frame({ y: TOP, onGround: true })).toBeNull();
+      expect(frame({ x: at.x + 0.05 })).toBeNull();
+      expect(frame({}, 1)).toBeNull();
+    }
+  });
+
   test('onto ground that is under the same water, as the next tick tells: neither step nor splash', () => {
     outAt(0.3);
     expect(frame({ y: TOP, onGround: true })).toBeNull();
