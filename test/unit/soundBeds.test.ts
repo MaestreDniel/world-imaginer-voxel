@@ -5,6 +5,7 @@ import { CROSS_S } from '../../src/audio/model/pieces';
 import { SKY_DB } from '../../src/audio/model/movement';
 import { createRand } from '../../src/audio/rand';
 import type { BedSpec, LooseSpec, PlaceTable, Scene } from '../../src/audio/types';
+import { ECHO_DB } from '../../src/sound/echoes';
 import { createSoundEngine, type SoundEngine } from '../../src/sound/engine';
 import { AMBIENCE_DB } from '../../src/sound/volumes';
 import {
@@ -417,7 +418,9 @@ describe('the echoes of loose sounds', () => {
     expect(toDb((sends[0] as FalseGain).gain.value)).toBeCloseTo(-2, 6);
     expect([high.type, high.outs.map((n) => n.outs[0]!.kind)]).toEqual(['highpass', ['convolver', 'convolver']]);
     r.run(1, scene({ meadow: 0.5 }, { cave: 1 }));
-    expect(high.outs.map((n) => (n as FalseGain).gain.value > 0.5)).toEqual([false, true]);
+    const [tunnel, cave] = high.outs as FalseGain[];
+    expect(tunnel!.gain.value).toBe(0);
+    expect(toDb(cave!.gain.value)).toBeCloseTo(ECHO_DB.cave, 6);
     r.engine.setUnder(true);
     r.engine.setVolumes({ master: 100, effects: 100, ambience: 30 });
     r.audio.advance(2);

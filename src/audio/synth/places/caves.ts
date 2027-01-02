@@ -41,7 +41,7 @@ const lushStill: Recipe = (r) => {
   const k = KIT(12000), x = AIR(k, k.secs(5.8), r, { f: [335, 385], q: 0.6, top: 1500, cut: 190 });
   return { rate: k.rate, channels: [k.toRms(k.lp(x, 600, LOOP))] };
 };
-/** Hanging leaves that stir. */
+/** Hanging leaves that stir. The trial's last low-pass was at 4,200 Hz, which leaves the place 2.6 dB short at 5 kHz; at 6,500 it is 1.3. */
 const lushLeaves: Recipe = (r) => {
   const k = KIT(24000), x = LEAVES(k, k.secs(5), r, { f: [800, 2300], dur: [0.07, 0.18], rate: 45, q: 0.7, under: -3, top: 2600 });
   return { rate: k.rate, channels: [k.toRms(k.onePole(x, 6500, LOOP))] };
