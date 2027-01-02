@@ -23,8 +23,8 @@ import { el } from '../common/dom';
 import { createCompare, type Versus } from './compare';
 import './sounds.css';
 import {
-  aloneTable, BLOCK_CARDS, ECHO_SIZE, echoShares, layersOf, needsEcho, nextSound, OTHER_LIGHT, SOUND_COUNT, soundName, TIMED_UNITS, titleOf, unitOf,
-  wrongKeys, type TimedUnit,
+  aloneTable, BLOCK_CARDS, ECHO_SIZE, echoShares, layersOf, nameButtons, needsEcho, nextSound, OTHER_LIGHT, SOUND_COUNT, soundName, TIMED_UNITS, titleId,
+  titleOf, unitOf, wrongKeys, type TimedUnit,
 } from './soundsModel';
 
 /** What is heard: a place, one layer of it alone, or a comparison (`place`: whose sounds it needs, if any). */
@@ -49,7 +49,11 @@ function button(id: string, text: string, onClick: () => void): HTMLButtonElemen
 function card(id: string, title: string, ...parts: HTMLElement[]): HTMLElement {
   const box = el('section', 'sounds-card');
   box.id = id;
-  box.append(el('h3', '', title), ...parts);
+  const heading = el('h3', '', title);
+  heading.id = titleId(id);
+  box.setAttribute('aria-labelledby', heading.id);
+  box.append(heading, ...parts);
+  nameButtons(id, box.querySelectorAll('button'));
   return box;
 }
 

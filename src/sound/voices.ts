@@ -6,7 +6,9 @@
  * A voice leaves the list on its source's `ended`, or when it is dropped. `ended` does not come from a suspended or
  * closed context, so `clear` empties the list itself.
  */
-export const VOICES_MAX = 24;
+import { MEDIUM } from '../core/params/graphicsPresets';
+
+export const VOICES_MAX = MEDIUM.audioVoices;
 /** From asking to sounding: a stall of the page shorter than this loses no fade. */
 export const LEAD_S = 0.02;
 export const FADE_S = 0.01;
