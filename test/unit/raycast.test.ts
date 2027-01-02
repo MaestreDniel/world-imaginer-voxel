@@ -62,14 +62,18 @@ const heapUsed = (): number => {
 };
 
 /**
- * Expects 10,000 calls of `call` (already warmed up) to grow the heap by less than 256 KB: up to 3 attempts, each after
+ * Expects 10,000 calls of `call` (already warmed up) to grow the heap by less than 256 KB: up to 6 attempts, each after
  * two full GCs, an attempt that saw a GC discarded; the last attempt kept is the one judged. `what` names the calls.
+ * An attempt that read more is followed by 300 ms of calls: on a loaded machine TurboFan's code can come after the first
+ * warm-up, and Maglev's, which runs until then, boxes doubles. CI run 53227068540 read 352 B a cast on three attempts in
+ * a row; with no TurboFan the laptop reads 384. That cause is inferred: the late compile was not reproduced. Code that
+ * allocates once optimized still fails every attempt.
  */
 function heapGrowthOver(call: () => void, what: string): void {
   v8.setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
   const readings: number[] = [];
-  for (let t = 0; t < 3; t++) {
+  for (let t = 0; t < 6; t++) {
     gc();
     gc();
     const before = heapUsed();
@@ -81,6 +85,7 @@ function heapGrowthOver(call: () => void, what: string): void {
     if (gcs > 0) continue;
     readings.push(after - before);
     if (after - before < 256 * 1024) break;
+    for (const until = performance.now() + 300; performance.now() < until;) for (let i = 0; i < 1000; i++) call();
   }
   expect(readings.length, `10,000 ${what}: every attempt saw a GC`).toBeGreaterThan(0);
   expect(readings[readings.length - 1]!, `heap growth over 10,000 ${what} (attempts: ${readings.join(', ')})`).toBeLessThan(256 * 1024);
