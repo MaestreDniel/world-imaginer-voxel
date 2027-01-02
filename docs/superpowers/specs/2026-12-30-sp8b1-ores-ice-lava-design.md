@@ -297,7 +297,7 @@ Today: 325 s, 20 test jobs. **Limit: 360 s on two cold full passes, no new job, 
 | `O1` (the trial's windows on six seeds: 2,688 columns of T, about 27 s of one core here [e]), `S3` ice, `A2.contacts`, `A6` | a new `features.metric.ts`, quick and full, in `caves-biomes-edit` (200 s; no merge reads it) |
 | `DT1.blocks` | `regionSettle.metric.ts`, split off `region.metric.ts` with DT1's settle parts, on the settle windows, already generated, with one more run a window in shuffled order (`region-params`, 5:00 at most; DT2 left `region.metric.ts` too, for `dt2.metric.ts` in the same job) |
 | U2's eleven leaves | the three `params` parts; each search tests the draw and the biome before it runs T |
-| Nothing planned (as built, `render.metric.ts` grew by the frozen patch) | `persist-render` (288 s), `terrain-surface-large-slice-0` (257 s of 280) |
+| Nothing planned (as built, `render.metric.ts` grew by the frozen patch) | `persist-render` (288 s), `terrain-surface-large-slice-0` (257 s of 280 then; 277 and 291 s later on a Xeon 8370C, and its cut, below) |
 
 **As placed (Task ci).** The slow reference keeps what stands between its rounds, `regionSettle` and `dt2` are files of their own, and three files changed places: `persist` from `persist-render` to `terrain-surface-default`, `clipboard` from there to `rest`, `dt1Sim` from `rest` to `persist-render`. Worst reading on a slow machine (EPYC 7763) in 28 green runs, options off, and the time projected there with the options on, good to about 15 s:
 
@@ -346,7 +346,14 @@ Left: `caveSavedWorld` beside the metric instead of after it, about 27 s less in
 
 Projected as above, good to about 15 s. `terrain-surface-default` is the job to watch: two 7763s can differ by 10 %. No merge waits for it, and F2's flood, one serial run, sets its length, so that file is the one to make cheaper.
 
-`OPEN:` the three jobs' readings on a 7763.
+**bc2cb7ad, with those changes.** The push run was green in 343 s. The first cold run (53227068540, 339 s) was red for one test, `raycast.test.ts`' allocation check: most likely the optimized code came late on a loaded machine, and the test now warms up again after a high reading, with the same bound (backlog). The second was green in **315 s** (53227819748). On a 7763 `terrain-surface-default` read 290 s, `caves` 253 and 256 s, `waterfalls-light-slice-0` 247 s. In the push run (53226375055) **`terrain-surface-large-slice-0`** read 291 s on a Xeon 8370C, over its 4:40 (277 s there before). Three things in it were done twice or needlessly:
+- The streaming flight (`stream.metric.ts`) ran once per section renderer and generated the same terrain twice; its second run takes its columns from the first, as the Apply part does.
+- One leaf of U2's range 2/3, `caves.biomes.abyss.cMin`, took 31 of its 55 s. Its witness search now skips a column that no changed box can hold by its climate, and does not build the same cave-biome pass twice: the same draws, examined columns and witness. A unit test compares the shortcut with the whole grid for the nine leaves of the three boxes; any other setting takes the whole grid.
+- The terrain worker rebuilt each column's ColumnSample for each of its two analyses; now once for both.
+
+R7's values, U2's leaves and the slice's record are the same. On four of the laptop's CPUs the job goes from 159.0 and 158.8 s to 141.0 and 140.8 s: projected 261 to 263 s on the 8370C, good to about 15 s. All five jobs that `metrics-merge` waits for have now had such a cut.
+
+`OPEN:` the next cold pair.
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
