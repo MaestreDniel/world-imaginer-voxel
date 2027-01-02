@@ -2,7 +2,8 @@
 import { describe, expect, test } from 'vitest';
 import { SOUND_SETS, type SoundSet } from '../../src/audio/keys';
 import { STATE_CUT_S, STATE_DB, STATE_SET, STATE_STEP_DB, STATE_STEPS } from '../../src/audio/model/blockSounds';
-import { AIR, COLLIDE, REGISTRY } from '../../src/world/blocks/index';
+import { AIR, COLLIDE, REGISTRY, SHAPE } from '../../src/world/blocks/index';
+import { SHAPE_CROSS } from '../../src/world/blocks/kinds';
 
 /** Every state of the types `is` takes. */
 const statesOf = (is: (name: string) => boolean): number[] =>
@@ -39,6 +40,10 @@ describe('the set', () => {
 describe('the level', () => {
   test('the groups hold what their names say', () => {
     expect([PLANTS, TORCHES, WOOLS, LADDERS, ICES].map((g) => g.length)).toEqual([4, 5, 16, 4, 2]);
+  });
+
+  test('the plants are the crossed shapes, and nothing else is', () => {
+    expect(Array.from({ length: REGISTRY.stateCount }, (_, s) => s).filter((s) => SHAPE[s] === SHAPE_CROSS)).toEqual(PLANTS);
   });
 
   test('plants −6 dB and cut at 0.12 s; torches −6, wool −3; the rest 0 and whole', () => {

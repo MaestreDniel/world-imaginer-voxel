@@ -2,8 +2,8 @@
  * The sound of each block state (SP8c1 spec §4.1, §5.1), built once by its type's `SOUND` group and a few types of our
  * own, and never written after. The levels are in dB, on top of the recipe's.
  */
-import { COLLIDE, REGISTRY, SOUND } from '../../world/blocks/index';
-import { SOUND_VALUES, type Sound } from '../../world/blocks/kinds';
+import { COLLIDE, REGISTRY, SHAPE, SOUND } from '../../world/blocks/index';
+import { SHAPE_CROSS, SOUND_VALUES, type Sound } from '../../world/blocks/kinds';
 import { MAX_STATES } from '../../world/blocks/registry';
 import { CLIMBABLE } from '../../world/blocks/tags';
 import { SOUND_SETS, type SoundSet } from '../keys';
@@ -18,7 +18,6 @@ const GROUP_SET: Readonly<Record<Exclude<Sound, 'none'>, SoundSet>> = {
 /** The types that do not sound as their group. */
 const TYPE_SET: ReadonlyMap<string, SoundSet> = new Map([['mud', 'mud'], ['clay', 'mud'], ['abyss_ash', 'ash']]);
 
-const PLANTS: ReadonlySet<string> = new Set(['short_grass', 'fern', 'dandelion', 'poppy']);
 const TORCHES: ReadonlySet<string> = new Set(['torch', 'wall_torch']);
 const SOFT_STEPS: ReadonlySet<string> = new Set(['ice', 'packed_ice', 'ladder']);
 
@@ -43,7 +42,8 @@ for (let s = 0; s < REGISTRY.stateCount; s++) {
   const name = REGISTRY.TYPE_NAMES[type]!;
   const group = SOUND_VALUES[SOUND[s]!]!;
   if (group !== 'none') STATE_SET[s] = SOUND_SETS.indexOf(TYPE_SET.get(name) ?? GROUP_SET[group]);
-  if (PLANTS.has(name)) {
+  // The crossed quads are the plants, and nothing else has that shape.
+  if (SHAPE[s] === SHAPE_CROSS) {
     STATE_DB[s] = PLANT_DB;
     STATE_CUT_S[s] = PLANT_CUT_S;
   } else if (TORCHES.has(name)) STATE_DB[s] = TORCH_DB;
