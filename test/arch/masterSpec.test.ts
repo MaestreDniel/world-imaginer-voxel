@@ -3540,7 +3540,7 @@ describe('master spec amendments (SP6b §15)', () => {
       from = at + item.length + outcome.length;
     }
     // The abyss hand-overs are written in their receivers' lines (§15 item 2's pins), which this line says.
-    expect(line.endsWith('the abyss silent (SP8c: little sound, not unsettling music) (each written in SP7\'s, SP8b3\'s and SP8c\'s "Received from SP6b" lines).'), 'the abyss hand-overs as written').toBe(true);
+    expect(line.endsWith('the abyss silent (SP8c1: little sound, not unsettling music) (each written in SP7\'s, SP8b3\'s and SP8c1\'s "Received from SP6b" lines) (amended by SP8c1).'), 'the abyss hand-overs as written').toBe(true);
     // The pins of the line's last SP6a items, moved from the SP6a describe, on their delivered wording.
     for (const phrase of ['U2-U4 over its new leaves', 'the CI work item before or at its start', '`C6.latticeBias` at 1.25 for SP6a', '`xrayApplyRefillMs` about 8.3-8.4 s', '`slice.caves128`\'s margin', '`cave_heavy`\'s `cheese.offset` 0.20']) {
       expect(line, `SP6b's "Received from SP6a" line names ${phrase}`).toContain(phrase);
@@ -7260,7 +7260,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     expect(text).not.toContain('**SP8c — ');
     expect(line('type SubProjectId =')).toContain("|'SP8b3'|'SP8c1'|'SP8c2'|'SP8c3'|'SP8d'|");
     expect(line('type SubProjectId =')).not.toContain("'SP8c'|");
-    expect(line('SP8c was split on ')).toContain('SP8c1 (effects and ambience), SP8c2 (placed sounds: waterfalls, lava, currents) and SP8c3 (music and sound packs)');
+    expect(line('SP8c was split on ')).toContain('SP8c1 (effects and ambience), SP8c2 (placed sounds: waterfalls, lava, currents) and SP8c3 (music and sound packs), made in that order: the two parts proposed on 2026-12-27, with the sounds that have a place in the world taken out of the first');
     expect(line('| SP8c1 |')).toBe('| SP8c1 | 1. effects and ambience (amended by SP8c1) |');
     expect(line('| SP8c2 |')).toBe('| SP8c2 | 1. placed sounds: waterfalls, lava, currents (amended by SP8c1) |');
     expect(line('| SP8c3 |')).toBe('| SP8c3 | 1. music and sound packs (amended by SP8c1) |');
@@ -7280,17 +7280,24 @@ describe('master spec amendments (SP8c1 §12)', () => {
         'underwater muffling from `eyeFluid`', 'audio unit tests (including engine resume)', 'manual listening checklist (cave, surface, underwater, abyss, footsteps on every group)',
         'If SP8b3 finishes later, the abyss items of the checklist and the abyss footstep group are re-checked at SP8b3\'s exit',
         'AU1 and AU3 whole', 'AU2\'s cap', 'AU4\'s sound under the feet',
+        // The cut line: D §10's drop order.
+        'in this order, the slide of the mountain\'s horn, recipes of their own for the six relatives of the chosen blocks, and places made ahead of need',
       ]],
       ['SP8c2', [
         'ositional emitters', 'clustering and voice caps', 'waterfall and lava-fall emitters (the spring list per column, which T can expose in aux B)',
         'AU2\'s waterfall and lava scenes on SP7a\'s links', 'waterfall and lava-fall emitters can start their sound at the reveal',
         'the sounds of lava that moves, of lava hardening in water, and of a current', 'AU2\'s waterfalls, lava and clusters', 'the checklist\'s waterfall',
         'HRTF spatialisation (equal-power only; → SP11)',
+        // What D §12 hands on.
+        'found by reading the store round the listener and not by mesh jobs', 'waterfalls and lava falls, near lava, currents',
+        'lava as it hardens, from a short capped list of the sim\'s', 'sounds muffled by rock', 'left and right for blocks',
       ]],
       ['SP8c3', [
         '`AUDIO_SYNTH` jobs', 'generative music with the frequency setting (Always / Frequent / Standard / Never)', 'sound packs (`wi10-sounds`) in IndexedDB',
         'the `packs` store, by a `wi10` version bump', 'music frequency, sound pack', 'spaced generative music', 'AU4\'s gaps',
         'Sound packs (D10) are **not** cuttable; if they overrun they move to SP11 next to resource packs (same directory loader, same IDB `packs` store), and SP11\'s exit adds the sound-pack manifest fallback tests',
+        // What D §12 hands on.
+        'on a bus of its own', 'music volume', 'whose files take the place of any sound by its key',
       ]],
     ];
     for (const [owner, phrases] of share) {
@@ -7323,6 +7330,8 @@ describe('master spec amendments (SP8c1 §12)', () => {
       expect(exit).not.toMatch(/SP8c(?!\d)/);
     }
     expect(line('**Cut lines.** ')).toContain('SP8c2 HRTF → SP11 (amended by SP8c1);');
-    for (const head of ['**Cut lines.** ', 'In parallel: ', '- **Order:** ', '`packs` (resource-pack and sound-pack blobs']) expect(line(head), head).not.toMatch(/SP8c(?!\d)/);
+    for (const head of [
+      '**Cut lines.** ', 'In parallel: ', '- **Order:** ', '`packs` (resource-pack and sound-pack blobs', '- Received from SP6a (its spec §14; amended by SP6a): the 3D quart ',
+    ]) expect(line(head), head).not.toMatch(/SP8c(?!\d)/);
   });
 });
