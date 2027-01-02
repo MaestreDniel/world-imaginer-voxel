@@ -87,11 +87,12 @@ export const SHARDS = {
   // read 4:19 (run 52889953851), and slice 1 4:34 and 5:03 with that step (runs 53216275566 and 53216957205). Since then the
   // sample's scan rejects most chunks early and loadRun's runs share their terrain (SP8b1's spec §8): slice 1 is projected
   // to 4:26 where it read 5:03, the budget 4:40, and no CI run has confirmed it. It takes nothing more: a third worker is
-  // idle, but not the CPUs, as its two files run 4 threads each.
+  // idle, but not the CPUs, as its two files run 4 threads each. Slice 0 runs the sounds' metrics too, whole
+  // (sound.metric.ts, one thread, a few seconds; SP8c1's spec §9).
   'waterfalls-light-slice-0': {
-    files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`],
+    files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`, `${DIR}/sound.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },
-    whole: [`${DIR}/light.metric.ts`],
+    whole: [`${DIR}/light.metric.ts`, `${DIR}/sound.metric.ts`],
   },
   'waterfalls-caves-slice-1': {
     files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/caves.metric.ts`],
