@@ -1,20 +1,18 @@
 /** Stone, wood and glass (SP8c1 spec §4.2): a thick slab, a hollow board, a thin pane. Ported as chosen by ear. */
 import { detExp } from '../../../core/detMath';
-import { BLOCK_ACTS, BLOCK_KEY, type BlockAct } from '../../keys';
+import type { BlockAct } from '../../keys';
 import type { Rand } from '../../types';
 import type { Kit } from '../kit';
-import { body, breath, burst, hit, late, rough, row, sum, taps, thump, type Act, type Blow, type End, type Mode } from './shared';
+import { body, breath, burst, hit, late, rough, rows, sum, taps, thump, type Act, type Blow, type End, type Mode } from './shared';
 
 const EXP = detExp;
-const ACTS = BLOCK_ACTS;
-const KEY = BLOCK_KEY;
 const BODY = body;
 const BREATH = breath;
 const BURST = burst;
 const HIT = hit;
 const LATE = late;
 const ROUGH = rough;
-const ROW = row;
+const ROWS = rows;
 const SUM = sum;
 const TAPS = taps;
 const THUMP = thump;
@@ -141,11 +139,11 @@ const GLASS: Readonly<Record<BlockAct, Act>> = {
 
 /** `ceiling`: stone's blows are short and strong. Each lies just under what its level needs, as less pressing is nearer to the chosen one. */
 const PRESSED: Readonly<Record<BlockAct, number>> = { step: -13, break: -7, place: -13 };
-const rows = (set: 'stone' | 'wood' | 'glass', acts: Readonly<Record<BlockAct, Act>>, end: (act: BlockAct) => End): ReturnType<typeof ROW>[] =>
-  ACTS.map((act) => ROW(KEY[set][act], acts[act], end(act)));
+/** Of its relative too. */
+export const STONE_END = (act: BlockAct): End => ({ hp: 65, out: 0.012, ceiling: PRESSED[act] });
 
 /** Their rows in `RECIPES`. */
 export const HARD_RECIPES = [
-  ...rows('stone', STONE, (act) => ({ hp: 65, out: 0.012, ceiling: PRESSED[act] })),
-  ...rows('wood', WOOD, () => ({ hp: 70, out: 0.015 })), ...rows('glass', GLASS, () => ({ hp: 70, out: 0.015 })),
+  ...ROWS('stone', STONE, STONE_END),
+  ...ROWS('wood', WOOD, () => ({ hp: 70, out: 0.015 })), ...ROWS('glass', GLASS, () => ({ hp: 70, out: 0.015 })),
 ];

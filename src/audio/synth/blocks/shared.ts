@@ -4,11 +4,13 @@
  * lengths in ms, levels in dB.
  */
 import { detCos, detExp, detSin } from '../../../core/detMath';
-import { variantsOf, type SoundKey } from '../../keys';
+import { BLOCK_ACTS, BLOCK_KEY, variantsOf, type BlockAct, type SoundKey, type SoundSet } from '../../keys';
 import type { Rand } from '../../types';
 import type { Recipe } from '../index';
 import { db, kitAt, type Kit } from '../kit';
 
+const ACTS = BLOCK_ACTS;
+const KEY = BLOCK_KEY;
 const SIN = detSin;
 const COS = detCos;
 const EXP = detExp;
@@ -195,3 +197,7 @@ export function row(key: SoundKey, act: Act, end: End): readonly [SoundKey, { re
     },
   }];
 }
+
+/** A set's three rows. */
+export const rows = (set: SoundSet, acts: Readonly<Record<BlockAct, Act>>, end: (act: BlockAct) => End): ReturnType<typeof row>[] =>
+  ACTS.map((act) => row(KEY[set][act], acts[act], end(act)));

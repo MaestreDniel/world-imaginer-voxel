@@ -4,6 +4,8 @@ import { soundSeed, type SoundKey } from '../keys';
 import { createRand } from '../rand';
 import type { MadeSound, Rand, SoundRef } from '../types';
 import { HARD_RECIPES } from './blocks/hard';
+import { RELATIVE_RECIPES } from './blocks/relatives';
+import { SOFT_RECIPES } from './blocks/soft';
 import { WATER_RECIPES } from './blocks/water';
 import { DRAWS, GAINS } from './draws';
 import { ECHO_RECIPES } from './echoes';
@@ -20,12 +22,16 @@ const GAIN_OF = GAINS;
 const ECHOES = ECHO_RECIPES;
 const HARD = HARD_RECIPES;
 const WATER = WATER_RECIPES;
+const SOFT = SOFT_RECIPES;
+const RELATIVES = RELATIVE_RECIPES;
 
 /** A variant's sound, before its level; `variant` counts from 0. */
 export type Recipe = (r: Rand, variant: number) => MadeSound;
 
 /** Each recipe file adds its rows here. */
-export const RECIPES: ReadonlyMap<SoundKey, { readonly variants: number; readonly make: Recipe }> = new Map([...ECHOES, ...HARD, ...WATER]);
+export const RECIPES: ReadonlyMap<SoundKey, { readonly variants: number; readonly make: Recipe }> = new Map([
+  ...ECHOES, ...HARD, ...WATER, ...SOFT, ...RELATIVES,
+]);
 
 /** dBFS. A game full of sounds needs the room over it. */
 const CEILING = -7.5;

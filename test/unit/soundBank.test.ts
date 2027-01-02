@@ -8,7 +8,7 @@ import { BLOCK_ACTS, BLOCK_KEY, SOUND_SETS, type SoundKey } from '../../src/audi
 import { makeSound, RECIPES } from '../../src/audio/synth/index';
 import type { MadeSound, SoundRef } from '../../src/audio/types';
 import { compare, FIGURES } from '../harness/soundFigures';
-import { faults } from '../harness/soundMeasure';
+import { faults, THIRDS } from '../harness/soundMeasure';
 import { isBed, levelOf, levelTarget, meanThirds } from '../harness/soundToolRun';
 
 /** dB. */
@@ -44,6 +44,27 @@ describe('the variants of a sound, averaged, against the chosen one: 2 dB in the
     expect(c.mean, what).toBeLessThanOrEqual(2);
     expect(c.worst, what).toBeLessThanOrEqual(5);
   });
+});
+
+/** Octaves over 1 Hz: the middle of a sound's thirds, its variants averaged, each third by its power. */
+function centre(key: SoundKey): number {
+  const power = meanThirds(key).map((v) => 10 ** (v / 10)), total = power.reduce((sum, p) => sum + p, 0);
+  return power.reduce((sum, p, i) => sum + p * Math.log2(THIRDS[i]!), 0) / total;
+}
+/** Octaves. */
+const DULLER = 0.15;
+
+test.each([['gravel', 'sand'], ['ash', 'sand'], ['abyss', 'stone']] as const)(
+  '%s is duller than %s, each act', (set, than) => {
+    for (const act of BLOCK_ACTS) {
+      expect(centre(BLOCK_KEY[than][act]) - centre(BLOCK_KEY[set][act]), act).toBeGreaterThanOrEqual(DULLER);
+    }
+  });
+
+test('lava is duller than water', () => {
+  for (const act of ['splash', 'stroke'] as const) {
+    expect(centre(`fluid.water.${act}`) - centre(`fluid.lava.${act}`), act).toBeGreaterThanOrEqual(DULLER);
+  }
 });
 
 /** The level of each 5 ms of a sound at 48 kHz, one each `hop` samples, with 10 ms of silence before it: dB. */

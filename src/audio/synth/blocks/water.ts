@@ -2,7 +2,7 @@
 import { detExp, detPow } from '../../../core/detMath';
 import type { Rand } from '../../types';
 import type { Kit } from '../kit';
-import { breath, bubbles, churn, crumbs, hump, row, sum, type Act } from './shared';
+import { breath, bubbles, churn, crumbs, hump, row, sum, type Act, type End } from './shared';
 
 const EXP = detExp;
 const POW = detPow;
@@ -47,7 +47,10 @@ export function water({ share, long, pitch }: Drops): Readonly<Record<'splash' |
 
 const WATER = water({ share: 1, long: 1, pitch: 1 });
 
+/** Of its relative too. */
+export const WATER_END: End = { hp: 70, out: 0.012 };
+
 /** Its rows in `RECIPES`. */
 export const WATER_RECIPES = [
-  ROW('fluid.water.splash', WATER.splash, { hp: 70, out: 0.012 }), ROW('fluid.water.stroke', WATER.stroke, { hp: 70, out: 0.012 }),
+  ROW('fluid.water.splash', WATER.splash, WATER_END), ROW('fluid.water.stroke', WATER.stroke, WATER_END),
 ];
