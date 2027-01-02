@@ -28,6 +28,8 @@ const SHOTS: readonly (readonly [name: string, make: Make])[] = [
 ];
 
 const absMax = (x: Float32Array): number => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+/** Not `toEqual`: over a lap that takes more than a minute to fail. */
+const same = (x: Float32Array, y: Float32Array): boolean => x.length === y.length && x.every((v, i) => v === y[i]);
 /** The step from a lap's last sample to its first, and the largest of the others. */
 const seamStep = (x: Float32Array): number => Math.abs(x[0]! - x[x.length - 1]!);
 function largestStep(x: Float32Array): number {
@@ -50,8 +52,9 @@ function energy(x: Float32Array, from: number, to: number): number {
   return sum;
 }
 
+// Seed 8: there, `air` and `narrow` without their loops break the bound; at seed 7 they do not.
 test.each(LAPS)('%s closes on itself', (_, make) => {
-  const x = make(K, createRand(7));
+  const x = make(K, createRand(8));
   expect(x.length).toBe(LAP);
   expect(x.every(Number.isFinite)).toBe(true);
   expect(absMax(x)).toBeGreaterThan(0.05);
@@ -69,12 +72,13 @@ test.each(SHOTS)('%s starts and ends in silence', (_, make) => {
 describe('the same seed, the same samples; another seed, others', () => {
   test.each([...LAPS, ...SHOTS])('%s', (_, make) => {
     const x = make(K, createRand(7));
-    expect(make(K, createRand(7))).toEqual(x);
-    expect(make(K, createRand(8))).not.toEqual(x);
+    expect(same(make(K, createRand(7)), x)).toBe(true);
+    expect(same(make(K, createRand(8)), x)).toBe(false);
   });
 });
 
+// 20 dB: pink noise under the low-pass is louder at 400 Hz than at 3 kHz wherever the band lies, but by less.
 test('air lies round its band', () => {
   const x = LAPS[0]![1](K, createRand(7));
-  expect(energy(x, 390, 410)).toBeGreaterThan(energy(x, 2990, 3010));
+  expect(energy(x, 390, 410)).toBeGreaterThan(100 * energy(x, 2990, 3010));
 });
