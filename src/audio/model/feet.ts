@@ -57,8 +57,25 @@ function stepsOn(state: number): boolean {
   return state >= 0 && STATE_STEPS[state] === 1;
 }
 
+/**
+ * The tracker's fractions, in an array: a fraction kept in a field, or handed to a call that is not inlined, may be boxed
+ * at each frame.
+ */
+const X = 0, Y = 1, Z = 2;
+/** The frame's time. */
+const NOW = 3;
+/** The highest y since the last ground, water or ladder. */
+const TOP = 4;
+/** The last fall to the ground, and when. The walk reads the medium before it moves, so the water there is told a tick later. */
+const LANDED = 5, LANDED_AT = 6;
+/** Walked, climbed or swum since the last step or stroke. */
+const GONE = 7;
+const SPLASH_AT = 8;
+const FRACTIONS = 9;
+
 /** The state half a block under the feet: the centre's, else the nearest other one under the body; `NO_GROUND`: none. */
-function groundUnder(blockAt: At, x: number, y: number, z: number): number {
+function groundUnder(blockAt: At, f: Float64Array): number {
+  const x = f[X]!, y = f[Y]!, z = f[Z]!;
   const by = Math.floor(y - 0.5);
   const bx = Math.floor(x);
   const bz = Math.floor(z);
@@ -83,7 +100,8 @@ function groundUnder(blockAt: At, x: number, y: number, z: number): number {
 }
 
 /** Whether every column under the body is loaded. */
-function overLoaded(blockAt: At, x: number, y: number, z: number): boolean {
+function overLoaded(blockAt: At, f: Float64Array): boolean {
+  const x = f[X]!, y = f[Y]!, z = f[Z]!;
   const by = Math.floor(y);
   const x0 = Math.floor(x - BODY_HALF);
   const x1 = Math.floor(x + BODY_HALF);
@@ -94,8 +112,9 @@ function overLoaded(blockAt: At, x: number, y: number, z: number): boolean {
 
 export function createFeetTracker(): FeetTracker {
   const ask: SoundAsk = { key: BLOCK_KEY.stone.step, gainDb: 0, delayS: 0, cutS: 0 };
-  /** The feet at the last frame, x, y and z. In an array: as fields of `last`, two of them were boxed at each frame. */
-  const at = new Float64Array(3);
+  /** `X`, `Y` and `Z`: the feet at the last frame. */
+  const f = new Float64Array(FRACTIONS);
+  f[SPLASH_AT] = -Infinity;
   const last = {
     medium: 0, placed: Number.NaN,
     /**
@@ -105,14 +124,6 @@ export function createFeetTracker(): FeetTracker {
     known: false,
     /** While not `known`: the body was over loaded columns at the last frame, so a tick since then tells the medium. */
     loaded: false,
-    /** The highest y since the last ground, water or ladder. */
-    top: 0,
-    /** The last fall to the ground, and when. The walk reads the medium before it moves, so the water there is told a tick later. */
-    landed: 0,
-    landedS: 0,
-    /** Walked, climbed or swum since the last step or stroke. */
-    gone: 0,
-    splashS: -Infinity,
   };
 
   function fluidAsk(key: SoundKey, gainDb: number): SoundAsk {
@@ -132,73 +143,80 @@ export function createFeetTracker(): FeetTracker {
 
   /** True when the distance gone makes a step or stroke; what is left over stays for the next. */
   function due(blocks: number): boolean {
-    if (last.gone < blocks) return false;
-    last.gone %= blocks;
+    if (f[GONE]! < blocks) return false;
+    f[GONE]! %= blocks;
     return true;
   }
 
-  return {
-    frame(i, blockAt, nowS) {
-      const { x, y, z, medium } = i;
-      const dx = x - at[0]!;
-      const dy = y - at[1]!;
-      const dz = z - at[2]!;
-      at[0] = x;
-      at[1] = y;
-      at[2] = z;
-      if (!i.walking || i.snapPending || i.placed !== last.placed) {
-        last.placed = i.placed;
-        last.medium = medium;
-        last.known = false;
-        last.loaded = i.walking && overLoaded(blockAt, x, y, z);
-        last.top = y;
-        last.landed = 0;
-        last.gone = 0;
-        return null;
-      }
-
-      const moved = dx !== 0 || dy !== 0 || dz !== 0;
-      const was = last.known ? last.medium : medium;
+  function step(i: FeetInput, blockAt: At): SoundAsk | null {
+    const { x, y, z, medium } = i;
+    const nowS = f[NOW]!;
+    const dx = x - f[X]!;
+    const dy = y - f[Y]!;
+    const dz = z - f[Z]!;
+    f[X] = x;
+    f[Y] = y;
+    f[Z] = z;
+    if (!i.walking || i.snapPending || i.placed !== last.placed) {
+      last.placed = i.placed;
       last.medium = medium;
-      if (!last.known) {
-        last.known = moved && last.loaded;
-        last.loaded = overLoaded(blockAt, x, y, z);
-      }
-      const wet = isFluid(medium);
-      const fall = Math.max(last.top - y, 0);
-      last.top = i.onGround || medium !== 0 ? y : Math.max(last.top, y);
-      const splashFall = Math.max(fall, last.landed);
-      if (moved || nowS - last.landedS >= LANDED_S) last.landed = 0;
-      if (i.onGround && !wet && fall > last.landed) {
-        last.landed = fall;
-        last.landedS = nowS;
-      }
-
-      if (medium !== was && (wet || isFluid(was))) {
-        last.gone = 0;
-        if (nowS - last.splashS >= SPLASH_GAP_S) {
-          last.splashS = nowS;
-          return fluidAsk((wet ? medium : was) === LAVA ? 'fluid.lava.splash' : 'fluid.water.splash',
-            wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(splashFall / SPLASH_FALL) : SPLASH_OUT_DB);
-        }
-      }
-      if (wet) {
-        if (i.moving) last.gone += Math.sqrt(dx * dx + dy * dy + dz * dz);
-        return due(STROKE_BLOCKS) ? fluidAsk(medium === LAVA ? 'fluid.lava.stroke' : 'fluid.water.stroke', 0) : null;
-      }
-      if (i.onGround) {
-        if (fall > LAND_BLOCKS + LAND_SLACK) {
-          last.gone = 0;
-          return stepAsk(groundUnder(blockAt, x, y, z), LAND_DB * clamp01((fall - LAND_BLOCKS) / LAND_SPAN));
-        }
-        if (i.moving) last.gone += Math.sqrt(dx * dx + dz * dz);
-        return due(STEP_BLOCKS) ? stepAsk(groundUnder(blockAt, x, y, z), 0) : null;
-      }
-      if (medium === ON_LADDER) {
-        last.gone += Math.abs(dy);
-        return due(STEP_BLOCKS) ? stepAsk(LADDER, 0) : null;
-      }
+      last.known = false;
+      last.loaded = i.walking && overLoaded(blockAt, f);
+      f[TOP] = y;
+      f[LANDED] = 0;
+      f[GONE] = 0;
       return null;
+    }
+
+    const moved = dx !== 0 || dy !== 0 || dz !== 0;
+    const was = last.known ? last.medium : medium;
+    last.medium = medium;
+    if (!last.known) {
+      last.known = moved && last.loaded;
+      last.loaded = overLoaded(blockAt, f);
+    }
+    const wet = isFluid(medium);
+    const fall = Math.max(f[TOP]! - y, 0);
+    f[TOP] = i.onGround || medium !== 0 ? y : Math.max(f[TOP]!, y);
+    const splashFall = Math.max(fall, f[LANDED]!);
+    if (moved || nowS - f[LANDED_AT]! >= LANDED_S) f[LANDED] = 0;
+    if (i.onGround && !wet && fall > f[LANDED]!) {
+      f[LANDED] = fall;
+      f[LANDED_AT] = nowS;
+    }
+
+    if (medium !== was && (wet || isFluid(was))) {
+      f[GONE] = 0;
+      if (nowS - f[SPLASH_AT]! >= SPLASH_GAP_S) {
+        f[SPLASH_AT] = nowS;
+        return fluidAsk((wet ? medium : was) === LAVA ? 'fluid.lava.splash' : 'fluid.water.splash',
+          wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(splashFall / SPLASH_FALL) : SPLASH_OUT_DB);
+      }
+    }
+    if (wet) {
+      if (i.moving) f[GONE]! += Math.sqrt(dx * dx + dy * dy + dz * dz);
+      return due(STROKE_BLOCKS) ? fluidAsk(medium === LAVA ? 'fluid.lava.stroke' : 'fluid.water.stroke', 0) : null;
+    }
+    if (i.onGround) {
+      if (fall > LAND_BLOCKS + LAND_SLACK) {
+        f[GONE] = 0;
+        return stepAsk(groundUnder(blockAt, f), LAND_DB * clamp01((fall - LAND_BLOCKS) / LAND_SPAN));
+      }
+      if (i.moving) f[GONE]! += Math.sqrt(dx * dx + dz * dz);
+      return due(STEP_BLOCKS) ? stepAsk(groundUnder(blockAt, f), 0) : null;
+    }
+    if (medium === ON_LADDER) {
+      f[GONE]! += Math.abs(dy);
+      return due(STEP_BLOCKS) ? stepAsk(LADDER, 0) : null;
+    }
+    return null;
+  }
+
+  return {
+    // So small that it is inlined: then the time is not boxed.
+    frame(i, blockAt, nowS) {
+      f[NOW] = nowS;
+      return step(i, blockAt);
     },
   };
 }
