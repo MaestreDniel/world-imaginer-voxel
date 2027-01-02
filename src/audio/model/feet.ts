@@ -45,6 +45,8 @@ const SPLASH_IN_DB = -6;
 const SPLASH_FALL = 5;
 const SPLASH_OUT_DB = -9;
 const SPLASH_GAP_S = 0.4;
+/** Two ticks of the walk. By then it has told what the body landed in. */
+const LANDED_S = 0.1;
 
 const NO_GROUND = -1;
 
@@ -80,14 +82,32 @@ function groundUnder(blockAt: At, x: number, y: number, z: number): number {
   return stepsOn(corner) ? corner : NO_GROUND;
 }
 
+/** Whether every column under the body is loaded. */
+function overLoaded(blockAt: At, x: number, y: number, z: number): boolean {
+  const by = Math.floor(y);
+  const x0 = Math.floor(x - BODY_HALF);
+  const x1 = Math.floor(x + BODY_HALF);
+  const z0 = Math.floor(z - BODY_HALF);
+  const z1 = Math.floor(z + BODY_HALF);
+  return blockAt(x0, by, z0) >= 0 && blockAt(x1, by, z0) >= 0 && blockAt(x0, by, z1) >= 0 && blockAt(x1, by, z1) >= 0;
+}
+
 export function createFeetTracker(): FeetTracker {
   const ask: SoundAsk = { key: BLOCK_KEY.stone.step, gainDb: 0, delayS: 0, cutS: 0 };
   const last = {
     x: 0, y: 0, z: 0, medium: 0, placed: Number.NaN,
-    /** Put here and not moved since. The walk learns the medium on its next tick, up to three frames later. */
-    still: true,
+    /**
+     * False from when the feet are put somewhere until the walk has told the medium there: on its next tick, up to three
+     * frames later, and over columns not loaded, where the body moves sideways alone, not before they come.
+     */
+    known: false,
+    /** While not `known`: the body was over loaded columns at the last frame, so a tick since then tells the medium. */
+    loaded: false,
     /** The highest y since the last ground, water or ladder. */
     top: 0,
+    /** The last fall to the ground, and when. The walk reads the medium before it moves, so the water there is told a tick later. */
+    landed: 0,
+    landedS: 0,
     /** Walked, climbed or swum since the last step or stroke. */
     gone: 0,
     splashS: -Infinity,
@@ -127,25 +147,37 @@ export function createFeetTracker(): FeetTracker {
       if (!i.walking || i.snapPending || i.placed !== last.placed) {
         last.placed = i.placed;
         last.medium = medium;
-        last.still = true;
+        last.known = false;
+        last.loaded = i.walking && overLoaded(blockAt, x, y, z);
         last.top = y;
+        last.landed = 0;
         last.gone = 0;
         return null;
       }
 
-      const was = last.still ? medium : last.medium;
+      const moved = dx !== 0 || dy !== 0 || dz !== 0;
+      const was = last.known ? last.medium : medium;
       last.medium = medium;
-      if (dx !== 0 || dy !== 0 || dz !== 0) last.still = false;
+      if (!last.known) {
+        last.known = moved && last.loaded;
+        last.loaded = overLoaded(blockAt, x, y, z);
+      }
+      const wet = isFluid(medium);
       const fall = Math.max(last.top - y, 0);
       last.top = i.onGround || medium !== 0 ? y : Math.max(last.top, y);
+      const splashFall = Math.max(fall, last.landed);
+      if (moved || nowS - last.landedS >= LANDED_S) last.landed = 0;
+      if (i.onGround && !wet && fall > last.landed) {
+        last.landed = fall;
+        last.landedS = nowS;
+      }
 
-      const wet = isFluid(medium);
       if (medium !== was && (wet || isFluid(was))) {
         last.gone = 0;
         if (nowS - last.splashS >= SPLASH_GAP_S) {
           last.splashS = nowS;
           return fluidAsk((wet ? medium : was) === LAVA ? 'fluid.lava.splash' : 'fluid.water.splash',
-            wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(fall / SPLASH_FALL) : SPLASH_OUT_DB);
+            wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(splashFall / SPLASH_FALL) : SPLASH_OUT_DB);
         }
       }
       if (wet) {
@@ -153,7 +185,7 @@ export function createFeetTracker(): FeetTracker {
         return due(STROKE_BLOCKS) ? fluidAsk(medium === LAVA ? 'fluid.lava.stroke' : 'fluid.water.stroke', 0) : null;
       }
       if (i.onGround) {
-        if (medium === 0 && fall > LAND_BLOCKS + LAND_SLACK) {
+        if (fall > LAND_BLOCKS + LAND_SLACK) {
           last.gone = 0;
           return stepAsk(groundUnder(blockAt, x, y, z), LAND_DB * clamp01((fall - LAND_BLOCKS) / LAND_SPAN));
         }
