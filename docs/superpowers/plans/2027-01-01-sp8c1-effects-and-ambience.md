@@ -1065,6 +1065,35 @@ Found by Task 24b's links. **Files:** `src/audio/model/listen.ts`, its tests, an
 - [ ] `g1.metric.ts` finds gated cells in `assets/sp8c1/` first, when the folder has them, as it did for each part before. `CLAUDE.md`'s `?textures` line gets the wording its `?sounds` line has (the start screen's link opens in the same tab).
 - [ ] Commit `fix(sound): sea ice sounds like snow, and a world that opens under water is no cave`.
 
+### Task 24f: Branch review, the engine and the page's wires
+**Files:** `src/sound/engine.ts`, `src/engine/soundClient.ts`, `src/ui/world/worldSound.ts`, `src/ui/world/worldPage.ts`, `src/ui/sounds/soundsPage.ts` (the silent worker), their tests; D §7.4. A failing test first for each.
+- [ ] **Mute or a hidden tab leaves nothing begun behind** (P1, P2): at the fade's end, before the context is suspended, and where the context is not running, voices and beds are cleared. After the resume: no old tail, no bed of the place left. Back within the fade: nothing is lost. The echoes' frozen tail is accepted and written down in §7.4.
+- [ ] **A failure after the reveal stops the sound at once** (P5), not after the last save's wait.
+- [ ] **K after the sound turned itself off for good** (P6) does not say "Sound on": it shows the sound's own notice; the setting is still saved.
+- [ ] **A sounds' worker that never answers** (M1) counts as dead after 15 s of frame time (each frame at most 0.25 s), in the world and on `/?sounds`: one restart, then the one line. No timer.
+- [ ] **The page's eight wires are pinned** (A2), as the four ends are: `settings` from K and from the panel, `jumped` on arrival, `revealed`, the edits' wrap, `listen`, `frame`, `paused`. Each removed by hand must fail a test.
+- [ ] Commit `fix(sound): nothing old is heard after a mute, and the branch review's engine points`.
+
+### Task 24g: Branch review, what is heard
+**Files:** `src/audio/model/{feet,director,listen,editSounds}.ts`, their tests, `test/unit/zeroAlloc.test.ts`; D §5.2-5.4, §6. A failing test first for each, through the real modules.
+- [ ] **Afloat with the jump key held there is no splash at each bob** (R1; now one each 0.85 s): the leaving splash comes only once the body has really left: on the ground or a ladder, or over 0.5 block from where it came out, up or down. Back in the same fluid first: neither splash. A bank, a waterfall and a fall from above keep theirs. Swimming strokes stay.
+- [ ] **High ground is the natural ground** (R2): the director reads `naturalY`, so a tower or a bridge over a plain brings no storm wind. Plan lines on `groundY` corrected.
+- [ ] **A world that opens under open water** (R3) gets neither the roof's drop nor a cave's echo.
+- [ ] **A hole in a frozen sea is not a sea** (R4): an open-water point about to be the nearest, with ice at one of its 4 neighbours at the sea's level, counts as ice.
+- [ ] **A batch that is only one fluid's splashes is one splash** (R5) where it has at most 8 edits (a bucket's take undone or redone); larger ones keep the 3 or 4.
+- [ ] **After a jump the old place goes on for 3 s at most** (P4) while the new one is not known; then silence until it is.
+- [ ] **The first answer does not wait for 33 frames:** while there is no whole grid yet, two rows a call. First ambience ≤ 1 s at 30 frames a second too. AU3 as it stands; the listener's time a call in Node before and after.
+- [ ] Commit `fix(sound): no splash at each bob, and the branch review's rules`.
+
+### Task 24h: Branch review, words, cards and the cap's place
+**Files:** `src/core/params/graphicsPresets.ts`, `src/sound/voices.ts`, `src/ui/sounds/{compare,soundsPage}.ts`, `CLAUDE.md`, `docs/backlog.md`, the design, the master, this plan's Tasks 24a and 25, and the tests that pin them.
+- [ ] **`audioVoices: 24`** in the presets' shape and in Medium, read by `voices.ts` (A3). Spatialisation and reverb rows stay with SP11, as nothing reads them: the master's three places say so.
+- [ ] **Words made true:** AU2 reads the busiest hour (15) and the unit tests hold the cap of 24 (A6); the bench's sound figure leaves the edits out, with the Node reading of a full paste (P3); LS's `load.revealMs` says nothing of the sound (A1); `CLAUDE.md` names `--links sp8c1` (A7).
+- [ ] **Task 25 gains:** the time to the world at RD 12 with 4 workers, by turns plain and with `&enterBench=1`, three each, the difference added to the 4-worker cell (A1); LA and LS must run, as `src/` changed since 24a; `CLAUDE.md`'s status line among the documents.
+- [ ] **`/?sounds`:** a file with an unknown name reads `<file>: choose the card to compare it with` (A8); each card is a labelled section and its buttons carry the card's name for a screen reader (A9).
+- [ ] **Backlog:** K and L do nothing while a panel has the focus (A4); a world opened under an ice sheet may sound like a cave; the "shut in" rule under a dense wood goes to SP8b2; a slow computer, a 44.1 kHz output, a phone and Safari are not tried.
+- [ ] Commit `docs(sound): the branch review's words, and the cap in the presets`.
+
 ### Task S: `apply.test.ts` in two, only if `check` passes 4:55
 **Files:** *Create:* `test/harness/applyWorld.ts`, `test/integration/applyFluids.test.ts`. *Modify:* `test/integration/apply.test.ts`, `test/harness/impactMap.ts` (`BUNDLE_EDGES`: the new harness file takes the entry), `test/harness/fileCost.ts`. *Test:* `test/unit/fileCost.test.ts` (its order of the longest).
 D §9. It is the longest file of `check` (167 to 224 s), on one worker.
