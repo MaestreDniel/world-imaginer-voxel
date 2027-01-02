@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { defaultRenderDistance, RD_MAX, reservationRdCap } from '../../src/engine/renderDistance';
 import type { CapabilityReport } from '../../src/engine/capabilityRules';
 import { SETTINGS_DEFAULTS, SETTINGS_KEY, loadSettings, saveSettings, type WorldSettings } from '../../src/ui/settings';
+import { VOLUME_KINDS } from '../../src/sound/volumes';
 import { GREYED_NOTE, GREYED_ROWS, mountSettingsPanel } from '../../src/ui/settingsPanel';
 import { installDom, type FakeElement } from './fixtures/domShim';
 
@@ -44,19 +45,72 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     return e;
   };
 
-  test('two tabs, Graphics shown first: RD, FPS cap, FOV and brightness under Graphics; sensitivity and hold to repeat under Controls', () => {
+  test('three tabs, Graphics shown first and one section at a time: RD, FPS cap, FOV and brightness under Graphics; sensitivity and hold to repeat under Controls; the volumes and Mute under Audio', () => {
     mount();
     expect(dom.el('settings-tab-graphics').textContent).toBe('Graphics');
     expect(dom.el('settings-tab-controls').textContent).toBe('Controls');
+    expect(dom.el('settings-tab-audio').textContent).toBe('Audio');
     const graphics = dom.el('settings-graphics');
     const controls = dom.el('settings-controls');
-    expect([graphics.hidden, controls.hidden]).toEqual([false, true]);
+    const audio = dom.el('settings-audio');
+    const shown = () => [graphics, controls, audio].map((s) => !s.hidden);
+    const selected = () => ['graphics', 'controls', 'audio'].map((t) => dom.el(`settings-tab-${t}`).getAttribute('aria-selected'));
+    expect(shown()).toEqual([true, false, false]);
     for (const id of ['setting-rd', 'setting-fps-cap', 'setting-fov', 'setting-brightness']) expect(graphics.querySelector(`#${id}`), id).not.toBeNull();
     for (const id of ['setting-sensitivity', 'setting-hold-repeat']) expect(controls.querySelector(`#${id}`), id).not.toBeNull();
+    for (const id of [...VOLUME_KINDS.map((k) => `setting-volume-${k.id}`), 'setting-muted']) expect(audio.querySelector(`#${id}`), id).not.toBeNull();
     dom.el('settings-tab-controls').click();
-    expect([graphics.hidden, controls.hidden]).toEqual([true, false]);
+    expect(shown()).toEqual([false, true, false]);
+    dom.el('settings-tab-audio').click();
+    expect(shown()).toEqual([false, false, true]);
+    expect(selected()).toEqual(['false', 'false', 'true']);
     dom.el('settings-tab-graphics').click();
-    expect([graphics.hidden, controls.hidden]).toEqual([false, true]);
+    expect(shown()).toEqual([true, false, false]);
+    expect(selected()).toEqual(['true', 'false', 'false']);
+  });
+
+  test('Audio: a slider for each of VOLUME_KINDS, 0 to 100, with its value and its hint, then "Mute (K)" and nothing else (SP8c1 spec §7.2)', () => {
+    mount({ settings: { ...SETTINGS_DEFAULTS, volumes: { master: 80, effects: 100, ambience: 25 } } });
+    const rows = dom.el('settings-audio').children;
+    expect(rows.map((r) => r.querySelectorAll('span').map((sp) => sp.textContent))).toEqual([
+      ['Master', '80 %'], ['Effects', '100 %', 'Blocks, steps and water'], ['Ambience', '25 %'], ['Mute (K)'],
+    ]);
+    for (const [i, k] of VOLUME_KINDS.entries()) {
+      const input = dom.el(`setting-volume-${k.id}`);
+      expect(rows[i]!.querySelector(`#${input.id}`), k.id).toBe(input);
+      expect([input.type, input.value, ...['min', 'max', 'step'].map((a) => input.getAttribute(a))], k.id)
+        .toEqual(['range', ['80', '100', '25'][i], '0', '100', '1']);
+    }
+  });
+
+  test('a volume\'s slider calls onSettings with the whole new volumes and changes nothing else; Mute likewise (SP8c1 spec §7.2)', () => {
+    const { o } = mount();
+    change('setting-volume-effects', '40', 'input');
+    expect(o.onSettings).toHaveBeenCalledTimes(1);
+    expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, volumes: { master: 100, effects: 40, ambience: 50 } });
+    expect(dom.el('settings-audio').textContent).toContain('40 %');
+    // The screen's copy has it: another slider sends both.
+    change('setting-volume-ambience', '0', 'input');
+    expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, volumes: { master: 100, effects: 40, ambience: 0 } });
+    const box = dom.el('setting-muted') as FakeElement & { checked: boolean };
+    expect([box.type, box.checked]).toEqual(['checkbox', false]);
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    expect(o.onSettings).toHaveBeenCalledTimes(3);
+    expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, volumes: { master: 100, effects: 40, ambience: 0 }, muted: true });
+  });
+
+  test('setMuted(on) only ticks the box and the screen\'s copy, without calling onSettings (K follows into the screen)', () => {
+    const { panel, o } = mount();
+    const box = dom.el('setting-muted') as FakeElement & { checked: boolean };
+    panel.setMuted(true);
+    expect(box.checked).toBe(true);
+    expect(o.onSettings).not.toHaveBeenCalled();
+    change('setting-volume-master', '70', 'input');
+    expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, muted: true, volumes: { master: 70, effects: 100, ambience: 50 } });
+    panel.setMuted(false);
+    expect(box.checked).toBe(false);
+    expect(o.onSettings).toHaveBeenCalledTimes(1);
   });
 
   test('changing RD calls onSettings with the new rd', () => {

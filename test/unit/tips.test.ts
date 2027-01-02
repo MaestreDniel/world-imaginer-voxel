@@ -10,7 +10,7 @@ describe('loading-screen tips (SP4a spec §8.3, §7.3; ruling P45)', () => {
     const named = new Set(TIP_TEMPLATES.flatMap(placeholders));
     const missing = DEFAULT_KEYMAP.map((e) => e.action).filter((a) => !named.has(a));
     expect(missing).toEqual([]);
-    expect(DEFAULT_KEYMAP.length).toBe(44);
+    expect(DEFAULT_KEYMAP.length).toBe(45);
     expect(named.has('map')).toBe(true);
     // SP5b's B and G (SP5b spec §3.7).
     expect(named.has('savePlace')).toBe(true);
@@ -23,6 +23,13 @@ describe('loading-screen tips (SP4a spec §8.3, §7.3; ruling P45)', () => {
     for (const a of ['xray', 'xrayDown', 'xrayUp', 'xrayAll', 'nightVision']) expect(named.has(a), a).toBe(true);
     // SP6b's C (SP6b spec §9.4).
     expect(named.has('xrayColor')).toBe(true);
+    // SP8c1's K (SP8c1 spec §7.2).
+    expect(named.has('mute')).toBe(true);
+  });
+
+  test('one tip names K and where the volumes are (SP8c1 spec §7.2)', () => {
+    expect(TIP_TEMPLATES).toContain('{mute} turns the sound off or on; each kind of sound has its volume in Settings ({settings}).');
+    expect(tips(DEFAULT_KEYMAP)).toContain('K turns the sound off or on; each kind of sound has its volume in Settings (G).');
   });
 
   test('one tip names the X-ray\'s keys, C\'s colours and night vision (SP6a spec §7.5; SP6b spec §9.4)', () => {

@@ -21,14 +21,18 @@ const SP6A: readonly Action[] = ['xray', 'xrayDown', 'xrayUp', 'xrayAll', 'night
 /** SP6b's view key (SP6b spec §9.4, D7): C without Ctrl, the X-ray's colours. */
 const SP6B: readonly Action[] = ['xrayColor'];
 
+/** SP8c1's view key (SP8c1 spec §7.2): K without Ctrl, the sound off or on. */
+const SP8C1: readonly Action[] = ['mute'];
+
 /**
  * Every action of SP4a spec §7.3 but R's loadHere (removed by SP4b spec §6.2), SP4c's M (SP4c spec §2.4), SP5a's build group
  * (SP5a spec §4.1), SP5b's B and G (SP5b spec §3.7), SP5c's selection tool (SP5c spec §1.1), SP6a's view keys (SP6a
- * spec §7.1) and SP6b's C (SP6b spec §9.4), spelled out so that a missing map entry fails here.
+ * spec §7.1), SP6b's C (SP6b spec §9.4) and SP8c1's K (SP8c1 spec §7.2), spelled out so that a missing map entry fails
+ * here.
  */
 const ACTIONS: readonly Action[] = [
   'forward', 'back', 'left', 'right', 'up', 'down', 'sprint', 'speedUp', 'speedDown',
-  'timeSpeed', 'help', 'hud', 'releasePointer', 'map', ...BUILD, ...SP5B, ...SELECT, ...SP6A, ...SP6B,
+  'timeSpeed', 'help', 'hud', 'releasePointer', 'map', ...BUILD, ...SP5B, ...SELECT, ...SP6A, ...SP6B, ...SP8C1,
 ];
 
 /** A code binding's Ctrl: absent (with or without), `+ctrl` (only with Ctrl or Cmd), `-ctrl` (only without). */
@@ -54,25 +58,26 @@ describe('the key map as data (SP4a spec §7.3, D19)', () => {
       expect(entries[0]!.label, a).not.toBe('');
     }
     expect(DEFAULT_KEYMAP).toHaveLength(ACTIONS.length);
-    expect(DEFAULT_KEYMAP).toHaveLength(44);
+    expect(DEFAULT_KEYMAP).toHaveLength(45);
     // Esc is listed (the help names it) but the browser owns it: the input layer never resolves it.
     expect([...LISTED_ONLY]).toEqual(['releasePointer']);
     expect(resolveKey({ code: 'Escape', key: 'Escape' })).toBeNull();
     // Every entry is SP4a's except SP4c's map (SP4c spec §2.4), SP5a's build group (SP5a spec §4.1), SP5b's B and G
-    // (SP5b spec §3.7), SP5c's selection tool (SP5c spec §1.1), SP6a's view keys (SP6a spec §7.1) and SP6b's C (SP6b
-    // spec §9.4).
+    // (SP5b spec §3.7), SP5c's selection tool (SP5c spec §1.1), SP6a's view keys (SP6a spec §7.1), SP6b's C (SP6b
+    // spec §9.4) and SP8c1's K (SP8c1 spec §7.2).
     const since = (a: Action) =>
       (a === 'map' ? 'SP4c' : BUILD.includes(a) ? 'SP5a' : SP5B.includes(a) ? 'SP5b' : SELECT.includes(a) ? 'SP5c'
-        : SP6A.includes(a) ? 'SP6a' : SP6B.includes(a) ? 'SP6b' : 'SP4a');
+        : SP6A.includes(a) ? 'SP6a' : SP6B.includes(a) ? 'SP6b' : SP8C1.includes(a) ? 'SP8c1' : 'SP4a');
     for (const e of DEFAULT_KEYMAP) expect(e.since, e.action).toBe(since(e.action));
     for (const e of DEFAULT_KEYMAP) expect(e.group === 'build', e.action).toBe(BUILD.includes(e.action));
     for (const e of DEFAULT_KEYMAP) expect(e.group === 'select', e.action).toBe(SELECT.includes(e.action));
-    // The selection tool appended after slotPrev, then SP6a's view keys after lower, then SP6b's C after night vision,
-    // each in its spec's order.
-    expect(DEFAULT_KEYMAP.slice(-15, -6).map((e) => e.action)).toEqual(SELECT);
-    expect(DEFAULT_KEYMAP.slice(-6, -1).map((e) => e.action)).toEqual(SP6A);
-    expect(DEFAULT_KEYMAP.slice(-1).map((e) => e.action)).toEqual(SP6B);
-    for (const a of [...SP6A, ...SP6B]) expect(DEFAULT_KEYMAP.find((e) => e.action === a)!.group, a).toBe('view');
+    // The selection tool appended after slotPrev, then SP6a's view keys after lower, then SP6b's C after night vision
+    // and SP8c1's K last, each in its spec's order.
+    expect(DEFAULT_KEYMAP.slice(-16, -7).map((e) => e.action)).toEqual(SELECT);
+    expect(DEFAULT_KEYMAP.slice(-7, -2).map((e) => e.action)).toEqual(SP6A);
+    expect(DEFAULT_KEYMAP.slice(-2, -1).map((e) => e.action)).toEqual(SP6B);
+    expect(DEFAULT_KEYMAP.slice(-1).map((e) => e.action)).toEqual(SP8C1);
+    for (const a of [...SP6A, ...SP6B, ...SP8C1]) expect(DEFAULT_KEYMAP.find((e) => e.action === a)!.group, a).toBe('view');
   });
 
   test('M opens the map: KeyM resolves to map, in the view group (SP4c spec §2.4, D15)', () => {
@@ -179,6 +184,15 @@ describe('the key map as data (SP4a spec §7.3, D19)', () => {
       if (other === c) continue;
       for (const o of other.bindings) expect(overlaps(c.bindings[0]!, o), other.action).toBe(false);
     }
+  });
+
+  test('K turns the sound off or on, without Ctrl, placing or not; with Ctrl or Cmd it resolves nothing (SP8c1 spec §7.2)', () => {
+    expect(DEFAULT_KEYMAP.find((e) => e.action === 'mute')).toEqual({
+      action: 'mute', bindings: [{ kind: 'code', code: 'KeyK', ctrl: false }], label: 'Sound on or off', group: 'view', since: 'SP8c1',
+    });
+    for (const placing of [false, true]) expect(resolveKey({ code: 'KeyK', key: 'k' }, DEFAULT_KEYMAP, placingContext(placing))).toBe('mute');
+    expect(resolveKey({ code: 'KeyK', key: 'k', ctrlKey: true })).toBeNull();
+    expect(resolveKey({ code: 'KeyK', key: 'k', metaKey: true })).toBeNull();
   });
 
   test('no SP6a binding shares a code with another context-free binding: X without Ctrl and cut\'s Ctrl+X never overlap', () => {

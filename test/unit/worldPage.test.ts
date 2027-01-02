@@ -13,7 +13,7 @@ import { createMaterialSystem, fogRange } from '../../src/render/materials/index
 import { createXrayControl } from '../../src/render/renderer';
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { createEpochs } from '../../src/ui/world/applyControl';
-import { applyWaterSetting, cavePlace, createCaveFind, createPageXray, NIGHT_VISION_NOTICE_MS, nightVisionNotice, toggleNightVision, waterTierOf, xrayColorNotice, XRAY_NOTICE_MS, xrayNotice, xrayRadiusOf } from '../../src/ui/world/worldPage';
+import { applyWaterSetting, cavePlace, createCaveFind, createPageXray, NIGHT_VISION_NOTICE_MS, nightVisionNotice, toggleMute, toggleNightVision, waterTierOf, xrayColorNotice, XRAY_NOTICE_MS, xrayNotice, xrayRadiusOf } from '../../src/ui/world/worldPage';
 import type { FindCaveRequest, FindCaveResult } from '../../src/engine/workerPool';
 import { easeNightVision } from '../../src/ui/world/frameStep';
 import { bandSet, createXrayStrip, XRAY_ALL } from '../../src/ui/world/xrayStrip';
@@ -7927,6 +7927,35 @@ describe('the X-ray in the page: X, PageDown, PageUp and Home, the strip, the HU
     expect([u['xrayColorMode']!.value, u['xrayOn']!.value]).toEqual([0, 1]);
     expect(r.modeWrites()).toBe(2);
     expect(r.shownNotices).toEqual([xrayNotice(pageKeyName), 'X-ray by cave biome', 'X-ray by cave type']);
+  });
+});
+
+describe('the key K in the page (SP8c1 spec §7.2)', () => {
+  let dom: ReturnType<typeof installDom>;
+  beforeEach(() => { dom = installDom(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  test('K saves the setting, ticks the Settings box and shows "Sound off" or "Sound on"; the volumes stay', () => {
+    const items = new Map<string, string>();
+    const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v); } };
+    const volumes = { master: 80, effects: 30, ambience: 50 };
+    saveSettings(storage, { ...SETTINGS_DEFAULTS, volumes });
+    let settings = loadSettings(storage);
+    const onSettings = vi.fn<(s: WorldSettings) => void>();
+    const panel = mountSettingsPanel(dom.body as unknown as HTMLElement, { settings, onSettings, rdMax: 12, defaultRd: 10, onClose: () => {} });
+    const shown: Array<[string, number | undefined]> = [];
+    const notices = { show: (text: string, o?: { timeoutMs?: number }) => { shown.push([text, o?.timeoutMs]); } };
+    const box = dom.el('setting-muted') as FakeElement & { checked: boolean };
+    for (const muted of [true, false]) {
+      settings = toggleMute(settings, { save: (s) => saveSettings(storage, s), panel, notices });
+      expect(settings).toEqual({ ...SETTINGS_DEFAULTS, volumes, muted });
+      expect(loadSettings(storage)).toEqual(settings);
+      expect(box.checked).toBe(muted);
+    }
+    expect(shown).toEqual([['Sound off', 1500], ['Sound on', 1500]]);
+    expect(onSettings).not.toHaveBeenCalled();
+    const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/case 'mute':\s+settings = toggleMute\(settings, \{ save: \(next\) => saveSettings\(storage, next\), panel: settingsPanel, notices \}\);/);
   });
 });
 
