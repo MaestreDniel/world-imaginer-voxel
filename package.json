@@ -23,6 +23,7 @@
     "test:accept-schema": "ACCEPT_SCHEMA=1 vitest run --project arch test/arch/schemaShape.test.ts",
     "test:accept-state-ids": "ACCEPT_STATE_IDS=1 vitest run --project arch test/arch/stateIds.test.ts",
     "test:accept-textures": "ACCEPT_TEXTURES=1 vitest run --project arch test/arch/textures.test.ts",
+    "test:accept-sounds": "ACCEPT_SOUNDS=1 vitest run --project unit test/unit/soundLock.test.ts",
     "docs:params": "WRITE_PARAMS_DOC=1 vitest run --project arch test/arch/paramsDoc.test.ts",
     "docs:review-slices": "REVIEW_SLICES_DIR=docs/superpowers/specs/assets/sp3e vitest run --project unit test/unit/reviewSlices.test.ts"
   },
