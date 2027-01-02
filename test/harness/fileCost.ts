@@ -217,7 +217,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
   // full pass both now run alone, after a quick shard (61.1 and 57.6 s, 51.9 and 39.8 s in the two runs named there). In
   // `check`, beside the others, they read 120 and 101 s on an EPYC 7763 (run 51783628768, SP7e's spec §16.1).
   // SP8b1: `caveSavedWorld` takes 0.55 of its time since its opens share their terrain (69.4 to 38.3 s alone on the laptop).
-  // It keeps its entry, and so its early start, until `check` is read again.
+  // `loadRun` takes 0.69 of its since its runs share theirs (33.5 to 23.3 s alone, on four of the laptop's CPUs).
+  // Both keep their entries, and so their early start, until `check` is read again.
   ...costs('integration', 'test/integration', '.test.ts', {
     apply: 168.9, streaming: 137, edit: 105.2, caveSavedWorld: 90.7, loadRun: 88.7, region: 86, twoWorkers: 26.1,
     worldJobs: 12, slabFuzz: 7.8, columnTableFuzz: 3.1, spikeStore: 0.8,

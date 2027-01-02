@@ -15,8 +15,8 @@ import type { SampleRowsMsg, SampleRowsReply } from '../harness/waterfallSampleW
  * - **Tiers** (spec §14): the sample is one fixed set of chunks, the same on every tier, so it is read on quick and full
  *   only (`tiers: ['quick', 'full']`); on fast this file registers a skipped test and reads nothing, so `npm test` and
  *   CI's metrics-fast shards pay nothing for it.
- * - **Cost** (spec §14): about 3.6 min single-threaded on the laptop (the scan 72 s, the springs 146 s; Task 27), so it
- *   runs in `SAMPLE_WORKERS` worker threads (`waterfallSampleWorker.ts`), each idle worker taking the next slice of
+ * - **Cost** (spec §14): about 3.6 min single-threaded on the laptop (the scan 72 s, the springs 146 s; Task 27; SP8b1's
+ *   `canBeSteep` halves the scan), so it runs in `SAMPLE_WORKERS` worker threads (`waterfallSampleWorker.ts`), each idle worker taking the next slice of
  *   `SLICE_ROWS` lattice rows; the slices' counts are summed (`mergeSampleAccs`, equal to the whole scan's whatever the
  *   slicing).
  * - **In CI** (spec §14; SP7a Task 55's lever (0), rulings R27 item 2): the sample is read in two halves, in the two

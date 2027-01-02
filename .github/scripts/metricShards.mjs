@@ -65,7 +65,8 @@ export const SHARDS = {
   // thread, on the idle third worker), out of `caves-biomes-edit` since SP8b1 (its spec §8). With B5's lake windows after
   // it the job read 5:03 on a 7763. Since then they are in `terrain-surface-default`, and the Apply part's second run takes
   // its terrain from the first (test/harness/terrainMemo.ts): projected 4:20 there, the laptop's 158.1 and 147.9 s over
-  // 184.8 and 176.9. In `waterfalls-caves-slice-1` the lake windows would bring 5:02.
+  // 184.8 and 176.9. In `waterfalls-caves-slice-1`, at the 4:35 it read before its own cut (below), the lake windows would
+  // have brought 5:02.
   'terrain-surface-large-slice-0': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2', METRICS_U2_PART: '2/3' },
@@ -83,8 +84,10 @@ export const SHARDS = {
   // (`METRICS_CAVE_PART`, SP7d Task 11c), the two cheapest of its six regions (Task 11d, `CAVE_PART_SHARES`).
   // waterfalls.metric.ts reads neither cave variable, caves.metric.ts neither the profile nor the slice. Slice 1's job then
   // runs loadRun.test.ts, an integration file of `check`, as a step of its own (SP7f §10, Task 26b). On a 7763 slice 0
-  // read 4:19, and slice 1 4:35 with that step (runs 52889953851 and 52922066893). Slice 1 takes nothing
-  // more: a third worker is idle, but not the CPUs, as its two files run 4 threads each.
+  // read 4:19 (run 52889953851), and slice 1 4:34 and 5:03 with that step (runs 53216275566 and 53216957205). Since then the
+  // sample's scan rejects most chunks early and loadRun's runs share their terrain (SP8b1's spec §8): slice 1 is projected
+  // to 4:26 where it read 5:03, the budget 4:40, and no CI run has confirmed it. It takes nothing more: a third worker is
+  // idle, but not the CPUs, as its two files run 4 threads each.
   'waterfalls-light-slice-0': {
     files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },

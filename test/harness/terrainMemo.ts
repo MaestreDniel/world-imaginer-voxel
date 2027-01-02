@@ -13,7 +13,8 @@
  * fill: an Apply, a teleport) goes to the handler untouched, as does a job of another epoch, of a superseded scope or on
  * a record still held, which it refuses; their columns are not kept either. A record's versions only grow, so a column
  * written where another stood gets the ones T would leave there. The regions that the metrics compare a world with
- * (`genRegion`) never come from here.
+ * (`genRegion`) never come from here. `loadRunWorker.ts` wraps a worker thread's handler with it, for the runs of
+ * `loadRun.test.ts`.
  */
 import { isDeepStrictEqual } from 'node:util';
 import { cellOf, type ToWorker } from '../../src/workers/protocol';
@@ -27,13 +28,24 @@ type Column = NonNullable<ReturnType<typeof parseRegionDump>>[number];
 /** The columns kept, by genKey and column; one per test file (`persistWorld.ts`, `apply.metric.ts`). */
 export type TerrainMemo = Map<string, Column>;
 
+/** What `withTerrainMemo` reads and keeps: a `TerrainMemo`, or `loadRunWorker.ts`' dumps, which cross threads. */
+export interface ColumnMemo {
+  get(key: string): Column | undefined;
+  /** `dump`: `c` as the region cache encodes it (`parseColumn` reads it back). */
+  set(key: string, c: Column, dump: Uint8Array): unknown;
+}
+
 /** One hit in this many is generated again and compared, the first one of each worker among them. */
 export const CHECK_EVERY = 16;
 
-/** Column (cx, cz) of `store` at Proto, as the region cache dumps it. */
-function columnOf(store: VoxelStore, cx: number, cz: number): Column {
-  const h: RegionCacheHeader = { genKey: [0, 0], srcKey: [0, 0], cx0: cx, cz0: cz, w: 1, h: 1, upTo: 'T' };
-  return parseRegionDump(encodeRegionDump(store, h), h)![0]!;
+/** The region-cache header of column (cx, cz) at Proto. */
+const headerOf = (cx: number, cz: number): RegionCacheHeader => ({ genKey: [0, 0], srcKey: [0, 0], cx0: cx, cz0: cz, w: 1, h: 1, upTo: 'T' });
+
+/** Column (cx, cz) from its dump; throws when the bytes are not that column's. */
+export function parseColumn(dump: Uint8Array, cx: number, cz: number): Column {
+  const cols = parseRegionDump(dump, headerOf(cx, cz));
+  if (cols === null) throw new Error(`terrainMemo: the dump kept for column (${cx}, ${cz}) does not read as that column`);
+  return cols[0]!;
 }
 
 /** `kept`'s record as T would leave it in `store` now: claimed with `epoch`, one block version after the record's last. */
@@ -51,7 +63,7 @@ function recordIn(store: VoxelStore, kept: Column, epoch: number): Int32Array {
 const written = (c: Column): unknown => [c.descriptors.map((d) => Math.min(d, 0)), c.blocks, c.fluid, c.cave, c.aux, c.auxB];
 
 export function withTerrainMemo(h: TaskHandler, o: {
-  readonly store: VoxelStore; readonly memo: TerrainMemo; sharing(): boolean; readonly take?: boolean;
+  readonly store: VoxelStore; readonly memo: ColumnMemo; sharing(): boolean; readonly take?: boolean;
 }): TaskHandler {
   const { store, memo, take = true } = o;
   let epoch = -1;
@@ -76,8 +88,9 @@ export function withTerrainMemo(h: TaskHandler, o: {
       }
       const r = h.handle(raw);
       if (r.msg.type === 'columnDone') {
-        const now = columnOf(store, cx, cz);
-        if (kept === undefined) memo.set(key, now);
+        const dump = encodeRegionDump(store, headerOf(cx, cz));
+        const now = parseColumn(dump, cx, cz);
+        if (kept === undefined) memo.set(key, now, dump);
         else if (!isDeepStrictEqual(written(now), written(kept))) throw new Error(`terrainMemo: column (${cx}, ${cz}) generated again differs`);
       }
       return r;
