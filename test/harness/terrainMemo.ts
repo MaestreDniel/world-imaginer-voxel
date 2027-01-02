@@ -8,14 +8,14 @@
  * `withTerrainMemo` wraps one worker's handler: while `sharing()` holds (an open's first fill, unless its caller shares
  * every job), a `terrain` job whose column `memo` has under the configured genKey is answered by writing that column
  * through the store's own writer (`cache.ts`' `rebuildRegion`, which throws when the store lays it out otherwise); any
- * other is generated and kept. One
- * hit in `CHECK_EVERY` is generated all the same and compared with what was kept, so every open still runs T and a T
- * that depended on anything else would throw. With `take` false every column is generated, and compared when it was kept.
- * Every other job, a freed proto's T among them, and every job while `sharing()` does not hold (after an open's first
- * fill: an Apply, a teleport) goes to the handler untouched, as does a job of another epoch, of a superseded scope or on
- * a record still held, which it refuses; their columns are not kept either. A record's versions only grow, so a column
- * written where another stood gets the ones T would leave there. The regions that the metrics compare a world with
- * (`genRegion`) never come from here. `loadRunWorker.ts` wraps a worker thread's handler with it, for the runs of
+ * other is generated and kept. One hit in `CHECK_EVERY` is generated all the same and compared with what was kept, so
+ * every open still runs T and a T that depended on anything else would throw. With `take` false every column is
+ * generated, and compared when it was kept. Every other job, a freed proto's T among them, and every job while
+ * `sharing()` does not hold (after an open's first fill: an Apply, or a teleport unless the world was opened with
+ * `persistWorld.ts`' `shareTeleports`) goes to the handler untouched, as does a job of another epoch, of a superseded
+ * scope or on a record still held, which it refuses; their columns are not kept either. A record's versions only grow,
+ * so a column written where another stood gets the ones T would leave there. The regions that the metrics compare a world
+ * with (`genRegion`) never come from here. `loadRunWorker.ts` wraps a worker thread's handler with it, for the runs of
  * `loadRun.test.ts`.
  */
 import { isDeepStrictEqual } from 'node:util';

@@ -103,8 +103,9 @@ import { testRng } from '../harness/stats';
  *   of 640 columns: every frame until the reply, each column of the pasted 3 × 3s still pinned (`pinned`) and not freed
  *   (`published`); after the reply the columns are freed; back: both pastes' cells at their values and their light.
  *   `pasteStale` counts the stale cells, the light mismatches and the columns unpinned or freed before the reply. The
- *   teleports take a T column this file has generated from its first time (`shareTeleports`, SP8b1 spec §8); the saved
- *   edits over it, its light and its mesh are made each time.
+ *   teleports take a T column this file has generated from its first time (`shareTeleports`, SP8b1 spec §8), but for one
+ *   in 16, generated again over the freed record and compared; the saved edits over it, its light and its mesh are made
+ *   each time.
  * - **Recorded, not gated:** `.out/L3.paste.json` with each batch's `editMs`, `relightMs`, `subBatchMaxMs`,
  *   `limboMax` and each pool's byte length before and after in `.out/L3.paste.batches.json`; `.out/E3.paste.json` with
  *   the DiffStore's entries and the load's decode time after the pastes and, with a 65,536-edit history (two steps of

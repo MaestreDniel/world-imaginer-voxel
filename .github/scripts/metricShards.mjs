@@ -114,8 +114,10 @@ export const SHARDS = {
   // (run 53192346343: 3:01 here, 1:46 for that file with SP8b1's version 11 world); since then the file's opens share their
   // terrain (test/harness/terrainMemo.ts), which projects to 4:24 there. The two side by side would save about 27 s more.
   // relief.metric.ts (one thread, 21 s there; it reads neither variable) came from `rest` since, whole, on an idle worker:
-  // on the laptop the metric step 119.3 s with it and 116.8 without, one run each, so projected 4:28 there and, from the
-  // 4:10 read on a 7763 (run 53237333018), 4:14. No CI run has read it with relief yet.
+  // on the laptop the metric step 119.3 s with it and 116.8 without, one run each, so projected 4:28 there, from the 4:24
+  // itself projected, and 4:14 to 4:20 on a 7763, from the 250 s (run 53237333018), 253 and 256 s read there without it.
+  // That is good to about 15 s, more than the 12 s of room on the 8370C, and `metrics-merge` waits for this job: the job
+  // to watch on the next 8370C. No CI run has read it with relief yet.
   caves: {
     files: [`${DIR}/caves.metric.ts`, `${DIR}/relief.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' },
     whole: [`${DIR}/relief.metric.ts`],

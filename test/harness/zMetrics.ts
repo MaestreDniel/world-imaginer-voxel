@@ -11,7 +11,7 @@ import { components, type Components, type Connectivity } from './flood';
  * passes `ISLAND_RUN_MIN_BOTTOM`, 181: a run reaching below it — the ground, a peak, an overhang lip — is not an
  * island).
  *
- * Rasters: Z2 labels the land cells (offset0 ≥ 63) of a `waterRaster` with 4-connectivity; an island is a component
+ * Rasters: Z2 labels the land cells (offset0 ≥ 63) of an offset0 raster with 4-connectivity; an island is a component
  * whose area n_cells · step² is ≥ 10⁶ block² (1 km²). The raster is the measured extent, so a component touching its
  * border counts by its clipped area (the cells inside the raster).
  */
