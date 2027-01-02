@@ -1,0 +1,355 @@
+import { describe, expect, test } from 'vitest';
+import { createHeard, HEARD, listen, NONE, WHERE, type ListenReader, type WaterKinds } from '../../src/audio/model/listen';
+import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { createStore } from '../../src/world/store/store';
+
+const ABYSS_STONE = REGISTRY.parseStateKey('abyss_stone');
+/** Cave bytes: a cave kind in bits 0-3, the cave biome in bits 4-7. */
+const PLAIN_CAVE = 0x01;
+const LUSH_CAVE = 0x11;
+const ABYSS_CAVE = 0x31;
+
+describe('caveAt and surfaceBiomeAt (SP8c1 spec §6)', () => {
+  test('the cave byte and the surface biome of a Published column, at negative x too; -1 where it is not Published; no throw at any y', () => {
+    const s = createStore({ shared: false, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
+    for (const cx of [2, -3]) {
+      const w = s.claimColumn(cx, -1, 0);
+      const cave = new Uint8Array(4096);
+      // y 20 is section 5's fifth layer; the voxel is local (5, 7).
+      cave[(4 << 8) | (7 << 4) | 5] = LUSH_CAVE + cx;
+      for (let sy = 0; sy < 24; sy++) {
+        w.setProto(sy, new Uint16Array(4096), new Uint8Array(4096), sy === 5 ? cave : sy === 0 || sy === 23 ? new Uint8Array(4096).fill(7) : undefined);
+        w.shareFinal(sy, new Uint8Array(4096));
+      }
+      w.aux().surfaceBiome[(7 << 4) | 5] = 20 + cx;
+      w.commit(3);
+    }
+    const z = -16 + 7;
+    for (const cx of [2, -3]) {
+      const x = 16 * cx + 5;
+      expect(s.caveAt(x, 20, z)).toBe(LUSH_CAVE + cx);
+      expect(s.caveAt(x + 1, 20, z)).toBe(0);
+      expect(s.caveAt(x, 21, z)).toBe(0);
+      expect([s.caveAt(x, 319, z), s.caveAt(x, -64, z)]).toEqual([7, 7]);
+      expect([s.caveAt(x, 320, z), s.caveAt(x, 400, z), s.caveAt(x, -65, z)]).toEqual([0, 0, 0]);
+      expect(() => s.lightAt(x, 400, z)).toThrow(RangeError);
+      expect(s.surfaceBiomeAt(x, z)).toBe(20 + cx);
+      expect(s.surfaceBiomeAt(x, z + 1)).toBe(0);
+    }
+    const absent = 16 * 9;
+    expect([s.caveAt(absent, 20, z), s.caveAt(absent, 400, z), s.surfaceBiomeAt(absent, z)]).toEqual([-1, -1, -1]);
+    // Claimed and decorated, not yet Published: no answer either.
+    const w = s.claimColumn(9, -1, 0);
+    w.commit(2);
+    expect([s.caveAt(absent, 20, z), s.surfaceBiomeAt(absent, z)]).toEqual([-1, -1]);
+  });
+
+  test('a Published column without aux A has no biome', () => {
+    const s = createStore({ shared: false, maxBlockBytes: 8 << 20, maxByteBytes: 8 << 20 });
+    s.claimColumn(0, 0, 0).commit(3);
+    expect([s.caveAt(3, 20, 3), s.surfaceBiomeAt(3, 3)]).toEqual([0, -1]);
+  });
+});
+
+/** Biome ids of these tests, and what water each is. */
+const PLAINS = 0, SEA = 1, DEEP = 2, RIVER = 3, FOREST = 4;
+const WATERS: WaterKinds = new Uint8Array([0, 1, 2, 3, 0]);
+
+interface Fake {
+  block?: (x: number, y: number, z: number) => number;
+  /** The sky light 0-15. */
+  sky?: (x: number, y: number, z: number) => number;
+  fluid?: (x: number, y: number, z: number) => number;
+  cave?: () => number;
+  biome?: (x: number, z: number) => number;
+  published?: (x: number, z: number) => boolean;
+  /** `worldSurfaceWG`: the height of the natural ground (y + 1 of its highest block). */
+  natural?: (x: number, z: number) => number;
+  /** `motionBlocking`. */
+  ground?: number;
+}
+
+/** A reader over functions. `lightAt` throws outside -64 … 319, as the store's does. */
+function reader(f: Fake): ListenReader {
+  const published = f.published ?? (() => true);
+  return {
+    blockAt: (x, y, z) => (published(x, z) ? f.block?.(x, y, z) ?? AIR : -1),
+    fluidAt: (x, y, z) => (published(x, z) ? f.fluid?.(x, y, z) ?? 0 : 0),
+    lightAt(x, y, z) {
+      if (y < -64 || y > 319) throw new RangeError(`lightAt y ${y}`);
+      // The low half is block light: it must not count.
+      return published(x, z) ? ((f.sky?.(x, y, z) ?? 15) << 4) | 14 : -1;
+    },
+    caveAt: (x, _y, z) => (published(x, z) ? f.cave?.() ?? 0 : -1),
+    surfaceBiomeAt: (x, z) => (published(x, z) ? f.biome?.(x, z) ?? PLAINS : -1),
+    publishedAt: published,
+    heightAt: (kind, x, z) => (published(x, z) ? (kind === 'worldSurfaceWG' ? f.natural?.(x, z) ?? 64 : f.ground ?? 64) : null),
+  };
+}
+
+const calls = (n: number, r: ListenReader, heard: Int32Array, x = 0.5, y = 65.6, z = 0.5): Int32Array => {
+  for (let i = 0; i < n; i++) listen(r, WATERS, x, y, z, false, heard);
+  return heard;
+};
+const settle = (r: ListenReader, heard = createHeard(), x = 0.5, y = 65.6, z = 0.5): Int32Array => calls(40, r, heard, x, y, z);
+const NAMES = Object.keys(WHERE);
+const where = (h: Int32Array): string => NAMES[h[HEARD.where]!]!;
+
+const FIELD: Fake = { block: (_x, y) => (y < 64 ? STONE : AIR), sky: (_x, y) => (y < 64 ? 0 : 15) };
+/** A shell of stone 3 blocks from (0, 65, 0), standing on the field; `hole` opens it. */
+const shell = (hole: (x: number, y: number, z: number) => boolean, sky: () => number): Fake => ({
+  block: (x, y, z) => (y < 64 || (Math.max(Math.abs(x), Math.abs(y - 65), Math.abs(z)) === 3 && !hole(x, y, z)) ? STONE : AIR),
+  sky: (x, y, z) => (Math.max(Math.abs(x), Math.abs(y - 65), Math.abs(z)) < 3 ? sky() : 15),
+});
+/** A cliff of `rock` west of x 0, its top at y 90, with a tunnel 1 wide and 2 high dug into it at y 64. */
+const tunnel = (rock: number, cave: () => number = () => 0): Fake => ({
+  block: (x, y, z) => (y < 64 || (x < 0 && y < 90 && !(z === 0 && (y === 64 || y === 65))) ? rock : AIR),
+  sky: (x, y, z) => (x >= 0 ? (y < 64 ? 0 : 15) : y >= 90 ? 15 : z === 0 && (y === 64 || y === 65) ? Math.max(0, 15 + x) : 0),
+  natural: (x) => (x < 0 ? 90 : 64),
+  cave,
+});
+
+describe('where the listener is (SP8c1 spec §6)', () => {
+  const PLACES: ReadonlyArray<readonly [string, string, Fake, number]> = [
+    ['open field', 'open', FIELD, 0.5],
+    ['yard of walls, no roof', 'open', shell((_x, y) => y === 68, () => 15), 0.5],
+    ['closed house', 'room', shell(() => false, () => 0), 0.5],
+    ['tunnel, 6 blocks in', 'cave', tunnel(STONE), -5.5],
+    ['tunnel, 1 block in', 'open', tunnel(STONE), -0.5],
+    ['dug tunnel in abyss rock', 'abyss', tunnel(ABYSS_STONE), -25.5],
+    ['cave byte abyss', 'abyss', tunnel(STONE, () => ABYSS_CAVE), -25.5],
+  ];
+  test.each(PLACES)('%s: %s', (_name, expected, fake, x) => {
+    const h = settle(reader(fake), createHeard(), x);
+    expect(where(h)).toBe(expected);
+    expect(h[HEARD.loaded]).toBe(1);
+  });
+
+  test('abyss rock counts only in the dark and with over half of the rays', () => {
+    // 7 of the 14 rays (west, down, north and the 4 corners that go west) end on abyss rock, then an eighth.
+    const box = (south: number): Fake => ({
+      block: (x, y, z) => (x < 0 || y < 65 || (z < 0 && x === 0) ? ABYSS_STONE : z > 0 && x === 0 ? south : x > 0 || y > 65 ? STONE : AIR),
+      sky: () => 0, natural: () => 90,
+    });
+    const seven = settle(reader(box(STONE)));
+    expect([where(seven), seven[HEARD.blocked]]).toEqual(['cave', 14]);
+    expect(where(settle(reader(box(ABYSS_STONE))))).toBe('abyss');
+    expect(where(settle(reader({ ...box(ABYSS_STONE), sky: () => 1 })))).toBe('cave');
+    // A natural cave of another kind, whatever its walls.
+    expect(where(settle(reader({ ...box(ABYSS_STONE), cave: () => PLAIN_CAVE })))).toBe('cave');
+  });
+
+  test('a house that opens stays a room until sky 14 or half the rays', () => {
+    let light = 0;
+    let open = 0;
+    // 1: the east wall (its ray and the two corners that rise), the roof and a window to the north, 9 rays left shut;
+    // 2: windows to the south and the west, 7; 3: the west wall's northern half (a corner that rises), 6.
+    const r = reader(shell((x, y, z) => (open >= 1 && (x === 3 || y === 68 || (x === 0 && z === -3)))
+      || (open >= 2 && ((x === 0 && z === 3) || (x === -3 && z === 0))) || (open >= 3 && x === -3 && z < 0), () => light));
+    const h = settle(r);
+    const at = (sky: number, holes: number): readonly [string, number] => {
+      light = sky;
+      open = holes;
+      settle(r, h);
+      return [where(h), h[HEARD.blocked]!];
+    };
+    expect(at(0, 0)).toEqual(['room', 14]);
+    expect(at(13, 0)).toEqual(['room', 14]);
+    expect(at(14, 0)).toEqual(['open', 14]);
+    expect(at(12, 0), 'it does not close again at 12').toEqual(['open', 14]);
+    at(12, 1);
+    expect(at(11, 1), 'nor at 11 with 9 rays').toEqual(['open', 9]);
+    expect(at(11, 0)).toEqual(['room', 14]);
+    expect(at(11, 1)).toEqual(['room', 9]);
+    expect(at(11, 2)).toEqual(['room', 7]);
+    expect(at(11, 3)).toEqual(['open', 6]);
+  });
+
+  test('a dug tunnel keeps the last kind of cave; the first one is plain', () => {
+    let cave = 0;
+    let rock = STONE;
+    const r = reader({ ...tunnel(STONE, () => cave), block: (x, y, z) => (tunnel(rock).block!(x, y, z)) });
+    const h = settle(r, createHeard(), -25.5);
+    expect([where(h), h[HEARD.caveBiome]]).toEqual(['cave', 0]);
+    cave = LUSH_CAVE;
+    expect(settle(r, h, -25.5)[HEARD.caveBiome]).toBe(1);
+    cave = 0;
+    expect([where(settle(r, h, -25.5)), h[HEARD.caveBiome]]).toEqual(['cave', 1]);
+    // The abyss is not a kind a tunnel in plain rock can keep.
+    rock = ABYSS_STONE;
+    expect([where(settle(r, h, -25.5)), h[HEARD.caveBiome]]).toEqual(['abyss', 3]);
+    rock = STONE;
+    expect([where(settle(r, h, -25.5)), h[HEARD.caveBiome]]).toEqual(['cave', 1]);
+    cave = PLAIN_CAVE;
+    expect(settle(r, h, -25.5)[HEARD.caveBiome]).toBe(0);
+  });
+
+  test.each([400, -65, -100])('y %i: no throw; over 319 open', (y) => {
+    const r = reader({ block: (_x, by) => (by < -64 ? STONE : by < 64 ? STONE : AIR), sky: (_x, by) => (by < 64 ? 0 : 15), cave: () => 0 });
+    const h = settle(r, createHeard(), 0.5, y);
+    if (y > 319) expect([where(h), h[HEARD.sky], h[HEARD.blocked], h[HEARD.mean]]).toEqual(['open', 15, 0, 24 * 64]);
+    else expect([h[HEARD.sky], h[HEARD.blocked]]).toEqual([0, 14]);
+    // Out of a cave and up: open at once, not shut in any more.
+    expect(where(settle(reader(tunnel(STONE)), h, -25.5))).toBe('cave');
+    if (y > 319) expect(where(settle(r, h, 0.5, y))).toBe('open');
+  });
+
+  test('a ray is shut by a block that stops the player, or where it ends in the dark', () => {
+    // No walls within 24 blocks, no light: a great cavern. Mean 24 blocks, all shut.
+    const dark = settle(reader({ sky: () => 0, natural: () => 200 }));
+    expect([where(dark), dark[HEARD.blocked], dark[HEARD.mean]]).toEqual(['cave', 14, 24 * 64]);
+    // Plants and torches stop no ray.
+    const grass = settle(reader({ block: () => REGISTRY.parseStateKey('short_grass') }));
+    expect([grass[HEARD.blocked], grass[HEARD.mean]]).toEqual([0, 24 * 64]);
+    // A cell of 1 block: 6 rays of half a block and 8 of 0.768.
+    const cell = settle(reader({ block: (x, y, z) => (x === 0 && y === 65 && z === 0 ? AIR : STONE), sky: () => 0 }));
+    expect([cell[HEARD.blocked], cell[HEARD.mean]]).toEqual([14, 42]);
+    // A wall 20 blocks away stops the ray that reaches it.
+    const wall = settle(reader({ block: (x) => (x === 20 ? STONE : AIR) }));
+    expect([wall[HEARD.blocked], wall[HEARD.mean]]).toEqual([1, Math.round((13 * 24 + 19.5) * 64 / 14)]);
+    // No ray slips out through a corner whose post is missing.
+    const posts = settle(reader(shell((x, _y, z) => Math.abs(x) === 3 && Math.abs(z) === 3, () => 0)));
+    expect(posts[HEARD.blocked]).toBe(14);
+  });
+
+  test('a column that is not published keeps the last answer, loaded 0', () => {
+    let there = true;
+    const r = reader({ ...tunnel(STONE, () => LUSH_CAVE), published: () => there });
+    const h = settle(r, createHeard(), -25.5);
+    const before = h.slice(0, HEARD.near + 32);
+    there = false;
+    settle(r, h, -25.5);
+    before[HEARD.loaded] = 0;
+    expect(h.slice(0, HEARD.near + 32)).toEqual(before);
+    there = true;
+    calls(6, r, h, -25.5);
+    expect(h[HEARD.loaded]).toBe(0);
+    calls(1, r, h, -25.5);
+    expect([h[HEARD.loaded], where(h)]).toEqual([1, 'cave']);
+  });
+
+  test('a column beside one that is not published: its rays end by the eye\'s own light', () => {
+    const edge = { published: (x: number) => x < 5 };
+    expect(settle(reader({ ...edge, sky: () => 15 }))[HEARD.blocked]).toBe(0);
+    expect(settle(reader({ ...edge, sky: () => 0, natural: () => 200 }))[HEARD.blocked]).toBe(14);
+  });
+
+  test('the eye in a fluid: the last place stays; the first answer is judged as if it were dry', () => {
+    let fluid = 0;
+    let fake = tunnel(STONE);
+    const r = reader({
+      block: (x, y, z) => fake.block!(x, y, z), sky: (x, y, z) => fake.sky!(x, y, z),
+      natural: (x, z) => fake.natural?.(x, z) ?? 64, fluid: () => fluid,
+    });
+    const h = settle(r, createHeard(), -25.5);
+    expect([where(h), h[HEARD.fluid]]).toEqual(['cave', 0]);
+    fluid = WATER_SOURCE;
+    fake = FIELD;
+    expect([where(settle(r, h, 0.5)), h[HEARD.fluid]]).toEqual(['cave', FLUID_WATER]);
+    fluid = LAVA_SOURCE;
+    expect([where(settle(r, h, 0.5)), h[HEARD.fluid]]).toEqual(['cave', FLUID_LAVA]);
+    fluid = 0;
+    expect([where(settle(r, h, 0.5)), h[HEARD.fluid]]).toEqual(['open', 0]);
+    fluid = WATER_SOURCE;
+    fake = tunnel(STONE);
+    expect(where(settle(r, createHeard(), -25.5))).toBe('cave');
+  });
+
+  test('the natural ground and the ground under the eye', () => {
+    const h = settle(reader({ ...FIELD, natural: () => -3, ground: 91 }));
+    expect([h[HEARD.naturalY], h[HEARD.groundY]]).toEqual([-3, 91]);
+    // The topmost block of the ground is below it, the air over it is not.
+    const shut: Fake = { block: () => STONE, sky: () => 0, natural: () => 65 };
+    expect(where(settle(reader(shut), createHeard(), 0.5, 64.9))).toBe('cave');
+    expect(where(settle(reader(shut), createHeard(), 0.5, 65))).toBe('room');
+  });
+});
+
+describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
+  const wet = (_x: number, y: number): number => (y <= 63 ? WATER_SOURCE : 0);
+  /** Sea from x 20, deep from x 40, a river at z -30 … -20, forest west of x -40, plains between. */
+  const coast = (x: number, z: number): number => (x >= 40 ? DEEP : x >= 20 ? SEA : z >= -30 && z <= -20 ? RIVER : x < -40 ? FOREST : PLAINS);
+
+  test('nearest sea, river, land; deep; `near` counts a biome 60 blocks away, `biome` does not', () => {
+    const h = settle(reader({ ...FIELD, biome: coast, fluid: wet }));
+    // The points lie 4 apart from the eye's block, (0, 0).
+    expect([h[HEARD.seaX], h[HEARD.seaZ], h[HEARD.deep]]).toEqual([20, 0, 0]);
+    expect([h[HEARD.riverX], h[HEARD.riverZ]]).toEqual([0, -20]);
+    expect([h[HEARD.landX], h[HEARD.landZ]]).toEqual([0, 0]);
+    // 49 points of a grid of 4 lie within 16 blocks.
+    expect([h[HEARD.cells], h[HEARD.biome + PLAINS], h[HEARD.biome + FOREST]]).toEqual([49, 49, 0]);
+    expect(h[HEARD.near + FOREST]).toBeGreaterThan(0);
+    expect([h[HEARD.near + SEA], h[HEARD.near + RIVER], h[HEARD.near + DEEP]], 'open water is not land').toEqual([0, 0, 0]);
+    const out = settle(reader({ ...FIELD, biome: coast, fluid: wet }), createHeard(), 60.5, 65.6, 0.5);
+    expect([out[HEARD.seaX], out[HEARD.deep], out[HEARD.cells]]).toEqual([60, 1, 0]);
+    expect([out[HEARD.landX], out[HEARD.landZ]]).toEqual([16, 0]);
+  });
+
+  test('a frozen, drained or covered sea is not water: it is land of its own biome', () => {
+    const seas: ReadonlyArray<readonly [string, Fake]> = [
+      ['frozen', { block: (_x, y) => (y === 63 ? ICE : AIR), fluid: (_x, y) => (y < 63 ? WATER_SOURCE : 0) }],
+      ['drained', { fluid: () => 0 }],
+      ['covered', { block: (_x, y) => (y === 63 ? STONE : AIR), fluid: (_x, y) => (y < 63 ? WATER_SOURCE : 0) }],
+      ['lava', { fluid: () => LAVA_SOURCE }],
+    ];
+    for (const [name, f] of seas) {
+      const h = settle(reader({ ...f, biome: () => SEA }));
+      expect([h[HEARD.seaX], h[HEARD.seaZ], h[HEARD.deep], h[HEARD.landX], h[HEARD.landZ]], name).toEqual([NONE, NONE, 0, 0, 0]);
+      expect([h[HEARD.cells], h[HEARD.biome + SEA], h[HEARD.near + SEA]], name).toEqual([49, 49, 33 * 33]);
+    }
+    // Water under another biome (a lake in the plains) is land to the ear.
+    const lake = settle(reader({ fluid: wet, biome: () => PLAINS }));
+    expect([lake[HEARD.seaX], lake[HEARD.riverX], lake[HEARD.near + PLAINS]]).toEqual([NONE, NONE, 33 * 33]);
+  });
+
+  test('points that are not published count nowhere', () => {
+    const h = settle(reader({ ...FIELD, published: (x) => x >= -2 }));
+    expect(h[HEARD.near + PLAINS]).toBe(17 * 33);
+  });
+});
+
+describe('a few reads a frame', () => {
+  test('an answer after 7 calls; a grid after 33, and nothing of it before; `jumped` starts afresh', () => {
+    const r = reader({ ...tunnel(STONE, () => LUSH_CAVE), biome: () => FOREST });
+    const h = createHeard();
+    const empty = h.slice(0, HEARD.near + 32);
+    expect([h[HEARD.loaded], h[HEARD.passes], h[HEARD.seaX], h[HEARD.riverZ], h[HEARD.landX]]).toEqual([0, 0, NONE, NONE, NONE]);
+    calls(6, r, h, -25.5);
+    expect(h.slice(0, HEARD.near + 32)).toEqual(empty);
+    calls(1, r, h, -25.5);
+    // The ray along the tunnel ends 24 blocks on, near its mouth, in the light.
+    expect([h[HEARD.loaded], where(h), h[HEARD.caveBiome], h[HEARD.blocked]]).toEqual([1, 'cave', 1, 13]);
+    const grid = (): Int32Array => h.slice(HEARD.passes, HEARD.near + 32);
+    calls(25, r, h, -25.5);
+    expect(grid()).toEqual(empty.slice(HEARD.passes));
+    calls(1, r, h, -25.5);
+    expect([h[HEARD.passes], h[HEARD.cells], h[HEARD.near + FOREST]]).toEqual([1, 49, 33 * 33]);
+    calls(33, r, h, -25.5);
+    expect([h[HEARD.passes], h[HEARD.near + FOREST]]).toEqual([2, 33 * 33]);
+    // A teleport in the middle of both: nothing of the old place is left, and both start again.
+    calls(3, r, h, -25.5);
+    const field = reader(FIELD);
+    listen(field, WATERS, 1000.5, 65.6, -7.5, true, h);
+    expect(h.slice(0, HEARD.near + 32)).toEqual(empty);
+    calls(5, field, h, 1000.5, 65.6, -7.5);
+    expect(h[HEARD.loaded]).toBe(0);
+    calls(1, field, h, 1000.5, 65.6, -7.5);
+    expect([h[HEARD.loaded], where(h), h[HEARD.caveBiome], h[HEARD.passes]]).toEqual([1, 'open', 0, 0]);
+    calls(26, field, h, 1000.5, 65.6, -7.5);
+    expect([h[HEARD.passes], h[HEARD.near + FOREST], h[HEARD.near + PLAINS], h[HEARD.landX], h[HEARD.landZ]]).toEqual([1, 0, 33 * 33, 1000, -8]);
+  });
+
+  test('a teleport to a column that is not published forgets the old place too', () => {
+    const h = settle(reader(tunnel(STONE)), createHeard(), -25.5);
+    listen(reader({ published: () => false }), WATERS, 0.5, 65.6, 0.5, true, h);
+    expect(h).toEqual(createHeard());
+  });
+
+  test('a grid keeps the centre it began with', () => {
+    const r = reader({ ...FIELD, biome: () => PLAINS });
+    const h = createHeard();
+    for (let i = 0; i < 33; i++) listen(r, WATERS, 0.5 + i, 65.6, 0.5, false, h);
+    expect([h[HEARD.passes], h[HEARD.landX], h[HEARD.landZ], h[HEARD.near + PLAINS]]).toEqual([1, 0, 0, 33 * 33]);
+  });
+});
