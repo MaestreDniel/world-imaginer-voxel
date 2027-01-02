@@ -108,6 +108,13 @@
     "block.wool.place#1": "665a07ae9c5588e3",
     "fluid.lava.splash#0": "c8766044bf2345f4",
     "fluid.lava.stroke#0": "a716325c3e8e338e",
-    "fluid.lava.stroke#1": "d629d25f089fff08"
+    "fluid.lava.stroke#1": "d629d25f089fff08",
+    "ambient.cave.still#0": "08f3f00318cf0ef5",
+    "ambient.cave.drop#0": "4d7cd3e436191e93",
+    "ambient.cave.drop#1": "f5d9daa4d5de347b",
+    "ambient.cave.drop#2": "7a3a7c881572de0b",
+    "ambient.cave.drop#3": "8912a5b391cfb699",
+    "ambient.cave.drop#4": "a3ec28a698e50d23",
+    "ambient.cave.drop#5": "14df097c556d2e59"
   }
 }

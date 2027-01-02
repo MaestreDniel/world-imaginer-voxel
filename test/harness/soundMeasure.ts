@@ -23,6 +23,9 @@ export function toRate(x: Float32Array, from: number, to: number): Float32Array 
   return y;
 }
 
+/** Nothing beside any sound: it keeps the filters' tails, in a long silence, out of the numbers near 0 that a CPU is slow at. */
+const HUSH = 1e-30;
+
 /**
  * Loudness by ITU-R BS.1770, in LUFS: the gated mean, and the loudest 0.4 s, which is a single sound's. One channel counts
  * as both speakers. A sound under 0.8 s is taken with 0.4 s of silence at each end. Silence is at about −121.
@@ -35,7 +38,7 @@ export function loudness(x: readonly Float32Array[], rate: number): { integrated
     let a1 = 0, a2 = 0, b1 = 0, b2 = 0, total = 0;
     for (let i = 0; i < whole; i++) {
       // The head's shelf, then the high-pass, at 48 kHz.
-      const s = (c[i - pad] ?? 0) + 1.69065929318241 * a1 - 0.73248077421585 * a2;
+      const s = (c[i - pad] ?? 0) + HUSH + 1.69065929318241 * a1 - 0.73248077421585 * a2;
       const u = 1.53512485958697 * s - 2.69169618940638 * a1 + 1.19839281085285 * a2;
       a2 = a1;
       a1 = s;
@@ -57,35 +60,38 @@ export function loudness(x: readonly Float32Array[], rate: number): { integrated
 /** Samples in one transform. */
 const SIZE = 4096;
 const HANN = Float64Array.from({ length: SIZE }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / SIZE));
-const TURN_RE = Float64Array.from({ length: SIZE / 2 }, (_, k) => Math.cos(2 * Math.PI * k / SIZE));
-const TURN_IM = Float64Array.from({ length: SIZE / 2 }, (_, k) => -Math.sin(2 * Math.PI * k / SIZE));
 
-/** The Fourier transform of `SIZE` complex numbers, in place. */
-function transform(re: Float64Array, im: Float64Array): void {
-  for (let i = 1, j = 0; i < SIZE; i++) {
-    let bit = SIZE >> 1;
-    for (; (j & bit) !== 0; bit >>= 1) j ^= bit;
-    j ^= bit;
-    if (i < j) {
-      const r = re[i]!, m = im[i]!;
-      re[i] = re[j]!;
-      im[i] = im[j]!;
-      re[j] = r;
-      im[j] = m;
+/** The Fourier transform of `size` complex numbers, a power of 2, in place. */
+export function fourier(size: number): (re: Float64Array, im: Float64Array) => void {
+  const turnRe = Float64Array.from({ length: size / 2 }, (_, k) => Math.cos(2 * Math.PI * k / size));
+  const turnIm = Float64Array.from({ length: size / 2 }, (_, k) => -Math.sin(2 * Math.PI * k / size));
+  return (re, im) => {
+    for (let i = 1, j = 0; i < size; i++) {
+      let bit = size >> 1;
+      for (; (j & bit) !== 0; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        const r = re[i]!, m = im[i]!;
+        re[i] = re[j]!;
+        im[i] = im[j]!;
+        re[j] = r;
+        im[j] = m;
+      }
     }
-  }
-  for (let half = 1; half < SIZE; half <<= 1) {
-    const step = SIZE / (2 * half);
-    for (let i = 0; i < SIZE; i += 2 * half) for (let k = 0; k < half; k++) {
-      const a = i + k, b = a + half, c = TURN_RE[k * step]!, d = TURN_IM[k * step]!;
-      const r = re[b]! * c - im[b]! * d, m = re[b]! * d + im[b]! * c;
-      re[b] = re[a]! - r;
-      im[b] = im[a]! - m;
-      re[a]! += r;
-      im[a]! += m;
+    for (let half = 1; half < size; half <<= 1) {
+      const step = size / (2 * half);
+      for (let i = 0; i < size; i += 2 * half) for (let k = 0; k < half; k++) {
+        const a = i + k, b = a + half, c = turnRe[k * step]!, d = turnIm[k * step]!;
+        const r = re[b]! * c - im[b]! * d, m = re[b]! * d + im[b]! * c;
+        re[b] = re[a]! - r;
+        im[b] = im[a]! - m;
+        re[a]! += r;
+        im[a]! += m;
+      }
     }
-  }
+  };
 }
+const transform = fourier(SIZE);
 
 /**
  * The level in each of `THIRDS`, dB, as the mean of the channels' power. A sound under 2 s is taken with silence round it,

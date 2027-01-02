@@ -1,7 +1,8 @@
 /**
  * The sound tool (SP8c1 spec §4.2, §8.2; not in CI): `node test/tools/sound.ts seeds --key <prefix> [--draws 16]`, then
- * `levels [--key <prefix>]`. Plain Node cannot import `src/` (extensionless imports), so it bundles
- * `test/harness/soundToolRun.ts`, where the commands are, with Vite and runs that.
+ * `levels [--key <prefix>]`; `clips --out <dir> [--place <id>] [--blocks] [--seconds 120]` writes WAVs, outside any repository.
+ * Plain Node cannot import `src/` (extensionless imports), so it bundles `test/harness/soundToolRun.ts`, where the
+ * commands are, with Vite and runs that.
  */
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
