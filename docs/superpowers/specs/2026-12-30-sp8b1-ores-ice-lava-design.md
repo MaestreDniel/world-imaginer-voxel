@@ -1,7 +1,7 @@
 # SP8b, part 1: ores, ice and surface lava lakes (Design)
 
 Date: 2026-12-30
-Status: **Complete on the branch (2027-01-01) and not merged** (§14). Approved by the user (2026-12-30), with the ruby's place as written: "Apruebo el diseño, con el rubí bajo tierras cálidas y secas".
+Status: **Complete (2027-01-02)** (§14). Approved by the user (2026-12-30), with the ruby's place as written: "Apruebo el diseño, con el rubí bajo tierras cálidas y secas".
 Mended with the plan (2026-12-30), in details only: §4.4, §4.5, §8, §9 and §10.
 Size: L, 26 tasks (§9), one merge. Branch `sp8b1/ores-ice-lava`, from `main` 1a5fde88. The generated world changes: `GENERATOR_VERSION` 11 → 12.
 
@@ -353,7 +353,7 @@ Projected as above, good to about 15 s. `terrain-surface-default` is the job to 
 
 R7's values, U2's leaves and the slice's record are the same. On four of the laptop's CPUs the job goes from 159.0 and 158.8 s to 141.0 and 140.8 s: projected 261 to 263 s on the 8370C, good to about 15 s. All five jobs that `metrics-merge` waits for have now had such a cut.
 
-`OPEN:` the next cold pair.
+**4c71b74d, with that cut:** the two cold full passes on 4c71b74d were green in **312 s** (53234007315) and **310 s** (53234599419), the push run before them in 326 s (53233351572). `terrain-surface-large-slice-0` read 248 s on a 7763; it has not met an 8370C again. The longest jobs of the pair: unit `heavy-b` 287 s and `metrics-quick (rest)` 286 s, of 300, both on a 7763.
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 
@@ -454,7 +454,7 @@ As written with the design; what has been answered since is in §14.7.
 - Old worlds against the new generation: read in the code, not run.
 
 ## 14. As built
-Written on 2027-01-01, before the push, on `sp8b1/ores-ice-lava`. **Complete on the branch and not merged: the merge needs the user's word.** Figures of the full pass are of 62da0d38. `src/` has changed in one thing since, the selection tool on generated ice (44a7d938, §4.6): checked by its own tests, the whole local battery, the smoke (648 of 648) and the links (129 of 129). What is not known yet says `OPEN`.
+Written on 2027-01-01, closed on 2027-01-02. **Complete.** Figures of the full pass are of 62da0d38. What the game does has changed in one thing since, the selection tool on generated ice (44a7d938, §4.6): checked by its own tests, the whole local battery, the smoke (648 of 648) and the links (129 of 129). The CI work after it (§8) changes one file of `src/` that only the metrics read, `src/metrics/liveness.ts`, and its note in `u2Costs.ts`. The last whole battery, on 4c71b74d: 10,098 passed, 1 expected fail, 31 skipped.
 
 ### 14.1 What was made
 - Seven ores in stone and seven in deepslate (ids 71 to 84; 77 block types, 85 states), coal, iron, copper, gold, lapis, diamond and ruby, each with its tile and a palette group of their own; 258 texture layers.
@@ -524,9 +524,7 @@ The laptop (i7-12700H, Iris Xe). Benches: three runs on 62da0d38. Loading: `load
 **L4 to L6 and the frozen sea were read again with the ice's sides** (2027-01-01, ffa90ad3, the drive kept awake: 2,808 reads, the longest 11.9 ms). The first readings, of 710601b9 and 5c3a0775, were from before them. Nothing moved: streaming holds 144.7 MB as before, no frame over 33 ms but L0's usual first hover frame (62.5 ms), and the sea's view draws 177.9 k triangles against 177.5 k. Its window run is `frames-iris-chrome-frozen-sea-rd12.json`; its memory and draw calls were read headless on the Iris Xe. Its store and quads were not read again.
 
 ### 14.4 CI
-The limit is 360 s. The last pushed run (99613157, the new steps still off) was green in 5:46. Nothing has been pushed since; the jobs' projected times are in §8 and in `.github/scripts/`.
-- `OPEN:` the two cold full passes on CI, their wall time.
-- `OPEN:` every job's time on the next push; `caves-biomes-edit` is projected at 4:32 of its 5:00, `terrain-surface-large-slice-1` at 4:38 of its 4:40, 4:51 at worst (§8).
+The limit is 360 s: the two cold full passes on 4c71b74d were green in **312 s** (53234007315) and **310 s** (53234599419), the push run before them in 326 s (53233351572). No test job passed its limit in the three (300 s; 280 s for the five that `metrics-merge` waits for). How they got there, job by job, is in §8.
 
 ### 14.5 What differs from the design
 | Where | Designed | Built, and why |
@@ -561,7 +559,7 @@ The limit is 360 s. The last pushed run (99613157, the new steps still off) was 
 - **An older world of the user's own was not opened:** they have none at the local address the walk was served from. Older worlds are checked in Node (`v11World`).
 - **§12's thirteen calls (the user, 2027-01-01):** all stand but the sixth, which is changed: the selection tool leaves dry air (§4.6). On the fourth, leaving the lava lakes out of the volcano "me parece bien", and the volcano gets lava of its own later, in a form that suits it (backlog).
 - **The five committed pictures with the slate from before it was softened stay** (`review-ore-deep.png`, `review-contact-rock.png` and `review-rubies.png` here, `gallery-wall.png` and `review-textures-dripstone.png` in `assets/sp8a/`): the tile may change again, and they are shot then (backlog).
-- `OPEN:` the user's word for the merge.
+- **The merge (the user, 2027-01-02):** given for that night, once CI held its limits.
 
 Of §13, answered since: the features together (§14.2, §14.3), the rounds' cost, the lakes' density, the frozen sea, and older worlds (`v11World`, in Node).
 
