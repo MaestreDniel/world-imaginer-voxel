@@ -9050,6 +9050,10 @@ describe('the painted tiles, and the way out when they fail (SP8a spec §4.4)', 
     expect(mount).toMatch(/const painted = await painting;\n\s+if \(state !== 'loading'\) return;\n\s+stats\.paintMs = painted\.ms;/);
   });
 
+  test('the watchdog is held while the first worker is awaited, so its own 30 s never forestall the probe\'s message', () => {
+    expect(mount).toMatch(/loading\.hold\(true\);\n\s+const caps = await probeCapabilities\(\);\n\s+loading\.hold\(false\);/);
+  });
+
   test('a failure\'s notice joins the saved world\'s, as a warning; the captures and the enter bench show none', () => {
     expect(TEXTURES_FAILED_NOTICE).toBe('The block pictures could not be painted, so blocks show plain colours. Reload to try again.');
     expect(mount).toContain('const shownTiles = installTiles(world, painted.tiles) ? painted.tiles : null;');

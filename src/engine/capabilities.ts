@@ -1,7 +1,6 @@
 import { DEFAULT_MAX_BLOCK_BYTES, DEFAULT_MAX_BYTE_BYTES } from '../world/store/pool';
-import type { CapabilityReport, StoreReservation, WorkerProbe } from './capabilityRules';
+import { WORKER_TIMEOUT_MS, type CapabilityReport, type StoreReservation, type WorkerProbe } from './capabilityRules';
 
-const WORKER_TIMEOUT_MS = 5000;
 /** The growable-SAB probe's maximum and its one growth. */
 const GROW_PROBE_MAX = 1 << 20;
 const GROW_PROBE_STEP = 1 << 16;

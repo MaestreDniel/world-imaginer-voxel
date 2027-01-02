@@ -1,3 +1,6 @@
+/** How long the page waits for its first worker, ms: the script's download is inside it, so a slow connection needs room. */
+export const WORKER_TIMEOUT_MS = 30_000;
+
 export type WorkerProbe = 'ok' | 'not-isolated' | 'load-error' | 'timeout';
 
 export interface CapabilityReport {
@@ -52,7 +55,7 @@ const MESSAGES: Record<CauseCode, string> = {
   'page-not-isolated': 'The page is not cross-origin isolated: the COOP/COEP headers are missing on the page.',
   'worker-not-isolated': 'Worker scripts are missing the COOP/COEP headers.',
   'worker-load-error': 'The worker script failed to load (see the browser console).',
-  'worker-timeout': 'The worker did not answer within 5 s.',
+  'worker-timeout': `The first worker did not answer within ${WORKER_TIMEOUT_MS / 1000} s: the connection may be slow. Reload the page to try again.`,
   'sab-not-shared': 'SharedArrayBuffer is not shared between the page and its workers.',
   'no-webgl2': 'WebGL2 is not available in this browser.',
   'no-growable-sab': 'SharedArrayBuffer cannot grow (new SharedArrayBuffer(0, {maxByteLength}) failed): the 3D world needs a growable shared store.',

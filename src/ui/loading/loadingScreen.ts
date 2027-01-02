@@ -11,7 +11,8 @@
  * The watchdog fires `onWatchdog` after 30 s without a `progress` call that raised the fraction. Time while the tab is
  * hidden does not count: rAF stops in a background tab, so the uploads pause while the workers go on, and a wall clock
  * would fail a load that is fine (Review Focus 2). A `visibilitychange` restarts the window, and so does every check
- * that finds the document hidden, in case the event is missed.
+ * that finds the document hidden, in case the event is missed. Nor does time under `hold` count: the wait for the first
+ * worker has a bound and words of its own (`WORKER_TIMEOUT_MS`), which the watchdog must not forestall.
  */
 import { el } from '../common/dom';
 import { mountBackdrop } from './panoramas';
@@ -19,6 +20,8 @@ import { mountBackdrop } from './panoramas';
 export interface LoadingScreen {
   /** The load's fraction in [0, 1] (the bar never moves back) and the current phase's name. */
   progress(fraction: number, phase: string): void;
+  /** While held, time does not count toward the watchdog; each call restarts its window. */
+  hold(on: boolean): void;
   /** Shows a warning line under the progress (a session's tier-2 notice, ruling P47); the load goes on. */
   warn(text: string): void;
   /** Shows the failure panel and stops the watchdog and the tips. `lowerRd` null hides that link. */
@@ -117,11 +120,12 @@ export function mountLoadingScreen(root: HTMLElement, o: LoadingScreenOptions): 
   // The watchdog: visible time since the last raise of the fraction.
   let best = 0;
   let windowStart = o.now();
+  let held = false;
   const restart = (): void => { windowStart = o.now(); };
   const onVisibility = (): void => restart();
   o.doc.addEventListener('visibilitychange', onVisibility);
   let watchdog: ReturnType<typeof setInterval> | null = setInterval(() => {
-    if (o.doc.hidden) {
+    if (o.doc.hidden || held) {
       restart();
       return;
     }
@@ -164,6 +168,10 @@ export function mountLoadingScreen(root: HTMLElement, o: LoadingScreenOptions): 
         phaseText = phaseName;
         phase.textContent = phaseName;
       }
+    },
+    hold(on) {
+      held = on;
+      restart();
     },
     warn(text) {
       warning.textContent = text;

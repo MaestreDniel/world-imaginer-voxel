@@ -116,6 +116,19 @@ describe('the loading screen (SP4a spec §8.3, D22)', () => {
       expect(onWatchdog).toHaveBeenCalledTimes(1);
     });
 
+    test('held time does not count, and the window starts anew at the end of the hold (the wait for the first worker has its own 30 s)', () => {
+      const s = mount();
+      advance(20_000);
+      s.hold(true);
+      advance(40_000);
+      expect(onWatchdog).not.toHaveBeenCalled();
+      s.hold(false);
+      advance(29_900);
+      expect(onWatchdog).not.toHaveBeenCalled();
+      advance(600);
+      expect(onWatchdog).toHaveBeenCalledTimes(1);
+    });
+
     test('fail, fadeOut and dispose stop the watchdog and remove the visibility listener', async () => {
       const remove = vi.spyOn(doc, 'removeEventListener');
       const s = mount();
