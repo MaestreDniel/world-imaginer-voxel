@@ -16,6 +16,9 @@
  * - textures: `?textures` (SP8a spec §5) paints every tile, each matches `test/textures.lock.json`, and no page error
  *   comes; at 360 × 740 (`PHONE_VIEWPORT`, put back to `VIEWPORT`) neither the index nor a block's detail is wider than
  *   the window; a search for `oak_log` leaves only its card drawn;
+ * - sounds: `?sounds` (SP8c1 spec §7.3) makes every sound within 120 s (`SOUNDS_MADE_MS`), each matches
+ *   `test/sounds.lock.json`; a click on a step plays one sound, a click on a place starts its beds; at `PHONE_VIEWPORT` the
+ *   page is no wider than the window; no page error;
  * - load: `?map` at seed 42, the default profile and view (0, 0, 64 blocks/px) settles its first preview;
  * - number: `rivers.gorgeDepth` typed in the Parameters tab;
  * - knot: a knot of `shape.offset` dragged in the spline drawer (one undo step; the statistics refresh);
@@ -202,7 +205,7 @@
  * blocks centred on the window at 16 blocks/px, a 256 × 256 px clip of the map.
  * The `textures` step saves `gallery.png` (the whole page, joined from bands of at most 4096 px: `PAGE_BAND_PX`; no band
  * may repeat another, and the last block's card must read in it as it does in the window) and `gallery-phone.png` (the window at
- * 360 × 740).
+ * 360 × 740); the `sounds` step `sounds.png` and `sounds-phone.png`.
  * The 3D steps save `start.png`, `world.png`, `world-mesh.png`, `world-mesh-water.png`, `stream.png`,
  * `stream-mesh.png`, `review-overlay-full.png` and `review-overlay-split.png` (SP4c spec §8.7, 1920 × 1080) into DIR as
  * they run, with --shots only; so do the saved-world steps with SP5b's seven (`SP5B_SHOTS`, spec §6.7, 1400 × 900):
@@ -324,6 +327,9 @@ export const KV_SELFTEST_DONE = `(() => { const e = document.querySelector('#sel
 
 /** The window of a small phone, at which the gallery must not scroll sideways (SP8a spec §5). */
 export const PHONE_VIEWPORT = { width: 360, height: 740 } as const;
+
+/** How long `?sounds` may take to make every sound. */
+export const SOUNDS_MADE_MS = 120_000;
 
 /** The tallest band of a page captured at once: a capture past 8192 px repeats its first 8192 rows, with no error. */
 export const PAGE_BAND_PX = 4096;
@@ -658,7 +664,7 @@ export function presetProblems(text: string, expected: { readonly name: string; 
 
 /**
  * Every step in its order: a step title is `<id>: <what>`, and the runner checks that the ids come in this order. SP8a's
- * `textures` (SP8a spec §5) runs beside `selftest`, on a page of its own. The
+ * `textures` (SP8a spec §5) and SP8c1's `sounds` (SP8c1 spec §7.3) run beside `selftest`, each on a page of its own. The
  * Density steps run after `rule` and before `console`, on the mountain page the rule step opened, so the earlier
  * history and "4 modified" checks are untouched; SP3e's `preset profiles` step (its own id: `presets` is the preset-file
  * step) follows them on pages of its own. SP4a's 3D steps `start`, `world` and `world-mesh` (spec §9.6) come next, with
@@ -672,7 +678,7 @@ export function presetProblems(text: string, expected: { readonly name: string; 
  * page of its own); `console` stays last, the closing step main() runs after `runSmoke` (ruling P52).
  */
 export const SMOKE_STEPS = [
-  'selftest', 'textures', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
+  'selftest', 'textures', 'sounds', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
   'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
   'preset profiles', 'start', 'world', 'world-sound', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
   'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
@@ -690,6 +696,9 @@ export function stepId(title: string): SmokeStep {
 }
 
 // ---------------------------------------------------------------- the 3D world steps (SP4a spec §9.6)
+
+/** The smoke clicks for sound, and the laptop stays silent. */
+export const MUTE_ARGS = ['--mute-audio'] as const;
 
 /** The smoke Chrome's WebGL2 through SwiftShader, whatever GPU the machine has (SP4a spec §9.6, ruling P4). */
 export const SWIFTSHADER_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] as const;
@@ -4283,6 +4292,41 @@ async function runTextures(t: Smoke): Promise<void> {
   t.check(t.errors.length === errorsBefore, 'textures: no page error', t.errors.slice(errorsBefore));
 }
 
+/** The `sounds` step: the sounds' page at `/?sounds`. What plays is counted by the sources the page starts, loops apart. */
+async function runSounds(t: Smoke): Promise<void> {
+  const p = t.page;
+  t.step('sounds: ?sounds');
+  const errorsBefore = t.errors.length;
+  await p.goto(`${p.base}?sounds`, `document.getElementById('sounds-status') !== null`);
+  const ms = await p.until(`document.getElementById('sounds-status').dataset.state !== 'making'`, 'every sound made', SOUNDS_MADE_MS);
+  const made = await p.eval<{ state: string; wrong: string; text: string; times: string }>(`(() => {
+    const e = document.getElementById('sounds-status');
+    return { state: e.dataset.state, wrong: e.dataset.wrong, text: e.textContent, times: document.getElementById('sounds-times').textContent };
+  })()`);
+  t.check(made.state === 'done' && made.wrong === '', `sounds: ${made.text} (${(ms / 1000).toFixed(1)} s)`, made);
+  t.record(made.times);
+  await p.eval(`(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    window.__wiStarts = { once: 0, loops: 0 };
+    AudioBufferSourceNode.prototype.start = function (...a) { __wiStarts[this.loop ? 'loops' : 'once']++; return start.apply(this, a); };
+    return true;
+  })()`);
+  await p.click('#sounds-set-stone-step');
+  const step = await p.until('__wiStarts.once === 1', 'the step', 5000).catch(() => null);
+  t.check(step !== null, 'sounds: a click on stone\'s step plays one sound', await p.eval('__wiStarts'));
+  await p.click('#sounds-place-meadow-play');
+  const beds = await p.until('__wiStarts.loops > 0', 'the meadow\'s beds', 5000).catch(() => null);
+  const shown = await p.eval<string>(`document.getElementById('sounds-place-meadow-play').textContent`);
+  t.check(beds !== null && shown === 'Stop', 'sounds: a click on the meadow starts its beds', { shown, starts: await p.eval('__wiStarts') });
+  if (t.shots !== null) t.save('sounds.png', (await p.capture()).png);
+  await setViewport(p, PHONE_VIEWPORT.width, PHONE_VIEWPORT.height);
+  const wide = await p.eval<number>('document.documentElement.scrollWidth');
+  t.check(wide <= PHONE_VIEWPORT.width, `sounds: at ${PHONE_VIEWPORT.width} px the page is ${wide} px wide`, wide);
+  if (t.shots !== null) t.save('sounds-phone.png', (await p.capture()).png);
+  await setViewport(p, VIEWPORT.width, VIEWPORT.height);
+  t.check(t.errors.length === errorsBefore, 'sounds: no page error', t.errors.slice(errorsBefore));
+}
+
 async function runSmoke(t: Smoke): Promise<void> {
   const p = t.page;
 
@@ -4302,6 +4346,8 @@ async function runSmoke(t: Smoke): Promise<void> {
     `selftest: the page (${tall.scroll} px in ${tall.client} px) scrolls under the wheel`, tall);
 
   await runTextures(t);
+
+  await runSounds(t);
 
   t.step('load: ?map at seed 42, default profile, view (0, 0, 64 blocks/px)');
   await p.goto(`${p.base}?map#${mapHash(START)}`, MAP_READY);
@@ -9521,7 +9567,7 @@ async function main(argv: readonly string[]): Promise<number> {
     profile = mkdtempSync(join(resolve(args.profileDir ?? tmpdir()), 'wi10-smoke-chrome-'));
     const downloads = join(profile, 'downloads');
     mkdirSync(downloads);
-    chrome = await startChrome({ headless: true, profileDir: profile, args: [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`, ...SWIFTSHADER_ARGS], env: {} });
+    chrome = await startChrome({ headless: true, profileDir: profile, args: [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`, ...SWIFTSHADER_ARGS, ...MUTE_ARGS], env: {} });
     console.log(`headless Chrome (pid ${chrome.proc.pid}) with DevTools on port ${chrome.port}, profile ${profile}`);
     const version = await (await fetch(`http://127.0.0.1:${chrome.port}/json/version`)).json() as { Browser?: string };
     const targets = await (await fetch(`http://127.0.0.1:${chrome.port}/json/list`)).json() as Array<{ id: string; type: string; webSocketDebuggerUrl: string }>;

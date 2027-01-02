@@ -1,0 +1,33 @@
+/* The sounds' page (`?sounds`; SP8c1 spec §7.3), in the texture gallery's colours. styles.css keeps the document at the
+   window's height without a scrollbar, for the world page; here the document itself scrolls. */
+html:has(.sounds), body:has(.sounds), #app:has(.sounds) { height: auto; }
+html:has(.sounds) { --sounds-side: clamp(14px, 2vw, 32px); }
+body:has(.sounds) { overflow: visible; background: #17181b; }
+.sounds { color: #ece9e2; font: 15px/1.35 system-ui, sans-serif; }
+.sounds h1 { font-size: 21px; font-weight: 650; }
+.sounds h2 { margin: 28px 0 12px; font-size: 21px; font-weight: 650; }
+.sounds h3 { margin-bottom: 8px; font-size: 16px; font-weight: 650; }
+.sounds button { min-height: 40px; padding: 7px 14px; border: 1px solid #767a84; background: #2b2d33; color: inherit; font: inherit; cursor: pointer; }
+.sounds button:hover { background: #393c44; }
+.sounds button[aria-pressed="true"] { border-color: #ffd166; background: #ffd166; color: #17181b; }
+.sounds :focus-visible { outline: 2px solid #ffd166; outline-offset: 2px; }
+.sounds-toolbar { display: flex; flex-wrap: wrap; gap: 10px 40px; align-items: end; padding: 12px max(var(--sounds-side), 50% - 656px + var(--sounds-side)); border-bottom: 1px solid #44474f; background: #17181b; }
+.sounds-toolbar p, .sounds-note { color: #b0ada4; }
+.sounds-toolbar #sounds-status { color: #ece9e2; }
+.sounds-toolbar #sounds-silent { color: #ff8a80; }
+/* A row of its own; a long list of sounds that differ scrolls in it. */
+.sounds-state { flex: 1 1 100%; min-width: 0; max-height: 5.4em; overflow: auto; overflow-wrap: anywhere; }
+.sounds-field span { display: block; margin-bottom: 4px; }
+.sounds-field input { width: 180px; max-width: 100%; height: 28px; accent-color: #ffd166; }
+.sounds-check { display: flex; gap: 8px; align-items: center; min-height: 40px; }
+.sounds-check input { width: 20px; height: 20px; accent-color: #ffd166; }
+.sounds main { max-width: 1312px; margin: 0 auto; padding: 0 var(--sounds-side) 48px; }
+.sounds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; }
+.sounds-card { min-width: 0; padding: 12px 14px 14px; border: 1px solid #44474f; }
+.sounds-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.sounds-note { margin: 10px 0 6px; font-size: 14px; }
+.sounds-note:last-child { margin-bottom: 0; }
+/* Where the toolbar takes little of the window it stays, so the switches can be used beside the cards. */
+@media (min-width: 1200px) and (min-height: 700px) {
+  .sounds-toolbar { position: sticky; top: 0; z-index: 1; }
+}
