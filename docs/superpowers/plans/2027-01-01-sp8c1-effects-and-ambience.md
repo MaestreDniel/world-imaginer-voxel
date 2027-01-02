@@ -675,6 +675,14 @@ expect(volumeGain(50)).toBe(0.25);
   - Loose `drop`: 16 k, 6 × 0.55 s (1180, 940, 1420, 1050, 1120, 980 Hz; the last two [g]), 6 a minute, `minGap` 4, loudest −28.6, echo `{ to: 'place', db: 0 }`.
 - [ ] **Report** the seconds `soundPlaces` takes a place: 49 beds follow, at about 62 ms each.
 
+### Task 10b: The echo 13 dB under what is heard
+Added on 2027-01-02. Task 8b took `ECHO_DB` with a falling white noise, much of which the echo does not give back. With the real sounds the echo lies only 0 to 7 dB under them, where D §6 asks for 13, the distance chosen by ear. The design stays; the reference changes.
+**Files:** *Modify:* `src/sound/echoes.ts`, `src/audio/places/caves.ts`, D §6 (one sentence: the reference). *Test:* `test/unit/soundEngine.test.ts`, `test/unit/soundPlaces.test.ts`.
+**Interfaces:** Engine (`ECHO_DB`); Measures, figures, mixer (`loudness`); Making and the lock.
+- [ ] **The reference** is stone's break, the sound eco-3 was chosen on: both its variants, pitch 1, through the 300 Hz high-pass. `ECHO_DB` of tunnel and cave is the gain at which the echo's loudest 0.4 s lies 13 dB under the dry sound's, the mean of the two. 8b's test holds it within 0.3 dB with this reference in place of the noise. Expected near −13.9 and −13.2.
+- [ ] **A new test, each set:** stone, wood, snow, glass, grass and sand, the mean of a step's variants, in tunnel and cave: at least 11.5 dB under the dry sound. A miss is reported with its number.
+- [ ] **The cave's drops** go back to 13 dB under by Task 10's test: `echo.db` up by what `ECHO_DB.cave` lost (near +1.9), and `level` taken again with `levels`. No sample changes, so the lock stays as it is.
+
 ### Task 11: Lush cave, dripstone cave, abyss
 **Files:** *Modify:* `src/audio/places/caves.ts`, `src/audio/synth/places/caves.ts`, the place five. *Test:* `test/unit/soundPlaces.test.ts`.
 **Interfaces:** as 10, without the Engine.
@@ -692,6 +700,7 @@ expect(volumeGain(50)).toBe(0.25);
 | dripstone `stone`, 24 k, 8 × 0.65 s | `onStone`, `STONES`, `RING` 1.75: each stone twice | 7.5; 3 s | −26.5 | place, 0 |
 | abyss `far`, 12 k, **stereo**, 4 × 5.5 s, pan 0 | two `farDrop`, two `knocks`, their echo inside | 5.5; 4 s | −27 | null |
 
+- [ ] **The echo (the controller, 2027-01-02):** `place, 0` above is a start. Each loose sound's own `echo.db` is the one at which Task 10's test reads 13 dB under it; then `level` is taken again.
 - [ ] **The steps of a place.** The abyss has **no bed**. Its echo: `impulse` with `{ t60: 6.5, bright: 1.2, pre: 140, tone: 2600, echoes: [[260, −8, −0.8], [560, −11, 0.8], [980, −15, −0.4]] }`, drop wet 2 and dry −14, knocks wet 4 and dry −20 (`deep.mjs:122-130`), cut at 5.5 s with a fade of 1 s. The knocks lie 4 dB under the drops: `levelTarget` gives variants 2 and 3 −34.
 - [ ] **Known:** lush leaves 3 dB short at 5 kHz; dripstone within 2. The abyss is 2.1 MB by `unitBytes`; report if it takes over 0.15 s to make.
 
@@ -982,6 +991,7 @@ expect(normalizeSettings({ volumes: { master: 140, effects: 33.4, ambience: 'x' 
 ### Task 23b: In the world: the four ends, the guard, failures
 **Files:** *Modify:* `src/ui/world/worldSound.ts`, `src/ui/world/worldPage.ts`, `test/tools/uiSmoke.ts`. *Test:* `test/unit/worldSound.test.ts`, `test/unit/worldPage.test.ts`, `test/unit/uiSmoke.test.ts`.
 **Interfaces:** Hooks, ends and bench; Settings, rule, world. D §7.2 "Four ends", §7.4.
+- [ ] **Seen (the controller, 2027-01-02):** one headless screenshot each of the Audio tab, with its hint line, and of the sign under the centre, at 1280×720 and 800×600; mend what overlaps or is cut. Nobody has seen either in a browser.
 - [ ] **Tests, the guard** (Review Focus 5). Plant a throw in turn in `createSoundEngine`, `createGain` at the 1st, 10th and 100th call, `unitRefs`, `store.caveAt`, the director, the tracker, `editSounds`, `counts`, and a `visibilitychange`. Each time: no method of `WorldSound` throws, `notice` is called **once** with "The sound stopped working; the world goes on", every count but `played` is 0, listeners and sign are gone, and the wrapped path still answers.
   - A worker that dies twice: the same line once, and the engine goes on with what it has; a place that never comes is silent after 3 s. No `AudioContext`: the line, and nothing else.
 - [ ] **Tests, the ends:** `releaseOnFailure` stops the sound even if the pool's `terminate` throws; `handleContextLoss` stops it before the notice; the streaming `failAfterReveal`'s release list has it; `stop()` twice, and while a sound is being made or copied: 0.
