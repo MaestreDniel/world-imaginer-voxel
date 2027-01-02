@@ -2,6 +2,7 @@
 import { expect, test, vi } from 'vitest';
 import type { SoundKey } from '../../src/audio/keys';
 import { createRand } from '../../src/audio/rand';
+import { DRAWS } from '../../src/audio/synth/draws';
 import { RECIPES, type Recipe } from '../../src/audio/synth/index';
 import { kitAt } from '../../src/audio/synth/kit';
 import type { MadeSound } from '../../src/audio/types';
@@ -223,5 +224,41 @@ test('run: `levels` prints a line a variant, then the rows of GAINS', () => {
   } finally {
     for (const key of ['ambient.cave.planted', 'ambient.cave.drops', 'ambient.cave.silent'] as const) bank.delete(key);
     out.mockRestore();
+  }
+});
+
+test('run: `levels` measures the draw that DRAWS names, as makeSound does', () => {
+  const lines: string[] = [], out = vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
+  const key = 'ambient.cave.planted', bank = RECIPES as Map<SoundKey, { variants: number; make: Recipe }>;
+  const draws = DRAWS as Partial<Record<SoundKey, readonly number[]>>;
+  try {
+    // The draw sets the level: what the sound has now and the gain add up to the target only if both are of one draw.
+    bank.set(key, { variants: 1, make: (r) => shot(sine(997, 48000, 1, 0.01 + 0.1 * r())) });
+    const gains = [0, 1, 2].map((draw) => {
+      draws[key] = [draw];
+      lines.length = 0;
+      expect(run(['levels', '--key', key])).toBe(0);
+      const [, now, gain] = /: (\S+) LUFS .* gain (\S+)$/.exec(lines[0]!)!;
+      expect(Math.abs(Number(now) + Number(gain) + 26), `draw ${draw}`).toBeLessThanOrEqual(0.07);
+      return gain;
+    });
+    expect(new Set(gains).size).toBe(3);
+  } finally {
+    bank.delete(key);
+    delete draws[key];
+    out.mockRestore();
+  }
+});
+
+test('run: what a recipe throws is no wrong command line', () => {
+  const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const key = 'ambient.cave.planted', bank = RECIPES as Map<SoundKey, { variants: number; make: Recipe }>;
+  try {
+    bank.set(key, { variants: 1, make: () => { throw new TypeError('planted'); } });
+    expect(() => run(['levels', '--key', key])).toThrow('planted');
+    expect(err).not.toHaveBeenCalled();
+  } finally {
+    bank.delete(key);
+    err.mockRestore();
   }
 });

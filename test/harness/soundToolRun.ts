@@ -87,15 +87,17 @@ function levels(prefix: string): number {
 
 const USAGE = 'node test/tools/sound.ts levels [--key <prefix>]';
 
-/** Runs the tool; gives the exit code: 2 when the command line is wrong. */
+/** Runs the tool; gives the exit code: 2 when the command line is wrong. What a recipe throws goes on, with its stack. */
 export function run(argv: readonly string[]): number {
+  let prefix: string;
   try {
     const { values, positionals } = parseArgs({ args: [...argv], allowPositionals: true, options: { key: { type: 'string', default: '' } } });
     if (positionals.length !== 1 || positionals[0] !== 'levels') throw new TypeError('one command');
-    return levels(values.key);
+    prefix = values.key;
   } catch (e) {
     if (!(e instanceof TypeError)) throw e;
     console.error(`${e.message}\n${USAGE}`);
     return 2;
   }
+  return levels(prefix);
 }
