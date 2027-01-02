@@ -26,31 +26,46 @@ export function toRate(x: Float32Array, from: number, to: number): Float32Array 
 /** Nothing beside any sound: it keeps the filters' tails, in a long silence, out of the numbers near 0 that a CPU is slow at. */
 const HUSH = 1e-30;
 
+/** Samples: 0.1 s, a step of the loudness's 0.4 s. */
+const HOP = 0.1 * PLAYED;
+/**
+ * The energy of two channels together in the `HOP` samples from `at` on, as the head hears them: its shelf, then the
+ * high-pass, at 48 kHz. `z`: the four numbers each channel's filters keep. Side by side they take little longer than one.
+ */
+function energy(a: Float32Array, b: Float32Array, at: number, z: Float64Array): number {
+  let [a1, a2, a3, a4, b1, b2, b3, b4] = z as unknown as [number, number, number, number, number, number, number, number], sum = 0;
+  for (let i = at; i < at + HOP; i++) {
+    const x = a[i]! + HUSH, u = 1.53512485958697 * x + a1, v = u + a3;
+    a1 = 1.69065929318241 * u - 2.69169618940638 * x + a2;
+    a2 = 1.19839281085285 * x - 0.73248077421585 * u;
+    a3 = 1.99004745483398 * v - 2 * u + a4;
+    a4 = u - 0.99007225036621 * v;
+    const X = b[i]! + HUSH, U = 1.53512485958697 * X + b1, V = U + b3;
+    b1 = 1.69065929318241 * U - 2.69169618940638 * X + b2;
+    b2 = 1.19839281085285 * X - 0.73248077421585 * U;
+    b3 = 1.99004745483398 * V - 2 * U + b4;
+    b4 = U - 0.99007225036621 * V;
+    sum += v * v + V * V;
+  }
+  z.set([a1, a2, a3, a4, b1, b2, b3, b4]);
+  return sum;
+}
+
 /**
  * Loudness by ITU-R BS.1770, in LUFS: the gated mean, and the loudest 0.4 s, which is a single sound's. One channel counts
  * as both speakers. A sound under 0.8 s is taken with 0.4 s of silence at each end. Silence is at about −121.
  */
 export function loudness(x: readonly Float32Array[], rate: number): { integrated: number; max: number } {
-  const channels = x.map((c) => toRate(c, rate, PLAYED)), n = channels[0]!.length;
-  const width = 0.4 * PLAYED, hop = 0.1 * PLAYED, pad = n < 2 * width ? width : 0, whole = n + 2 * pad;
-  const sum = new Float64Array(whole + 1);
-  for (const c of channels.length === 1 ? [channels[0]!, channels[0]!] : channels) {
-    let a1 = 0, a2 = 0, b1 = 0, b2 = 0, total = 0;
-    for (let i = 0; i < whole; i++) {
-      // The head's shelf, then the high-pass, at 48 kHz.
-      const s = (c[i - pad] ?? 0) + HUSH + 1.69065929318241 * a1 - 0.73248077421585 * a2;
-      const u = 1.53512485958697 * s - 2.69169618940638 * a1 + 1.19839281085285 * a2;
-      a2 = a1;
-      a1 = s;
-      const w = u + 1.99004745483398 * b1 - 0.99007225036621 * b2, y = w - 2 * b1 + b2;
-      b2 = b1;
-      b1 = w;
-      total += y * y;
-      sum[i + 1]! += total;
-    }
-  }
-  const powers: number[] = [];
-  for (let i = 0; i + width <= whole; i += hop) powers.push((sum[i + width]! - sum[i]!) / width);
+  const n = Math.round(x[0]!.length * PLAYED / rate), pad = n < 8 * HOP ? 4 * HOP : 0;
+  const [left, right = left] = x.map((c) => {
+    const y = toRate(c, rate, PLAYED);
+    if (pad === 0) return y;
+    const wide = new Float32Array(n + 2 * pad);
+    wide.set(y, pad);
+    return wide;
+  });
+  const z = new Float64Array(8), steps = Array.from({ length: Math.floor(left!.length / HOP) }, (_, i) => energy(left!, right!, i * HOP, z));
+  const powers = steps.slice(3).map((e, i) => (e + steps[i]! + steps[i + 1]! + steps[i + 2]!) / (4 * HOP));
   const lufs = (p: number): number => -0.691 + 10 * Math.log10(Math.max(p, 1e-12));
   const mean = (list: readonly number[]): number => list.reduce((a, v) => a + v, 0) / (list.length || 1);
   const heard = powers.filter((p) => lufs(p) > -70), gate = mean(heard) / 10;
@@ -61,37 +76,75 @@ export function loudness(x: readonly Float32Array[], rate: number): { integrated
 const SIZE = 4096;
 const HANN = Float64Array.from({ length: SIZE }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / SIZE));
 
-/** The Fourier transform of `size` complex numbers, a power of 2, in place. */
+/** The Fourier transform of `size` complex numbers, a power of 2, in place. Two halvings at a time: half the passes over the numbers. */
 export function fourier(size: number): (re: Float64Array, im: Float64Array) => void {
-  const turnRe = Float64Array.from({ length: size / 2 }, (_, k) => Math.cos(2 * Math.PI * k / size));
-  const turnIm = Float64Array.from({ length: size / 2 }, (_, k) => -Math.sin(2 * Math.PI * k / size));
+  const swaps: number[] = [];
+  for (let i = 1, j = 0; i < size; i++) {
+    let bit = size >> 1;
+    for (; (j & bit) !== 0; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) swaps.push(i, j);
+  }
+  const pairs = Int32Array.from(swaps), odd = (Math.log2(size) & 1) === 1;
+  // For each pass from quarters of `part`, the turns by k, 2k and 3k of its 4·part, one after another.
+  const passes: { readonly part: number; readonly turns: Float64Array }[] = [];
+  for (let part = odd ? 2 : 1; part < size; part *= 4) {
+    const turns = new Float64Array(6 * part);
+    for (let k = 0; k < part; k++) for (let m = 1; m <= 3; m++) {
+      const angle = 2 * Math.PI * m * k / (4 * part);
+      turns[6 * k + 2 * m - 2] = Math.cos(angle);
+      turns[6 * k + 2 * m - 1] = -Math.sin(angle);
+    }
+    passes.push({ part, turns });
+  }
   return (re, im) => {
-    for (let i = 1, j = 0; i < size; i++) {
-      let bit = size >> 1;
-      for (; (j & bit) !== 0; bit >>= 1) j ^= bit;
-      j ^= bit;
-      if (i < j) {
-        const r = re[i]!, m = im[i]!;
-        re[i] = re[j]!;
-        im[i] = im[j]!;
-        re[j] = r;
-        im[j] = m;
-      }
+    for (let n = 0; n < pairs.length; n += 2) {
+      const i = pairs[n]!, j = pairs[n + 1]!, r = re[i]!, m = im[i]!;
+      re[i] = re[j]!;
+      im[i] = im[j]!;
+      re[j] = r;
+      im[j] = m;
     }
-    for (let half = 1; half < size; half <<= 1) {
-      const step = size / (2 * half);
-      for (let i = 0; i < size; i += 2 * half) for (let k = 0; k < half; k++) {
-        const a = i + k, b = a + half, c = turnRe[k * step]!, d = turnIm[k * step]!;
-        const r = re[b]! * c - im[b]! * d, m = re[b]! * d + im[b]! * c;
-        re[b] = re[a]! - r;
-        im[b] = im[a]! - m;
-        re[a]! += r;
-        im[a]! += m;
-      }
+    if (odd) for (let a = 0; a < size; a += 2) {
+      const r = re[a + 1]!, m = im[a + 1]!;
+      re[a + 1] = re[a]! - r;
+      im[a + 1] = im[a]! - m;
+      re[a]! += r;
+      im[a]! += m;
     }
+    for (const { part, turns } of passes) quarters(re, im, size, part, turns);
   };
 }
+/** Joins each four neighbouring transforms of `part` numbers into one; the two in the middle lie in the other order. */
+function quarters(re: Float64Array, im: Float64Array, size: number, part: number, turns: Float64Array): void {
+  for (let from = 0; from < size; from += 4 * part) for (let k = 0, t = 0; k < part; k++, t += 6) {
+    const a = from + k, b = a + part, c = b + part, d = c + part;
+    const r1 = re[b]!, m1 = im[b]!, r2 = re[c]!, m2 = im[c]!, r3 = re[d]!, m3 = im[d]!;
+    const u1 = turns[t]!, v1 = turns[t + 1]!, u2 = turns[t + 2]!, v2 = turns[t + 3]!, u3 = turns[t + 4]!, v3 = turns[t + 5]!;
+    const br = r1 * u2 - m1 * v2, bm = r1 * v2 + m1 * u2;
+    const cr = r2 * u1 - m2 * v1, cm = r2 * v1 + m2 * u1;
+    const dr = r3 * u3 - m3 * v3, dm = r3 * v3 + m3 * u3;
+    const ar = re[a]!, am = im[a]!, r = ar + br, m = am + bm, p = ar - br, q = am - bm;
+    const sr = cr + dr, sm = cm + dm, tr = cr - dr, tm = cm - dm;
+    re[a] = r + sr;
+    im[a] = m + sm;
+    re[b] = p + tm;
+    im[b] = q - tr;
+    re[c] = r - sr;
+    im[c] = m - sm;
+    re[d] = p - tm;
+    im[d] = q + tr;
+  }
+}
 const transform = fourier(SIZE);
+
+/** `x` from `at` on, under the window; silence past its ends. */
+function windowed(x: Float32Array, at: number, out: Float64Array): void {
+  const from = Math.max(0, -at), to = Math.min(SIZE, x.length - at);
+  out.fill(0, 0, from);
+  for (let i = from; i < to; i++) out[i] = x[at + i]! * HANN[i]!;
+  out.fill(0, Math.max(0, to));
+}
 
 /**
  * The level in each of `THIRDS`, dB, as the mean of the channels' power. A sound under 2 s is taken with silence round it,
@@ -104,10 +157,8 @@ export function thirds(x: readonly Float32Array[], rate: number): number[] {
   let frames = 0;
   for (let at = first; at < end; at += hop, frames++) {
     // Two real signals in one transform: the powers of bins k and SIZE − k add up to twice the two signals' at k.
-    for (let i = 0; i < SIZE; i++) {
-      re[i] = (left![at + i] ?? 0) * HANN[i]!;
-      im[i] = (right?.[at + i] ?? 0) * HANN[i]!;
-    }
+    windowed(left!, at, re);
+    if (right === undefined) im.fill(0); else windowed(right, at, im);
     transform(re, im);
     for (let k = 1; k < SIZE / 2; k++) power[k]! += re[k]! ** 2 + im[k]! ** 2 + re[SIZE - k]! ** 2 + im[SIZE - k]! ** 2;
   }
@@ -124,7 +175,16 @@ export function thirds(x: readonly Float32Array[], rate: number): number[] {
   });
 }
 
-const largest = (x: Float32Array): number => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+/** NaN when it holds one. */
+function largest(x: Float32Array): number {
+  let m = 0;
+  for (let i = 0; i < x.length; i++) {
+    const a = Math.abs(x[i]!);
+    if (!(a <= m)) m = a;
+    if (a !== a) return a;
+  }
+  return m;
+}
 
 /** The largest sample of all channels, dBFS. */
 export function peakDb(x: readonly Float32Array[]): number {

@@ -13,7 +13,7 @@ export const WET: PlaceTable = {
     beds: [
       { layer: 'damp', rate: 12000, seconds: 5.5, level: 2.8, width: 1, movement: AS_ONE, depth: 4, hop: true },
       { layer: 'big', rate: 16000, seconds: 5, level: 4.65, width: 0.85, movement: SLOW, depth: 6, hop: true },
-      { layer: 'small', rate: 48000, seconds: 4, level: -0.18, width: 0.85, movement: SLOW, depth: 7, hop: true },
+      { layer: 'small', rate: 48000, seconds: 3.72, level: -0.22, width: 0.85, movement: SLOW, depth: 7, hop: true },
       { layer: 'insect0', rate: 24000, seconds: 3.2, level: -2.12, width: 0.9, movement: INSECTS, depth: 16, hop: true },
       { layer: 'insect1', rate: 24000, seconds: 3.7, level: -2.08, width: 0.9, movement: INSECTS, depth: 16, hop: true },
       { layer: 'insect2', rate: 24000, seconds: 4.4, level: -2.05, width: 0.9, movement: INSECTS, depth: 16, hop: true },

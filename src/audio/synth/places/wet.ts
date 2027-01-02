@@ -64,7 +64,7 @@ const jungleBig: Recipe = (r) => {
 /** Thin ones over them. */
 const jungleSmall: Recipe = (r) => {
   const k = KIT(48000);
-  return { rate: k.rate, channels: [LEAVES(k, k.secs(4), r.fork('small'), { f: [1700, 3600], dur: [0.015, 0.045], rate: 110, under: -7, top: 3800 })] };
+  return { rate: k.rate, channels: [LEAVES(k, k.secs(3.72), r.fork('small'), { f: [1700, 3600], dur: [0.015, 0.045], rate: 110, under: -7, top: 3800 })] };
 };
 
 /** Three far insects, each with its own pitch and speed. */

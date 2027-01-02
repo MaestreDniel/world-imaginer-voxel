@@ -11,7 +11,8 @@ import { AMBIENCE_DB, VOLUME_KINDS, volumeGain } from '../../src/sound/volumes';
 import {
   createFalseAudio, FalseBuffer, type FalseCompressor, type FalseConvolver, type FalseFilter, type FalseGain, type FalseNode, type FalseSource,
 } from '../harness/falseAudio';
-import { fourier, loudness, toRate } from '../harness/soundMeasure';
+import { loudness, toRate } from '../harness/soundMeasure';
+import { throughEcho } from '../harness/soundMixer';
 
 const STONE: SoundKey = 'block.stone.step', GRASS: SoundKey = 'block.grass.step';
 const LEAD = 0.02;
@@ -704,29 +705,6 @@ describe('the echoes', () => {
     }
   });
 });
-
-/** What comes back of a sound of 48 kHz from an echo, left and right. */
-function throughEcho(id: EchoId, x: Float32Array): Float32Array[] {
-  const sides = makeSound({ key: `echo.${id}`, variant: 0 }).channels, whole = x.length + sides[0]!.length - 1;
-  const size = 2 ** Math.ceil(Math.log2(whole)), transform = fourier(size);
-  const spectrum = (y: Float32Array): [Float64Array, Float64Array] => {
-    const re = new Float64Array(size), im = new Float64Array(size);
-    re.set(y);
-    transform(re, im);
-    return [re, im];
-  };
-  const [xRe, xIm] = spectrum(x);
-  return sides.map((side) => {
-    const [re, im] = spectrum(side);
-    for (let k = 0; k < size; k++) {
-      const a = re[k]!, b = im[k]!;
-      re[k] = a * xRe[k]! - b * xIm[k]!;
-      im[k] = -(a * xIm[k]! + b * xRe[k]!); // the conjugate: the transform is then the inverse
-    }
-    transform(re, im);
-    return Float32Array.from(re.subarray(0, whole), (v) => v / size);
-  });
-}
 
 describe('under water and in the menus', () => {
   async function ambience(): Promise<{ r: Rig; low: FalseFilter; bus: FalseGain; level(): number }> {

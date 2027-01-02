@@ -272,7 +272,8 @@ describe.each([8000, 16000, 48000] as const)('at %i Hz', (rate) => {
       expect(largestGap(p, k.gain(a, g))).toBeLessThan(1e-6);
       expect(largestGap(q, k.gain(b, g))).toBeLessThan(1e-6);
     }
-    expect(k.limitPair([a, b], { ceiling: -12 })).toEqual(k.limitPair([a, b], { ceiling: -12, ms: 4 }));
+    const own = k.limitPair([a, b], { ceiling: -12 });
+    k.limitPair([a, b], { ceiling: -12, ms: 4 }).forEach((x, c) => expect([x.length, largestGap(x, own[c]!)]).toEqual([own[c]!.length, 0]));
     const quiet = k.gain(a, 0.01), [p, q] = k.limitPair([quiet, b], { ceiling: 40 });
     expect(Math.max(largestGap(p, quiet), largestGap(q, b))).toBe(0);
   });

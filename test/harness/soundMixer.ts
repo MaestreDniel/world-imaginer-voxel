@@ -9,9 +9,10 @@ import { createMover, SKY_DB } from '../../src/audio/model/movement';
 import { CROSS_S, nextPiece, type Piece } from '../../src/audio/model/pieces';
 import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
-import { makeSound, soundPrint } from '../../src/audio/synth/index';
+import { DRAWS, GAINS } from '../../src/audio/synth/draws';
+import { makeSound, RECIPES } from '../../src/audio/synth/index';
 import { kitAt } from '../../src/audio/synth/kit';
-import type { LooseSpec, PlaceSpec, Rand } from '../../src/audio/types';
+import type { LooseSpec, MadeSound, PlaceSpec, Rand, SoundRef } from '../../src/audio/types';
 import { ECHO_DB, SEND_HZ } from '../../src/sound/echoes';
 import { dbGain } from '../../src/sound/volumes';
 import { fourier, toRate } from './soundMeasure';
@@ -24,6 +25,19 @@ export interface MixOptions {
 }
 
 type Stereo = [Float32Array, Float32Array];
+
+const madeOf = new WeakMap<object, Map<string, MadeSound>>();
+/** As `makeSound`, but each sound once: by its row in `RECIPES`, its draw and its gain, which a test may change. Nobody may write on it. */
+export function madeOnce(ref: SoundRef): MadeSound {
+  const { key, variant } = ref, row = RECIPES.get(key);
+  if (row === undefined) return makeSound(ref);
+  let of = madeOf.get(row);
+  if (of === undefined) madeOf.set(row, of = new Map());
+  const name = `${variant} ${DRAWS[key]?.[variant]} ${GAINS[key]?.[variant]}`;
+  let s = of.get(name);
+  if (s === undefined) of.set(name, s = makeSound(ref));
+  return s;
+}
 
 const RATE = 48000;
 /** Samples: a mover's gain is read once each of these, with a straight line between. */
@@ -79,7 +93,7 @@ function addVoice(out: Stereo, left: number, right: number, x: Float32Array, rat
 function addBed(out: Stereo, spec: PlaceSpec, index: number, { seconds, seed }: MixOptions): void {
   const bed = spec.beds[index]!, r = createRand(seed), mover = createMover(spec, r.fork('movement'));
   if (!bed.hop) throw new RangeError(`${bed.layer}: only beds that play in pieces are mixed`);
-  const { rate, channels } = makeSound({ key: `ambient.${spec.place}.${bed.layer}`, variant: 0 });
+  const { rate, channels } = madeOnce({ key: `ambient.${spec.place}.${bed.layer}`, variant: 0 });
   const blocks = Math.ceil(out[0].length / BLOCK) + 1, level = dbGain(bed.level);
   for (const side of [0, 1] as const) {
     const gains = Float64Array.from({ length: blocks }, (_, b) => level * mover.gain(index, side, b * BLOCK / RATE));
@@ -93,18 +107,17 @@ function addBed(out: Stereo, spec: PlaceSpec, index: number, { seconds, seed }: 
 
 /** `x` at another pitch, as a source that plays it once. */
 function pitched(x: Float32Array, rate: number, pitch: number): Float32Array {
-  const step = pitch * rate / RATE, last = x.length - 1;
-  return Float32Array.from({ length: Math.floor(last / step) + 1 }, (_, i) => {
+  const step = pitch * rate / RATE, last = x.length - 1, y = new Float32Array(Math.floor(last / step) + 1);
+  for (let i = 0; i < y.length; i++) {
     const p = i * step, k = Math.floor(p), a = x[k]!;
-    return a + (p - k) * (x[Math.min(last, k + 1)]! - a);
-  });
+    y[i] = a + (p - k) * (x[Math.min(last, k + 1)]! - a);
+  }
+  return y;
 }
 
-/** What comes back of a sound of up to `length` samples of 48 kHz from an echo, left and right. */
-function echoFor(id: EchoId, length: number): (x: Float32Array) => Stereo {
-  const [left, right] = makeSound({ key: `echo.${id}`, variant: 0 }).channels, whole = length + left!.length - 1;
-  let size = 1;
-  while (size < whole) size *= 2;
+/** What comes back of a sound from an echo in a transform of `size`, left and right. */
+function echoFor(id: EchoId, size: number): (x: Float32Array) => Stereo {
+  const [left, right] = madeOnce({ key: `echo.${id}`, variant: 0 }).channels;
   const transform = fourier(size), hRe = new Float64Array(size), hIm = new Float64Array(size);
   // The two sides as one complex signal: a real sound through it comes back with the left as its real part.
   hRe.set(left!);
@@ -120,45 +133,46 @@ function echoFor(id: EchoId, length: number): (x: Float32Array) => Stereo {
       im[k] = -(a * hIm[k]! + b * hRe[k]!); // the conjugate: the transform is then the inverse
     }
     transform(re, im);
-    const back = (y: Float64Array, sign: number): Float32Array => Float32Array.from({ length: x.length + left!.length - 1 }, (_, i) => sign * y[i]! / size);
-    return [back(re, 1), back(im, -1)];
+    const l = new Float32Array(x.length + left!.length - 1), r = new Float32Array(l.length);
+    for (let i = 0; i < l.length; i++) {
+      l[i] = re[i]! / size;
+      r[i] = -im[i]! / size;
+    }
+    return [l, r];
   };
 }
 
-/** What came back of each sound so far, by echo, transform and the sound's print: the places are mixed more than once. */
-const returned = new Map<string, Stereo>();
 const echoes = new Map<string, (x: Float32Array) => Stereo>();
+/** What comes back of `x`, 48 kHz, from an echo, left and right. Each echo is made ready once for a size. */
+export function throughEcho(id: EchoId, x: Float32Array): [Float32Array, Float32Array] {
+  const size = 2 ** Math.ceil(Math.log2(x.length + madeOnce({ key: `echo.${id}`, variant: 0 }).channels[0]!.length - 1)), name = `${id}/${size}`;
+  let through = echoes.get(name);
+  if (through === undefined) echoes.set(name, through = echoFor(id, size));
+  return through(x);
+}
 
-/** As `echoFor`, each echo made ready once and each sound sent once. */
-function echoOnce(id: EchoId, length: number, x: Float32Array): Stereo {
-  const echo = `${id}/${length}`, key = `${echo}/${soundPrint({ rate: RATE, channels: [x] })}`;
-  let y = returned.get(key);
+/** What came back of each sound so far: the places are mixed more than once. */
+const returned = new WeakMap<Float32Array, Map<EchoId, Stereo>>();
+/** As `throughEcho`, for a channel of a sound as it was made, each sent once: a cave's through its high-pass. */
+function echoOnce(id: EchoId, x: Float32Array, rate: number): Stereo {
+  let of = returned.get(x);
+  if (of === undefined) returned.set(x, of = new Map());
+  let y = of.get(id);
   if (y === undefined) {
-    let through = echoes.get(echo);
-    if (through === undefined) echoes.set(echo, through = echoFor(id, length));
-    returned.set(key, y = through(x));
+    const sent = toRate(x, rate, RATE);
+    of.set(id, y = throughEcho(id, id === 'cave' ? kitAt(RATE).hp(sent, SEND_HZ) : sent));
   }
   return y;
 }
 
 /** One channel is panned; two are played as they are. An echo is fed after the pan, so that it keeps its distance from the dry sound. */
 function addLoose(out: Stereo, place: PlaceSpec['place'], l: LooseSpec, { seconds, seed }: MixOptions): void {
-  const moments = createMoments(l, createRand(seed).fork(l.layer), 0), { echo } = l, longest = Math.max(l.seconds, l.run?.end?.seconds ?? 0);
-  const id: EchoId = echo?.to === 'place' ? 'cave' : 'air', high = kitAt(RATE), share = echo === null ? 0 : dbGain(echo.db + ECHO_DB[id]);
-  const sent = (x: Float32Array, rate: number): Stereo => {
-    const y = toRate(x, rate, RATE);
-    return echoOnce(id, Math.ceil(longest * RATE) + 1, id === 'cave' ? high.hp(y, SEND_HZ) : y);
-  };
-  const made = new Map<string, { rate: number; channels: readonly Float32Array[]; wet: Stereo | null }>();
+  const moments = createMoments(l, createRand(seed).fork(l.layer), 0), { echo } = l;
+  const id: EchoId = echo?.to === 'place' ? 'cave' : 'air', share = echo === null ? 0 : dbGain(echo.db + ECHO_DB[id]);
   const soundOf = ({ layer, variant }: Shot): { rate: number; channels: readonly Float32Array[]; wet: Stereo | null } => {
-    const key: SoundKey = `ambient.${place}.${layer}`, name = `${key}#${variant}`;
-    let s = made.get(name);
-    if (s === undefined) {
-      const { rate, channels } = makeSound({ key, variant }), [a, b] = channels;
-      const wet: Stereo | null = echo === null ? null : b === undefined ? sent(a!, rate) : [sent(a!, rate)[0], sent(b, rate)[1]];
-      made.set(name, s = { rate, channels, wet });
-    }
-    return s;
+    const key: SoundKey = `ambient.${place}.${layer}`, { rate, channels } = madeOnce({ key, variant }), [a, b] = channels;
+    const wet: Stereo | null = echo === null ? null : [echoOnce(id, a!, rate)[0], echoOnce(id, b ?? a!, rate)[1]];
+    return { rate, channels, wet };
   };
   for (let shots = moments.next(); shots[0]!.at < seconds; shots = moments.next()) for (const shot of shots) {
     const { rate, channels, wet } = soundOf(shot), at = Math.round(shot.at * RATE), gain = dbGain(l.level + shot.db);

@@ -25,7 +25,7 @@ import type { MadeSound, PlaceSpec, SoundRef } from '../../src/audio/types';
 import { compare, FIGURES } from './soundFigures';
 import { soundName } from './soundLock';
 import { loudness, peakDb, thirds, toRate } from './soundMeasure';
-import { mixLayer, mixPlace, type MixOptions } from './soundMixer';
+import { madeOnce, mixLayer, mixPlace, type MixOptions } from './soundMixer';
 
 /** What a level is: LUFS of the whole, LUFS of its loudest 0.4 s, or dBFS of its largest sample. */
 export interface LevelTarget { readonly by: 'integrated' | 'max' | 'peak'; readonly db: number }
@@ -78,10 +78,15 @@ export function gainTo(key: SoundKey, variants: number, raw: MadeSound, target: 
   return { gainDb, db };
 }
 
-/** The power in each third of a sound brought to one loudness, 0 LUFS in its loudest 0.4 s. */
-function powers(s: MadeSound): number[] {
-  const { max } = loudness(s.channels, s.rate);
-  return thirds(s.channels, s.rate).map((v) => 10 ** ((v - max) / 10));
+const powersOf = new WeakMap<MadeSound, readonly number[]>();
+/** The power in each third of a sound brought to one loudness, 0 LUFS in its loudest 0.4 s; taken once for each. */
+function powers(s: MadeSound): readonly number[] {
+  let p = powersOf.get(s);
+  if (p === undefined) {
+    const { max } = loudness(s.channels, s.rate);
+    powersOf.set(s, p = thirds(s.channels, s.rate).map((v) => 10 ** ((v - max) / 10)));
+  }
+  return p;
 }
 
 /** dB: several sounds' power, averaged. */
@@ -90,7 +95,7 @@ const average = (list: readonly (readonly number[])[]): number[] =>
 
 /** The thirds of a sound: its variants averaged in power, each brought to one loudness first, as in `FIGURES`. */
 export function meanThirds(key: SoundKey): number[] {
-  return average(Array.from({ length: RECIPES.get(key)?.variants ?? 1 }, (_, variant) => powers(makeSound({ key, variant }))));
+  return average(Array.from({ length: RECIPES.get(key)?.variants ?? 1 }, (_, variant) => powers(madeOnce({ key, variant }))));
 }
 
 /** The name in `FIGURES` of a block's, a fluid's or a loose sound. */
@@ -167,6 +172,10 @@ function figureLayer(place: string, layer: string): string {
   return FIGURES[`layer.${place}.${layer}`] === undefined && FIGURES[`layer.${place}.${loops}`] !== undefined ? loops : layer;
 }
 
+function addTo(out: Float32Array, x: Float32Array, gain: number): void {
+  for (let i = 0; i < out.length; i++) out[i]! += x[i]! * gain;
+}
+
 /**
  * Prints the `level` of each layer of a place: first each as loud, in its place, as its figure, then all moved alike until the
  * place is as loud as its own. Loops with one figure for them all reach it together, and keep the distances their recipes
@@ -191,11 +200,11 @@ export function placeLevels(spec: PlaceSpec, o: MixOptions = MIX): boolean {
     const now = new Map(layers.map(({ layer, level: at }) => [layer, loops ? -(GAINS[`ambient.${place}.${layer}`]?.[0] ?? 0) : at]));
     const at = (s: PlaceSpec): PlaceSpec => ({ ...s, beds: s.beds.map((b) => ({ ...b, level: now.get(b.layer) ?? b.level })) });
     const mixed = (s: PlaceSpec): Float32Array[] => layers.map(({ layer }) => mixLayer(at(s), layer, o))
-      .reduce((a, x) => a.map((side, c) => side.map((v, i) => v + x[c]![i]!)) as [Float32Array, Float32Array]);
+      .reduce((a, x) => (a.forEach((side, c) => addTo(side, x[c]!, 1)), a));
     const mix = mixed(spec), by = all === undefined ? 'max' : 'integrated', target = all?.lufs ?? one!.loudest;
     const is = loudness(all === undefined ? mixed(even) : mix, PLAYED)[by], more = target - is, gain = 10 ** (more / 20);
     for (const [layer, v] of now) level.set(layer, v + more);
-    sum.forEach((x, c) => mix[c]!.forEach((v, i) => { x[i]! += v * gain; }));
+    sum.forEach((x, c) => addTo(x, mix[c]!, gain));
     console.log(`${place}.${name}: ${is.toFixed(2)} LUFS (${by}) in its place, target ${target}`);
   }
   if (missing) return false;
@@ -263,7 +272,9 @@ function wav(channels: readonly Float32Array[]): Buffer {
   b.writeUInt16LE(16, 34);
   b.write('data', 36, 'latin1');
   b.writeUInt32LE(n * frame, 40);
-  channels.forEach((x, c) => x.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), 44 + i * frame + 2 * c)));
+  channels.forEach((x, c) => {
+    for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, x[i]!)) * 32767), 44 + i * frame + 2 * c);
+  });
   return b;
 }
 
