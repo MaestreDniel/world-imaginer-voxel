@@ -102,7 +102,8 @@ The table is keyed by the block's `SOUND` group, with a few exceptions by block.
 | generated ice broken **by a click** | `break` of glass, then a small splash [g]: the sim leaves water there |
 | generated ice taken **by a tool** (cut, clear, paste of air, a move's source) | `break` of glass alone: the sim leaves dry air |
 | bucket filled, also from the sea (which answers "refused"); bucket poured; the same block with another fluid, as when a bucket is undone | water, or lava |
-| 3 edits or more at once | 3 or 4 sounds of the commonest materials in 0.15 s, from at most 256 cells looked at |
+| a bucket's take undone or redone, with the voxels it gathered: at most 8 edits, all of them one fluid's splashes | one splash |
+| any other 3 edits or more at once | 3 or 4 sounds of the commonest materials in 0.15 s, from at most 256 cells looked at |
 | refused, or nothing changed (a pour that added nothing) | none |
 
 - Old and new block come from one pure function. Reading the edit's fields directly is wrong in three cases, each with a test: `generatedExpect`; `revert`, where a tool's (`still`) over generated ice gives air and not the ice; and a click's break of generated ice, which gives water [r, 408d21b0].
@@ -112,7 +113,7 @@ The table is keyed by the block's `SOUND` group, with a few exceptions by block.
 - A pure tracker in `audio/model/` is fed once a frame: feet, `onGround`, the highest y since leaving the ground, and two new fields of `WalkState`: `medium` (none, water, lava, ladder) and `placed`, a count that rises whenever the feet are put somewhere and not walked there. One frame can run 5 ticks, so the tracker uses the highest y and not the speed.
 - **A step** each 1.6 blocks walked, only while a movement key is held (a current pushes the body without legs). That is about 2.8 a second, 3.6 running [e].
 - **The ground** is the block half a block under the feet's centre; if it does not collide, the nearest other one under the body. **Landing** from over one block: a step, up to 6 dB louder with the height [g]. A jump is silent.
-- **Water:** a splash on entering by speed, a small one on leaving, strokes while swimming. At least 0.4 s between splashes, so that a shallow edge does not chatter. It follows the water one sees, not the water still hidden by the reveal.
+- **Water:** a splash on entering by speed, a small one on leaving, strokes while swimming. At least 0.4 s between splashes, so that a shallow edge does not chatter. **The one on leaving waits until the body has left:** on the ground or a ladder, or over 0.5 block up or down from where it came out. Back in the same fluid before that, it had not left: no splash either way, and the strokes go on. So a body afloat with the jump key held, which bobs out and in each 0.85 s [m], is heard only by its strokes. It follows the water one sees, not the water still hidden by the reveal.
 - **Not a step:** teleport, F, the late snap, the unstuck scan. All four raise `placed`, in `setFeet`, the snap and `unstuck`; the tracker starts afresh when it changes, and holds while `snapPending`. It never judges by distance: a fall passes 1.5 blocks a tick after about 20 blocks [e], and a long fall must land loudest.
 - **Flying** has no steps and no splashes, in or out of water; the low-pass of §5.5 alone.
 
@@ -129,13 +130,13 @@ The table is keyed by the block's `SOUND` group, with a few exceptions by block.
 **The director** (pure, on an injected clock) turns the listener's answer (§6) into a weight for each place:
 1. **Land:** the share of each biome within 16 blocks, so a ragged border gives a mix and not a flicker.
 2. **Night:** `1 - dayFactor(t)`, in the woods alone.
-3. **High ground:** the mountain's wind takes the biome's place as the **ground** under the eye goes from y 110 to 150 [g]. On land only; the eye's own height does not count, so flying over a plain brings no storm.
+3. **High ground:** the mountain's wind takes the biome's place as the **natural ground** under the eye goes from y 110 to 150 [g]; a tower or a bridge over a plain is none. On land only; the eye's own height does not count, so flying over a plain brings no storm.
 4. **Sea and river:** by the straight distance, height included, to the nearest open water: 0 at 64 blocks and full at 8 [g]. The sea takes the land's place; the river adds to it. The deep ocean falls 4 dB as the nearest land goes from 32 to 64 blocks away.
-5. **Flying high** (§13, answer 1a): from 24 to 96 blocks above the ground or the water, the place below fades out and a soft, steady wind takes over, the mountain's lowest wind loop, 4 dB fainter [g].
+5. **Flying high** (§13, answer 1a): from 24 to 96 blocks above the natural ground or the water, the place below fades out and a soft, steady wind takes over, the mountain's lowest wind loop, 4 dB fainter [g].
 6. **Roof:** the outdoor beds fall gradually with the light and the walls, to 15 dB less in a closed house [g] and to nothing in a cave, whose own bed rises. **Under water** the last place goes on, muffled (§5.5).
 7. At most three places sound at once; the weakest is left out.
 
-Weights move with equal power over 3 to 4 s. A teleport takes 1 s. A place is asked for once it has been wanted for 0.5 s, and dropped from the queue when it no longer is: at full speed one flies 384 blocks a second. **If a place is not made yet,** the old one stays for at most 3 s and then fades to silence, so the forest can never follow one into the abyss.
+Weights move with equal power over 3 to 4 s. A teleport takes 1 s. A place is asked for once it has been wanted for 0.5 s, and dropped from the queue when it no longer is: at full speed one flies 384 blocks a second. **If a place is not made yet,** the old one stays for at most 3 s and then fades to silence, so the forest can never follow one into the abyss. The same after a jump to where the land is not loaded: the old place for at most 3 s, its fade, then silence until the new one is known.
 
 ### 5.4 Which place for each biome
 Share: of the ground, 6 × 6 km, seed 42 [m].
@@ -155,13 +156,13 @@ Share: of the ground, 6 × 6 km, seed 42 [m].
 | river | 1.2 | river, over the land beside it | sure |
 | caves: plain, lush, dripstone / abyss | – | cave, lush cave, dripstone cave / **abyss: no bed at all,** a far drop or knock about each 11 s | sure |
 
-"Near open water" means a sea or river biome **and** water at y 63, so a frozen, drained or covered one has no waves [m]. **Ice at y 63 over any sea or river biome sounds like the frozen ones, snow;** a drained or covered one is silent, but for a frozen ocean's or frozen river's dry ground, which is snow too.
+"Near open water" means a sea or river biome **and** water at y 63, so a frozen, drained or covered one has no waves [m]. **Ice at y 63 over any sea or river biome sounds like the frozen ones, snow;** a drained or covered one is silent, but for a frozen ocean's or frozen river's dry ground, which is snow too. **A hole in the ice is not a sea:** an open point that would be the nearest water, with ice at one of its 4 neighbours at y 63, counts as ice.
 
 ### 5.5 Under water
-With the eye in a fluid, the steps, blocks and ambience pass a low-pass at about 500 Hz and the ambience falls 4 dB [g]. It follows `eyeFluid`, which the frame already has.
+With the eye in a fluid, the steps, blocks and ambience pass a low-pass at about 500 Hz and the ambience falls 4 dB [g]. It follows `eyeFluid`, which the frame already has. A world that opens under open water has the open's ambience, with neither the roof's drop nor a cave's echo: the water's own dimming is no roof.
 
 ## 6. Where the listener is
-- `listen(...)` in `audio/model/`: pure, whole numbers, writes into a given array. It runs in the frame's second read section, two rays and one row of the biome grid a frame: **about 3 µs a frame** and no allocation of its own [m, Node, memory not shared]. **It reads:** 14 fixed rays of 24 blocks; light, fluid and cave byte at the eye; the height of the ground below; a grid of 33 × 33 points, 4 blocks apart. A full answer takes 7 frames, a full grid 33.
+- `listen(...)` in `audio/model/`: pure, whole numbers, writes into a given array. It runs in the frame's second read section, two rays and one row of the biome grid a frame, two rows until the first grid is whole: **about 3 µs a frame** and no allocation of its own [m, Node, memory not shared]; on shared memory 4 to 9, and 8 to 17 while the first grid is read [m, Node]. **It reads:** 14 fixed rays of 24 blocks; light, fluid and cave byte at the eye; the height of the ground below; a grid of 33 × 33 points, 4 blocks apart. A full answer takes 7 frames, the first grid 17 (0.57 s at 30 a second), each later one 33.
 - The store gains two point reads, `caveAt` and `surfaceBiomeAt`, about 6 lines each. Today's ways build a view at each call. **`lightAt` throws outside y −64 to 319** and flight reaches 400, so y is held in range first, as `eyeSkyLight` does, and `caveAt` answers "none" there.
 
 **The answer, in this order:** the column is not loaded, keep the last answer; the eye is in a fluid; **abyss,** if the cave byte says so, or if it is dark and over half of the rays end on abyss rock (a tunnel dug there); **shut in,** with sky light 11 or less and at least 0.7 of the rays blocked: below the natural ground it is a cave, at or above it a room; else **open.** The kind of cave is the cave byte's; in a tunnel the player dug, which has none, the last kind stays, else plain. It leaves "shut in" at sky light 14, or under 0.5 blocked. Two thresholds lower the changes near the abyss from 3.4 to 2.6 a minute [m]; the slow fades cover the rest.

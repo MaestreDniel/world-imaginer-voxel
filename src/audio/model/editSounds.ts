@@ -24,6 +24,8 @@ export type OutcomeLike =
 export const NO_ENTRY_VALUE = 0xffffffff;
 
 const FULL_BUCKET = 8;
+/** The most voxels a bucket's take changes, its own and the gathered: the sim's `GATHER_MAX_VOXELS`. */
+const BUCKET_VOXELS = 8;
 /** The splash of the water that broken ice leaves. */
 const ICE_SPLASH_DB = -8;
 const ICE_SPLASH_S = 0.08;
@@ -95,7 +97,14 @@ export function editSounds(edits: readonly EditLike[], out: OutcomeLike, generat
     return splash === SILENT ? [] : [askOf(splash, AIR, 0)];
   }
   if (!out.ok) return [];
-  return edits.length < MANY ? eachSound(edits, out.prev, out.next, generated) : commonest(edits, out.prev, out.next, generated, r);
+  const asks = edits.length < MANY ? eachSound(edits, out.prev, out.next, generated) : commonest(edits, out.prev, out.next, generated, r);
+  return edits.length <= BUCKET_VOXELS && oneFluid(asks) ? asks.slice(0, 1) : asks;
+}
+
+/** Whether all are splashes of one fluid: so few are one bucket's, its take undone or done again. */
+function oneFluid(asks: readonly SoundAsk[]): boolean {
+  const key = asks[0]?.key;
+  return (key === 'fluid.water.splash' || key === 'fluid.lava.splash') && asks.every((a) => a.key === key);
 }
 
 function eachSound(edits: readonly EditLike[], prev: Uint32Array, next: Uint32Array, generated: At): SoundAsk[] {

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { UNITS } from '../../src/audio/keys';
+import { UNITS, type UnitId } from '../../src/audio/keys';
 import { createBiomeTable } from '../../src/audio/model/biomePlaces';
 import { createDirector } from '../../src/audio/model/director';
 import { createHeard, HEARD, listen, NONE, WHERE, type ListenReader, type WaterKinds } from '../../src/audio/model/listen';
+import type { Scene } from '../../src/audio/types';
 import { SURFACE_BIOMES, type SurfaceBiome } from '../../src/gen/biomes/registry';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, ICE, PACKED_ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
@@ -386,6 +387,45 @@ describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
     expect([lake[HEARD.seaX], lake[HEARD.riverX], lake[HEARD.near + PLAINS]]).toEqual([NONE, NONE, 33 * 33]);
   });
 
+  const TABLE = createBiomeTable(SURFACE_BIOMES);
+  const bio = (b: SurfaceBiome): number => SURFACE_BIOMES.indexOf(b);
+  /** Listener and director together from a world's first frame, at (x, y, z); the scene after each of `n` frames. */
+  const play = (r: ListenReader, x: number, y: number, z: number, n: number, dt = 1 / 60, each?: (s: Scene, frame: number) => void): Scene => {
+    const heard = createHeard();
+    const input = { heard, x, y, z, night: 0, dt, jumped: false, ready: () => true };
+    const director = createDirector(TABLE);
+    let scene = director.step(input);
+    for (let i = 1; i <= n; i++) {
+      listen(r, TABLE.water, x, y, z, false, heard);
+      scene = director.step(input);
+      each?.(scene, i);
+    }
+    return scene;
+  };
+  const weight = (s: Scene, u: UnitId): number => s.weight[UNITS.indexOf(u)]!;
+
+  test('a world that opens 18 blocks under the open sea: the coast, with no roof over it and no cave\'s echo', () => {
+    // Floor at y 40, water up to 64, its light falling by one a block: at y 45 the sky is 0 and the rays end on the floor.
+    const sea: Fake = {
+      block: (_x, y) => (y < 40 ? STONE : AIR), fluid: (_x, y) => (y >= 40 && y < 64 ? WATER_SOURCE : 0),
+      sky: (_x, y) => Math.max(0, Math.min(15, y - 49)), biome: () => bio('ocean'),
+    };
+    for (const [y, far] of [[45.5, 17.5], [50.5, 12.5]] as const) {
+      const s = play(reader(sea), 0.5, y, 0.5, 600);
+      // Only the distance to the surface is left.
+      expect(weight(s, 'coast'), `y ${y}`).toBeCloseTo(Math.sqrt((64 - far) / 56), 2);
+      expect([s.cave, s.tunnel], `y ${y}`).toEqual([0, 0]);
+    }
+  });
+
+  test('the first ambience sounds within 1 s at 30 frames a second, and at 20', () => {
+    for (const fps of [30, 20]) {
+      let first = Infinity;
+      play(reader({ ...FIELD, biome: () => bio('plains') }), 0.5, 65.6, 0.5, 2 * fps, 1 / fps, (s, i) => { if (first === Infinity && s.weight.some((w) => w > 0)) first = i / fps; });
+      expect(first, `${fps} frames a second`).toBeLessThanOrEqual(1);
+    }
+  });
+
   /** Ice at the sea's level over water, as the world makes it. */
   const sheet = (ice: number): Fake => ({ block: (_x, y) => (y === 63 ? ice : AIR), fluid: (_x, y) => (y < 63 ? WATER_SOURCE : 0) });
 
@@ -403,18 +443,9 @@ describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
   });
 
   test('the ice of any sea or river sounds like snow; drained, nothing; half open water, snow and coast (SP8c1 spec §5.4, §14)', () => {
-    const table = createBiomeTable(SURFACE_BIOMES);
     /** What sounds after 10 s on the ice at (0, 64, 0), by name. */
     const sounds = (b: SurfaceBiome, f: Fake): string[] => {
-      const r = reader({ ...f, biome: () => SURFACE_BIOMES.indexOf(b) });
-      const heard = createHeard();
-      const input = { heard, x: 0.5, y: 65.6, z: 0.5, night: 0, dt: 1 / 60, jumped: false, ready: () => true };
-      const director = createDirector(table);
-      let scene = director.step(input);
-      for (let i = 0; i < 600; i++) {
-        listen(r, table.water, 0.5, 65.6, 0.5, false, heard);
-        scene = director.step(input);
-      }
+      const scene = play(reader({ ...f, biome: () => bio(b) }), 0.5, 65.6, 0.5, 600);
       return UNITS.filter((_u, i) => scene.weight[i]! > 0);
     };
     for (const b of ['ocean', 'deep_ocean', 'warm_ocean', 'river', 'frozen_ocean', 'frozen_river'] as const) {
@@ -428,6 +459,32 @@ describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
     expect(sounds('ocean', half).sort()).toEqual(['coast', 'snow']);
   });
 
+  test('one hole in the ice is no sea, wherever one stands beside it; the open water past the ice is', () => {
+    const hole = (b: SurfaceBiome): Fake => {
+      const open = (x: number, z: number): boolean => x === 0 && z === 0;
+      return {
+        block: (x, y, z) => (y === 63 && !open(x, z) ? ICE : AIR), fluid: (x, y, z) => (y < 63 || (y === 63 && open(x, z)) ? WATER_SOURCE : 0),
+        biome: () => bio(b),
+      };
+    };
+    // Each offset of the grid of 4 blocks.
+    for (let x = 0; x < 4; x++) for (let z = 0; z < 4; z++) {
+      const h = createHeard();
+      for (let i = 0; i < 40; i++) listen(reader(hole('frozen_ocean')), TABLE.water, x + 0.5, 65.6, z + 0.5, false, h);
+      expect([h[HEARD.seaX], h[HEARD.ice], h[HEARD.nearIce], h[HEARD.cells]], `${x}, ${z}`).toEqual([NONE, 49, 33 * 33, 49]);
+    }
+    for (const b of ['frozen_ocean', 'ocean', 'frozen_river'] as const) {
+      const s = play(reader(hole(b)), 4.5, 65.6, 0.5, 600);
+      expect([weight(s, 'snow'), weight(s, 'coast'), weight(s, 'river')], b).toEqual([1, 0, 0]);
+    }
+    // Ice up to x 19 and open water from 20 on: the point at 20 has ice beside it, the next one has not.
+    const edge: Fake = { block: (x, y) => (y === 63 && x < 20 ? ICE : AIR), fluid: (x, y) => (y < 63 || (y === 63 && x >= 20) ? WATER_SOURCE : 0) };
+    const sea = settle(reader({ ...edge, biome: () => SEA }));
+    expect([sea[HEARD.seaX], sea[HEARD.seaZ]]).toEqual([24, 0]);
+    const river = settle(reader({ ...edge, biome: () => RIVER }));
+    expect([river[HEARD.riverX], river[HEARD.riverZ]]).toEqual([24, 0]);
+  });
+
   test('points that are not published count nowhere', () => {
     const h = settle(reader({ ...FIELD, published: (x) => x >= -2 }));
     expect(h[HEARD.near + PLAINS]).toBe(17 * 33);
@@ -435,7 +492,7 @@ describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
 });
 
 describe('a few reads a frame', () => {
-  test('an answer after 7 calls; a grid after 33, and nothing of it before; `jumped` starts afresh', () => {
+  test('an answer after 7 calls; the first grid after 17 and the next ones after 33, and nothing of them before; `jumped` starts afresh', () => {
     const r = reader({ ...tunnel(STONE, () => LUSH_CAVE), biome: () => FOREST });
     const h = createHeard();
     const empty = h.slice(0, HEARD.near + 32);
@@ -446,11 +503,13 @@ describe('a few reads a frame', () => {
     // The ray along the tunnel ends 24 blocks on, near its mouth, in the light.
     expect([h[HEARD.loaded], where(h), h[HEARD.caveBiome], h[HEARD.blocked]]).toEqual([1, 'cave', 1, 13]);
     const grid = (): Int32Array => h.slice(HEARD.passes, HEARD.near + 32);
-    calls(25, r, h, -25.5);
+    calls(9, r, h, -25.5);
     expect(grid()).toEqual(empty.slice(HEARD.passes));
     calls(1, r, h, -25.5);
     expect([h[HEARD.passes], h[HEARD.cells], h[HEARD.near + FOREST]]).toEqual([1, 49, 33 * 33]);
-    calls(33, r, h, -25.5);
+    calls(32, r, h, -25.5);
+    expect(h[HEARD.passes]).toBe(1);
+    calls(1, r, h, -25.5);
     expect([h[HEARD.passes], h[HEARD.near + FOREST]]).toEqual([2, 33 * 33]);
     // A teleport in the middle of both: nothing of the old place is left, and both start again.
     calls(3, r, h, -25.5);
@@ -461,7 +520,9 @@ describe('a few reads a frame', () => {
     expect(h[HEARD.loaded]).toBe(0);
     calls(1, field, h, 1000.5, 65.6, -7.5);
     expect([h[HEARD.loaded], where(h), h[HEARD.caveBiome], h[HEARD.passes]]).toEqual([1, 'open', 0, 0]);
-    calls(26, field, h, 1000.5, 65.6, -7.5);
+    calls(9, field, h, 1000.5, 65.6, -7.5);
+    expect(h[HEARD.passes]).toBe(0);
+    calls(1, field, h, 1000.5, 65.6, -7.5);
     expect([h[HEARD.passes], h[HEARD.near + FOREST], h[HEARD.near + PLAINS], h[HEARD.landX], h[HEARD.landZ]]).toEqual([1, 0, 33 * 33, 1000, -8]);
   });
 
@@ -474,7 +535,9 @@ describe('a few reads a frame', () => {
   test('a grid keeps the centre it began with', () => {
     const r = reader({ ...FIELD, biome: () => PLAINS });
     const h = createHeard();
-    for (let i = 0; i < 33; i++) listen(r, WATERS, 0.5 + i, 65.6, 0.5, false, h);
+    for (let i = 0; i < 17; i++) listen(r, WATERS, 0.5 + i, 65.6, 0.5, false, h);
     expect([h[HEARD.passes], h[HEARD.landX], h[HEARD.landZ], h[HEARD.near + PLAINS]]).toEqual([1, 0, 0, 33 * 33]);
+    for (let i = 17; i < 17 + 33; i++) listen(r, WATERS, 0.5 + i, 65.6, 0.5, false, h);
+    expect([h[HEARD.passes], h[HEARD.landX], h[HEARD.landZ], h[HEARD.near + PLAINS]]).toEqual([2, 17, 0, 33 * 33]);
   });
 });

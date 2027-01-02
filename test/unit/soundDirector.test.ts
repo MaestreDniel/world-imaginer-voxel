@@ -50,7 +50,9 @@ interface Over {
   where?: number; caveBiome?: number; sky?: number; blocked?: number;
   /** In blocks. */
   mean?: number;
-  fluid?: number; loaded?: number; passes?: number; groundY?: number;
+  fluid?: number; loaded?: number; passes?: number;
+  /** The natural ground; and what stands on the eye's column, where the player built there. */
+  naturalY?: number; groundY?: number;
   sea?: Spot; river?: Spot; land?: Spot | null; deep?: number;
   biomes?: Counts;
   /** What the whole grid has besides `biomes`. */
@@ -71,7 +73,8 @@ function scene(over: Over = {}, heard = createHeard()): Int32Array {
   heard[HEARD.fluid] = over.fluid ?? 0;
   heard[HEARD.loaded] = over.loaded ?? 1;
   heard[HEARD.passes] = over.passes ?? 1;
-  heard[HEARD.naturalY] = heard[HEARD.groundY] = over.groundY ?? 64;
+  heard[HEARD.naturalY] = over.naturalY ?? 64;
+  heard[HEARD.groundY] = over.groundY ?? heard[HEARD.naturalY]!;
   for (const [at, spot] of [[HEARD.seaX, over.sea], [HEARD.riverX, over.river], [HEARD.landX, over.land === undefined ? [0, 0] : over.land]] as const) {
     if (spot) heard.set(spot, at);
   }
@@ -161,25 +164,38 @@ describe('the director: what sounds where (SP8c1 spec §5.3)', () => {
   });
 
   test('ground at 150 is mountain, at 110 is not; an eye at 150 over a plain is not', () => {
-    const p = stage({ groundY: 110 });
+    const p = stage({ naturalY: 110 });
     p.input.y = 111;
     p.run(SETTLE);
     expect(p.on()).toEqual(['meadow']);
-    p.hear({ groundY: 130 });
+    p.hear({ naturalY: 130 });
     p.input.y = 131;
     p.run(SETTLE);
     expect([p.weight('meadow') ** 2, p.weight('mountain') ** 2].map((v) => +v.toFixed(4))).toEqual([0.5, 0.5]);
-    p.hear({ groundY: 150 });
+    p.hear({ naturalY: 150 });
     p.input.y = 151;
     p.run(SETTLE);
     expect(p.on()).toEqual(['mountain']);
-    p.hear({ groundY: 150, biomes: { volcano: 49 } });
+    p.hear({ naturalY: 150, biomes: { volcano: 49 } });
     p.run(SETTLE);
     expect(p.on()).toEqual(['volcano']);
-    p.hear({ groundY: 64 });
+    p.hear({ naturalY: 64 });
     p.input.y = 150;
     p.run(SETTLE);
     expect(p.on()).toEqual(['meadow', 'sky']);
+  });
+
+  test('a bridge or a tower at 160 over a plain is no mountain, under it or on it; on it, and beside it, the high wind', () => {
+    const p = stage({ naturalY: 64, groundY: 160 });
+    p.run(SETTLE);
+    expect([p.on(), p.weight('meadow')]).toEqual([['meadow'], 1]);
+    for (const groundY of [160, 64]) {
+      p.hear({ naturalY: 64, groundY });
+      p.input.y = 161.6;
+      p.run(SETTLE);
+      expect(p.on()).toEqual(['sky']);
+      expect(p.weight('sky')).toBeCloseTo(0.631, 3);
+    }
   });
 
   test('sea: nothing at 64 blocks, alone at 8; the deep one 4 dB less when land is 64 away', () => {
@@ -195,7 +211,7 @@ describe('the director: what sounds where (SP8c1 spec §5.3)', () => {
     p.run(SETTLE);
     expect([p.on(), p.weight('coast')]).toEqual([['coast'], 1]);
     // The distance is straight, height included.
-    p.hear({ sea: [0, 0], groundY: 99 });
+    p.hear({ sea: [0, 0], naturalY: 99 });
     p.input.y = 99;
     p.run(SETTLE);
     expect(p.weight('coast') ** 2).toBeCloseTo(0.5, 5);
@@ -325,6 +341,31 @@ describe('the director: how it moves (SP8c1 spec §5.3)', () => {
     expect(p.wanted('abyss')).toBe(2);
     p.run(1.05);
     expect(p.on()).toEqual(['abyss']);
+  });
+
+  test('after a jump to where there is no answer yet, the old place goes on for 3 s and its fade, then silence until there is one', () => {
+    const p = stage({ ...FOREST, river: [0, 0] });
+    p.input.y = 63;
+    p.run(SETTLE);
+    p.input.jumped = true;
+    p.hear({ loaded: 0, passes: 0, biomes: {} });
+    p.run(2.95);
+    expect([p.weight('forest'), p.weight('river'), p.wanted('forest')]).toEqual([1, 1, 2]);
+    // A second jump on the way begins no new wait.
+    p.input.jumped = true;
+    p.run(0.05 + 0.5);
+    expect(p.weight('forest') ** 2).toBeCloseTo(0.5, 1);
+    p.run(0.6);
+    expect([p.on(), p.wanted('forest')]).toEqual([[], 1]);
+    p.run(20);
+    expect(p.on()).toEqual([]);
+    p.hear({ ...ABYSS, passes: 0 });
+    p.run(1.05);
+    expect([p.on(), p.weight('abyss')]).toEqual([['abyss'], 1]);
+    // With no jump the last answer stays, however long the gap.
+    p.hear({ loaded: 0, biomes: {} });
+    p.run(20);
+    expect([p.on(), p.weight('abyss')]).toEqual([['abyss'], 1]);
   });
 
   test('a column that is not loaded and a fluid keep the last place, its roof and its echo; a world that opens under water has its place', () => {
@@ -592,7 +633,7 @@ describe('the director: how it moves (SP8c1 spec §5.3)', () => {
       const where = r.int(0, 3);
       p.hear({
         where, caveBiome: where === WHERE.abyss ? CAVE_BIOME.abyss : r.int(0, 2), sky: r.int(0, 15), blocked: r.int(0, 14), mean: r.range(0.5, 24),
-        fluid: r.chance(0.1) ? FLUID_WATER : 0, loaded: r.chance(0.9) ? 1 : 0, passes: r.int(0, 3), groundY: r.int(40, 200),
+        fluid: r.chance(0.1) ? FLUID_WATER : 0, loaded: r.chance(0.9) ? 1 : 0, passes: r.int(0, 3), naturalY: r.int(40, 200),
         sea: spot(), river: spot(), land: spot() ?? null, deep: r.int(0, 1), biomes: count(), near: count(),
       });
       p.input.x = r.range(-32, 32);

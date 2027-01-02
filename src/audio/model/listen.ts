@@ -3,8 +3,8 @@
  * place is, and which biomes and waters lie around. Pure, whole numbers, no allocation: it writes into one array.
  *
  * `listen` runs once a frame inside a read section and does a frame's share: two of 14 fixed rays and one row of a grid
- * of 33 × 33 points, 4 blocks apart. So a full answer takes 7 calls and a full grid 33; each is written whole at its
- * last call, and nothing of it before.
+ * of 33 × 33 points, 4 blocks apart; two rows while there is no whole grid yet. So a full answer takes 7 calls, the first
+ * grid 17 and each later one 33; each is written whole at its last call, and nothing of it before.
  *
  * The answer, in this order: the eye's column is not Published, the last answer stays; the eye is in a fluid, the last
  * place stays (spec §5.5), and with none before, open water up to the surface is the open; the abyss, by the cave byte or,
@@ -253,6 +253,14 @@ function nearest(heard: Int32Array, at: number, d2At: number, px: number, pz: nu
   return true;
 }
 
+const isIce = (state: number): boolean => state === ICE || state === PACKED_ICE;
+
+/** Whether one of the 4 voxels beside (x, z) at the sea's level is ice: a hole in it, or its edge, and no open water. */
+function besideIce(r: ListenReader, x: number, z: number): boolean {
+  return isIce(r.blockAt(x - 1, SEA_LEVEL, z)) || isIce(r.blockAt(x + 1, SEA_LEVEL, z))
+    || isIce(r.blockAt(x, SEA_LEVEL, z - 1)) || isIce(r.blockAt(x, SEA_LEVEL, z + 1));
+}
+
 /** One row of the grid. The first takes the centre, the last hands the whole grid over. */
 function readRow(r: ListenReader, water: WaterKinds, x: number, z: number, heard: Int32Array): void {
   const row = heard[ROW]!;
@@ -276,13 +284,14 @@ function readRow(r: ListenReader, water: WaterKinds, x: number, z: number, heard
     let near: number = HEARD.near + id;
     let close: number = HEARD.biome + id;
     if (kind !== 0) {
-      if (fluidType(r.fluidAt(px, SEA_LEVEL, pz)) === FLUID_WATER) {
+      const open = fluidType(r.fluidAt(px, SEA_LEVEL, pz)) === FLUID_WATER;
+      // Its neighbours are read only where it would be the nearest: few points are, and the others change nothing.
+      if (open && !(d2 < heard[kind === RIVER ? RIVER_D2 : SEA_D2]! && besideIce(r, px, pz))) {
         if (kind === RIVER) nearest(heard, HEARD.riverX, RIVER_D2, px, pz, d2);
         else if (nearest(heard, HEARD.seaX, SEA_D2, px, pz, d2)) heard[PASS + HEARD.deep] = kind === DEEP_SEA ? 1 : 0;
         continue;
       }
-      const state = r.blockAt(px, SEA_LEVEL, pz);
-      if (state === ICE || state === PACKED_ICE) {
+      if (open || isIce(r.blockAt(px, SEA_LEVEL, pz))) {
         near = HEARD.nearIce;
         close = HEARD.ice;
       }
@@ -303,7 +312,8 @@ function readRow(r: ListenReader, water: WaterKinds, x: number, z: number, heard
 }
 
 /**
- * A frame's share, for the eye at (x, y, z), any y: two rays and a row of the grid. Call it inside a read section.
+ * A frame's share, for the eye at (x, y, z), any y: two rays and a row of the grid, or two of the first grid's. Call it
+ * inside a read section.
  * `jumped` (a teleport) forgets the old place: the answer and the grid start afresh, `loaded` and `passes` 0.
  */
 export function listen(r: ListenReader, water: WaterKinds, x: number, y: number, z: number, jumped: boolean, heard: Int32Array): void {
@@ -326,4 +336,6 @@ export function listen(r: ListenReader, water: WaterKinds, x: number, y: number,
   }
   heard[RAY] = ray;
   readRow(r, water, bx, bz, heard);
+  // The open is not known before the first grid, so nothing sounds there: 33 frames are over 1 s at 30 a second.
+  if (heard[HEARD.passes] === 0) readRow(r, water, bx, bz, heard);
 }

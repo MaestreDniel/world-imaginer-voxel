@@ -171,7 +171,7 @@ describe('water, lava and ladders', () => {
     const gains: number[] = [];
     for (const h of [0, 2.5, 5, 60]) {
       gains.push(into(h)!.gainDb);
-      expect(frame({ medium: 0 }, 1)).toEqual({ key: 'fluid.water.splash', gainDb: -9, delayS: 0, cutS: 0 });
+      expect(frame({ medium: 0, onGround: true }, 1)).toEqual({ key: 'fluid.water.splash', gainDb: -9, delayS: 0, cutS: 0 });
     }
     expect(gains[0]).toBeCloseTo(-6 + 0.12, 9);
     expect(gains.slice(1)).toEqual([-3, 0, 0]);
@@ -189,7 +189,7 @@ describe('water, lava and ladders', () => {
     floor = sea;
     expect(frame({ x: 0.7 })).toBeNull();
     expect(frame({ x: 0.8, medium: 1 })).toBeNull();
-    expect(frame({ x: 0.9, medium: 0 })?.gainDb).toBe(-9);
+    expect(frame({ x: 0.9, medium: 0 })?.gainDb).toBe(-9); // onto the ground
   });
 
   test('the splash on leaving is of what one leaves', () => {
@@ -199,6 +199,33 @@ describe('water, lava and ladders', () => {
       expect(frame({ medium }, 1)?.key).toBe(key);
       expect(frame({ medium: 0 }, 1)).toEqual({ key, gainDb: -9, delayS: 0, cutS: 0 });
     }
+  });
+
+  test('out of the water and not away from it: no splash, on the way out or back in; away is the ground, a ladder, or over 0.5 block up or down', () => {
+    frame();
+    frame({ x: 0.6 });
+    const out = { key: 'fluid.water.splash', gainDb: -9, delayS: 0, cutS: 0 };
+    const swimAt = (y: number): SoundAsk | null => frame({ y, medium: 1, onGround: false }, 1);
+    expect(swimAt(50)?.gainDb).toBe(0);
+    for (const y of [50.05, 50.49, 49.51]) {
+      expect(frame({ y: 50, medium: 0 }, 1)).toBeNull();
+      expect(frame({ y }, 1)).toBeNull();
+      expect(swimAt(50)).toBeNull();
+    }
+    for (const gone of [{ y: 50.51 }, { y: 49.49 }, { onGround: true }, { medium: 3 }]) {
+      expect(frame({ y: 50, medium: 0 }, 1)).toBeNull();
+      expect(frame(gone, 1)).toEqual(out);
+      // One, and then the way in sounds again.
+      expect(frame({}, 1)).toBeNull();
+      expect(swimAt(50)?.key).toBe('fluid.water.splash');
+    }
+    // Into another fluid: that one's. Put elsewhere before it was away: nothing is left to tell.
+    frame({ medium: 0 }, 1);
+    expect(frame({ medium: 2 }, 1)?.key).toBe('fluid.lava.splash');
+    frame({ medium: 0 }, 1);
+    frame({ placed: 2, y: 90 }, 1);
+    expect(frame({ y: 89 }, 1)).toBeNull();
+    expect(frame({ onGround: true }, 1)).toBeNull();
   });
 
   test('strokes count from the last way in', () => {
@@ -231,8 +258,8 @@ describe('water, lava and ladders', () => {
       frame({ y: TOP + 20, medium: 0, onGround: true });
       walkTo([[0.5, TOP + 10, 0.5]], { onGround: false });
       walkTo([[0.5, TOP + 0.5, 0.5]], { medium, moving: false });
-      expect(frame({ medium: 0 }, 1)?.key).toBe(medium === 1 ? 'fluid.water.splash' : undefined);
-      expect(frame({ y: TOP, onGround: true })).toBeNull();
+      expect(frame({ medium: 0 }, 1)).toBeNull();
+      expect(frame({ y: TOP, onGround: true })?.key).toBe(medium === 1 ? 'fluid.water.splash' : undefined);
     }
   });
 
@@ -354,16 +381,67 @@ describe('fed by the real walk', () => {
     }
   });
 
+  /** Water up to `TOP`, `deep` blocks of it; from x 12 on a bank, its top at `TOP` too. */
+  const lake = (deep: number): WalkReader => world((x, y) => (y < (x < 12 ? TOP - deep : TOP) ? STONE : AIR),
+    (x, y) => (x < 12 && y >= TOP - deep && y < TOP ? WATER_SOURCE : 0));
+  const LEFT = { key: 'fluid.water.splash', gainDb: -9, delayS: 0, cutS: 0 };
+
+  test.each([24, 2, 1])('afloat in water %i deep with the jump key held for 60 s, still or swimming on: no splash at each bob', (deep) => {
+    const sea = world((_x, y) => (y < TOP - deep ? STONE : AIR), (_x, y) => (y >= TOP - deep && y < TOP ? WATER_SOURCE : 0));
+    for (const move of [{}, { x: 1 }]) {
+      // Ticks in each frame: 60 a second, 30, 20, and 4, the walk's most.
+      for (const ticks of [[1, 0, 0], [1, 1, 0], [1], [5]]) {
+        const w = stand(TOP - Math.min(deep, 5));
+        expect(play(w, sea, 20, 1)).toEqual([]);
+        let out = 0;
+        let strokes = 0;
+        let wet = true;
+        for (let n = 0; n < 1200;) {
+          for (const t of ticks) {
+            n += t;
+            for (const a of play(w, sea, 1, t, { ...move, jump: true })) {
+              if (a.key === 'fluid.water.stroke') strokes++;
+              else expect(`${a.key} at ${n / 20} s, ${ticks.join('')}`).toBe('none');
+            }
+            if (wet && w.medium === 0) out++;
+            wet = w.medium === 1;
+          }
+        }
+        // It does bob, and it swims.
+        expect(out).toBeGreaterThan(20);
+        if (move.x) expect(strokes).toBeGreaterThan(50);
+        else expect(strokes).toBe(0);
+      }
+    }
+  });
+
+  test.each([5, 2])('up a bank from water %i deep: one small splash', (deep) => {
+    for (const ticks of [1, 3]) {
+      const w = stand(TOP - deep);
+      w.x = 6.5;
+      const asks = play(w, lake(deep), 240 / ticks, ticks, { x: 1, jump: true });
+      expect([w.medium, w.x > 13]).toEqual([0, true]);
+      expect(asks.filter((a) => a.key === LEFT.key)).toEqual([LEFT]);
+    }
+  });
+
+  test('out of a waterfall that ends in the air: one small splash, then the landing', () => {
+    const r = world(ground(STONE), (_x, y) => (y >= TOP + 12 && y < TOP + 30 ? WATER_SOURCE : 0));
+    const asks = play(stand(TOP + 14), r, 200, 1);
+    expect(asks.map((a) => a.key)).toEqual([LEFT.key, 'block.stone.step']);
+    expect(asks[0]).toEqual(LEFT);
+  });
+
   test('put under water before its column is loaded, swimming on: no splash when it comes, and one on the way out', () => {
     let loaded = false;
-    const r = world((_x, y) => (!loaded ? -1 : y < 40 ? STONE : AIR), (_x, y) => (loaded && y >= 40 && y < TOP ? WATER_SOURCE : 0));
+    const r = world((x, y) => (!loaded ? -1 : y < (x < 18 ? 40 : TOP) ? STONE : AIR), (x, y) => (loaded && x < 18 && y >= 40 && y < TOP ? WATER_SOURCE : 0));
     for (const ticks of [1, 3]) {
       loaded = false;
       const w = stand(TOP - 5);
       expect(play(w, r, 20, ticks, { x: 1 })).toEqual([]);
       expect(w.x).toBeGreaterThan(1);
       loaded = true;
-      const asks = play(w, r, 100, ticks, { x: 1, jump: true });
+      const asks = play(w, r, 200, ticks, { x: 1, jump: true });
       expect(asks.find((a) => a.key !== 'fluid.water.stroke')).toEqual({ key: 'fluid.water.splash', gainDb: -9, delayS: 0, cutS: 0 });
     }
   });

@@ -98,6 +98,22 @@ describe('buckets', () => {
     expect(one(DRY, OWN_LAVA)).toEqual(['fluid.lava.splash']);
   });
 
+  test.each([2, 5, 8])('a take that gathered, %i voxels in all: its undo and its redo are one splash each, as the take was', (n) => {
+    const cells = Array.from({ length: n }, (): Cell => [DRY, OWN_WATER + 7]);
+    const one = [{ key: 'fluid.water.splash', gainDb: 0, delayS: 0, cutS: 0 }];
+    const back = cells.map(([prev, next]): Cell => [next, prev]);
+    for (let seed = 0; seed < 8; seed++) {
+      expect(asked(cells, unread, seed)).toEqual(one);
+      expect(asked(back, unread, seed)).toEqual(one);
+      expect(asked(cells.map((): Cell => [OWN_LAVA, DRY]), unread, seed)).toEqual([{ ...one[0], key: 'fluid.lava.splash' }]);
+    }
+  });
+
+  test('9 voxels of water, or two fluids at once, are no bucket: as ever', () => {
+    expect(asked(Array.from({ length: 9 }, (): Cell => [DRY, OWN_WATER])).length).toBeGreaterThanOrEqual(3);
+    expect(asked([[DRY, OWN_WATER], [DRY, OWN_LAVA]]).map((a) => a.key)).toEqual(['fluid.water.splash', 'fluid.lava.splash']);
+  });
+
   test('a pour that added nothing: silent', () => {
     expect(one(OWN_WATER, OWN_WATER, click)).toEqual([]);
     expect(one(NO_ENTRY, NO_ENTRY, click)).toEqual([]);
