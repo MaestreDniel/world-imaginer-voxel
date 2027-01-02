@@ -268,7 +268,7 @@ export async function openPersistWorld(o: {
     // 3. The store, the pool and the sim; `load` right after the attach, awaited with it before the first update.
     const store = createStore({ shared: true, maxBlockBytes: 256 * MiB, maxByteBytes: 256 * MiB });
     let filling = true;
-    const pool = createWorkerPool(2, () => inProcessWorker(withTerrainMemo(createTaskHandler(), { store, memo: TERRAIN, filling: () => filling })), { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
+    const pool = createWorkerPool(2, () => inProcessWorker(withTerrainMemo(createTaskHandler(), { store, memo: TERRAIN, sharing: () => filling })), { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
     teardown.push(() => pool.terminate());
     let simFailure: Error | null = null;
     const delay = o.delayMs ?? (() => 0);
