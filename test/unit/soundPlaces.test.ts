@@ -53,6 +53,18 @@ function wrongThirds(place: string, got: readonly number[], figure: Figure, miss
 
 const SPECS = Object.values(PLACE_SPECS);
 
+type Heard = { thirds: readonly number[]; level: ReturnType<typeof loudness> };
+const heard = new Map<PlaceId, Heard>();
+/** What a place's mix measures, each mixed once: its samples are not kept. */
+function hear(place: PlaceId): Heard {
+  let h = heard.get(place);
+  if (h === undefined) {
+    const mix = mixPlace(place, MIX);
+    heard.set(place, h = { thirds: thirds(mix, RATE), level: loudness(mix, RATE) });
+  }
+  return h;
+}
+
 /** A place's layers of single sounds, a run's last one among them, and how many come a minute. */
 const singles = (spec: PlaceSpec): { layer: string; variants: number; perMinute: number }[] => spec.loose.flatMap((l) => {
   const end = l.run?.end;
@@ -62,7 +74,7 @@ const singles = (spec: PlaceSpec): { layer: string; variants: number; perMinute:
 
 describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, spec) => {
   test('mixed for 120 s: its thirds, its loudness and its loudest moment are the chosen place\'s', () => {
-    const figure = FIGURES[`place.${place}`]!, mix = mixPlace(place, MIX), got = thirds(mix, RATE), level = loudness(mix, RATE);
+    const figure = FIGURES[`place.${place}`]!, { thirds: got, level } = hear(place);
     expect(wrongThirds(place, got, figure, MISSES)).toEqual([]);
     // The abyss is nearly all silence: its loudest moment says what there is to say.
     if (place !== 'abyss') expect(Math.abs(level.integrated - figure.lufs), `${level.integrated.toFixed(2)} LUFS`).toBeLessThanOrEqual(0.5);
@@ -119,7 +131,7 @@ test('the abyss: its knocks are made 4 dB under its drops', () => {
 });
 
 test('the night wood is as loud on a cold night, without its crickets, within 1 dB', () => {
-  const [warm, cold] = [false, true].map((coldNight) => loudness(mixPlace('forest-night', { ...MIX, coldNight }), RATE).integrated) as [number, number];
+  const warm = hear('forest-night').level.integrated, cold = loudness(mixPlace('forest-night', { ...MIX, coldNight: true }), RATE).integrated;
   expect(cold).not.toBe(warm);
   expect(Math.abs(cold - warm), `${warm.toFixed(2)} and ${cold.toFixed(2)} LUFS`).toBeLessThanOrEqual(1);
 });
