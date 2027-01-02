@@ -34,10 +34,13 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.dirt.break': [0, 1],
   'ambient.cave.drop': [10, 1, 3, 6, 5, 6],
   'ambient.snow.snow': [5, 9, 15],
-  'ambient.jungle.pat': [11, 6, 8, 7, 0, 14, 6, 0],
-  'ambient.jungle.puddle': [4, 9, 0],
-  // Two beds whose bubbles one tells apart: of 16 draws, the nearest by how many stand out, which the thirds do not show.
-  'ambient.swamp.small': [7],
+  // Of 64 draws, the nearest thirds among those whose peak, at the layer's `level`, is about -8 dBFS or less.
+  'ambient.jungle.pat': [20, 17, 58, 6, 17, 39, 48, 31],
+  'ambient.jungle.puddle': [12, 38, 26],
+  // Two beds whose bubbles one tells apart, which the thirds do not show. The swamp's: of 160 draws, the one whose bubbles
+  // stand out least among those with 7 or more in a lap and no long silence: the same few would be known again. The
+  // river's: of 16 draws, the nearest by how many stand out.
+  'ambient.swamp.small': [94],
   'ambient.swamp.bubble': [3, 3, 10, 12, 11, 9, 4, 0],
   'ambient.river.small': [4],
 };
@@ -102,13 +105,13 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.jungle.insect0': [-11.69],
   'ambient.jungle.insect1': [-11.71],
   'ambient.jungle.insect2': [-11.73],
-  'ambient.jungle.pat': [-1.74, -2.62, -2.95, -3.5, -2.61, -2.01, -3.11, -3.8],
-  'ambient.jungle.puddle': [0.22, 0.9, 1.84],
+  'ambient.jungle.pat': [1.04, 0.85, 1.23, 1.19, 1.18, 1.23, 1.28, 1.22],
+  'ambient.jungle.puddle': [0.98, 1.11, 0.94],
   'ambient.swamp.still': [-8.11],
   'ambient.swamp.reeds': [-10.68],
   'ambient.swamp.water0': [-8.4],
   'ambient.swamp.water1': [-8.5],
-  'ambient.swamp.small': [-12.36],
+  'ambient.swamp.small': [-10.46],
   'ambient.swamp.bubble': [2.51, 1.19, 0.73, -0.27, 1.02, 2.15, -0.34, 3.27],
   'ambient.river.run': [-9.21],
   'ambient.river.small': [-8.29],

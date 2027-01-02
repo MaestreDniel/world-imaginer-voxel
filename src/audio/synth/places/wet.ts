@@ -79,19 +79,22 @@ const insects = (seconds: number, at: number): Recipe => (r) => {
   return { rate: k.rate, channels: [k.toRms(k.add([y, 0.8], [k.smear(y), 0.6]))] };
 };
 
-/** Its tip pressed to `tips` dB over its rms, so that no drop pokes out as a knock. Under 8 or so it only turns all of it down. */
-const blunt = (k: Kit, x: Float32Array, tips: number): Float32Array => k.limit(k.toRms(x), { ceiling: tips - 20, ms: 4 });
+/**
+ * Its tip pressed to `tips` dB over its rms, so that no drop pokes out as a knock. So short a sound needs so short an `ms`:
+ * with more, all of it is turned down alike.
+ */
+const blunt = (k: Kit, x: Float32Array, tips: number): Float32Array => k.limit(k.toRms(x), { ceiling: tips - 20, ms: 0.4 });
 
 /** A drop on a leaf. */
 const junglePat: Recipe = (r) => {
   const k = KIT(24000);
-  return { rate: k.rate, channels: [blunt(k, PAT(k, r, r.log(560, 1250)), 9)] };
+  return { rate: k.rate, channels: [blunt(k, PAT(k, r, r.log(560, 1250)), 0)] };
 };
 
 /** The last drop of a run, in a puddle. */
 const junglePuddle: Recipe = (r) => {
   const k = KIT(24000);
-  return { rate: k.rate, channels: [blunt(k, BUBBLE(k, r, r.log(430, 760), { ring: 0.06, top: 1700 }), 8)] };
+  return { rate: k.rate, channels: [blunt(k, BUBBLE(k, r, r.log(430, 760), { ring: 0.06, top: 1700 }), 3)] };
 };
 
 // ---- swamp
@@ -108,19 +111,18 @@ const swampReeds: Recipe = (r) => {
   return { rate: k.rate, channels: [LEAVES(k, k.secs(5.3), r.fork('r'), { f: [1500, 3300], dur: [0.08, 0.2], rate: 50, q: 1.3, under: -5, top: 3600 })] };
 };
 
-/** Thick water around `f` Hz, at its place `pan`: it leans on the stems and lets go. */
-const water = (seconds: number, f: number, pan: number, name: string): Recipe => (r) => {
+/** Thick water around `f` Hz: it leans on the stems and lets go. */
+const water = (seconds: number, f: number, name: string): Recipe => (r) => {
   const k = KIT(12000), n = k.secs(seconds), s = r.fork(name), lean = k.drift(n, s, { from: 0.1, to: 0.32 });
   const band = k.onePole(k.bp(k.pink(n, s), lean.map((v) => f * (0.9 + 0.25 * v)), 1.3, LOOP), 1100, LOOP);
-  const x = k.gain(band, k.dbs(lean, (v) => 4.5 * (v - 1))), [left, right] = sidesOf(pan);
-  return { rate: k.rate, channels: both(k, [k.gain(x, left), k.gain(x, right)]) };
+  return { rate: k.rate, channels: [k.toRms(k.gain(band, k.dbs(lean, (v) => 4.5 * (v - 1))))] };
 };
 
 /** Small bubbles, now and then; half as many a lap as are heard, as two voices play it. */
 const swampSmall: Recipe = (r) => {
   const k = KIT(16000), make = (s: Rand): Float32Array => BUBBLE(k, s, s.log(330, 700), { ring: s.range(0.04, 0.08), top: 1300, breath: 0.6 });
   const x = bubbles(k, k.secs(5.8), r.fork('sm'), make, { rate: 0.8, level: [-14, 0], width: 0.9 });
-  return { rate: k.rate, channels: pressed(k, x, 25.3) }; // 15.5 dB over its loudness
+  return { rate: k.rate, channels: pressed(k, x, 23.1) }; // 15.5 dB over its loudness
 };
 
 /** A heavy bubble; its length is that of the longest. */
@@ -228,8 +230,8 @@ export const WET_RECIPES = [
   ['ambient.jungle.puddle', { variants: 3, make: junglePuddle }],
   ['ambient.swamp.still', { variants: 1, make: swampStill }],
   ['ambient.swamp.reeds', { variants: 1, make: swampReeds }],
-  ['ambient.swamp.water0', { variants: 1, make: water(5.5, 520, -0.6, 'w0') }],
-  ['ambient.swamp.water1', { variants: 1, make: water(4.6, 680, 0.6, 'w1') }],
+  ['ambient.swamp.water0', { variants: 1, make: water(5.5, 520, 'w0') }],
+  ['ambient.swamp.water1', { variants: 1, make: water(4.6, 680, 'w1') }],
   ['ambient.swamp.small', { variants: 1, make: swampSmall }],
   ['ambient.swamp.bubble', { variants: 8, make: swampBubble }],
   ['ambient.river.run', { variants: 1, make: riverRun }],

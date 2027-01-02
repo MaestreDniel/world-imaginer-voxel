@@ -20,7 +20,7 @@ export const WET: PlaceTable = {
     ],
     loose: [
       {
-        layer: 'pat', rate: 24000, variants: 8, seconds: 0.09, perMinute: 20, minGap: 1.2, level: 10.69, vary: [-9, 0], pan: 0.9,
+        layer: 'pat', rate: 24000, variants: 8, seconds: 0.09, perMinute: 20, minGap: 1.2, level: 10.75, vary: [-9, 0], pan: 0.9,
         echo: { to: 'air', db: -6 },
         // From leaf to leaf; now and then the last one falls in a puddle.
         run: { count: [2, 4], gap: [0.11, 0.42], fall: [-5, 0], end: { layer: 'puddle', variants: 3, seconds: 0.146, chance: 0.3, db: -3 } },
@@ -29,17 +29,17 @@ export const WET: PlaceTable = {
   },
   swamp: {
     place: 'swamp',
-    // The water has two channels, as the river's: from two points, each ear heard water of its own.
+    // `small` has two channels, as the river's: a bubble has a place of its own, and both ears hear it at once.
     beds: [
-      { layer: 'still', rate: 8000, seconds: 5, level: 0.28, width: 0.9, movement: SLOW, depth: 3, hop: true },
-      { layer: 'reeds', rate: 16000, seconds: 5.3, level: 2.46, width: 0.9, movement: SLOW, depth: 9, hop: true },
-      { layer: 'water0', rate: 12000, seconds: 5.5, level: -3.09, width: 0, stereo: true, movement: STILL, depth: 0, hop: true },
-      { layer: 'water1', rate: 12000, seconds: 4.6, level: -3.14, width: 0, stereo: true, movement: STILL, depth: 0, hop: true },
-      { layer: 'small', rate: 16000, seconds: 5.8, level: -4.41, width: 0, stereo: true, movement: STILL, depth: 0, hop: true },
+      { layer: 'still', rate: 8000, seconds: 5, level: 0.19, width: 0.9, movement: SLOW, depth: 3, hop: true },
+      { layer: 'reeds', rate: 16000, seconds: 5.3, level: 2.38, width: 0.9, movement: SLOW, depth: 9, hop: true },
+      { layer: 'water0', rate: 12000, seconds: 5.5, level: -0.17, width: 0.9, movement: STILL, depth: 0, hop: true },
+      { layer: 'water1', rate: 12000, seconds: 4.6, level: -0.24, width: 0.9, movement: STILL, depth: 0, hop: true },
+      { layer: 'small', rate: 16000, seconds: 5.8, level: -4.6, width: 0, stereo: true, movement: STILL, depth: 0, hop: true },
     ],
     loose: [
       {
-        layer: 'bubble', rate: 16000, variants: 8, seconds: 0.322, perMinute: 12, minGap: 2, level: 10.88, vary: [0, 0], pan: 0.7,
+        layer: 'bubble', rate: 16000, variants: 8, seconds: 0.322, perMinute: 12, minGap: 2, level: 10.8, vary: [0, 0], pan: 0.7,
         echo: { to: 'air', db: -7 }, run: { count: [1, 4], gap: [0.2, 0.62], fall: [-6, 0] },
       },
     ],

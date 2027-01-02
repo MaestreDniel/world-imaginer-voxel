@@ -21,7 +21,7 @@ import type { BedSpec, LooseSpec, PlaceSpec, Rate } from '../../src/audio/types'
 import { ECHO_DB } from '../../src/sound/echoes';
 import { compare, type Figure, FIGURES } from '../harness/soundFigures';
 import { soundName } from '../harness/soundLock';
-import { loudness, THIRDS, thirds } from '../harness/soundMeasure';
+import { loudness, peakDb, THIRDS, thirds } from '../harness/soundMeasure';
 import { mixLayer, mixPlace } from '../harness/soundMixer';
 import { meanThirds, placeLevels, run } from '../harness/soundToolRun';
 
@@ -111,6 +111,13 @@ describe.each(SPECS.map((spec) => [spec.place, spec] as const))('%s', (place, sp
   test('a loose sound has at least two variants', () => {
     for (const { layer, variants } of singles(spec)) expect(variants, layer).toBeGreaterThanOrEqual(2);
   });
+});
+
+test('the jungle\'s drops, pressed in their recipe as no layer has a limiter: with their echo they stay under -8 dBFS in the mix', () => {
+  for (const seed of [1, 2, 3]) {
+    const mix = mixLayer(PLACE_SPECS.jungle!, 'pat', { ...MIX, seed }), peak = peakDb(mix);
+    expect(peak, `seed ${seed}: ${peak.toFixed(2)} dBFS`).toBeLessThanOrEqual(-8);
+  }
 });
 
 test('a row for each `ambient.` recipe, and a recipe for each layer of a row', () => {
