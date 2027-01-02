@@ -129,12 +129,11 @@ export function createTurns(rand: Rand, often: AmbienceTurns): Turns {
       if (to === setting) return;
       const from = setting;
       setting = to;
+      // A fade that is at its end already, from a silence or a sound, begins the new stretch at the next step.
       if (to === 'never') {
-        if (state === SILENCE) now[LEFT] = Infinity;
-        else state = FADE_OUT;
+        state = FADE_OUT;
       } else if (to === 'always' || from === 'never') {
-        if (state === SOUND) now[LEFT] = Infinity;
-        else state = FADE_IN;
+        state = FADE_IN;
       } else if (from === 'always') {
         if (state === SOUND) begin(SOUND);
       } else if (state === SOUND || state === SILENCE) {

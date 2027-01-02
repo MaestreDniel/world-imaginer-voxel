@@ -166,6 +166,17 @@ describe('the stretches (SP8c1 spec §5.6)', () => {
     expect(most).toBeLessThan(STEP);
   });
 
+  test('both fades are flat at both ends: half a second from an end the gain is still near it', () => {
+    const s = stage('frequent');
+    for (const [starts, length, from, near] of [[falls, FADE_OUT_S, 1, 0.02], [rises, FADE_IN_S, 0, 0.04]] as const) {
+      s.until(starts); // the fade's first frame
+      // A straight line is 0.0625 and 0.1 away.
+      expect(Math.abs(s.run(0.5 - 1 / 60) - from)).toBeLessThan(near);
+      expect(Math.abs(s.run(length - 1) - (1 - from))).toBeLessThan(near);
+      s.run(1);
+    }
+  });
+
   test('the same seed gives the same turns, another seed others', () => {
     const of = (seed: number): number[] => {
       const { rand, draws } = notedRand(seed);
