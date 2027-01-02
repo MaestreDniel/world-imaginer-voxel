@@ -146,11 +146,15 @@ function colour(x: Float32Array): number[][] {
   const k = kitAt(RATE), hop = RATE / 10, bands = [k.hp(x, 100), ...OCTAVES.map((hz) => k.lp(k.hp(x, hz), 2 * hz))];
   return Array.from({ length: x.length / hop - 1 }, (_, i) => bands.map((band) => db(rms(band, i * hop, (i + 2) * hop))));
 }
-/** dB by `OCTAVES`: how far `got` lies over `want` on average, over the blocks of `want` within 25 dB of its loudest. */
-function colourOff(got: Float32Array, want: Float32Array): number[] {
+/**
+ * dB by `OCTAVES`: how far `got` lies over `want` on average, over the blocks of `want` within 25 dB of its loudest; then
+ * over those of them where `swell`, by the 0.01 s, is above 0.5: the brightest loop is all but silent in the others.
+ */
+function colourOff(got: Float32Array, want: Float32Array, swell: readonly number[]): [all: number[], high: number[]] {
   const a = colour(got), b = colour(want), top = Math.max(...b.map(([all]) => all!));
-  const loud = b.map((_, i) => i).filter((i) => b[i]![0]! > top - 25);
-  return OCTAVES.map((_, o) => loud.reduce((sum, i) => sum + a[i]![o + 1]! - b[i]![o + 1]!, 0) / loud.length);
+  const loud = b.map((_, i) => i).filter((i) => b[i]![0]! > top - 25), high = loud.filter((i) => swell[(i + 1) * 10]! > 0.5);
+  const mean = (at: readonly number[]): number[] => OCTAVES.map((_, o) => at.reduce((sum, i) => sum + a[i]![o + 1]! - b[i]![o + 1]!, 0) / at.length);
+  return [mean(loud), mean(high)];
 }
 
 test('the surf: three loops under the waves\' gains sound as one filter that moves from 380 to 1,900 Hz: 1.5 dB an octave', () => {
@@ -165,8 +169,11 @@ test('the surf: three loops under the waves\' gains sound as one filter that mov
   expect(Math.min(...swell)).toBeLessThan(0.05);
   expect(Math.max(...swell)).toBeGreaterThan(0.8);
   const filter = k.lp(k.hp(k.pink(n, createRand(2)), 200), k.draw(swell.map((e) => 380 * 5 ** e), steps, n));
-  const off = colourOff(loops, k.gain(filter, k.draw(swell.map((e) => 10 ** (over[0]! / 20) * (0.09 + 0.91 * e)), steps, n)));
-  expect(Math.max(...off.map(Math.abs)), `by octave: ${off.map((v) => v.toFixed(2)).join(' ')} dB`).toBeLessThanOrEqual(1.5);
+  const one = k.gain(filter, k.draw(swell.map((e) => 10 ** (over[0]! / 20) * (0.09 + 0.91 * e)), steps, n));
+  colourOff(loops, one, swell).forEach((off, i) => {
+    const what = `${['by octave', 'the swell above 0.5'][i]}: ${off.map((v) => v.toFixed(2)).join(' ')} dB`;
+    expect.soft(Math.max(...off.map(Math.abs)), what).toBeLessThanOrEqual(1.5);
+  });
 });
 
 test('the furnace: its deep layer and its body tremble as one', () => {

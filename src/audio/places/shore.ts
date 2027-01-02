@@ -26,9 +26,9 @@ export const SHORE: PlaceTable = {
       { layer: 'breath', rate: 24000, seconds: 3.8, level: -5.69, width: 1, movement: { kind: 'press', hz: [0.025, 0.1] }, depth: 1.2, hop: true },
     ],
     loose: [
-      // Its level is that of a peak, which `levels` does not print: the strongest, as far to one side as they go, at −6 dBFS.
+      // Its level is that of a peak, which `levels` does not print: the biggest, before `vary` and as far to one side as they go, at −6 dBFS.
       {
-        layer: 'ember', rate: 24000, variants: 8, seconds: 0.6, perMinute: 11.4, minGap: 0.6, level: 1.83, vary: [-9, 0], pan: 0.65,
+        layer: 'ember', rate: 24000, variants: 8, seconds: 0.6, perMinute: 11.4, minGap: 0.6, level: 1.83, vary: [-1.5, 1.5], pan: 0.65,
         echo: null, run: { count: [1, 4], gap: [0.12, 0.9], fall: [0, 0] },
       },
       {

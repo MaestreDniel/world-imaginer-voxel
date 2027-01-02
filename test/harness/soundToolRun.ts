@@ -39,23 +39,26 @@ const BED = -26;
 const LOOSE = -30;
 /** An ember is a crack with little in it: its loudest 0.4 s would say nothing. */
 const PEAKS: ReadonlyMap<SoundKey, number> = new Map([['ambient.volcano.ember', -7.5]]);
-/** dB under the other variants of its sound: the abyss's knocks, under its drops. */
-const UNDER: ReadonlyMap<string, number> = new Map([['ambient.abyss.far#2', 4], ['ambient.abyss.far#3', 4]]);
+/** dB under the loudest variant of its sound: the abyss's knocks, under its drops; an ember by its size, a speck faint and a knot of resin loud. */
+const UNDER: ReadonlyMap<string, number> = new Map([
+  ['ambient.abyss.far#2', 4], ['ambient.abyss.far#3', 4],
+  ...[8.5, 7.5, 5.5, 2.5, 2, 0.5, 8.5, 0].map((db, variant) => [`ambient.volcano.ember#${variant}`, db] as const),
+]);
 
 /** A place's layer that plays on without a break: the `ambient.` key with one variant, as for `atLevel`. */
 export const isBed = (key: SoundKey, variants: number): boolean => key.startsWith('ambient.') && variants === 1;
 
 /** The level `GAINS` brings a sound to; null for an echo, whose level is the player's. Throws on a place's layer without a recipe. */
 export function levelTarget(ref: SoundRef): LevelTarget | null {
-  const { key } = ref, peak = PEAKS.get(key);
-  if (peak !== undefined) return { by: 'peak', db: peak };
+  const { key } = ref, peak = PEAKS.get(key), under = UNDER.get(soundName(ref)) ?? 0;
+  if (peak !== undefined) return { by: 'peak', db: peak - under };
   const [kind, of, act] = key.split('.');
   if (kind === 'echo') return null;
   if (kind === 'block') return { by: 'max', db: LEVEL[act as BlockAct] + TRIM[of as SoundSet] };
   if (kind === 'fluid') return { by: 'max', db: LEVEL[act as 'splash' | 'stroke'] };
   const row = RECIPES.get(key);
   if (row === undefined) throw new RangeError(`${key}: no such sound`);
-  return isBed(key, row.variants) ? { by: 'integrated', db: BED } : { by: 'max', db: LOOSE - (UNDER.get(soundName(ref)) ?? 0) };
+  return isBed(key, row.variants) ? { by: 'integrated', db: BED } : { by: 'max', db: LOOSE - under };
 }
 
 /** A sound's level, measured as its target is. */

@@ -319,7 +319,7 @@ const LOOSE: Readonly<Record<string, LooseSpec>> = {
   'jungle pat': loose('pat', 8, 20, 1.2, { vary: [-9, 0], pan: 0.9,
     run: { count: [2, 4], gap: [0.11, 0.42], fall: [-5, 0], end: { layer: 'puddle', variants: 3, seconds: 1, chance: 0.3, db: -3 } } }),
   'swamp bubble': loose('bubble', 8, 12, 2, { vary: [0, 0], pan: 0.7, run: { count: [1, 4], gap: [0.2, 0.62], fall: [-6, 0] } }),
-  'volcano ember': loose('ember', 8, 11.4, 0.6, { vary: [-9, 0], pan: 0.65, run: { count: [1, 4], gap: [0.12, 0.9], fall: [0, 0] } }),
+  'volcano ember': loose('ember', 8, 11.4, 0.6, { vary: [-1.5, 1.5], pan: 0.65, run: { count: [1, 4], gap: [0.12, 0.9], fall: [0, 0] } }),
   'volcano bubble': loose('bubble', 5, 12, 1.5, { vary: [-1, 0.8] }),
 };
 

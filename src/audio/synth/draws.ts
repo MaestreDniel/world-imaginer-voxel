@@ -113,6 +113,6 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.volcano.deep': [-6.63],
   'ambient.volcano.body': [-8.18],
   'ambient.volcano.breath': [-10.3],
-  'ambient.volcano.ember': [-7.5, -7.5, -7.5, -7.5, -7.5, -7.5, -7.5, -7.5],
+  'ambient.volcano.ember': [-16, -15, -13, -10, -9.5, -8, -16, -7.5],
   'ambient.volcano.bubble': [-19.65, -20.85, -18.46, -20.52, -19.15],
 };
