@@ -13,7 +13,7 @@ import { bindingLabel, type KeyEntry } from '../../player/keymap';
  * wheel, the flying speed having moved to Ctrl+wheel; then SP5b's B, which saves a place (SP5b spec §3.7); then SP5c's
  * selection tool (SP5c spec §1.1, D4): Q, Ctrl+C, Ctrl+X and N, then Ctrl+V and the keys that place a paste; then SP6a's
  * X-ray, its depth band and night vision (SP6a spec §7.5): X, PageDown, PageUp, Home and L, with SP6b's C, the X-ray's
- * colours, in the same tip (SP6b spec §9.4). The render distance's tip
+ * colours, in the same tip (SP6b spec §9.4); then SP8c1's K, the sound off or on (SP8c1 spec §7.2). The render distance's tip
  * names G, the Settings screen, since SP5b, and the help's tip names only its keys (the settings left the help for that
  * screen, SP5b spec §1.4).
  */
@@ -34,6 +34,7 @@ export const TIP_TEMPLATES: readonly string[] = [
   'Press {selectTool} for the selection tool: LMB and RMB mark two corners, {copy} copies, {cut} cuts, {move} moves.',
   '{paste} pastes: {turn} and {turnBack} turn the paste, {raise} and {lower} raise and lower it, RMB places it.',
   '{xray} shows the caves through the rock; {xrayColor} colours them by cave type or cave biome; {xrayDown} and {xrayUp} move the depth band, {xrayAll} shows every depth; {nightVision} is night vision.',
+  '{mute} turns the sound off or on; each kind of sound has its volume in Settings ({settings}).',
 ];
 
 /** A binding list as the help shows it ("Ctrl+Wheel up / + / ="). */

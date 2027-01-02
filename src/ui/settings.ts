@@ -1,11 +1,13 @@
 /**
  * The settings schema (SP4a spec §7.4, D31; SP5b spec §1.4): render distance, FPS cap, field of view, mouse sensitivity,
- * brightness, night vision (SP6a spec §6.2), the water tier (SP7a spec §7, D10) and the simulation distance (SP7b spec
- * §8, D10), persisted in `localStorage` behind try/catch (master §4.16), shared by every world of this browser. SP5b's
- * Settings screen (`settingsPanel.ts`) shows and changes them; the map's mode and Watch live stay in the map.
+ * brightness, night vision (SP6a spec §6.2), the water tier (SP7a spec §7, D10), the simulation distance (SP7b spec
+ * §8, D10) and the sound's volumes and mute (SP8c1 spec §7.2), persisted in `localStorage` behind try/catch (master
+ * §4.16), shared by every world of this browser. SP5b's Settings screen (`settingsPanel.ts`) shows and changes them; the
+ * map's mode and Watch live stay in the map.
  */
 import { MEDIUM } from '../core/params/graphicsPresets';
 import { RD_MAX, RD_MIN, SIM_MIN } from '../engine/renderDistance';
+import { VOLUME_KINDS, type VolumeKind, type Volumes } from '../sound/volumes';
 
 export interface WorldSettings {
   /** null: the default (`defaultRenderDistance`); the page resolves it once under the reservation's cap (ruling P36). */
@@ -38,7 +40,15 @@ export interface WorldSettings {
    * at use, so it is live. Remembered in this browser for every world, never in a save.
    */
   simDistance: number;
+  /** The sound's volumes, 0 to 100 each, one for each of `VOLUME_KINDS` (SP8c1 spec §7.2): Settings › Audio. */
+  volumes: Volumes;
+  /** The sound off (SP8c1 spec §7.2): K or Settings › Audio. The volumes stay as they are. */
+  muted: boolean;
 }
+
+/** One volume for each of `VOLUME_KINDS`. */
+const volumesFrom = (of: (kind: VolumeKind, start: number) => number): Volumes =>
+  Object.fromEntries(VOLUME_KINDS.map((k) => [k.id, of(k.id, k.start)])) as Record<VolumeKind, number>;
 
 /** The `localStorage` key. */
 export const SETTINGS_KEY = 'wi.world.settings';
@@ -46,6 +56,7 @@ export const SETTINGS_KEY = 'wi.world.settings';
 export const SETTINGS_DEFAULTS: Readonly<WorldSettings> = Object.freeze({
   rd: null, fpsCap: 0, fov: 70, sensitivity: 1, brightness: 0.3, mapMode: 'full', watchLive: true, holdRepeat: false,
   nightVision: false, water: MEDIUM.water, simDistance: MEDIUM.simDistance,
+  volumes: Object.freeze(volumesFrom((_, start) => start)), muted: false,
 });
 
 /** The FPS caps offered, in order (spec §6.8). */
@@ -58,19 +69,26 @@ export const SETTING_RANGES = Object.freeze({
   brightness: { min: 0, max: 1, step: 0.05 },
 });
 
+/** Every volume's range (SP8c1 spec §7.2). */
+export const VOLUME_RANGE = Object.freeze({ min: 0, max: 100, step: 1 });
+
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+const fieldsOf = (v: unknown): Record<string, unknown> =>
+  (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
 
 /**
  * Settings from any value: each field clamped to its range (rd an integer in 4-16, the cap one of `FPS_CAPS`, the map's
  * mode 'full' or 'split', Watch live, hold to repeat and night vision booleans, the water tier 'fast' or 'fancy', the
- * simulation distance an integer in 2-16); a field that is missing, non-numeric or of the wrong type takes its default
- * (so an object stored before SP4c gets the map's defaults, one stored before SP5a hold to repeat off, one stored
- * before SP6a night vision off, one stored before SP7a Fancy water, and one stored before SP7b the simulation distance
- * 6, with no migration), and a non-object gives the defaults.
+ * simulation distance an integer in 2-16, each volume an integer in 0-100, mute a boolean); a field that is missing,
+ * non-numeric or of the wrong type takes its default (so an object stored before SP4c gets the map's defaults, one stored
+ * before SP5a hold to repeat off, one stored before SP6a night vision off, one stored before SP7a Fancy water, one stored
+ * before SP7b the simulation distance 6, and one stored before SP8c1 the sound on at its starting volumes, with no
+ * migration), and a non-object gives the defaults.
  */
 export function normalizeSettings(raw: unknown): WorldSettings {
-  const o = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const o = fieldsOf(raw);
+  const volumes = fieldsOf(o.volumes);
   const range = (key: keyof typeof SETTING_RANGES): number => {
     const v = o[key];
     return isNumber(v) ? clamp(v, SETTING_RANGES[key].min, SETTING_RANGES[key].max) : SETTINGS_DEFAULTS[key];
@@ -88,6 +106,11 @@ export function normalizeSettings(raw: unknown): WorldSettings {
     nightVision: typeof o.nightVision === 'boolean' ? o.nightVision : SETTINGS_DEFAULTS.nightVision,
     water: o.water === 'fast' || o.water === 'fancy' ? o.water : SETTINGS_DEFAULTS.water,
     simDistance: isNumber(o.simDistance) ? clamp(Math.round(o.simDistance), SIM_MIN, RD_MAX) : SETTINGS_DEFAULTS.simDistance,
+    volumes: volumesFrom((kind, start) => {
+      const v = volumes[kind];
+      return isNumber(v) ? clamp(Math.round(v), VOLUME_RANGE.min, VOLUME_RANGE.max) : start;
+    }),
+    muted: typeof o.muted === 'boolean' ? o.muted : SETTINGS_DEFAULTS.muted,
   };
 }
 

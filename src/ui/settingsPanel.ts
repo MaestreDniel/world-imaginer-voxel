@@ -1,10 +1,11 @@
 /**
  * The Settings screen (SP5b spec §1.4, D9), over the start screen (its Settings) or over the world (G, and the help's
- * "Settings (G)"); it replaces the help's settings block (SP4a spec §7.4, D31). Two tabs: **Graphics**, the render
+ * "Settings (G)"); it replaces the help's settings block (SP4a spec §7.4, D31). Three tabs: **Graphics**, the render
  * distance (applied live since SP4b, spec §5), the simulation distance (SP7b spec §8, D10), the FPS cap, the field of
  * view, the brightness, "Night vision (L)" (SP6a spec §6.2, D15) and "Water" (Fast / Fancy, SP7a spec §7, D10), then the
  * rows SP11 fills, greyed (disabled elements with no setting behind them); **Controls**, the mouse sensitivity and "Hold
- * mouse button to repeat" (SP5a spec §4.1). The rows keep the help's ids (`#setting-rd`, `#setting-fps-cap`,
+ * mouse button to repeat" (SP5a spec §4.1); **Audio**, a volume for each of `VOLUME_KINDS` (`#setting-volume-<kind>`) and
+ * "Mute (K)" (`#setting-muted`; SP8c1 spec §7.2). The rows keep the help's ids (`#setting-rd`, `#setting-fps-cap`,
  * `#setting-fov`, `#setting-brightness`, `#setting-sensitivity`, `#setting-hold-repeat`), night vision's is
  * `#setting-night-vision`, the water's `#setting-water` and the simulation distance's `#setting-sim-distance`. Every
  * change applies at once: `onSettings` gets the whole new settings, which its owner keeps in this browser
@@ -15,8 +16,9 @@
  * consumed. All text goes through `textContent`.
  */
 import { RD_MAX, RD_MIN, SIM_MIN } from '../engine/renderDistance';
+import { VOLUME_KINDS } from '../sound/volumes';
 import { el } from './common/dom';
-import { FPS_CAPS, normalizeSettings, SETTING_RANGES, SETTINGS_DEFAULTS, type WorldSettings } from './settings';
+import { FPS_CAPS, normalizeSettings, SETTING_RANGES, SETTINGS_DEFAULTS, VOLUME_RANGE, type WorldSettings } from './settings';
 
 export interface SettingsPanelOptions {
   readonly settings: WorldSettings;
@@ -52,6 +54,11 @@ export interface SettingsPanel {
    * `onSettings`: L changed it (SP6a spec §6.2), so the checkbox follows and a later change sends it back.
    */
   setNightVision(on: boolean): void;
+  /**
+   * Shows mute `on` in `#setting-muted` and the screen's copy of the settings, without calling `onSettings`: K changed it
+   * (SP8c1 spec §7.2).
+   */
+  setMuted(on: boolean): void;
   /** Removes the screen and its Esc listener; `onClose` is not called. */
   dispose(): void;
 }
@@ -123,11 +130,10 @@ function fpsSelect(cap: WorldSettings['fpsCap']): HTMLSelectElement {
   return select;
 }
 
-function rangeInput(id: string, key: keyof typeof SETTING_RANGES, value: number): HTMLInputElement {
+function rangeInput(id: string, r: { readonly min: number; readonly max: number; readonly step: number }, value: number): HTMLInputElement {
   const input = el('input');
   input.id = id;
   input.type = 'range';
-  const r = SETTING_RANGES[key];
   input.setAttribute('min', String(r.min));
   input.setAttribute('max', String(r.max));
   input.setAttribute('step', String(r.step));
@@ -135,10 +141,12 @@ function rangeInput(id: string, key: keyof typeof SETTING_RANGES, value: number)
   return input;
 }
 
+const percent = (v: number): string => `${v} %`;
+
 const showValue: Readonly<Record<keyof typeof SETTING_RANGES, (v: number) => string>> = {
   fov: (v) => `${v}°`,
   sensitivity: (v) => `×${v.toFixed(1)}`,
-  brightness: (v) => `${Math.round(v * 100)} %`,
+  brightness: (v) => percent(Math.round(v * 100)),
 };
 
 function settingRow(label: string, control: HTMLElement, value?: HTMLElement): HTMLElement {
@@ -219,7 +227,6 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
   // Controls.
   const controls = el('section', 'help-settings');
   controls.id = 'settings-controls';
-  controls.hidden = true;
 
   const ranges: [HTMLElement, string, keyof typeof SETTING_RANGES, string][] = [
     [graphics, 'setting-fov', 'fov', 'Field of view'],
@@ -227,7 +234,7 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
     [controls, 'setting-sensitivity', 'sensitivity', 'Mouse sensitivity'],
   ];
   for (const [section, id, key, label] of ranges) {
-    const input = rangeInput(id, key, settings[key]);
+    const input = rangeInput(id, SETTING_RANGES[key], settings[key]);
     const shown = el('span', 'help-setting-value', showValue[key](settings[key]));
     input.addEventListener('input', () => {
       change({ [key]: Number(input.value) });
@@ -262,6 +269,27 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
   holdRepeat.addEventListener('change', () => change({ holdRepeat: holdRepeat.checked }));
   controls.append(settingRow('Hold mouse button to repeat', holdRepeat));
 
+  // Audio (SP8c1 spec §7.2): a slider for each kind of sound, then Mute; K changes it too (`setMuted`).
+  const audio = el('section', 'help-settings');
+  audio.id = 'settings-audio';
+  for (const { id, label, hint } of VOLUME_KINDS) {
+    const input = rangeInput(`setting-volume-${id}`, VOLUME_RANGE, settings.volumes[id]);
+    const shown = el('span', 'help-setting-value', percent(settings.volumes[id]));
+    input.addEventListener('input', () => {
+      change({ volumes: { ...settings.volumes, [id]: Number(input.value) } });
+      shown.textContent = percent(settings.volumes[id]);
+    });
+    const row = settingRow(label, input, shown);
+    if (hint !== '') row.append(el('span', 'help-setting-hint', hint));
+    audio.append(row);
+  }
+  const muted = el('input');
+  muted.id = 'setting-muted';
+  muted.type = 'checkbox';
+  muted.checked = settings.muted;
+  muted.addEventListener('change', () => change({ muted: muted.checked }));
+  audio.append(settingRow('Mute (K)', muted));
+
   // The tabs: one section shown at a time, Graphics first.
   const tab = (id: string, text: string, section: HTMLElement): HTMLButtonElement => {
     const b = el('button', 'help-link', text);
@@ -270,22 +298,25 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
     b.addEventListener('click', () => select(section));
     return b;
   };
-  const graphicsTab = tab('settings-tab-graphics', 'Graphics', graphics);
-  const controlsTab = tab('settings-tab-controls', 'Controls', controls);
+  const pages: readonly (readonly [HTMLButtonElement, HTMLElement])[] = [
+    [tab('settings-tab-graphics', 'Graphics', graphics), graphics],
+    [tab('settings-tab-controls', 'Controls', controls), controls],
+    [tab('settings-tab-audio', 'Audio', audio), audio],
+  ];
   const select = (section: HTMLElement): void => {
-    graphics.hidden = section !== graphics;
-    controls.hidden = section !== controls;
-    graphicsTab.setAttribute('aria-selected', String(section === graphics));
-    controlsTab.setAttribute('aria-selected', String(section === controls));
+    for (const [button, page] of pages) {
+      page.hidden = page !== section;
+      button.setAttribute('aria-selected', String(page === section));
+    }
   };
   select(graphics);
   const tabs = el('nav', 'help-links');
   tabs.setAttribute('role', 'tablist');
-  tabs.append(graphicsTab, controlsTab);
+  tabs.append(...pages.map(([button]) => button));
 
   const head = el('header', 'help-head');
   head.append(el('h2', '', 'Settings'), closeButton);
-  overlay.append(head, tabs, graphics, controls);
+  overlay.append(head, tabs, graphics, controls, audio);
   host.append(overlay);
 
   // Esc closes the screen, and is consumed, as the help's (final review C-M3, WLD-1): in mode B the map owns the
@@ -323,6 +354,10 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
     setNightVision(on) {
       settings = normalizeSettings({ ...settings, nightVision: on });
       nightVision.checked = settings.nightVision;
+    },
+    setMuted(on) {
+      settings = normalizeSettings({ ...settings, muted: on });
+      muted.checked = settings.muted;
     },
     dispose() {
       if (isOpen) document.removeEventListener('keydown', onKeyDown);

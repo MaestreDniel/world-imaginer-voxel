@@ -2855,6 +2855,22 @@ export function toggleNightVision(settings: WorldSettings, o: {
   return next;
 }
 
+/**
+ * K (SP8c1 spec §7.2): the sound off or on, as L does night vision: saved, the Settings checkbox following, and a 1.5 s
+ * notice. Returns the new settings.
+ */
+export function toggleMute(settings: WorldSettings, o: {
+  save(s: WorldSettings): void;
+  readonly panel: Pick<SettingsPanel, 'setMuted'>;
+  readonly notices: Pick<WorldNotices, 'show'>;
+}): WorldSettings {
+  const next: WorldSettings = { ...settings, muted: !settings.muted };
+  o.save(next);
+  o.panel.setMuted(next.muted);
+  o.notices.show(next.muted ? 'Sound off' : 'Sound on', { timeoutMs: NIGHT_VISION_NOTICE_MS });
+  return next;
+}
+
 /** The water tier of a Water setting (SP7a spec §7, D10): the `waterTier` uniform's Fast 0 and Fancy 1. */
 export const waterTierOf = (water: WorldSettings['water']): 0 | 1 => (water === 'fancy' ? 1 : 0);
 
@@ -6386,6 +6402,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // §7.2; D15): the frame eases toward it; no worker message.
         case 'nightVision':
           settings = toggleNightVision(settings, { save: (next) => saveSettings(storage, next), panel: settingsPanel, notices });
+          break;
+        // K turns the sound off or on, saves it, the Settings checkbox follows and the notice shows (SP8c1 spec §7.2).
+        case 'mute':
+          settings = toggleMute(settings, { save: (next) => saveSettings(storage, next), panel: settingsPanel, notices });
           break;
         default: break; // movement and sprint are held; Esc (releasePointer) is the browser's
       }

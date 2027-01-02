@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { effectiveSimDistance } from '../../src/engine/renderDistance';
 import { loadSettings, normalizeSettings, saveSettings, SETTINGS_DEFAULTS, SETTINGS_KEY, type WorldSettings } from '../../src/ui/settings';
 
+/** The sound's defaults (SP8c1 spec §7.2), which an older stored object takes. */
+const SOUND = { volumes: { master: 100, effects: 100, ambience: 50 }, muted: false };
+
 /** A storage holding `text` under the settings key. */
 const holding = (text: string | null) => ({ getItem: (k: string) => (k === SETTINGS_KEY ? text : null) });
 
@@ -13,7 +16,7 @@ function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> & { readonly item
 describe('loadSettings (SP4a spec §7.4, D31)', () => {
   test('the key and the defaults', () => {
     expect(SETTINGS_KEY).toBe('wi.world.settings');
-    expect(SETTINGS_DEFAULTS).toEqual({ rd: null, fpsCap: 0, fov: 70, sensitivity: 1, brightness: 0.3, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6 });
+    expect(SETTINGS_DEFAULTS).toEqual({ rd: null, fpsCap: 0, fov: 70, sensitivity: 1, brightness: 0.3, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6, ...SOUND });
   });
 
   test('defaults with a null storage, with a throwing storage and with bad JSON', () => {
@@ -50,7 +53,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     }
     // SP4b's stored object (no mapMode, no watchLive): its fields kept, the two new ones at their defaults.
     const old = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55 };
-    expect(loadSettings(holding(JSON.stringify(old)))).toEqual({ ...old, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6 });
+    expect(loadSettings(holding(JSON.stringify(old)))).toEqual({ ...old, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6, ...SOUND });
   });
 
   test('`holdRepeat` false for a missing or non-boolean value; a boolean kept (SP5a spec §4.1, D6)', () => {
@@ -60,7 +63,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     expect(normalizeSettings({ holdRepeat: false }).holdRepeat).toBe(false);
     // SP4c's stored object (no holdRepeat): its fields kept, the setting off.
     const sp4c = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false };
-    expect(loadSettings(holding(JSON.stringify(sp4c)))).toEqual({ ...sp4c, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6 });
+    expect(loadSettings(holding(JSON.stringify(sp4c)))).toEqual({ ...sp4c, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6, ...SOUND });
   });
 
   test('`nightVision`: a stored object without it normalises to false; a non-boolean defaults; true survives a round trip (SP6a spec §6.2, D15)', () => {
@@ -68,7 +71,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     for (const bad of [undefined, null, 1, 'true', {}]) expect(normalizeSettings({ nightVision: bad }).nightVision, String(bad)).toBe(false);
     // SP5c's stored object (no nightVision): its fields kept, night vision off.
     const sp5c = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true };
-    expect(loadSettings(holding(JSON.stringify(sp5c)))).toEqual({ ...sp5c, nightVision: false, water: 'fancy', simDistance: 6 });
+    expect(loadSettings(holding(JSON.stringify(sp5c)))).toEqual({ ...sp5c, nightVision: false, water: 'fancy', simDistance: 6, ...SOUND });
     const storage = memoryStorage();
     saveSettings(storage, { ...SETTINGS_DEFAULTS, nightVision: true });
     expect(JSON.parse(storage.items.get(SETTINGS_KEY)!)).toMatchObject({ nightVision: true });
@@ -84,7 +87,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     for (const bad of [undefined, null, 0, 1, true, 'Fast', 'fabulous', '', {}]) expect(normalizeSettings({ water: bad }).water, String(bad)).toBe('fancy');
     // SP6b's stored object (no water): its fields kept, Fancy (Medium's tier).
     const sp6b = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true };
-    expect(loadSettings(holding(JSON.stringify(sp6b)))).toEqual({ ...sp6b, water: 'fancy', simDistance: 6 });
+    expect(loadSettings(holding(JSON.stringify(sp6b)))).toEqual({ ...sp6b, water: 'fancy', simDistance: 6, ...SOUND });
     const storage = memoryStorage();
     saveSettings(storage, { ...SETTINGS_DEFAULTS, water: 'fast' });
     expect(JSON.parse(storage.items.get(SETTINGS_KEY)!)).toMatchObject({ water: 'fast' });
@@ -101,7 +104,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     for (const bad of [undefined, null, Number.NaN, Number.POSITIVE_INFINITY, true, '8', {}]) expect(normalizeSettings({ simDistance: bad }).simDistance, String(bad)).toBe(6);
     // SP7a's stored object (no simDistance): its fields kept, the default 6, with no migration.
     const sp7a = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast' };
-    expect(loadSettings(holding(JSON.stringify(sp7a)))).toEqual({ ...sp7a, simDistance: 6 });
+    expect(loadSettings(holding(JSON.stringify(sp7a)))).toEqual({ ...sp7a, simDistance: 6, ...SOUND });
     const storage = memoryStorage();
     saveSettings(storage, { ...SETTINGS_DEFAULTS, simDistance: 10 });
     expect(JSON.parse(storage.items.get(SETTINGS_KEY)!)).toMatchObject({ simDistance: 10 });
@@ -111,10 +114,30 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
   });
 });
 
+describe('the sound\'s settings (SP8c1 spec §7.2)', () => {
+  test('`volumes` and `muted`: old settings take the defaults; each volume a whole number in 0-100, a bad one its own default; only a boolean mutes', () => {
+    expect(normalizeSettings({ rd: 8 })).toMatchObject({ rd: 8, ...SOUND });
+    expect(normalizeSettings({ volumes: { master: 140, effects: 33.4, ambience: 'x' }, muted: 1 }))
+      .toMatchObject({ volumes: { master: 100, effects: 33, ambience: 50 }, muted: false });
+    expect(normalizeSettings({ volumes: { master: -1, effects: 0, weather: 20 }, muted: true }))
+      .toMatchObject({ volumes: { master: 0, effects: 0, ambience: 50 }, muted: true });
+    expect(Object.keys(normalizeSettings({ volumes: { weather: 20 } }).volumes)).toEqual(['master', 'effects', 'ambience']);
+    for (const bad of [undefined, null, 40, 'loud', [10, 20, 30], { master: Number.NaN, effects: null, ambience: '20' }]) {
+      expect(normalizeSettings({ volumes: bad }).volumes, JSON.stringify(bad)).toEqual(SOUND.volumes);
+    }
+    for (const bad of [undefined, null, 1, 'true', {}]) expect(normalizeSettings({ muted: bad }).muted, String(bad)).toBe(false);
+  });
+
+  test('the defaults cannot be changed through their volumes', () => {
+    expect(Object.isFrozen(SETTINGS_DEFAULTS)).toBe(true);
+    expect(Object.isFrozen(SETTINGS_DEFAULTS.volumes)).toBe(true);
+  });
+});
+
 describe('saveSettings', () => {
   test('a round-trip', () => {
     const storage = memoryStorage();
-    const s: WorldSettings = { rd: 10, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast', simDistance: 9 };
+    const s: WorldSettings = { rd: 10, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast', simDistance: 9, volumes: { master: 80, effects: 0, ambience: 65 }, muted: true };
     saveSettings(storage, s);
     expect([...storage.items.keys()]).toEqual(['wi.world.settings']);
     expect(loadSettings(storage)).toEqual(s);
