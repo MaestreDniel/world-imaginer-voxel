@@ -151,6 +151,9 @@ describe('mountPalette: the overlay (SP5a spec §4.4, D10)', () => {
     expect([link.tagName, link.href, link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['A', '?textures', '_blank', 'noopener']);
     const children = dom.el('palette-panel').children;
     expect(children.indexOf(link)).toBe(children.indexOf(dom.el('palette-name')) + 1);
+    const sounds = dom.el('palette-sounds'); // the sounds' page, likewise (SP8c1 spec §7.3)
+    expect([sounds.tagName, sounds.href, sounds.getAttribute('target'), sounds.getAttribute('rel')]).toEqual(['A', '?sounds', '_blank', 'noopener']);
+    expect(children.indexOf(sounds)).toBe(children.indexOf(link) + 1);
   });
 
   test('E unfocused closes and requests the lock; Esc closes and is default-prevented; closed, neither acts', () => {

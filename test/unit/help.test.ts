@@ -216,11 +216,13 @@ describe('mountHelp (SP4a spec §7.4, D31)', () => {
     expect(o.openMap).not.toHaveBeenCalled();
   });
 
-  test('`help-textures`, the last of the links, opens the gallery in a new tab, so the world stays open (SP8a spec §5)', () => {
+  test('`help-textures` and, last of the links, `help-sounds` open a new tab, so the world stays open (SP8a spec §5, SP8c1 spec §7.3)', () => {
     mount();
     const link = dom.el('help-textures');
     expect([link.tagName, link.href, link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['A', '?textures', '_blank', 'noopener']);
-    expect(dom.el('world-help').querySelector('nav')!.children.at(-1)).toBe(link);
+    const sounds = dom.el('help-sounds');
+    expect([sounds.tagName, sounds.href, sounds.getAttribute('target'), sounds.getAttribute('rel')]).toEqual(['A', '?sounds', '_blank', 'noopener']);
+    expect(dom.el('world-help').querySelector('nav')!.children.slice(-2)).toEqual([link, sounds]);
   });
 
   test('the button reads `Map (M)`, calls `openMap` and closes the help; no `?map` link is left (SP4c spec §1.6, D20)', () => {

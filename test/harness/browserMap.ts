@@ -116,6 +116,8 @@ export const NO_BROWSER_ROW: readonly string[] = [
   'src/ui/lab/statsPanel.ts', 'src/metrics/noiseStats.ts',
   // The gallery (`?textures`): a page only the smoke opens.
   'src/ui/textures/galleryPage.ts', 'src/ui/textures/galleryModel.ts', 'src/ui/textures/gallery.css', 'src/ui/common/tilePixels.ts',
+  // The sounds' page (`?sounds`): only the smoke opens it.
+  'src/ui/sounds/',
   // The sounds, their worker and its handler: the bench is silent by default.
   'src/audio/', 'src/sound/', 'src/workers/sounds.worker.ts', 'src/workers/soundHandler.ts', 'src/ui/world/worldSound.ts',
   'src/ui/world/soundSign.ts',

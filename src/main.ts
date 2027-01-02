@@ -3,7 +3,7 @@ import type { LockManagerLike } from './ui/world/worldLock';
 
 /**
  * The routes (SP4a spec §8.1, D21): `?lab=noise`, `?map`, `?textures` (the texture gallery, SP8a spec §5; `?textures=<key>`
- * opens it at a block), `?selftest=1` and `?spike=batch` are their own pages;
+ * opens it at a block), `?sounds` (the sounds' page, SP8c1 spec §7.3), `?selftest=1` and `?spike=batch` are their own pages;
  * everything else is `/`, the 3D world. `startModeOf` decides whether the worlds menu shows first (`ui/worldsMenu.ts`,
  * SP5b spec §1.1: none of `?world`, `?at`, `?rd`, `?workers`; a `#` hash is ignored), over the saved worlds' database
  * (`savesDbOf`: `wi10`, or the enter bench's `?enterBench=1&db=`), with the world page's refusal (`?notice=`, removed
@@ -102,17 +102,19 @@ const started: Promise<void> = query.get('lab') === 'noise'
     ? import('./ui/map/mapPage').then((m) => m.mountMapPage(app))
     : query.has('textures')
       ? import('./ui/textures/galleryPage').then((m) => { m.mountGalleryPage(app, query); })
-      : query.get('selftest') === '1'
-        ? import('./ui/selftest/selftestPage').then((m) => m.mountSelftestPage(app))
-        : query.get('spike') === 'batch'
-          ? import('./ui/spike/spikePage').then((m) => m.mountSpikePage(app))
-          : query.get('flight') === 'sp4a'
-            ? import('./ui/world/flight').then((m) => m.mountFlightRoute(app, query))
-            : query.get('bench') === 'medium'
-              ? import('./ui/world/bench').then((m) => m.mountBenchRoute(app, query))
-              : query.get('bench') === 'enter'
-                ? import('./ui/world/bench').then((m) => m.mountEnterBench(app, query))
-                : query.has('pano')
-                  ? import('./ui/world/panoramaRoute').then((m) => m.mountPanoramaRoute(app, query.get('pano') ?? ''))
-                  : world(query);
+      : query.has('sounds')
+        ? import('./ui/sounds/soundsPage').then((m) => { m.mountSoundsPage(app); })
+        : query.get('selftest') === '1'
+          ? import('./ui/selftest/selftestPage').then((m) => m.mountSelftestPage(app))
+          : query.get('spike') === 'batch'
+            ? import('./ui/spike/spikePage').then((m) => m.mountSpikePage(app))
+            : query.get('flight') === 'sp4a'
+              ? import('./ui/world/flight').then((m) => m.mountFlightRoute(app, query))
+              : query.get('bench') === 'medium'
+                ? import('./ui/world/bench').then((m) => m.mountBenchRoute(app, query))
+                : query.get('bench') === 'enter'
+                  ? import('./ui/world/bench').then((m) => m.mountEnterBench(app, query))
+                  : query.has('pano')
+                    ? import('./ui/world/panoramaRoute').then((m) => m.mountPanoramaRoute(app, query.get('pano') ?? ''))
+                    : world(query);
 started.catch(showBootFailure);

@@ -99,6 +99,11 @@ export function mountPalette(host: HTMLElement, o: { hotbar: Hotbar; requestLock
   textures.href = '?textures';
   textures.setAttribute('target', '_blank');
   textures.setAttribute('rel', 'noopener');
+  const sounds = el('a', 'palette-textures', 'Sounds (new tab)');
+  sounds.id = 'palette-sounds';
+  sounds.href = '?sounds';
+  sounds.setAttribute('target', '_blank');
+  sounds.setAttribute('rel', 'noopener');
 
   const swatch = (slot: Slot): HTMLButtonElement => {
     const b = el('button', 'palette-swatch');
@@ -141,7 +146,7 @@ export function mountPalette(host: HTMLElement, o: { hotbar: Hotbar; requestLock
   };
   search.addEventListener('input', render);
   render();
-  panel.append(search, groups, name, textures);
+  panel.append(search, groups, name, textures, sounds);
   overlay.append(panel);
   host.append(overlay);
   // A click on the backdrop around the panel returns to the world: it closes and requests the lock (the click is a user

@@ -34,7 +34,7 @@ import {
   parseSliceStats, presetCentre, presetLine, PRESET_MAP, PRESET_SHOTS, PRESET_TOP_MIN, presetProblems, presetState, presetSummaryOk, readMapHash, READY_PROFILES,
   RULE_SAMPLE, sameJson, selftestAllMatch, KV_CONTRACT_CASES, KV_SELFTEST_DONE, kvSelftestPassed, SIZE_7, SIZE_8, SKY_RGB, sliceCellPoint, sliceColumn, SMOKE_PRESETS, SMOKE_STEPS, SQUARE_RGB, squareLabels, START, stepId,
   summaryTopMax, surfaceWaterSamples, timesText, VIEWPORT, viewportForDrawer, voxelLegendLabels, voxelReadoutOk, voxelRuleId, voxelSummaryOk, WATER_RGB, waterPixel, type MapUrlState,
-  type SmokePreset, pageBands, PAGE_BAND_PX, repeatedBands, pixelDiffShare, SWIFTSHADER_ARGS, START_SEED_7_HASH, PARITY_VIEW, PARITY_WATER_VIEW, PARITY_VIEWS, WORLD_RD, worldMeshQuery, PARITY_TOL, PARITY_MAX_SHARE, leaveGuardLog,
+  type SmokePreset, pageBands, PAGE_BAND_PX, repeatedBands, MUTE_ARGS, smokeWav, SOUNDS_MADE_MS, pixelDiffShare, SWIFTSHADER_ARGS, START_SEED_7_HASH, PARITY_VIEW, PARITY_WATER_VIEW, PARITY_VIEWS, WORLD_RD, worldMeshQuery, PARITY_TOL, PARITY_MAX_SHARE, leaveGuardLog,
   expectedRenderer, HUD_POLL_MS, hudMoved, hudOnce, parseHud, STREAM_HOLD_MS, STREAM_MIN_MOVE, STREAM_RD, STREAM_RD_MS, STREAM_REVEAL_MS, STREAM_RUNS, streamQuery,
   type HudRead,
   LANDING_ABOVE as SMOKE_LANDING_ABOVE, LANDING_MAX_Y as SMOKE_LANDING_MAX_Y, listenerDiff, listenerKey, listenersLeakFree, OVERLAY_APPLY_MS, OVERLAY_NARROW_WIDTH, CAVES_NARROW_VIEWPORT, MAP_NARROW_WIDTH, PAGE_SCROLLS, PANES_APART, SIDE_TAB_HIT, SLICE_IN_VIEW, TOOL_DISPOSE_REMOVES, TOOL_FREE_SESSION_LISTENERS, toolDisposeClean,
@@ -430,7 +430,7 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
 
   test('the steps run in SMOKE_STEPS order: the Density steps after rule, then preset profiles (SP3e), then start, world and world-mesh (SP4a), then SP4b\'s stream, then SP4c\'s overlay and overlay-mesh, then SP5a\'s build and walk, then SP5b\'s menus, save, crash, two tabs, export/import, places, modify and settings-world, then SP5c\'s select, then SP6a\'s caves, then SP7a\'s water, then SP7b\'s reveal, then SP7c\'s sim before console (SP3d spec §6, SP3e spec §8, SP4a spec §9.6, SP4b spec §8.6, SP4c spec §8.6, SP5a spec §6.4, SP5b spec §6.5, SP5c spec §10.8, SP6a spec §10.9, SP7a spec §13.9, SP7b spec §13.6, SP7c spec §13.1, ruling P52)', () => {
     expect(SMOKE_STEPS).toEqual([
-      'selftest', 'textures', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
+      'selftest', 'textures', 'sounds', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
       'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
       'preset profiles', 'start', 'world', 'world-sound', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
       'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
@@ -439,6 +439,8 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
       'walk', 'menus', 'save', 'crash', 'two tabs', 'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
     ]);
     expect(SMOKE_STEPS.indexOf('textures')).toBe(SMOKE_STEPS.indexOf('selftest') + 1);
+    expect(SMOKE_STEPS.indexOf('sounds')).toBe(SMOKE_STEPS.indexOf('textures') + 1); // SP8c1 spec §7.3
+    expect(stepId('sounds: ?sounds')).toBe('sounds');
     expect(SMOKE_STEPS.indexOf('density tab')).toBe(SMOKE_STEPS.indexOf('rule') + 1);
     expect(SMOKE_STEPS.indexOf('start')).toBe(SMOKE_STEPS.indexOf('preset profiles') + 1);
     expect(SMOKE_STEPS.indexOf('world')).toBe(SMOKE_STEPS.indexOf('start') + 1);
@@ -885,6 +887,17 @@ describe('UI smoke test: the 3D world steps (SP4a spec §9.6)', () => {
 
   test('the smoke Chrome renders through SwiftShader (spec §9.6)', () => {
     expect(SWIFTSHADER_ARGS).toEqual(['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']);
+  });
+  test('the smoke Chrome is muted, and runs the sounds\' step after the gallery\'s (SP8c1 spec §7.3)', () => {
+    expect(MUTE_ARGS).toEqual(['--mute-audio']);
+    const src = readFileSync(new URL('../tools/uiSmoke.ts', import.meta.url), 'utf8');
+    expect(src).toContain('...SWIFTSHADER_ARGS, ...MUTE_ARGS], env: {} });');
+    expect(src).toContain('  await runTextures(t);\n\n  await runSounds(t);\n');
+    expect(SOUNDS_MADE_MS).toBe(120_000);
+    const wav = smokeWav();
+    expect([wav.toString('latin1', 0, 4), wav.readUInt32LE(4), wav.toString('latin1', 8, 16), wav.readUInt32LE(24), wav.readUInt32LE(40)])
+      .toEqual(['RIFF', wav.length - 8, 'WAVEfmt ', 48000, wav.length - 44]);
+    expect(src).toContain("const dir = mkdtempSync(join(tmpdir(), 'wi10-smoke-clip-'));"); // no audio file in the repository
   });
 
   test('the start step\'s second hash names seed 7 in ?map\'s encoding', () => {
@@ -1439,9 +1452,9 @@ describe('UI smoke test: the saved-world steps (SP5b spec §6.5)', () => {
     return { menu, navigate };
   }
 
-  test('`start` reads the menu\'s six ids: the three buttons and the three links, with their texts (SP5b spec §1.1)', () => {
+  test('`start` reads the menu\'s seven ids: the three buttons and the four links, with their texts (SP5b spec §1.1)', () => {
     const { menu } = mountMenu();
-    expect(START_BUTTONS.map((b) => b.id)).toEqual(['start-new', 'start-load', 'start-settings', 'start-map', 'start-selftest', 'start-textures']);
+    expect(START_BUTTONS.map((b) => b.id)).toEqual(['start-new', 'start-load', 'start-settings', 'start-map', 'start-selftest', 'start-textures', 'start-sounds']);
     for (const b of START_BUTTONS) {
       const e = dom.el(b.id);
       expect(e.textContent, b.id).toBe(b.text);

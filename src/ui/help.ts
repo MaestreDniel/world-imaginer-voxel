@@ -4,9 +4,9 @@
  * maximum), and the buttons "Map (M)" (SP4c spec §1.6, D20: it closes the help and opens the map overlay; SP4a's link
  * to `?map`, which navigated away from the world, is gone), "Settings (G)" (it closes the help and opens the Settings
  * screen, `settingsPanel.ts`, which took the help's settings block in SP5b, spec §1.4, D9), "Worlds menu" (SP5b spec
- * D31: the page saves, then opens `/`) and "Fullscreen", then the link "Textures" (SP8a spec §5: the gallery,
- * `?textures`, in a new tab, so the world stays open). All text goes through `textContent`. The page opens it on H or
- * F1 and releases the pointer; H, F1 or Esc closes it, and clicking the canvas re-locks.
+ * D31: the page saves, then opens `/`) and "Fullscreen", then the links "Textures" (SP8a spec §5: the gallery,
+ * `?textures`) and "Sounds" (SP8c1 spec §7.3: `?sounds`), each in a new tab, so the world stays open. All text goes
+ * through `textContent`. The page opens it on H or F1 and releases the pointer; H, F1 or Esc closes it, and clicking the canvas re-locks.
  */
 import type { CapabilityReport, Evaluation } from '../engine/capabilityRules';
 import { bindingLabel, type KeyEntry } from '../player/keymap';
@@ -120,6 +120,11 @@ export function mountHelp(host: HTMLElement, o: HelpOptions): Help {
   textures.href = '?textures';
   textures.setAttribute('target', '_blank');
   textures.setAttribute('rel', 'noopener');
+  const sounds = el('a', '', 'Sounds (new tab)');
+  sounds.id = 'help-sounds';
+  sounds.href = '?sounds';
+  sounds.setAttribute('target', '_blank');
+  sounds.setAttribute('rel', 'noopener');
   const links = el('nav', 'help-links');
   links.append(
     link('help-map', 'Map (M)', () => {
@@ -133,6 +138,7 @@ export function mountHelp(host: HTMLElement, o: HelpOptions): Help {
     link('help-worlds-menu', 'Worlds menu', () => o.worldsMenu()),
     link('help-fullscreen', 'Fullscreen', () => o.onFullscreen()),
     textures,
+    sounds,
   );
 
   const head = el('header', 'help-head');
