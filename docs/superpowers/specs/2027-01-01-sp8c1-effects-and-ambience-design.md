@@ -200,8 +200,10 @@ A route beside `/?textures`, with a link on the start screen, in the inventory a
 - **For the phone:** the mixer's tool (§8.2) writes clips of the layered places to a folder outside the repository, and refuses one inside it. A private page, as in the earlier rounds, sets them beside the approved ones.
 
 ### 7.4 When something fails
-- **Nothing in the sound may reach the frame's own guard,** which ends the world with a failure panel. So listener, director, tracker, edits and engine run inside one guard of their own: whatever throws turns the sound off, with one line in the notice row.
-- **A worker that dies** is started once more. If it dies again, the same line, and the game goes on with the sounds it has; a place that never comes ends in silence (§5.3). With no AudioContext, the line and silence. Sounds missed while suspended are dropped, never played in a burst.
+- **Nothing in the sound may reach the frame's own guard,** which ends the world with a failure panel. So listener, director, tracker, edits and engine run inside one guard of their own: whatever throws turns the sound off, with one line in the notice row. From then on K shows that line in place of "Sound on"; the setting is saved all the same.
+- **A worker that dies** is started once more. If it dies again, the same line, and the game goes on with the sounds it has; a place that never comes ends in silence (§5.3). One that never answers counts as dead after 15 s of frames, each at most 0.25 s, here and on `/?sounds`; no timer. With no AudioContext, the line and silence.
+- **Nothing old after a mute or a hidden tab.** Sounds missed while suspended are dropped, never played in a burst. At the fade's end, before `suspend()`, every voice and bed is ended; back within the fade, nothing is lost. What the echoes still hold is frozen and heard after the resume, at most 2.2 s: accepted, as emptying a convolver means giving it its buffer again, which blocks the page.
+- **A failure after the reveal** stops the sound with the frames, not after the last save's wait (up to 1 s).
 
 ## 8. Determinism, tests, metrics
 ### 8.1 The same sounds everywhere

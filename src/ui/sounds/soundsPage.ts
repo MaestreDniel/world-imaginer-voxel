@@ -320,9 +320,11 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
     ...(o.spawn === undefined ? {} : { spawn: o.spawn }),
   });
 
-  let frame = 0;
-  const onFrame = (): void => {
+  let frame = 0, before = 0;
+  const onFrame = (now: number): void => {
     frame = requestAnimationFrame(onFrame);
+    client.waited((now - before) / 1000);
+    before = now;
     engine?.frame();
     playWaiting();
   };
@@ -339,7 +341,7 @@ export function mountSoundsPage(root: HTMLElement, o: { spawn?: () => SoundWorke
   ends.add(() => document.removeEventListener('visibilitychange', onVisibility));
   rule.set({ muted: false });
   onVisibility();
-  onFrame();
+  onFrame(0);
   ends.add(() => cancelAnimationFrame(frame));
   makeNext();
 

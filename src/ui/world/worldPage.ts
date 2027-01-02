@@ -275,7 +275,7 @@ import { STATE_BOUNDS } from './stateBounds';
 import {
   TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE, createTeleport, landAt, walkFeetY, type PointLanding, type Teleport, type TeleportLanding,
 } from './teleport';
-import { createWorldSound, movementHeld, NO_SOUND, type SoundFrame, type WorldSound } from './worldSound';
+import { createWorldSound, movementHeld, NO_SOUND, SOUND_NOTICE, type SoundFrame, type WorldSound } from './worldSound';
 import { LOCKED_NOTICE, holdWorld, withWorldIfFree, type LockManagerLike, type WorldHold } from './worldLock';
 import {
   BLOCKED_NOTICE, NO_STORAGE, RELOAD_NOTICE, UNSAVED_NO_STORAGE_NOTICE, invalidParamsReason, refusalText, refusalUrl, sessionStorageOrNull,
@@ -2868,17 +2868,19 @@ export function toggleNightVision(settings: WorldSettings, o: {
 
 /**
  * K (SP8c1 spec §7.2): the sound off or on, as L does night vision: saved, the Settings checkbox following, and a 1.5 s
- * notice. Returns the new settings.
+ * notice. Returns the new settings. With `soundOver` (`WorldSound.over`) the sound's own line stands in place of "Sound on".
  */
 export function toggleMute(settings: WorldSettings, o: {
   save(s: WorldSettings): void;
   readonly panel: Pick<SettingsPanel, 'setMuted'>;
   readonly notices: Pick<WorldNotices, 'show'>;
+  readonly soundOver?: boolean | undefined;
 }): WorldSettings {
   const next: WorldSettings = { ...settings, muted: !settings.muted };
   o.save(next);
   o.panel.setMuted(next.muted);
-  o.notices.show(next.muted ? 'Sound off' : 'Sound on', { timeoutMs: NIGHT_VISION_NOTICE_MS });
+  if (o.soundOver === true && !next.muted) o.notices.show(SOUND_NOTICE, { kind: 'warn' });
+  else o.notices.show(next.muted ? 'Sound off' : 'Sound on', { timeoutMs: NIGHT_VISION_NOTICE_MS });
   return next;
 }
 
@@ -6050,6 +6052,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const stop = (): void => {
       stopped = true;
       cancelAnimationFrame(raf);
+      sound?.stop(); // here, as the release list waits for the last save
     };
     // The live render distance (SP4b spec §5): the RD in force, the fog's easing toward it and the filled radius it
     // follows. `rdControl` is created once the help it updates is mounted, before any frame or event can reach it.
@@ -6492,7 +6495,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           break;
         // K turns the sound off or on, saves it, the Settings checkbox follows and the notice shows (SP8c1 spec §7.2).
         case 'mute':
-          settings = toggleMute(settings, { save: (next) => saveSettings(storage, next), panel: settingsPanel, notices });
+          settings = toggleMute(settings, { save: (next) => saveSettings(storage, next), panel: settingsPanel, notices, soundOver: sound?.over });
           sound?.settings(settings);
           break;
         default: break; // movement and sprint are held; Esc (releasePointer) is the browser's

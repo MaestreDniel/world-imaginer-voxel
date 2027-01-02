@@ -38,8 +38,9 @@ export interface SoundEngine {
   /** The browser may refuse: `state` tells. It takes a fade back, as `unquiet`. */
   resume(): void;
   /**
-   * Drops what is scheduled, fades 50 ms, then `done`. Until `unquiet` or `resume` nothing plays. A second call takes the
-   * first one's place. With the clock at rest `done` comes at once.
+   * Drops what is scheduled, fades 50 ms, ends all that had begun, the beds too, then `done`: nothing old is heard after a
+   * suspension but the echoes' tail. Until `unquiet` or `resume` nothing plays. A second call takes the first one's place.
+   * With the clock at rest the end and `done` come at once.
    */
   quiet(done: () => void): void;
   suspend(): void;
@@ -203,6 +204,12 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
     f.disconnect();
   }
 
+  /** Under the silence of `quiet`, or with the clock at rest: no click. A bed comes back from 0 with `frame`. */
+  function clear(): void {
+    voices.clear();
+    beds.clear();
+  }
+
   function unquiet(): void {
     if (closed || !quieted) return;
     quieted = false;
@@ -277,11 +284,11 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
       endFading();
       voices.dropWaiting();
       hushTo(0);
-      if (context.state !== 'running') { done(); return; }
+      if (context.state !== 'running') { clear(); done(); return; }
       fading = context.createBufferSource();
       fading.buffer = silence;
       fading.connect(hush);
-      fading.onended = atEnd(() => { endFading(); done(); });
+      fading.onended = atEnd(() => { endFading(); clear(); done(); });
       fading.start();
     },
     unquiet,
@@ -315,8 +322,7 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
       context.onstatechange = null;
       try {
         endFading();
-        beds.clear();
-        voices.clear();
+        clear();
         bank.clear();
         copying.length = 0;
         trim.disconnect();

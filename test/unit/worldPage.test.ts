@@ -16,6 +16,7 @@ import { createEpochs } from '../../src/ui/world/applyControl';
 import { applyWaterSetting, cavePlace, createCaveFind, createPageXray, NIGHT_VISION_NOTICE_MS, nightVisionNotice, toggleMute, toggleNightVision, waterTierOf, xrayColorNotice, XRAY_NOTICE_MS, xrayNotice, xrayRadiusOf } from '../../src/ui/world/worldPage';
 import type { FindCaveRequest, FindCaveResult } from '../../src/engine/workerPool';
 import { easeNightVision } from '../../src/ui/world/frameStep';
+import { SOUND_NOTICE } from '../../src/ui/world/worldSound';
 import { bandSet, createXrayStrip, XRAY_ALL } from '../../src/ui/world/xrayStrip';
 import { createCavesTab } from '../../src/ui/map/cavesTab';
 import { createToolbar } from '../../src/ui/map/toolbar';
@@ -223,6 +224,43 @@ describe('the sound\'s four ends in the page (SP8c1 spec §7.2)', () => {
     expect(between('    failBeforeReveal({', '    });')).toMatch(/release: \{ longTasks, sound: liveSound, sim, pool, renderer \}/);
     expect(between('      // The HUD\'s timer would read the disposed renderer', '        ],').replace(/\s+/g, ' ')).toContain('() => sound?.stop(), () => pool?.terminate()');
     expect(between('    handleContextLoss(world, {', '    });')).toMatch(/stopSound: \(\) => sound\?\.stop\(\),/);
+  });
+
+  test('a failure after the reveal stops the sound with the frames, before the last save is waited for (spec §7.4)', () => {
+    const order: string[] = [];
+    stopAfterFailure({
+      stop: () => { order.push('stop'); }, save: () => { order.push('save'); return new Promise(() => {}); },
+      show: () => { order.push('panel'); }, release: [() => { order.push('release'); }], onError: () => {},
+    });
+    expect(order).toEqual(['stop', 'save']); // a stop in the release list alone would wait
+    expect(between('    let stopped = false;\n    const stop = ', '    };')).toMatch(/stopped = true;\s+cancelAnimationFrame\(raf\);\s+sound\?\.stop\(\);/);
+    expect(between('    failAfterReveal = ', '        release: [')).toMatch(/stopAfterFailure\(\{\s+stop,/);
+  });
+
+  test('the page\'s eight wires: K, the panel, a landing, the reveal, the edits, the listener, the frame and its pause', () => {
+    // Without the lines that are comments, on one line.
+    const code = src.replace(/^\s*\/\/.*$/gm, '').replace(/\s+/g, ' ');
+    const part = (from: string, to: string): string => {
+      const a = code.indexOf(from);
+      expect([from, a >= 0, code.indexOf(from, a + 1)]).toEqual([from, true, -1]);
+      return code.slice(a, code.indexOf(to, a));
+    };
+    expect(part("case 'mute':", 'break;')).toMatch(/settings = toggleMute\(.*\); sound\?\.settings\(settings\); $/);
+    expect(part('const applySettings = (', ' };')).toContain('; saveSettings(storage, settings); sound?.settings(settings);');
+    expect(part('mountSettingsPanel(host, {', '});')).toContain(' onSettings: applySettings,');
+    expect(part('onArrive: (_x, _z, landing) => {', '},')).toContain(' sound?.jumped();');
+    expect(code).toContain(" state = 'revealed'; sound?.revealed(); ");
+    expect(code).toContain(' const editPath = sound === null ? quietPath : sound.wrap(quietPath); ');
+    expect(code.split('quietPath')).toHaveLength(4); // nothing else posts by the silent one
+    const told = part('const soundFrame = (dtMs: number): void => {', ' };');
+    for (const line of [
+      'heardFrame.dtMs = dtMs;', 'heardFrame.t = frame.t;', 'heardFrame.eyeFluid = frame.eyeFluid;', "heardFrame.walking = fly.mode === 'walk';",
+      'heardFrame.moving = movementHeld(input.held);', 'heardFrame.x = fly.x;', 'heardFrame.y = fly.y;', 'heardFrame.z = fly.z;', 'sound.frame(heardFrame);',
+    ]) expect(told).toContain(` ${line}`);
+    const step = code.slice(code.indexOf('const soundFrame = ('));
+    expect(step).toContain(' aim: (read, paused) => { heardFrame.paused = paused; pageAim.aim(read, paused); }, ');
+    expect(step).toContain(' ...(sound === null ? {} : { listen: (read) => sound.listen(read, fly) }), ');
+    expect(step).toContain(' onRendered: (dtMs) => { frames.push(dtMs); soundFrame(dtMs); ');
   });
 
   test('the bench makes its own, only under `&sound=1`: its edits, its frames and its teleports reach it, and it ends with the script, a failure and the teardown (SP8c1 spec §9)', () => {
@@ -8029,7 +8067,17 @@ describe('the key K in the page (SP8c1 spec §7.2)', () => {
     expect(shown).toEqual([['Sound off', 1500], ['Sound on', 1500]]);
     expect(onSettings).not.toHaveBeenCalled();
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
-    expect(src).toMatch(/case 'mute':\s+settings = toggleMute\(settings, \{ save: \(next\) => saveSettings\(storage, next\), panel: settingsPanel, notices \}\);/);
+    expect(src).toMatch(/case 'mute':\s+settings = toggleMute\(settings, \{ save: \(next\) => saveSettings\(storage, next\), panel: settingsPanel, notices, soundOver: sound\?\.over \}\);/);
+  });
+
+  test('once the sound has turned itself off for good, K says so in place of "Sound on", and still saves (spec §7.4)', () => {
+    const save = vi.fn<(s: WorldSettings) => void>(), panel = { setMuted: vi.fn() }, show = vi.fn();
+    const o = { save, panel, notices: { show }, soundOver: true };
+    const off = toggleMute(SETTINGS_DEFAULTS, o), on = toggleMute(off, o);
+    expect([off.muted, on.muted]).toEqual([true, false]);
+    expect(save.mock.calls).toEqual([[off], [on]]);
+    expect(panel.setMuted.mock.calls).toEqual([[true], [false]]);
+    expect(show.mock.calls).toEqual([['Sound off', { timeoutMs: 1500 }], [SOUND_NOTICE, { kind: 'warn' }]]);
   });
 });
 

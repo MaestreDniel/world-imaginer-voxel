@@ -16,7 +16,7 @@ import type { Edit, MakeSoundMsg, SoundMadeMsg } from '../../src/workers/protoco
 import { FLUID_WATER, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import type { VoxelStore } from '../../src/world/store/store';
-import { createFalseAudio, type FalseContext } from '../harness/falseAudio';
+import { createFalseAudio, type FalseContext, type FalseSource } from '../harness/falseAudio';
 import { installDom } from './fixtures/domShim';
 
 /** The part that throws from now on, '' for none. */
@@ -493,6 +493,65 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
       await settle();
       expect(r.audio.context.state).toBe(wanted);
     }
+  });
+
+  test('mute in one place, walk to another, unmute: no bed of the first is left, and the second comes in from 0', async () => {
+    const r = rig({ biomeOf: (x) => (x < 400 ? 'plains' : 'desert') }), c = r.audio.context, sources: FalseSource[] = [];
+    const make = c.createBufferSource.bind(c);
+    c.createBufferSource = () => { const s = make(); sources.push(s as unknown as FalseSource); return s; };
+    await r.ready();
+    const old = sources.filter((s) => s.loop && s.live);
+    expect(old.length).toBeGreaterThan(0);
+    r.sound.settings({ volumes: FULL, muted: true });
+    r.run(10);
+    await turn();
+    expect(c.state).toBe('suspended');
+    expect(r.sound.counts()).toMatchObject({ voices: 0, beds: 0, sources: 0 });
+    r.sound.jumped();
+    r.f.walk.x = 1000;
+    r.run(300);
+    const made = sources.length;
+    r.sound.settings({ volumes: FULL, muted: false });
+    await turn();
+    expect(c.state).toBe('running');
+    r.run(60);
+    expect(old.map((s) => s.live)).toEqual(old.map(() => false));
+    expect(sources.slice(made).filter((s) => s.loop && s.live).length).toBeGreaterThan(0);
+    expect(r.sound.counts().beds).toBe(1);
+  });
+
+  test('`over`: false while it can sound, also with the worker dead for good; true once it has turned itself off or ended', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dead = rig({ spawn: () => { throw new Error('no worker'); } });
+    expect([dead.notices, dead.sound.over]).toEqual([[SOUND_NOTICE], false]);
+    dead.sound.stop();
+    expect(dead.sound.over).toBe(true);
+    const silent = rig({ context: () => { throw new Error('no AudioContext'); } });
+    expect([silent.notices, silent.sound.over]).toEqual([[SOUND_NOTICE], true]);
+    const r = rig();
+    await r.ready();
+    expect(r.sound.over).toBe(false);
+    plant.at = 'the director';
+    r.run(1);
+    expect([r.notices, r.sound.over]).toEqual([[SOUND_NOTICE], true]);
+  });
+
+  test('a worker that never answers: after 15 s of frames another one is asked the same, after 15 more one line, and the world goes on', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const workers: FalseWorker[] = [];
+    const r = rig({ spawn: () => { const w = new FalseWorker(); w.held = true; workers.push(w); return w; } });
+    await turn();
+    r.sound.revealed();
+    r.run(14 * 60);
+    expect([workers.length, r.notices]).toEqual([1, []]);
+    r.run(2 * 60);
+    expect(workers.map((w) => [w.ids, w.ended])).toEqual([[['echo.tunnel#0'], true], [['echo.tunnel#0'], false]]);
+    expect(r.notices).toEqual([]);
+    r.run(15 * 60);
+    expect([workers.length, workers[1]!.ended, r.notices, r.sound.over]).toEqual([2, true, [SOUND_NOTICE], false]);
+    r.run(20 * 60);
+    expect([workers.length, r.notices.length]).toEqual([2, 1]);
+    expect(r.sound.counts()).toMatchObject({ contexts: 1, workers: 0 });
   });
 
   test('made in a hidden tab, it runs only once the tab is seen', async () => {

@@ -62,6 +62,8 @@ export interface WorldSound {
   settings(s: Pick<WorldSettings, 'volumes' | 'muted'>): void;
   play(ask: SoundAsk): void;
   counts(): SoundCounts;
+  /** It turned itself off, or was stopped: nothing sounds again on this page. Not so when the worker alone is dead. */
+  readonly over: boolean;
   /** The listeners, the rule, the sign, the worker and the engine, in that order. Twice is fine. */
   stop(): void;
 }
@@ -95,7 +97,7 @@ export function movementHeld(held: ReadonlySet<Action>): boolean {
 /** Of a day: the night is reckoned again after this much. It is 1/60 of its change at dusk at the most. */
 const NIGHT_STEP = 5e-4;
 
-type Inner = Omit<WorldSound, 'wrap' | 'stop'> & { edited(edits: readonly Edit[], out: EditOutcome): void };
+type Inner = Omit<WorldSound, 'wrap' | 'over' | 'stop'> & { edited(edits: readonly Edit[], out: EditOutcome): void };
 
 /** Never throws: a throw inside turns the sound off, with one `notice`. */
 export function createWorldSound(o: Options): WorldSound {
@@ -164,6 +166,7 @@ export function createWorldSound(o: Options): WorldSound {
         return NO_SOUND;
       }
     },
+    get over() { return over; },
     stop: end,
   };
 }
@@ -359,6 +362,7 @@ function start(o: Options, ends: (() => void)[], guard: (f: () => void) => void,
     frame(f) {
       const dt = f.dtMs / 1000;
       clock[0]! += dt;
+      client.waited(dt);
       engine.setUnder(f.eyeFluid !== 0);
       engine.setMenu(f.paused);
       input.x = f.x;
