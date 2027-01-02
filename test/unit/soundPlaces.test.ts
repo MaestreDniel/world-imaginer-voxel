@@ -160,7 +160,7 @@ const SINES: Recipe = () => ({
   rate: 12000, channels: [1000, 1500].map((hz) => Float32Array.from({ length: 12000 }, (_, i) => 0.05 * Math.sin(2 * Math.PI * hz * i / 12000))),
 });
 const SINE: Recipe = (r, v) => ({ rate: 12000, channels: [SINES(r, v).channels[0]!] });
-/** A noise that falls 60 dB in 0.12 s: the one `ECHO_DB` was measured with. */
+/** A noise that falls 60 dB in 0.12 s. */
 const knock: Recipe = (r) => {
   const k = kitAt(48000), n = k.secs(0.2);
   return { rate: 48000, channels: [k.fade(k.gain(k.white(n, r), k.decay(n, { t60: 0.12 })))] };

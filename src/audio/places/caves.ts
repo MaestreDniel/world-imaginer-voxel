@@ -10,8 +10,8 @@ export const CAVES: PlaceTable = {
     loose: [
       {
         layer: 'drop', rate: 16000, variants: 6, seconds: 0.55, perMinute: 6, minGap: 4, level: 4.01, vary: [-2, 2], pan: 0.6,
-        // 13 dB under the drops, as in the chosen cave: of a drop more comes back than of the noise `ECHO_DB` was measured with.
-        echo: { to: 'place', db: -9.5 }, run: null,
+        // 13 dB under the drops, as in the chosen cave: of a drop less comes back than of stone's break, which `ECHO_DB` was measured with.
+        echo: { to: 'place', db: 1.88 }, run: null,
       },
     ],
   },
