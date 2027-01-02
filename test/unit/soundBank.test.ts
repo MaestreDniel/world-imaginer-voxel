@@ -1,13 +1,15 @@
 /**
- * Every sound of the bank but the echoes: no fault, and at its level (SP8c1 spec §4.2, §8.2). A wrong level:
- * `node test/tools/sound.ts levels --key <key>` prints the row for `GAINS`.
+ * Every sound of the bank but the echoes: no fault, and at its level; the blocks' and the fluids' near the chosen ones
+ * (SP8c1 spec §4.2, §8.2). A wrong level: `node test/tools/sound.ts levels --key <key>` prints the row for `GAINS`. Too far
+ * from the chosen sound: `seeds --key <key>` prints the best draws.
  */
 import { describe, expect, test } from 'vitest';
 import { BLOCK_ACTS, BLOCK_KEY, SOUND_SETS, type SoundKey } from '../../src/audio/keys';
 import { makeSound, RECIPES } from '../../src/audio/synth/index';
 import type { MadeSound, SoundRef } from '../../src/audio/types';
+import { compare, FIGURES } from '../harness/soundFigures';
 import { faults } from '../harness/soundMeasure';
-import { isBed, levelOf, levelTarget } from '../harness/soundToolRun';
+import { isBed, levelOf, levelTarget, meanThirds } from '../harness/soundToolRun';
 
 /** dB. */
 const OFF = 0.2;
@@ -23,8 +25,6 @@ function wrongs(ref: SoundRef, variants: number, s: MadeSound): string[] {
 
 describe('each sound: no fault, and within 0.2 dB of its level', () => {
   const keys = [...RECIPES].filter(([key]) => !key.startsWith('echo.'));
-  // A group needs a test, and until the blocks come there is none.
-  if (keys.length === 0) test('no sound yet but the echoes', () => expect([...RECIPES.keys()]).toEqual(['echo.tunnel', 'echo.cave', 'echo.air']));
   for (const [key, { variants }] of keys) {
     test(key, () => {
       for (let variant = 0; variant < variants; variant++) {
@@ -32,6 +32,55 @@ describe('each sound: no fault, and within 0.2 dB of its level', () => {
         expect(wrongs(ref, variants, makeSound(ref)), `${key}#${variant}`).toEqual([]);
       }
     });
+  }
+});
+
+/** Blocks, water and lava. */
+const SINGLES = [...RECIPES].filter(([key]) => key.startsWith('block.') || key.startsWith('fluid.'));
+
+describe('the variants of a sound, averaged, against the chosen one: 2 dB in the mean, 5 at the worst third', () => {
+  test.each(SINGLES.map(([key]) => key).filter((key) => FIGURES[key] !== undefined))('%s', (key) => {
+    const c = compare(meanThirds(key), FIGURES[key]!, 100), what = `mean ${c.mean.toFixed(2)}, worst ${c.worst.toFixed(2)} at ${c.atHz} Hz`;
+    expect(c.mean, what).toBeLessThanOrEqual(2);
+    expect(c.worst, what).toBeLessThanOrEqual(5);
+  });
+});
+
+/** The level of each 5 ms of a sound at 48 kHz, one each `hop` samples, with 10 ms of silence before it: dB. */
+function levels(x: Float32Array, hop: number): number[] {
+  const list: number[] = [];
+  for (let at = -480; at < x.length; at += hop) {
+    const e = x.subarray(Math.max(0, at), Math.max(0, at + 240)).reduce((sum, v) => sum + v * v, 0);
+    list.push(10 * Math.log10(e / 240 + 1e-9));
+  }
+  return list;
+}
+
+test('a step keeps its two contacts', () => {
+  for (let variant = 0; variant < 4; variant++) {
+    const level = levels(makeSound({ key: 'block.stone.step', variant }).channels[0]!, 48);
+    // ms: where 5 ms are the most louder than the 5 before them.
+    const rise = (from: number, to: number): { ms: number; db: number } => {
+      let ms = from;
+      const up = (i: number): number => level[i + 5]! - level[i]!;
+      for (let i = from; i < to; i++) if (up(i) > up(ms)) ms = i;
+      return { ms, db: up(ms) };
+    };
+    const heel = rise(0, 20), toe = rise(heel.ms + 50, heel.ms + 150);
+    expect(toe.db, `${variant}`).toBeGreaterThan(6);
+    // About as loud as the heel, as the limiter leaves them.
+    expect(Math.max(...level) - Math.max(...level.slice(toe.ms + 5, toe.ms + 20)), `${variant}`).toBeLessThan(6);
+    expect(toe.ms - heel.ms, `${variant}`).toBeGreaterThanOrEqual(88);
+    expect(toe.ms - heel.ms, `${variant}`).toBeLessThanOrEqual(104);
+  }
+});
+
+test('no sound of a block goes on after it has fallen 50 dB, nor ends while it is heard', () => {
+  for (const [key, { variants }] of SINGLES) for (let variant = 0; variant < variants; variant++) {
+    const level = levels(makeSound({ key, variant }).channels[0]!, 240), top = Math.max(...level);
+    // What is left is the fade out, 15 ms at most.
+    expect(level.length - 1 - level.findLastIndex((v) => v > top - 50), `${key}#${variant}`).toBeLessThanOrEqual(3);
+    expect(level[level.length - 4]! - top, `${key}#${variant}`).toBeLessThan(-40);
   }
 });
 
