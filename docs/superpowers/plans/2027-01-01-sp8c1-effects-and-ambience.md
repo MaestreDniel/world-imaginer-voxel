@@ -888,9 +888,9 @@ expect(s.caveAt(x, 20, z)).toBe(written); expect(s.surfaceBiomeAt(x, z)).toBe(wr
   'a border of 60 and 40 % gives both, and the squares add up to 1'; 'the wood turns at night; taiga without crickets: warmNight 0'; 'ground at 150 is mountain, at 110 is not; an eye at 150 over a plain is not'; 'sea: nothing at 64 blocks, alone at 8; the deep one 4 dB less when land is 64 away'; 'a river adds to the land and takes nothing from it'; 'climb to y 400: places 0, sky 0.63, and back' (−4 dB); 'roof: −15 dB in a closed house, 0 in a cave, where the cave is 1'; 'echo: tunnel alone at mean 2 blocks, cave alone at 8, both 0 in a field'; '384 blocks a second over borders: `wanted` 2 only after 0.5 s, never a fourth place; at once for the first answer and after `jumped`'; 'a place that never comes: the old one is silent after 3 s and its fade' (Review Focus 4: forest, then abyss with ready false); '%s cave: %s at 1, alone' for each of [['plain', 'cave'], ['lush', 'lush-cave'], ['dripstone', 'dripstone-cave'], ['abyss', 'abyss']]; 'ahead: the plain cave, and a desert 50 blocks away'; '10 h of random scenes: at most 3 places over 0, land and sea squares at most 1, no NaN'.
 - [ ] **Write.** The sums, in this order, on **power** (the square of the weight):
   1. Cave or abyss: that place at 1, nothing else. `loaded` 0 or a fluid: the last target stays.
-  2. Land by `biome` over `cells`. Dry points of a water biome count only if their place is snow: a drained sea is silent. Forest splits by `night`; `warmNight` is the part of its points without `coldNight`. Of the places marked `high`, a part rising evenly from `groundY` 110 to 150 goes to the mountain.
+  2. Land by `biome` over `cells`. Dry points of a water biome count only if their place is snow: a drained sea is silent. Forest splits by `night`; `warmNight` is the part of its points without `coldNight`. Of the places marked `high`, a part rising evenly from `naturalY` 110 to 150 goes to the mountain.
   3. Sea: `n = clamp((64 − d) / 56)`, d straight to y 63; coast gains `n`, land keeps `1 − n`. Deep: −4 dB × `clamp((dLand − 32) / 32)`. River gains its own `n`.
-  4. Height over `groundY`, 24 to 96 as h: places × `1 − h`, `sky` gains `h`, at −4 dB.
+  4. Height over `naturalY`, 24 to 96 as h: places × `1 − h`, `sky` gains `h`, at −4 dB.
   5. Roof, on outdoor places and `sky`: −15 dB × `(1 − sky/15) × blocked/14`.
   - **Moves:** power goes in a straight line to its target in 3.5 s, in 1 s after `jumped` and for the first answer; the weight is its root, by the dB of 3 to 5. A fourth place waits at 0 until one of the three is there; `sky` is not counted.
   - **Not ready:** what is there stays, at most 3 s from when the want began, whatever is wanted next, then fades.
@@ -934,7 +934,7 @@ test('plants and torches are not stepped on; the ladder is, though it does not c
   - **Afresh** when `placed` changed, while `snapPending`, when `walking` is false: distance 0, highest y = y, `medium` taken without a splash.
   - **Ground:** the block at y − 0.5 under the centre; if `STATE_STEPS` is 0, the nearest other of the up to four under a body 0.6 wide. None: no sound.
   - **Landing:** `onGround` now, and the highest y since the last ground, that one included, more than 1 above y: 6 dB × `clamp((fall − 1) / 9)` [g]. It counts as a step.
-  - **Water:** in, −6 dB rising to 0 at a fall of 5 blocks; out, −9 dB; 0.4 s apart. Strokes each 1.8 blocks in three dimensions, `moving` only. All [g].
+  - **Water:** in, −6 dB rising to 0 at a fall of 5 blocks; out, −9 dB; 0.4 s apart. Strokes each 1.8 blocks in three dimensions, `moving` only; up and down counts only past the last block of height swum through (24g). All [g].
   - **Order in a frame:** splash, landing, step or stroke; one ask at most.
 - [ ] **No allocation:** 10,000 `frame` calls, steps among them, in `zeroAlloc.test.ts`.
 
@@ -1078,7 +1078,7 @@ Found by Task 24b's links. **Files:** `src/audio/model/listen.ts`, its tests, an
 
 ### Task 24g: Branch review, what is heard
 **Files:** `src/audio/model/{feet,director,listen,editSounds}.ts`, their tests, `test/unit/zeroAlloc.test.ts`; D §5.2-5.4, §6. A failing test first for each, through the real modules.
-- [ ] **Afloat with the jump key held there is no splash at each bob** (R1; now one each 0.85 s): the leaving splash comes only once the body has really left: on the ground or a ladder, or over 0.5 block from where it came out, up or down. Back in the same fluid first: neither splash. A bank, a waterfall and a fall from above keep theirs. Swimming strokes stay.
+- [ ] **Afloat with the jump key held there is no splash at each bob** (R1; now one each 0.85 s): the leaving splash comes only once the body has really left: on the ground or a ladder, or over 0.5 block from where it came out, up or down. Back in the same fluid first: neither splash. A bank, a waterfall and a fall from above keep theirs. Swimming strokes stay, but for a bob in place: up and down within one block is no stroke.
 - [ ] **High ground is the natural ground** (R2): the director reads `naturalY`, so a tower or a bridge over a plain brings no storm wind. Plan lines on `groundY` corrected.
 - [ ] **A world that opens under open water** (R3) gets neither the roof's drop nor a cave's echo.
 - [ ] **A hole in a frozen sea is not a sea** (R4): an open-water point about to be the nearest, with ice at one of its 4 neighbours at the sea's level, counts as ice.

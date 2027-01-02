@@ -3,9 +3,10 @@
  * it is given, no allocation: it fills one `Scene` again and again.
  *
  * It reckons in power, the square of a weight. First the aim: the cave alone, or the land's biomes, the sea, the river
- * and the high wind, three places at most. It stays as it was while there is no answer and under water (spec §5.5). Then
- * the power goes to the aim in a straight line, all the places together, so that their powers go on adding up. The roof,
- * the deep sea and the high wind's own level are dB on top.
+ * and the high wind, three places at most. It stays as it was while there is no answer and under water (spec §5.5); but
+ * after a jump to where there is none yet, for `HOLD_S` alone. Then the power goes to the aim in a straight line, all the
+ * places together, so that their powers go on adding up. The roof, the deep sea and the high wind's own level are dB on
+ * top.
  */
 import { CAVE_BIOME, SEA_LEVEL } from '../../core/constants';
 import { detCos, detExp, detLog, detSin } from '../../core/detMath';
@@ -64,7 +65,7 @@ const FAST_S = 1;
 const ROOM_RATE = 3.5;
 /** Seconds of want before a place is needed. */
 const WANT_S = 0.5;
-/** Seconds that what sounds may wait for a place that is not made. */
+/** Seconds that what sounds may wait for a place that is not made, or, after a jump, not known. */
 const HOLD_S = 3;
 /** Time constant of the echoes' sends, of the roof and of the deep sea's fall. */
 const SMOOTH_S = 0.7;
@@ -78,13 +79,15 @@ const WATER_NONE = 64;
 const DEEP_FROM = 32;
 const DEEP_TO = 64;
 const DEEP_DB = -4;
-/** Blocks over the ground. */
+/** Blocks over the natural ground, or the water on it. */
 const SKY_FROM = 24;
 const SKY_TO = 96;
 const SKY_DB = -4;
 const ROOF_DB = -15;
 const RAYS = 14;
 const SKY_LIGHT = 15;
+/** The open's index in the two tables below: the whole sky, no ray shut. */
+const OPEN_AIR = SKY_LIGHT * (RAYS + 1);
 
 // What needs an exponential, a logarithm or a sine is reckoned once, here: a call left uninlined boxes its numbers.
 const factor = (db: number): number => detExp((db * Math.LN10) / 20);
@@ -158,8 +161,8 @@ export function createDirector(t: BiomeTable): Director {
   const ahead = new Uint8Array(UNITS.length);
   /** `SEA_NEAR`, `RIVER_NEAR` and `LAND_FAR`. */
   const near = new Float64Array(3);
-  /** Aims of what moves on its own, the gains where they are now, and for how long a place has been missing. */
-  const own = { tunnel: 0, cave: 0, warm: 0, roofAim: 1, deepAim: 1, roof: 1, deep: 1, late: 0 };
+  /** Aims of what moves on its own, the gains where they are now, for how long a place has been missing, and an answer. */
+  const own = { tunnel: 0, cave: 0, warm: 0, roofAim: 1, deepAim: 1, roof: 1, deep: 1, late: 0, lost: 0 };
   /** False until the first answer, and from a jump to the next. */
   let known = false;
   let fast = true;
@@ -170,7 +173,8 @@ export function createDirector(t: BiomeTable): Director {
   function aimLand(i: DirectorInput): void {
     const h = i.heard;
     const cells = h[HEARD.cells]!;
-    const up = Math.max(0, Math.min(1, (h[HEARD.groundY]! - HIGH_FROM) / (HIGH_TO - HIGH_FROM)));
+    // The natural ground, here and for the height: what the player builds is no mountain, and no ground of its own.
+    const up = Math.max(0, Math.min(1, (h[HEARD.naturalY]! - HIGH_FROM) / (HIGH_TO - HIGH_FROM)));
     let wood = 0;
     let warm = 0;
     for (let b = 0; b < biomes; b++) {
@@ -198,7 +202,7 @@ export function createDirector(t: BiomeTable): Director {
     nearWater(i, HEARD.riverX, near, RIVER_NEAR);
     aim[RIVER]! += near[RIVER_NEAR]!;
 
-    const height = Math.max(0, Math.min(1, (i.y - h[HEARD.groundY]! - SKY_FROM) / (SKY_TO - SKY_FROM)));
+    const height = Math.max(0, Math.min(1, (i.y - h[HEARD.naturalY]! - SKY_FROM) / (SKY_TO - SKY_FROM)));
     for (let u = 0; u < PLACES.length; u++) aim[u]! *= 1 - height;
     aim[SKY] = height;
     for (let u = 0; u < UNITS.length; u++) if (aim[u]! < LEAST) aim[u] = 0;
@@ -222,7 +226,8 @@ export function createDirector(t: BiomeTable): Director {
     if (where === WHERE.cave || where === WHERE.abyss) aim[where === WHERE.abyss ? CAVE_PLACE[CAVE_BIOME.abyss]! : CAVE_PLACE[h[HEARD.caveBiome]!]!] = 1;
     else aimLand(i);
     lookAhead(h);
-    const at = h[HEARD.sky]! * (RAYS + 1) + h[HEARD.blocked]!;
+    // In a fluid only a first answer is read. There the open is open water, whose own dimming is no roof and no cave.
+    const at = h[HEARD.fluid] !== 0 && where === WHERE.open ? OPEN_AIR : h[HEARD.sky]! * (RAYS + 1) + h[HEARD.blocked]!;
     own.roofAim = ROOF_GAIN[at]!;
     farFromLand(i, near);
     own.deepAim = DEEP_GAIN[Math.round(near[LAND_FAR]! * DEEP_STEPS)]!;
@@ -316,6 +321,10 @@ export function createDirector(t: BiomeTable): Director {
         readAnswer(i);
         known = true;
       }
+      // Two writes, as for `wantedS` below.
+      if (known) own.lost = 0;
+      else own.lost += i.dt;
+      if (own.lost >= HOLD_S) aim.fill(0);
       const { weight, wanted } = scene;
       for (let u = 0; u < UNITS.length; u++) {
         // Three writes: one of a choice between whole numbers and a fraction boxes the fraction.

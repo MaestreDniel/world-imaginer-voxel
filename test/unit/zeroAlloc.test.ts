@@ -108,6 +108,7 @@ import {
 import { expectCarriedAtRest } from './fixtures/walkCurrent';
 import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/clipboardStore';
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
+import { UNITS } from '../../src/audio/keys';
 import { createBiomeTable } from '../../src/audio/model/biomePlaces';
 import { createDirector, type DirectorInput } from '../../src/audio/model/director';
 import { createFeetTracker, type FeetInput } from '../../src/audio/model/feet';
@@ -1741,9 +1742,10 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     expect(ice).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 
-  test(`${N} steps of the director (SP8c1 spec §5.3), over four answers, by day and night, with places that come late, grow the heap by less than 256 KB`, () => {
-    // A border of four biomes by the sea and a river; the same high up; a cave; a closed house. Each for 256 steps, so
-    // that places move, wait for their turn and hold for the one that is not made; a jump now and then.
+  test(`${N} steps of the director (SP8c1 spec §5.3), over four answers, by day and night, with places that come late and a jump with no answer, grow the heap by less than 256 KB`, () => {
+    // A border of four biomes by the sea and a river; the same on high ground; a cave; a closed house. Each for 256 steps,
+    // so that places move, wait for their turn and hold for the one that is not made; a jump now and then, to where there
+    // is no answer for 200 steps, over the 3 s that the old place goes on.
     const t = createBiomeTable(['plains', 'forest', 'taiga', 'desert', 'ocean', 'river', 'jungle']);
     const answers = [0, 1, 2, 3].map((n) => {
       const h = createHeard();
@@ -1753,27 +1755,33 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
       h[HEARD.sky] = n < 2 ? 15 : 3;
       h[HEARD.blocked] = n < 2 ? 5 : 13;
       h[HEARD.mean] = 64 * 3 + n;
-      h[HEARD.groundY] = n === 1 ? 131 : 64;
+      h[HEARD.naturalY] = h[HEARD.groundY] = n === 1 ? 131 : 64;
       for (const at of [HEARD.seaX, HEARD.riverX, HEARD.landX]) h[at] = h[at + 1] = 20 + at;
       for (const b of n === 3 ? [6] : [0, 1, 2, 3]) h[HEARD.biome + b] = h[HEARD.near + b] = 10 + b;
       h[HEARD.cells] = n === 3 ? 16 : 46;
       return h;
     });
+    const none = createHeard();
+    const mountain = UNITS.indexOf('mountain');
     const d = createDirector(t);
     let k = 0;
     const input: DirectorInput = {
       heard: answers[0]!, x: 0.5, y: 65.6, z: 0.5, night: 0.25, dt: 1 / 60, jumped: false, ready: (u) => ((u + k) & 64) === 0,
     };
     let on = 0;
+    let high = 0;
     const g = allocationOver(() => {
       const i = k++;
-      input.heard = answers[(i >> 8) & 3]!;
-      input.jumped = (i & 4095) === 1000;
+      const lap = i & 4095;
+      input.heard = lap >= 1000 && lap < 1200 ? none : answers[(i >> 8) & 3]!;
+      input.jumped = lap === 1000;
       const s = d.step(input);
+      if (s.weight[mountain]! > 0) high++;
       for (let u = 0; u < s.weight.length; u++) if (s.weight[u]! > 0) on++;
     }, WARM_UP, ZERO_ALLOC_MAX);
     expectAtRest(g);
     expect(on).toBeGreaterThan(N);
+    expect(high).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 
   test(`${N} frames of the feet (SP8c1 spec §5.2), walking, landing, climbing and swimming, grow the heap by less than 256 KB`, () => {

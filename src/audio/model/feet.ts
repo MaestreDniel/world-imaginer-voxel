@@ -31,6 +31,8 @@ const ON_LADDER = 3;
 
 const STEP_BLOCKS = 1.6;
 const STROKE_BLOCKS = 1.8;
+/** Up and down within this is no swimming: a body afloat with the jump key held is in the water over 0.9 of it. */
+const BOB_BLOCKS = 1;
 const BODY_HALF = 0.3;
 
 /** A fall lands from over a block. The slack is for the sweep, which leaves the feet a hair above or below a whole y. */
@@ -44,6 +46,8 @@ const SPLASH_IN_DB = -6;
 /** From this fall on, 0 dB. */
 const SPLASH_FALL = 5;
 const SPLASH_OUT_DB = -9;
+/** This far up or down from where it came out of a fluid, a body in the air has left it. One afloat bobs by less. */
+const LEFT_BLOCKS = 0.5;
 const SPLASH_GAP_S = 0.4;
 /** Two ticks of the walk. By then it has told what the body landed in. */
 const LANDED_S = 0.1;
@@ -71,7 +75,11 @@ const LANDED = 5, LANDED_AT = 6;
 /** Walked, climbed or swum since the last step or stroke. */
 const GONE = 7;
 const SPLASH_AT = 8;
-const FRACTIONS = 9;
+/** Between these heights the body came out of the fluid it has not left yet: the frame's two, as it holds up to 5 ticks. */
+const OUT_LOW = 9, OUT_HIGH = 10;
+/** The heights swum through, `BOB_BLOCKS` of them at most: in a fluid only what goes past them counts as up or down. */
+const SWUM_LOW = 11, SWUM_HIGH = 12;
+const FRACTIONS = 13;
 
 /** The state half a block under the feet: the centre's, else the nearest other one under the body; `NO_GROUND`: none. */
 function groundUnder(blockAt: At, f: Float64Array): number {
@@ -124,6 +132,8 @@ export function createFeetTracker(): FeetTracker {
     known: false,
     /** While not `known`: the body was over loaded columns at the last frame, so a tick since then tells the medium. */
     loaded: false,
+    /** The fluid the body came out of and may yet fall back into, or 0. Its splash waits until the body is away. */
+    out: 0,
   };
 
   function fluidAsk(key: SoundKey, gainDb: number): SoundAsk {
@@ -162,9 +172,11 @@ export function createFeetTracker(): FeetTracker {
       last.medium = medium;
       last.known = false;
       last.loaded = i.walking && overLoaded(blockAt, f);
+      last.out = 0;
       f[TOP] = y;
       f[LANDED] = 0;
       f[GONE] = 0;
+      f[SWUM_LOW] = f[SWUM_HIGH] = y;
       return null;
     }
 
@@ -185,16 +197,37 @@ export function createFeetTracker(): FeetTracker {
       f[LANDED_AT] = nowS;
     }
 
+    // The fluid that splashes in this frame, or 0.
+    let splash = 0;
     if (medium !== was && (wet || isFluid(was))) {
-      f[GONE] = 0;
-      if (nowS - f[SPLASH_AT]! >= SPLASH_GAP_S) {
-        f[SPLASH_AT] = nowS;
-        return fluidAsk((wet ? medium : was) === LAVA ? 'fluid.lava.splash' : 'fluid.water.splash',
-          wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(splashFall / SPLASH_FALL) : SPLASH_OUT_DB);
+      if (!wet) {
+        last.out = was;
+        f[OUT_LOW] = Math.min(y, y - dy);
+        f[OUT_HIGH] = Math.max(y, y - dy);
+      } else {
+        // Back in the one it came out of, it had not left: no splash for either, and its strokes go on.
+        if (medium !== last.out) splash = medium;
+        last.out = 0;
       }
     }
+    if (last.out !== 0 && (i.onGround || medium === ON_LADDER || y > f[OUT_HIGH]! + LEFT_BLOCKS || y < f[OUT_LOW]! - LEFT_BLOCKS)) {
+      splash = last.out;
+      last.out = 0;
+    }
+    if (splash !== 0) {
+      f[GONE] = 0;
+      f[SWUM_LOW] = f[SWUM_HIGH] = y;
+    }
+    if (splash !== 0 && nowS - f[SPLASH_AT]! >= SPLASH_GAP_S) {
+      f[SPLASH_AT] = nowS;
+      return fluidAsk(splash === LAVA ? 'fluid.lava.splash' : 'fluid.water.splash',
+        wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(splashFall / SPLASH_FALL) : SPLASH_OUT_DB);
+    }
     if (wet) {
-      if (i.moving) f[GONE]! += Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const swum = Math.max(f[SWUM_LOW]! - y, y - f[SWUM_HIGH]!, 0);
+      f[SWUM_LOW] = Math.max(Math.min(f[SWUM_LOW]!, y), y - BOB_BLOCKS);
+      f[SWUM_HIGH] = Math.min(Math.max(f[SWUM_HIGH]!, y), y + BOB_BLOCKS);
+      if (i.moving) f[GONE]! += Math.sqrt(dx * dx + swum * swum + dz * dz);
       return due(STROKE_BLOCKS) ? fluidAsk(medium === LAVA ? 'fluid.lava.stroke' : 'fluid.water.stroke', 0) : null;
     }
     if (i.onGround) {
