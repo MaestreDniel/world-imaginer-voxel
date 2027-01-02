@@ -7264,10 +7264,12 @@ describe('master spec amendments (SP8c1 §12)', () => {
     expect(line('type SubProjectId =')).toContain("|'SP8b3'|'SP8c1'|'SP8c2'|'SP8c3'|'SP8d'|");
     expect(line('type SubProjectId =')).not.toContain("'SP8c'|");
     expect(line('SP8c was split on ')).toContain('SP8c1 (effects and ambience), SP8c2 (placed sounds: waterfalls, lava, currents) and SP8c3 (music and sound packs), made in that order: the two parts proposed on 2026-12-27, with the sounds that have a place in the world taken out of the first');
-    expect(line('| SP8c1 |')).toBe('| SP8c1 | 1. effects and ambience (amended by SP8c1) |');
+    expect(line('| SP8c1 |')).toBe('| SP8c1 | 1. effects and ambience (built on its branch, 2027-01-02; not merged) (amended by SP8c1) |');
     expect(line('| SP8c2 |')).toBe('| SP8c2 | 1. placed sounds: waterfalls, lava, currents (amended by SP8c1) |');
     expect(line('| SP8c3 |')).toBe('| SP8c3 | 1. music and sound packs (amended by SP8c1) |');
     expect(line('The user expects SP8 and the later sub-projects to be split, ')).toContain('SP8b in three and SP8c in three (amended by SP8c1)');
+    expect(line('- **Order:** ')).toContain('SP8c1 (effects and ambience) is built on its branch (2027-01-02) and not merged.');
+    expect(spEntry('SP8c1', 'SP8c2')).toContain('\n- **Built on its branch (2027-01-02), not merged:** the merge needs the user\'s word.');
     expect(line('- **Order:** ')).toContain('SP8c1 does not depend on the textures: it can go before or after them. SP8c2 and SP8c3 need SP8c1, and SP8c3 goes after SP8c2 (amended by SP8c1).');
   });
 
@@ -7405,14 +7407,14 @@ describe('master spec amendments (SP8c1 §12)', () => {
       return [l.slice(0, at), l.slice(at + 3, -2)];
     };
     const [au1, au2, au3, au4] = [cells('AU1'), cells('AU2'), cells('AU3'), cells('AU4')];
-    for (const phrase of ['`mismatches`', '`test/sounds.lock.json`', '`faults`', 'a NaN or a peak over 0.99']) expect(au1[0]).toContain(phrase);
+    for (const phrase of ['`mismatches`', '`test/sounds.lock.json`', '`faults`', 'a NaN or a peak over 0.99', 'Read on 2027-01-02: 0 and 0']) expect(au1[0]).toContain(phrase);
     expect(au1[1]).toBe('0 / 0');
     for (const phrase of ['the busiest hour of edits, steps and loose sounds', 'It reads 15', '`soundEngine.test.ts` and `soundBeds.test.ts` hold the cap', 'SP8c2: the worst scene']) expect(au2[0]).toContain(phrase);
     expect(au2[1]).toContain(`≤ ${THRESHOLDS.AU2!.value!.max} voices, Medium's cap`);
     expect(au2[1]).toContain('SP8c2: voices playing ≤ preset cap');
-    for (const phrase of ['cave = sky light 0 under the surface', 'open surface = sky light 15 at or over the surface', 'the mouths of caves are left out', 'three windows']) expect(au3[0]).toContain(phrase);
+    for (const phrase of ['cave = sky light 0 under the surface', 'open surface = sky light 15 at or over the surface', 'the mouths of caves are left out', 'three windows', 'It read 100 % when it was made']) expect(au3[0]).toContain(phrase);
     expect(au3[1]).toBe(`≥ ${Math.round(THRESHOLDS.AU3!.value!.min! * 100)} % correct labels`);
-    for (const phrase of ['the sound under the feet', 'SP8c3: the gaps between pieces of music']) expect(au4[0]).toContain(phrase);
+    for (const phrase of ['the sound under the feet', 'Read on 2027-01-02: 100 %', 'SP8c3: the gaps between pieces of music']) expect(au4[0]).toContain(phrase);
     expect(au4[1]).toBe('100 % / SP8c3: within the stated ranges, 0 pieces when Never');
     for (const gone of ['over 2 runs and 2 workers', 'not sky-connected (refs flood)']) expect(text, gone).not.toContain(gone);
   });
@@ -7429,7 +7431,10 @@ describe('master spec amendments (SP8c1 §12)', () => {
       ['SP8c3', 'AU4\'s gaps'], ['SP8c3', 'The memory left'], ['SP8d', 'The ground under slabs and stairs'], ['SP8b2', 'The "shut in" rule under a dense wood'],
     ];
     /** Known limits, and what nobody tried: no sub-project has them. */
-    const open = ['A world opened under an ice sheet may sound like a cave', 'Not tried: a slow computer, a 44.1 kHz output, a phone, Safari'];
+    const open = [
+      'A world opened under an ice sheet may sound like a cave', 'Not tried: a slow computer, a 44.1 kHz output, a phone, Safari',
+      'Not read: the audio thread at a jungle cave\'s mouth', 'Below 20 frames a second a landing may miss its block', 'Lakes are silent, and three places at once may be too few',
+    ];
     expect(lines).toHaveLength(on.length + open.length);
     for (const [i, phrase] of open.entries()) expect(lines[on.length + i]!.startsWith(`- **${phrase} (`), lines[on.length + i]).toBe(true);
     for (const [i, [sp, phrase]] of on.entries()) expect(lines[i]!.startsWith(`- **${phrase} (→ ${sp}`), lines[i]).toBe(true);

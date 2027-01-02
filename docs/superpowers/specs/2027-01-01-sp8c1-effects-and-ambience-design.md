@@ -1,7 +1,7 @@
 # SP8c, part 1: effects and ambience (Design)
 
 Date: 2027-01-01
-Status: **Approved by the user, 2027-01-01** ("Apruebo el diseño con las opciones recomendadas"): §13's three questions are answered a, a, a. The sounds, the approach and the scope are the user's decisions too (§2); the calls made here are in §14, told to the user with no objection.
+Status: **Built on its branch, 2027-01-02, not merged** (§16). **Approved by the user, 2027-01-01** ("Apruebo el diseño con las opciones recomendadas"): §13's three questions are answered a, a, a. The sounds, the approach and the scope are the user's decisions too (§2); the calls made here are in §14, told to the user with no objection.
 Size: L, 25 tasks (§10), one merge. Branch `sp8c1/sound`, from `main` after SP8b1's merge. The generated world, the saves and `GENERATOR_VERSION` do not change.
 Parent: the master, `2026-09-26-architecture-design.md` ("M:n" is its line n at e59d2622), D10, §4.18 and the SP8c entry.
 Code read at e59d2622; SP8b1's later changes to `src/`, all in edits, at 408d21b0 (§5.1), and its CI table at 90c830a5 (§9).
@@ -360,6 +360,81 @@ The pins in `masterSpec.test.ts` that read these lines change with them, in the 
 - The blend of the two echoes, and every [g]. The same bytes in Firefox: it did not answer in the trial. The sound together with the running game: no trial had both. Nor a slow computer, a 44.1 kHz output, a phone or Safari.
 - The cost of three echoes at once, and of the listener on shared memory in a browser. The sizes and times of the 105 block sounds are scaled from 34.
 - The rule for "shut in" comes from three windows of one seed and hand-made rooms. Lakes have no biome of their own and stay silent. How often a walk crosses biome borders, and whether three places at once are enough there. Every time given for CI after this part is a projection.
+
+## 16. As built
+Written on 2027-01-02. **Built on its branch, not merged:** the merge needs the user's word. Figures are of 74486f86 unless a row says another commit; between faae8ab1 and it only the turns' seconds, their hint and two tests changed.
+
+**Firefox and the two smokes (the review links, L7, and the whole smoke, FP7): still open.**
+
+### 16.1 What was made
+- 105 sounds of blocks, steps, water and lava, the 16 places, the high wind and three echoes: 222 sounds with a fingerprint each, no audio file. All 222 are the same bytes in V8, SpiderMonkey and JavaScriptCore, run outside browsers.
+- The listener, the director, steps, edits and the turns of §5.6; the Audio tab, the key K and the sign; `/?sounds`; the bench with `&sound=1`; ten review links (`--links sp8c1`).
+- The generated world, the saves and `GENERATOR_VERSION` are as they were.
+
+### 16.2 The bounds of §9
+The laptop (i7-12700H, Iris Xe). "Bench": Chrome in a window, 1920 × 1080 at 240 Hz, 6 workers, RD 12, the drive kept awake; its records are in `assets/sp8c1/`. "Headless": the production build in headless Chrome on the same card.
+
+| | Bound | Read | Where |
+|---|---|---|---|
+| Sound's share of a frame, p95 / worst, streaming | 0.3 / 3 ms | 0.085 / 1.725 ms (185 of 185 sounds played) | bench |
+| The same, live edits | 0.3 / 3 ms | 0.065 / 0.515 ms (120 of 120) | bench |
+| Frames over 33 ms with the sound | 0 | 0 in the gated legs | bench, the second runs |
+| Allocation at rest | `zeroAlloc` as it is | holds; the sound's own 3.3 B a frame, of 8 | Node |
+| Audio thread | 160 ms a second | 67 to 74: the jungle, echoes up, steps, 20 s | headless, `/?sounds` |
+| The same at its worst, a jungle cave's mouth | 160 ms a second | **not read:** no page plays it | – |
+| Samples in memory | 17 MB | 14.79; 15.03 with the high wind; 15.74 with the fullest stock | Node |
+| First ambience after the reveal | 1 s | 0.40 s at 60 frames a second, 0.70 at 30 | headless |
+| All blocks after the reveal | 3 s | 0.81 to 0.87 s | headless |
+| World revealed, 4 workers | 7,000 ms | 6,713 ms with the sound, 6,810 without (medians of three): no cost that can be told from the noise | headless; the gate's own cell stays SP8b1's, 6,460 |
+| Sound unit files | 20 s of waiting | 11.5 to 12 s with six workers; 23.4 to 24.4 s added up with one | Node |
+| CI, two cold full passes | 360 s, 20 jobs, each under 5:00 | 317 s (53305090159) and 311 s (53305713505), 20 jobs, the longest 289 s | GitHub, faae8ab1 |
+
+- **With and without the sound** the bench reads the same frames (p95 4.165 ms), GPU time (2.49 and 2.48 ms at p95) and GPU memory (144.67 and 144.78 MB). The main thread's p95 goes from 2.66 to 2.78 ms streaming and from 3.70 to 3.91 in the live edits.
+- **The first runs,** which are not the kept ones, had a frame of 33.3 ms on L14 with the sound, and L0's usual hover frame (70.8 ms with it, 50.0 without). An earlier pair, on f98af4df with the drive not kept awake, had two frames of 150 and 154 ms in the run **without** sound, with 1.2 to 1.5 ms of main thread: the length of the drive's waking (`docs/backlog.md`).
+- **The sentinel bands** for GPU memory are overrun in every run, with sound and without. They are older than SP8a's textures; the gate of 150 MB holds. Nothing was restated (backlog).
+- **The silent record** says `dirty: true`; its fingerprint of the code is the other record's.
+- **Metrics:** AU1 0 and 0, AU2 15 voices of 24, AU4 100 % (fast tier, faae8ab1). AU3 read 100 % when it was made (5c3e8604) and holds its 95 % in both cold passes, whose figure was not kept.
+- **Battery** on faae8ab1: 11,176 passed, 1 expected fail, 32 skipped. On 74486f86: typecheck, arch and the files touched, and a green push run (53306945132).
+
+### 16.3 The [g] and the [e]
+- **Heard at midway (the user, 2027-01-02): all 35 sounds "vale".** That settles the guesses of §5.1 on dirt, gravel, ash, mud, wool, ice, abyss rock and lava, the high wind of §5.3, and the 16 places by layers. Stone and wood were heard with their echo, and so was a fall into shallow water. Two were skipped, swimming upwards and undoing a bucket; both have changed since (Task 24g).
+- **Still guesses:** the figures of §5.3 to §7.2 that only a walk shows (heights, distances, the closed house, under water, the menus). The user has walked the world with them and named two things, both done (§16.4); they were not asked about one by one.
+- **Estimates now read:** the first ambience (0.2 s expected, 0.40 read), the blocks (1.6 s, 0.81 to 0.87), the memory (15.7 MB, 15.74) and the 105 sounds. The worst case of the audio thread, 110 to 140, stays an estimate.
+
+### 16.4 What differs from the design
+| Where | Designed | Built, and why |
+|---|---|---|
+| §5.6, the Audio tab | the ambience without end | Four settings, Frequent to start with: the user's wish on the walk, halved after another |
+| §5.2 leaving water | a small splash | The block, where the body comes out on the ground: the user's finding |
+| §5.3 beds | one channel each | Two channels for the river's three beds and one of the swamp's, whose small bubbles got lost: the user's ear, on the river |
+| §6 the echo, 13 dB under | measured on a noise at first | On stone's break, the sound it was chosen on; real sounds had it 0 to 7 dB under |
+| §6 the first grid | one row a frame | Two, so that the first second holds at 30 frames a second too (1.2 s before) |
+| §9 the unit tests | under 10 s together | 20 s, as waiting time: the user's rulings |
+| The plan's movers | no step over 0.1 dB in 10 ms | No step of gain of 0.0183: the user's ruling; no curve changed |
+| The plan's sixteen places | 24.5 MB added up | 25.5; they take 25.19, never held at once |
+| §9 the tests' homes | `liveness`, `terrain-surface-large-slice-1` | `heavy-b` and `heavy-c`; `waterfalls-light-slice-0` |
+
+**Dropped:** nothing of §10's list.
+
+**The late tasks,** not in the plan as approved:
+- **24e:** ice on any sea sounds like snow, and a world that opens under water is no cave.
+- **24f:** nothing old is heard after a mute, and a worker that never answers counts as dead.
+- **24g:** no splash at each bob, storm wind by the natural ground, and a faster first ambience.
+- **24h:** the cap of voices in the graphics presets, and the cards of `/?sounds` for a screen reader.
+- **24i:** the two bounds as the user ruled them, the movers' step and the tests' seconds.
+- **24j:** the first worker has 30 s to arrive in place of 5, in the whole game.
+- **24k:** landing after a swim plays the block.
+- **24l:** how often the ambience sounds, the rule.
+- **24m:** the same in the Audio tab and in the world.
+
+**What midway changed:** no sound. It gave 24k, 24l and 24m, and the ruling on the tests' seconds.
+
+### 16.5 Not established
+- The audio thread at a jungle cave's mouth, and the time to the world with the sound in the gate's own window.
+- A slow computer, a 44.1 kHz output, a phone and Safari.
+- Below 20 frames a second a landing may miss its block (§5.2); a world opened under an ice sheet may sound like a cave.
+- How often a walk crosses biome borders, and whether three places at once are enough there. Lakes are silent.
+- The user's check of §11, by links, and a house built by hand, which no link holds.
 
 ## Threshold log
 One line per change of `test/thresholds.lock.json`, naming TIGHTEN or LOOSEN.
