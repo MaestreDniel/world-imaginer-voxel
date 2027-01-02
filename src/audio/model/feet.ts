@@ -1,0 +1,170 @@
+/** Steps, landings, splashes and strokes, from where the feet are in each frame (SP8c1 spec §5.2). */
+import { LADDER } from '../../world/blocks/index';
+import { BLOCK_KEY, SOUND_SETS, type SoundKey } from '../keys';
+import type { At, SoundAsk } from '../types';
+import { STATE_CUT_S, STATE_DB, STATE_SET, STATE_STEP_DB, STATE_STEPS } from './blockSounds';
+
+/** The walk's state after the frame's ticks, and two of the page's. Filled again each frame. */
+export interface FeetInput {
+  x: number;
+  y: number;
+  z: number;
+  onGround: boolean;
+  /** 0 none, 1 water, 2 lava, 3 a ladder. */
+  medium: number;
+  /** Changes when the feet are put somewhere, not walked there. */
+  placed: number;
+  snapPending: boolean;
+  /** Not flying. */
+  walking: boolean;
+  /** A movement key is held. */
+  moving: boolean;
+}
+
+export interface FeetTracker {
+  /** The frame's sound, or null. The object is filled again by the next call. */
+  frame(i: FeetInput, blockAt: At, nowS: number): SoundAsk | null;
+}
+
+const LAVA = 2;
+const ON_LADDER = 3;
+
+const STEP_BLOCKS = 1.6;
+const STROKE_BLOCKS = 1.8;
+const BODY_HALF = 0.3;
+
+/** A fall lands from over a block. The slack is for the sweep, which leaves the feet a hair above or below a whole y. */
+const LAND_BLOCKS = 1;
+const LAND_SLACK = 1e-3;
+const LAND_DB = 6;
+/** This far over `LAND_BLOCKS`, a landing is at its loudest. */
+const LAND_SPAN = 9;
+
+const SPLASH_IN_DB = -6;
+/** From this fall on, 0 dB. */
+const SPLASH_FALL = 5;
+const SPLASH_OUT_DB = -9;
+const SPLASH_GAP_S = 0.4;
+
+const NO_GROUND = -1;
+
+const isFluid = (medium: number): boolean => medium !== 0 && medium !== ON_LADDER;
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+function stepsOn(state: number): boolean {
+  return state >= 0 && STATE_STEPS[state] === 1;
+}
+
+/** The state half a block under the feet: the centre's, else the nearest other one under the body; `NO_GROUND`: none. */
+function groundUnder(blockAt: At, x: number, y: number, z: number): number {
+  const by = Math.floor(y - 0.5);
+  const bx = Math.floor(x);
+  const bz = Math.floor(z);
+  const centre = blockAt(bx, by, bz);
+  if (centre < 0) return NO_GROUND;
+  if (stepsOn(centre)) return centre;
+  // The body is narrower than a block, so it reaches one neighbour at most on each axis, past the nearer face.
+  const fx = x - bx;
+  const fz = z - bz;
+  const dx = Math.min(fx, 1 - fx);
+  const dz = Math.min(fz, 1 - fz);
+  const nx = fx < 0.5 ? bx - 1 : bx + 1;
+  const nz = fz < 0.5 ? bz - 1 : bz + 1;
+  const alongX = dx < BODY_HALF ? blockAt(nx, by, bz) : NO_GROUND;
+  const alongZ = dz < BODY_HALF ? blockAt(bx, by, nz) : NO_GROUND;
+  const first = dx <= dz ? alongX : alongZ;
+  if (stepsOn(first)) return first;
+  const second = dx <= dz ? alongZ : alongX;
+  if (stepsOn(second)) return second;
+  const corner = dx < BODY_HALF && dz < BODY_HALF ? blockAt(nx, by, nz) : NO_GROUND;
+  return stepsOn(corner) ? corner : NO_GROUND;
+}
+
+export function createFeetTracker(): FeetTracker {
+  const ask: SoundAsk = { key: BLOCK_KEY.stone.step, gainDb: 0, delayS: 0, cutS: 0 };
+  const last = {
+    x: 0, y: 0, z: 0, medium: 0, placed: Number.NaN,
+    /** Put here and not moved since. The walk learns the medium on its next tick, up to three frames later. */
+    still: true,
+    /** The highest y since the last ground, water or ladder. */
+    top: 0,
+    /** Walked, climbed or swum since the last step or stroke. */
+    gone: 0,
+    splashS: -Infinity,
+  };
+
+  function fluidAsk(key: SoundKey, gainDb: number): SoundAsk {
+    ask.key = key;
+    ask.gainDb = gainDb;
+    ask.cutS = 0;
+    return ask;
+  }
+
+  function stepAsk(state: number, gainDb: number): SoundAsk | null {
+    if (state === NO_GROUND) return null;
+    ask.key = BLOCK_KEY[SOUND_SETS[STATE_SET[state]!]!].step;
+    ask.gainDb = STATE_DB[state]! + STATE_STEP_DB[state]! + gainDb;
+    ask.cutS = STATE_CUT_S[state]!;
+    return ask;
+  }
+
+  /** True when the distance gone makes a step or stroke; what is left over stays for the next. */
+  function due(blocks: number): boolean {
+    if (last.gone < blocks) return false;
+    last.gone %= blocks;
+    return true;
+  }
+
+  return {
+    frame(i, blockAt, nowS) {
+      const { x, y, z, medium } = i;
+      const dx = x - last.x;
+      const dy = y - last.y;
+      const dz = z - last.z;
+      last.x = x;
+      last.y = y;
+      last.z = z;
+      if (!i.walking || i.snapPending || i.placed !== last.placed) {
+        last.placed = i.placed;
+        last.medium = medium;
+        last.still = true;
+        last.top = y;
+        last.gone = 0;
+        return null;
+      }
+
+      const was = last.still ? medium : last.medium;
+      last.medium = medium;
+      if (dx !== 0 || dy !== 0 || dz !== 0) last.still = false;
+      const fall = Math.max(last.top - y, 0);
+      last.top = i.onGround || medium !== 0 ? y : Math.max(last.top, y);
+
+      const wet = isFluid(medium);
+      if (medium !== was && (wet || isFluid(was))) {
+        last.gone = 0;
+        if (nowS - last.splashS >= SPLASH_GAP_S) {
+          last.splashS = nowS;
+          return fluidAsk((wet ? medium : was) === LAVA ? 'fluid.lava.splash' : 'fluid.water.splash',
+            wet ? SPLASH_IN_DB - SPLASH_IN_DB * clamp01(fall / SPLASH_FALL) : SPLASH_OUT_DB);
+        }
+      }
+      if (wet) {
+        if (i.moving) last.gone += Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return due(STROKE_BLOCKS) ? fluidAsk(medium === LAVA ? 'fluid.lava.stroke' : 'fluid.water.stroke', 0) : null;
+      }
+      if (i.onGround) {
+        if (medium === 0 && fall > LAND_BLOCKS + LAND_SLACK) {
+          last.gone = 0;
+          return stepAsk(groundUnder(blockAt, x, y, z), LAND_DB * clamp01((fall - LAND_BLOCKS) / LAND_SPAN));
+        }
+        if (i.moving) last.gone += Math.sqrt(dx * dx + dz * dz);
+        return due(STEP_BLOCKS) ? stepAsk(groundUnder(blockAt, x, y, z), 0) : null;
+      }
+      if (medium === ON_LADDER) {
+        last.gone += Math.abs(dy);
+        return due(STEP_BLOCKS) ? stepAsk(LADDER, 0) : null;
+      }
+      return null;
+    },
+  };
+}

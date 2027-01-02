@@ -477,6 +477,75 @@ describe('moving water carries the body (SP7e spec §8)', () => {
   });
 });
 
+describe('what the steps\' sounds read (SP8c1 spec §5.2)', () => {
+  test('`medium`: 1 in water, 2 in lava, 3 on a ladder, 0 on land; water wins over a ladder in it', () => {
+    const r = canned();
+    for (let y = 70; y < 73; y++) {
+      r.set(2, y, 0, AIR, WATER_SOURCE).set(4, y, 0, AIR, LAVA_SOURCE).set(6, y, 0, LADDER).set(8, y, 0, LADDER, WATER_SOURCE);
+    }
+    const w = bodyAt(0.5, 70, 0.5);
+    const seen = [0, 2, 4, 6, 8, 0].map((x) => {
+      setFeet(w, x + 0.5, 70, 0.5);
+      run(w, r, 1);
+      return w.medium;
+    });
+    expect(seen).toEqual([0, 1, 2, 3, 1, 0]);
+  });
+
+  test('`medium` stays as it was while a column under the body is not Published', () => {
+    const r = canned({ floorTop: 40, fluid: (_x, y) => (y < 90 ? WATER_SOURCE : 0) });
+    const w = bodyAt(0.5, 70, 0.5, false);
+    run(w, r, 1);
+    expect(w.medium).toBe(1);
+    r.unpublishFromX(-Infinity);
+    run(w, r, 5);
+    expect(w.medium).toBe(1);
+  });
+
+  test('`placed` rises by one in `setFeet`, in `arriveFeet` and again at its late snap', () => {
+    const r = canned({ floorTop: 65, unpublishedFromX: -Infinity });
+    const w = createWalkState();
+    const from = w.placed;
+    setFeet(w, 0.5, 90, 0.5);
+    expect(w.placed).toBe(from + 1);
+    arriveFeet(w, 0.5, 90, 0.5);
+    run(w, r, 20);
+    expect([w.placed, w.snapPending]).toEqual([from + 2, true]);
+    r.unpublishFromX(Infinity);
+    run(w, r, 1);
+    expect([w.placed, w.snapPending]).toEqual([from + 3, false]);
+    run(w, r, 20);
+    expect(w.placed).toBe(from + 3);
+  });
+
+  test.each([
+    ['up', 2, false], ['beside', 9, true], ['far up', 9, false],
+  ] as const)('`placed` rises by one in an unstuck that moves the body (%s)', (_name, rock, beside) => {
+    const r = canned();
+    for (let y = 70; y < 70 + rock; y++) {
+      for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (!(beside && x === -1 && z === 0)) r.set(x, y, z, STONE);
+    }
+    const w = bodyAt(0.5, 70, 0.5);
+    const from = w.placed;
+    run(w, r, 20);
+    expect([w.x < 0, w.y > 70]).toEqual([beside, !beside]);
+    expect(w.placed).toBe(from + 1);
+  });
+
+  test('`placed` stays over 200 ticks of walking, of falling and of swimming', () => {
+    const sea = canned({ floorTop: 20, fluid: (_x, y) => (y < 90 ? WATER_SOURCE : 0) });
+    for (const [w, r, k] of [
+      [bodyAt(-60.5, 70, 0.5), canned(), { wishX: 1, sprint: true }],
+      [bodyAt(0.5, 800, 0.5, false), canned(), {}],
+      [bodyAt(-60.5, 80, 0.5, false), sea, { wishX: 1, jump: true }],
+    ] as const) {
+      const from = w.placed;
+      run(w, r, 200, k);
+      expect(w.placed).toBe(from);
+    }
+  });
+});
+
 describe('walkTick over unloaded columns (SP5a spec §3.2; Review Focus 3)', () => {
   test('walking east at 4.4 blocks/s from a Published column onto a non-Published one: `vy` 0 and y unchanged for 40 ticks while x keeps growing by 0.2203 ± 0.0005 per tick (`onGround` kept, so the ground row applies) and nothing in the unpublished column collides', () => {
     // Block x ≥ 16 is not Published; the store answers −1 there, which would be stone if it counted.

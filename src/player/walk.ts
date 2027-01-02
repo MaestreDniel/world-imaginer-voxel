@@ -99,6 +99,10 @@ export interface WalkState {
   snapPending: boolean;
   /** The feet y the last snap set (`heightAt('motionBlocking')`); NaN before any snap. `setFeet` leaves it. */
   snapY: number;
+  /** What the body is in, by the last tick over Published columns: 0 none, 1 water, 2 lava, 3 a ladder (SP8c1 spec §5.2). */
+  medium: 0 | 1 | 2 | 3;
+  /** Rises when the feet are put somewhere, not walked there: `setFeet`, the late snap, an unstuck. */
+  placed: number;
 }
 
 /**
@@ -112,6 +116,7 @@ export interface WalkReader extends VoxelReader {
 export function createWalkState(): WalkState {
   return {
     px: 0, py: 0, pz: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false, acc: 0, snapPending: false, snapY: Number.NaN,
+    medium: 0, placed: 0,
   };
 }
 
@@ -130,6 +135,7 @@ export function setFeet(w: WalkState, x: number, y: number, z: number): void {
   w.acc = 0;
   w.onGround = false;
   w.snapPending = false;
+  w.placed++;
 }
 
 /**
@@ -194,6 +200,7 @@ function moveOut(w: WalkState, r: VoxelReader): void {
     if (feetIntersect(r, feet)) continue;
     w.y = feet[1]!;
     w.vy = 0;
+    w.placed++;
     return;
   }
   feet[1] = w.y;
@@ -208,6 +215,7 @@ function moveOut(w: WalkState, r: VoxelReader): void {
     w.x = feet[0]!;
     w.z = feet[2]!;
     w.vy = 0;
+    w.placed++;
     return;
   }
   if (w.y >= UNSTUCK_MAX_Y) return;
@@ -216,6 +224,7 @@ function moveOut(w: WalkState, r: VoxelReader): void {
   while (feet[1]! < UNSTUCK_MAX_Y && feetIntersect(r, feet)) feet[1] = Math.min(feet[1]! + 1, UNSTUCK_MAX_Y);
   w.y = feet[1]!;
   w.vy = 0;
+  w.placed++;
 }
 
 /**
@@ -233,6 +242,7 @@ export function walkTick(
       w.vy = 0;
       w.snapY = top;
       w.snapPending = false;
+      w.placed++;
     }
   }
   unstuck(w, r);
@@ -272,6 +282,7 @@ export function walkTick(
     }
   }
   const fluid = water || lava;
+  if (loaded) w.medium = water ? 1 : lava ? 2 : ladder ? 3 : 0;
 
   let vx = w.vx;
   let vy = w.vy;
