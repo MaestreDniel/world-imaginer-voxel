@@ -364,7 +364,7 @@ The pins in `masterSpec.test.ts` that read these lines change with them, in the 
 ## 16. As built
 Written on 2027-01-02. **Built on its branch, not merged:** the merge needs the user's word. Figures are of 74486f86 unless a row says another commit; between faae8ab1 and it only the turns' seconds, their hint and two tests changed.
 
-**Firefox and the two smokes (the review links, L7, and the whole smoke, FP7): still open.**
+**The smokes, headless Chrome on the same card:** the review links of SP7e, SP8a, SP8b1 and SP8c1 pass (L7, 3,056 s), and the whole smoke too (FP7, 459 s). **Firefox:** `/?sounds` makes the 222 sounds in 1.5 s and says "All sounds match the record" (the user, 2027-01-02, on faae8ab1, whose recipes are these). **Still open:** the user's walk (§16.5) and the merge.
 
 ### 16.1 What was made
 - 105 sounds of blocks, steps, water and lava, the 16 places, the high wind and three echoes: 222 sounds with a fingerprint each, no audio file. All 222 are the same bytes in V8, SpiderMonkey and JavaScriptCore, run outside browsers.
