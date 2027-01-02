@@ -79,7 +79,9 @@ const SPLASH_AT = 8;
 const OUT_LOW = 9, OUT_HIGH = 10;
 /** The heights swum through, `BOB_BLOCKS` of them at most: in a fluid only what goes past them counts as up or down. */
 const SWUM_LOW = 11, SWUM_HIGH = 12;
-const FRACTIONS = 13;
+/** When a body out of a fluid touched the ground, while `last.touched`. */
+const TOUCHED_AT = 13;
+const FRACTIONS = 14;
 
 /** The state half a block under the feet: the centre's, else the nearest other one under the body; `NO_GROUND`: none. */
 function groundUnder(blockAt: At, f: Float64Array): number {
@@ -134,6 +136,16 @@ export function createFeetTracker(): FeetTracker {
     loaded: false,
     /** The fluid the body came out of and may yet fall back into, or 0. Its splash waits until the body is away. */
     out: 0,
+    /** Out of a fluid, and no block heard since: the first ground or ladder sounds, in place of a splash not yet given. */
+    ashore: false,
+    /**
+     * While `ashore`: the body came down on the ground, and the walk has not told yet whether the feet are dry there. The
+     * block under them, as by then they may have jumped again.
+     */
+    touched: false,
+    under: NO_GROUND,
+    /** At the last frame. */
+    onGround: false,
   };
 
   function fluidAsk(key: SoundKey, gainDb: number): SoundAsk {
@@ -158,6 +170,13 @@ export function createFeetTracker(): FeetTracker {
     return true;
   }
 
+  /** The block is heard, or the body is in a fluid: nothing waits for the ground any more, nor does the leaving splash. */
+  function settle(): void {
+    last.out = 0;
+    last.ashore = false;
+    last.touched = false;
+  }
+
   function step(i: FeetInput, blockAt: At): SoundAsk | null {
     const { x, y, z, medium } = i;
     const nowS = f[NOW]!;
@@ -172,7 +191,8 @@ export function createFeetTracker(): FeetTracker {
       last.medium = medium;
       last.known = false;
       last.loaded = i.walking && overLoaded(blockAt, f);
-      last.out = 0;
+      last.onGround = i.onGround;
+      settle();
       f[TOP] = y;
       f[LANDED] = 0;
       f[GONE] = 0;
@@ -183,6 +203,8 @@ export function createFeetTracker(): FeetTracker {
     const moved = dx !== 0 || dy !== 0 || dz !== 0;
     const was = last.known ? last.medium : medium;
     last.medium = medium;
+    const stood = last.onGround;
+    last.onGround = i.onGround;
     if (!last.known) {
       last.known = moved && last.loaded;
       last.loaded = overLoaded(blockAt, f);
@@ -197,20 +219,45 @@ export function createFeetTracker(): FeetTracker {
       f[LANDED_AT] = nowS;
     }
 
+    const lands = i.onGround && !wet && fall > LAND_BLOCKS + LAND_SLACK;
+
     // The fluid that splashes in this frame, or 0.
     let splash = 0;
     if (medium !== was && (wet || isFluid(was))) {
       if (!wet) {
         last.out = was;
+        last.ashore = true;
+        last.touched = false;
         f[OUT_LOW] = Math.min(y, y - dy);
         f[OUT_HIGH] = Math.max(y, y - dy);
       } else {
         // Back in the one it came out of, it had not left: no splash for either, and its strokes go on.
         if (medium !== last.out) splash = medium;
-        last.out = 0;
+        settle();
       }
     }
-    if (last.out !== 0 && (i.onGround || medium === ON_LADDER || y > f[OUT_HIGH]! + LEFT_BLOCKS || y < f[OUT_LOW]! - LEFT_BLOCKS)) {
+    if (last.ashore) {
+      if (lands) settle();
+      else if (medium === ON_LADDER) {
+        settle();
+        f[GONE] = 0;
+        return stepAsk(LADDER, 0);
+      } else if (last.touched ? moved || nowS - f[TOUCHED_AT]! >= LANDED_S : i.onGround && stood) {
+        // It walked out, or a tick has passed since it came down, and the feet are dry.
+        const under = last.touched ? last.under : groundUnder(blockAt, f);
+        settle();
+        f[GONE] = 0;
+        return stepAsk(under, 0);
+      } else if (i.onGround) {
+        if (!last.touched) {
+          last.touched = true;
+          last.under = groundUnder(blockAt, f);
+          f[TOUCHED_AT] = nowS;
+        }
+        return null;
+      }
+    }
+    if (last.out !== 0 && (y > f[OUT_HIGH]! + LEFT_BLOCKS || y < f[OUT_LOW]! - LEFT_BLOCKS)) {
       splash = last.out;
       last.out = 0;
     }
@@ -231,7 +278,7 @@ export function createFeetTracker(): FeetTracker {
       return due(STROKE_BLOCKS) ? fluidAsk(medium === LAVA ? 'fluid.lava.stroke' : 'fluid.water.stroke', 0) : null;
     }
     if (i.onGround) {
-      if (fall > LAND_BLOCKS + LAND_SLACK) {
+      if (lands) {
         f[GONE] = 0;
         return stepAsk(groundUnder(blockAt, f), LAND_DB * clamp01((fall - LAND_BLOCKS) / LAND_SPAN));
       }
