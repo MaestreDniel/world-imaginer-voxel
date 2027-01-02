@@ -67,7 +67,8 @@ test('lava is duller than water', () => {
   }
 });
 
-// Their size has no test yet: 7.82 MB, over the plan's 7.5. What gives way is the user's to say.
+// Their size has no test yet: 7,815,936 bytes of samples, over the plan's 7.5 MB, which is 7,500,000 (MB are decimal, as in
+// `PLACES_MAX_BYTES`). What gives way is the user's to say; then the bound goes here, in bytes.
 test('105 sounds', () => {
   expect(SINGLES.reduce((sum, [, { variants }]) => sum + variants, 0)).toBe(105);
 });
