@@ -16,8 +16,10 @@ import {
 } from '../../src/render/sectionRenderer';
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { createStore } from '../../src/world/store/store';
+import { createTaskHandler } from '../../src/workers/taskHandler';
 import { inProcessWorker } from '../harness/inProcessPool';
 import { currentTier, metricTest } from '../harness/metric';
+import { withTerrainMemo, type TerrainMemo } from '../harness/terrainMemo';
 
 /**
  * R7, the atomic reveal while streaming (SP4b spec §8.1-§8.2, D24; master §6.4): a scripted flight in Node over the
@@ -31,6 +33,10 @@ import { currentTier, metricTest } from '../harness/metric';
  *   per row the renderer spends (uploaded or released) behind the page's upload budgets: the loading screen's
  *   (12 ms, no row cap) for the first entry, as the page (§3.11), then the flying one (`createUploadBudget(2, 32, now)`,
  *   `MEDIUM.uploadBudgetMs` and `uploadSections`).
+ * - **The terrain** (SP8b1 spec §8): the first run generates every column the flight asks for, one that left and came back
+ *   again; the second, the same script, takes its T columns from the first but for one in 16, generated and compared
+ *   (`terrainMemo.ts`). Each job is issued, answered and written to the store in the same frame either way, and everything
+ *   after T (D, L, MESH, the renderer) runs in full in both.
  * - **A frame** is one `update`, one turn of the event loop (the in-process workers reply on `setTimeout(0)`, so each
  *   worker answers about one job a frame and the coordinator's intake runs inside that turn), one `pump` from the last
  *   rebuild's centre and yaw, the store's reclamation drain (the page's step 5, §7.2) and one probe.
@@ -119,11 +125,16 @@ function recorded(inner: CoordinatorJobs, log: Issued[]): CoordinatorJobs {
   };
 }
 
+/** The first run's T columns, by genKey and column, for the second (`terrainMemo.ts`). */
+const TERRAIN: TerrainMemo = new Map();
+
 const turn = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-async function fly(kind: SectionRendererKind): Promise<Run> {
+/** One renderer's run; with `take`, its T columns come from the run before it. */
+async function fly(kind: SectionRendererKind, take: boolean): Promise<Run> {
   const store = createStore({ shared: true, maxBlockBytes: 256 * MiB, maxByteBytes: 256 * MiB });
-  const pool = createWorkerPool(2, inProcessWorker, { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
+  const worker = () => inProcessWorker(withTerrainMemo(createTaskHandler(), { store, memo: TERRAIN, sharing: () => true, take }));
+  const pool = createWorkerPool(2, worker, { epochCells: store.epochs.cells, onWorkerDead: (t) => store.markDead(t) });
   const sections = createSectionRenderer(kind, createMaterialSystem({ variant: kind, ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight }, createFlatColorArray()));
   try {
     await pool.attachStore(store.handles());
@@ -280,7 +291,7 @@ async function fly(kind: SectionRendererKind): Promise<Run> {
 }
 
 metricTest('R7', ['partialColumnFrames'], async () => {
-  const runs = [await fly('batch'), await fly('mesh')];
+  const runs = [await fly('batch', false), await fly('mesh', true)];
   const sum = (k: keyof Run): number => runs.reduce((s, r) => s + r[k], 0);
   const pumps = sum('pumps');
   return {

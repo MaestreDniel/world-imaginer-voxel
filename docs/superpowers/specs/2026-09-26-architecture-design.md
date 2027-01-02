@@ -2101,7 +2101,7 @@ SP8c was split on 2027-01-01 into SP8c1 (effects and ambience), SP8c2 (placed so
 - Received from SP6a (its spec §14; amended by SP6a): ores in stone, never in tagged air; D's first feature reads the decorated copy (the SP4a spec :735); R4 gated with cave walls; a feature placed in tagged air keeps its voxel's tag (the X-ray treats a non-opaque feature as hollow, an opaque one as wall).
 - Received from SP7a (its spec §17; amended by SP7a): lava lakes as a D step-1 feature feeding settle (the SP7a spec §4.2's step 1); freeze_top_layer's ice on sky-exposed water (rule 5, S3's ice parts); the generated-value layer extended from fluid to blocks (the SP7a spec D23).
 - Received from SP7e (its spec §19; amended by SP7e): the generated contacts of water and lava turned to rock by the generator, with a `GENERATOR_VERSION` bump, and with it the bound of `A2.contacts`, recorded until then; its lava lakes must place their lava so that two neighbours cannot disagree: the settle reads 5 × 5 columns, stage D sees 3 × 3 (placing them in T, as springs are, avoids it).
-- **Complete on its branch (2027-01-01), not merged:** the merge needs the user's word. Seven ores in stone and deepslate, ruby among them, with a palette group of their own; ice on cold water, which leaves its water when broken; small lava lakes in dry or rocky land; rock where generated water and lava meet; the generated-block layer for SP8b2 and SP8b3. `GENERATOR_VERSION` 12, 71 goldens, save schema 9. The figures, what differs from its design and what is still open: its spec §14.
+- **Complete (2027-01-02).** Seven ores in stone and deepslate, ruby among them, with a palette group of their own; ice on cold water, which leaves its water when broken; small lava lakes in dry or rocky land; rock where generated water and lava meet; the generated-block layer for SP8b2 and SP8b3. `GENERATOR_VERSION` 12, 71 goldens, save schema 9. The figures, what differs from its design and its known limits: its spec §14.
 - **Exit:** O1, S3 (all parts), `A6`, `A2.contacts`; R4 asserted with caves and water (if it fails, §2.6 and §7 memory budgets are re-derived by amendment); DT1 with features (`DT1.blocks`); P1: D ≤ 3 ms p50.
 - **Cut line:** the fourth deepslate variant, the hover names, the X-ray's film over ice (→ SP8b2).
 
@@ -2228,7 +2228,7 @@ The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f)
 | Sub-project | Parts proposed |
 |---|---|
 | SP8a | 1. textures: painters, tint, cutout leaves, glass and plants (complete, 2026-12-30) |
-| SP8b1 | 1. the decoration stage with ores, ice and lava lakes (complete on its branch, 2027-01-01; not merged) |
+| SP8b1 | 1. the decoration stage with ores, ice and lava lakes (complete, 2027-01-02) |
 | SP8b2 | 1. trees and plants |
 | SP8b3 | 1. decorated caves |
 | SP8c1 | 1. effects and ambience (amended by SP8c1) |
@@ -2241,7 +2241,7 @@ The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f)
 | SP12 | 1. the extreme presets; 2. the volcano, the continental profile and the final tuning |
 
 - **Size:** one subject a part, about 20 to 25 tasks, and its own spec, plan and merge. About 18 parts in all (amended by SP8c1).
-- **Order:** SP8a (textures) is complete (2026-12-30). SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b3. SP8b1 (ores, ice and lava lakes) is complete on its branch (2027-01-01) and not merged. SP8b1 needs SP8a, SP8b2 needs SP8b1 and SP8b3 needs SP8b2, and from SP9 on each follows the one before. SP8c1 does not depend on the textures: it can go before or after them. SP8c2 and SP8c3 need SP8c1, and SP8c3 goes after SP8c2 (amended by SP8c1).
+- **Order:** SP8a (textures) is complete (2026-12-30). SP8d (block shapes) needs it and comes before SP9; it can go before or after SP8b3. SP8b1 (ores, ice and lava lakes) is complete (2027-01-02). SP8b1 needs SP8a, SP8b2 needs SP8b1 and SP8b3 needs SP8b2, and from SP9 on each follows the one before. SP8c1 does not depend on the textures: it can go before or after them. SP8c2 and SP8c3 need SP8c1, and SP8c3 goes after SP8c2 (amended by SP8c1).
 - When a part is designed, its entry is written above under its own name, and the points in "Received from" are shared out among the parts, none dropped.
 - **Waiting in `docs/backlog.md`, with no sub-project yet** (the user's notes, 2026-12-30; added by SP8a): flatter plains and plateaus, and gentle badlands with the extreme relief as a variant ("Terrain"; best fit SP12, part 2, or before SP9 if the villages should stand on the flatter ground), and the lakes on the map ("Map"; best fit SP10, part 1). A proposal: the user decides.
 

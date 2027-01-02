@@ -4,12 +4,13 @@
  */
 import { describe, expect, test } from 'vitest';
 import { SCHEMA } from '../../src/core/params/schema';
-import { biomeWitness, intendedClass, leafLiveness, u2Leaves } from '../../src/metrics/liveness';
+import { biomeMoves, biomeWitness, changedBoxes, intendedClass, leafLiveness, u2Leaves } from '../../src/metrics/liveness';
 import { fillColumnT } from '../../src/metrics/region';
 import { createStore } from '../../src/world/store/store';
 import {
   CAVERNS_VIA, TUNNELS_VIA, BIOME_LEAVES, leaf, CTX, columns, pinnedCaves,
 } from './fixtures/liveness';
+import { ctxFor } from '../harness/gen';
 
 describe('the cave-biome leaves (SP6b Task 17; spec §12.7, Spec correction 5)', () => {
   /**
@@ -92,4 +93,31 @@ describe('the cave-biome leaves (SP6b Task 17; spec §12.7, Spec correction 5)',
     }
     expect(() => biomeWitness(CTX, 'caves.noodles.regional')).toThrow('not a cave-biome leaf');
   }, 300_000);
+
+  /** The leaves of one box: their searches take the shortcut (`changedBoxes`, SP8b1 spec §8). */
+  const BOX_LEAVES = BIOME_LEAVES.filter((p) => /\.(lush|dripstone|abyss)\./.test(p));
+
+  test('a box leaf moves the same picks by the shortcut as on the whole grid, over the first 512 draws', () => {
+    expect(BOX_LEAVES).toHaveLength(9);
+    for (const p of BOX_LEAVES) {
+      const quick = biomeMoves(CTX, p, 512, true);
+      expect(quick, p).toEqual(biomeMoves(CTX, p, 512, false));
+      const moved = quick.filter((m) => m.length > 0).length;
+      expect(moved, p).toBeGreaterThan(0);
+      expect(moved, p).toBeLessThan(512);
+    }
+    expect(() => biomeMoves(CTX, 'caves.noodles.regional', 1, true)).toThrow('not a cave-biome leaf');
+  }, 120_000);
+
+  test('the shortcut is for the three named boxes alone: any other setting of caves.biomes, a new one too, takes the whole grid', () => {
+    const P = CTX.params, B = P.caves.biomes;
+    const step = (biomes: object): Parameters<typeof changedBoxes>[1] => ({ seed: CTX.seed, params: { ...P, caves: { ...P.caves, biomes: { ...B, ...biomes } } } });
+    expect(changedBoxes(CTX, step({}))).toEqual([]);
+    expect(changedBoxes(CTX, step({ lush: { ...B.lush, hMin: B.lush.hMin + 0.1 } }))).toEqual(['lush']);
+    expect(changedBoxes(CTX, step({ dripstone: { ...B.dripstone, depthMin: B.dripstone.depthMin + 0.1 }, abyss: { ...B.abyss, cMin: B.abyss.cMin + 0.1 } }))).toEqual(['dripstone', 'abyss']);
+    for (const k of ['depthScale', 'borderWarp', 'depthWarp', 'edgeJitter'] as const) expect([k, changedBoxes(CTX, step({ [k]: B[k] + 1 }))]).toEqual([k, null]);
+    expect(changedBoxes(CTX, step({ noises: { ...B.noises, added: 1 } }))).toBeNull();
+    expect(changedBoxes(CTX, step({ fungal: { hMin: 1 } }))).toBeNull();
+    expect(changedBoxes(CTX, { ...step({}), seed: ctxFor('43').seed })).toBeNull();
+  });
 });

@@ -180,14 +180,15 @@ export type SurfaceColumnAnalyser = (view: ColumnView, cx: number, cz: number, a
 /**
  * The analyser of the columns of seed `seedText` generated with `ctx` (the same seed): decodes the column's proto
  * sections, rebuilds its ColumnSample, re-scans it and counts every part and diagnostic of the metric. Its buffers are
- * its own (one analyser per thread).
+ * its own (one analyser per thread). `sampleOf` gives the ColumnSample of `ctx` already rebuilt for the column (the worker's,
+ * from the terrain analyser beside it, SP8b1 spec §8); by default the analyser rebuilds it.
  */
-export function createSurfaceColumnAnalyser(seedText: string, ctx: GenContext): SurfaceColumnAnalyser {
+export function createSurfaceColumnAnalyser(seedText: string, ctx: GenContext, sampleOf?: (cx: number, cz: number) => ColumnSample): SurfaceColumnAnalyser {
   const sc = surfaceContextOf(ctx);
   const sp = ctx.params.surface;
   const ymodSeed = deriveSeed(seedFromInput(seedText), 'S1.ymod16');
   const scan = newSurfaceScan();
-  const sample: ColumnSample = newColumnSample();
+  const own: ColumnSample = newColumnSample();
   const STATE = new Uint16Array(98304);
   const SOLID = new Uint8Array(98304);
   const WATER = new Uint8Array(98304);
@@ -297,7 +298,7 @@ export function createSurfaceColumnAnalyser(seedText: string, ctx: GenContext): 
   return (view, cx, cz, a) => {
     const aux: AuxView = view.aux()!;
     decode(view);
-    buildColumnSample(ctx, cx, cz, sample);
+    const sample = sampleOf === undefined ? buildColumnSample(ctx, cx, cz, own) : sampleOf(cx, cz);
     scanColumn(scan, sc.settings, sample, SOLID, WATER, aux.surfaceBiome);
     a.columns++;
     countVoxels(a, scan);
