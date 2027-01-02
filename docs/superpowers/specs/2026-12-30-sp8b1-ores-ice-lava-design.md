@@ -563,6 +563,15 @@ The limit is 360 s: the two cold full passes on 4c71b74d were green in **312 s**
 
 Of §13, answered since: the features together (§14.2, §14.3), the rounds' cost, the lakes' density, the frozen sea, and older worlds (`v11World`, in Node).
 
+### 14.8 The merge and production (2027-01-02)
+The record is `assets/sp8b1/production-check.json`.
+
+- **The merge:** a fast-forward of `main` from 1a5fde88 to c8b664ad, pushed at 03:35, on the user's word (§14.7). No merge commit, no force push.
+- **CI on `main`:** run 53236707630, green in 321 s (limit 360), 23 jobs. `metrics-quick (rest)` read 300 s on a Xeon 8370C, all of its 5:00: it is to be made shorter next (backlog).
+- **Production serves this build:** `index.html` and the 70 files beside it equal a local build of c8b664ad by sha256.
+- **In Chrome on production,** headless on the Iris Xe: 71 of 71 goldens, the IndexedDB contract 10 of 10, all tiles match the record, and the 17 review links pass 146 of 146 checks. Two of them had to be repeated: the page gave up after 5 s without its first worker while the laptop's network was slow (backlog).
+- **Two worlds saved on production before the merge** open after it with every voxel read equal (462 of 462 in the one at rest) and every placed block in place in the one with running water. Both rows say "older generator", as they should.
+
 ## Threshold log
 In SP7d's format: one line per change of `test/thresholds.lock.json`, naming TIGHTEN or LOOSEN and its approval.
 

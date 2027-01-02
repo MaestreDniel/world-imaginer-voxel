@@ -4,6 +4,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 ## CI
 
+- **`metrics-quick (rest)` has no room left on a slow machine (SP8b1, 2027-01-02).** 286 s on an EPYC 7763 and 300 s on a Xeon 8370C (run 53236707630 on `main`), of its 300. `noise.metric.ts` alone takes 241 s there.
 - **Require `ci-ok` in branch protection** if branch protection is enabled for `main`: it is the one status that summarises every job, and it treats the skipped metrics jobs as success only on the docs-only path.
 - **Rebalance the metrics-quick shards** when a job's slow-test summary shows one shard running much longer than the others (the shards are listed only in `metricShards.mjs`).
 - **`unit (rest)` took 4:23 of its 5:00 on `main` (run 52030354288, 2026-12-27, on an EPYC 7763, the slow machine).** To watch as tests are added. The quick `rest` shard is the other one: on a 7763 it read 254 s before SP7e's Task 83 made `F1`'s rest state generate its regions in every run, and 4:13 after it (run 52025810219, 2026-12-26, on b0597432); on a faster EPYC 9V45, 2:38 (run 52030354288).
@@ -12,6 +13,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 ## Browsers
 
+- **On a slow connection the game can refuse to start (since SP0; seen on 2027-01-02).** `probeWorker` (`src/engine/capabilities.ts`) gives the first worker 5 s, its download included, and then says "cannot start: the worker did not answer within 5 s", though a reload works. Seen three times on production with pings of 1.3 to 2.3 s or a loaded laptop. To do: a longer wait, or count the 5 s from the script's arrival, and a button to try again.
 - **Verify the 3D page in Safari and other browsers (SP4a §11).** SP4a was measured and checked in Chrome (RegionBatch) and Firefox (RegionMesh) on Linux only. Safari needs a look at least for `SharedArrayBuffer` growth under COOP/COEP, `WEBGL_multi_draw` (which decides the section renderer) and the pointer lock.
 - **The hotbar's and the inventory's pictures under Firefox's `privacy.resistFingerprinting` (SP8a's branch review, 2026-12-29).** With that setting on (it is off by default) Firefox gives false pixels when a page reads a canvas back, and `src/ui/common/tileIcons.ts` makes each picture with `toDataURL`, so the slots would show stripes. Known from how Firefox works, not tried. Two ways out: draw one known picture, read it back and fall back to the flat squares when it differs; or show the canvas itself and read nothing back.
 
