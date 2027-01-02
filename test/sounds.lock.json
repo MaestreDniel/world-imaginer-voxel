@@ -115,6 +115,18 @@
     "ambient.cave.drop#2": "7a3a7c881572de0b",
     "ambient.cave.drop#3": "8912a5b391cfb699",
     "ambient.cave.drop#4": "a3ec28a698e50d23",
-    "ambient.cave.drop#5": "14df097c556d2e59"
+    "ambient.cave.drop#5": "14df097c556d2e59",
+    "ambient.desert.air#0": "c0803901d62ab8ab",
+    "ambient.desert.sand#0": "34094bdeee5cde26",
+    "ambient.snow.low#0": "aabe87cb093e33ea",
+    "ambient.snow.high#0": "6ee91d4e6f168a4f",
+    "ambient.snow.snow#0": "a004414e6f39d7e4",
+    "ambient.snow.snow#1": "e2b359f7a5b158d6",
+    "ambient.snow.snow#2": "4d9052c11882f8b5",
+    "ambient.savanna.warm#0": "e4951694e636c2c6",
+    "ambient.savanna.dry#0": "18e485921a174d1e",
+    "ambient.savanna.stems#0": "4afef28c31f8c142",
+    "ambient.savanna.cicada0#0": "b9edec64c51fa389",
+    "ambient.savanna.cicada1#0": "f20a9a45b531bfc7"
   }
 }

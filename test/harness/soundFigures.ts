@@ -85,6 +85,27 @@ export const FIGURES: Readonly<Record<string, Figure>> = {
     -96.6, -90.8, -84.8, -79, -73, -67.4, -62.1, -59.8, -55, -51.3, -43.4, -43.2, -44.5, -41.1, -46.5, -44.3, -48.2, -55.1, -56.4, -62,
   ] },
   'layer.cave.still': { lufs: -22, loudest: NaN, thirds: [] },
+  'place.desert': { lufs: -20, loudest: -16.5, thirds: [
+    -58.4, -52.7, -47.5, -42.6, -38.2, -35.1, -33, -31.9, -31.7, -31.9, -32.8, -34.4, -36.2, -38.4, -40.5, -41.3, -40.5, -39.3, -38.9, -40,
+  ] },
+  'layer.desert.air': { lufs: -21, loudest: NaN, thirds: [] },
+  'layer.desert.sand': { lufs: -24.5, loudest: NaN, thirds: [] },
+  'place.snow': { lufs: -20, loudest: -17.4, thirds: [
+    -73.6, -65.8, -63.4, -61.9, -58.2, -54.9, -53, -51.4, -46.7, -42, -37.5, -33.8, -31.4, -30.5, -31.1, -33.1, -36.5, -41.4, -47.5, -53.8,
+  ] },
+  'loose.snow.snow': { lufs: -27.4, loudest: -24, perMinute: { snow: 1.5 }, thirds: [
+    -61.3, -55.3, -52.3, -49.8, -46.7, -43.8, -42, -43.7, -43.2, -42.4, -43.2, -43.4, -43.8, -43.3, -43.5, -44.2, -45.4, -47.1, -48.4, -49.7,
+  ] },
+  'layer.snow.low': { lufs: -21.5, loudest: NaN, thirds: [] },
+  'layer.snow.high': { lufs: -26.5, loudest: NaN, thirds: [] },
+  'place.savanna': { lufs: -20, loudest: -17.9, thirds: [
+    -67.5, -61.9, -56.4, -51.3, -46.2, -42.2, -39.1, -37.1, -35.9, -35.6, -35.7, -36, -36.2, -36.1, -35.5, -34.8, -34.6, -34.3, -36.1, -40.2,
+  ] },
+  'layer.savanna.warm': { lufs: -25, loudest: NaN, thirds: [] },
+  'layer.savanna.dry': { lufs: -22, loudest: NaN, thirds: [] },
+  'layer.savanna.stems': { lufs: -28, loudest: NaN, thirds: [] },
+  'layer.savanna.cicada0': { lufs: -31, loudest: NaN, thirds: [] },
+  'layer.savanna.cicada1': { lufs: -32, loudest: NaN, thirds: [] },
 };
 
 /** dB: how much `loudness` makes of each third. */

@@ -33,6 +33,7 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.dirt.step': [0, 2, 3, 3],
   'block.dirt.break': [0, 1],
   'ambient.cave.drop': [10, 1, 3, 6, 5, 6],
+  'ambient.snow.snow': [5, 9, 15],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -79,4 +80,14 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'fluid.lava.stroke': [-2.72, -1.59],
   'ambient.cave.still': [-8.22],
   'ambient.cave.drop': [-14.98, -13.62, -11.4, -13.41, -14.02, -14.14],
+  'ambient.desert.air': [-8.32],
+  'ambient.desert.sand': [14.67],
+  'ambient.snow.low': [-8.44],
+  'ambient.snow.high': [-9.19],
+  'ambient.snow.snow': [-4.28, -3.55, -3.38],
+  'ambient.savanna.warm': [-8.63],
+  'ambient.savanna.dry': [-11.66],
+  'ambient.savanna.stems': [-10.33],
+  'ambient.savanna.cicada0': [-11.71],
+  'ambient.savanna.cicada1': [-11.76],
 };
