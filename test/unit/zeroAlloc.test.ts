@@ -110,6 +110,7 @@ import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/cl
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
 import { createBiomeTable } from '../../src/audio/model/biomePlaces';
 import { createDirector, type DirectorInput } from '../../src/audio/model/director';
+import { createFeetTracker, type FeetInput } from '../../src/audio/model/feet';
 import { createHeard, HEARD, listen, NONE, WHERE } from '../../src/audio/model/listen';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, GLASS, LADDER, STONE } from '../../src/world/blocks/index';
@@ -1684,6 +1685,29 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     }, WARM_UP, ZERO_ALLOC_MAX);
     expectAtRest(g);
     expect(on).toBeGreaterThan(N);
+  }, TIMEOUT_MS);
+
+  test(`${N} frames of the feet (SP8c1 spec §5.2), walking, landing, climbing and swimming, grow the heap by less than 256 KB`, () => {
+    const feet = createFeetTracker();
+    const blockAt = (x: number, y: number): number => (y >= 70 ? AIR : (x & 3) === 0 ? AIR : (x & 1) === 0 ? STONE : GLASS);
+    const input: FeetInput = { x: 0.5, y: 70, z: 0.5, onGround: true, medium: 0, placed: 0, snapPending: false, walking: true, moving: true };
+    let k = 0;
+    const keys = ['block.glass.step', 'block.stone.step', 'block.wood.step', 'fluid.water.stroke', 'fluid.water.splash'];
+    const counts = new Uint32Array(keys.length);
+    const g = allocationOver(() => {
+      // 64 frames each: on the ground, in the air and down, on a ladder, in water.
+      const i = k++ & 255;
+      const part = i >> 6;
+      input.x = 0.5 + (k & 1023) * 0.11;
+      input.y = part === 0 ? 70 : part === 1 ? 70 + (63 - (i & 63)) * 0.1 : 70.1 + (i & 63) * 0.13;
+      input.onGround = part === 0 || i === 127;
+      input.medium = part === 2 ? 3 : part === 3 ? 1 : 0;
+      if ((k & 4095) === 0) input.placed++;
+      const ask = feet.frame(input, blockAt, k / 60);
+      if (ask !== null) for (let n = 0; n < keys.length; n++) if (keys[n] === ask.key) counts[n]!++;
+    }, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    for (let n = 0; n < keys.length; n++) expect(counts[n], keys[n]).toBeGreaterThan(100);
   }, TIMEOUT_MS);
 
   test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {
