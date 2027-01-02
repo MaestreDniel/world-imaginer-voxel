@@ -186,18 +186,30 @@ export function finish(k: Kit, x: Float32Array, { hp, out, ceiling }: End): Floa
 /** Of a step or a stroke, by variant. The other acts differ by their draws alone. */
 const PITCH = [1, 0.95, 1.05, 0.98] as const;
 
-/** A key's row in `RECIPES`: `act` at 48 kHz, finished. */
-export function row(key: SoundKey, act: Act, end: End): readonly [SoundKey, { readonly variants: number; readonly make: Recipe }] {
+/**
+ * `x`, which a low-pass has closed already, at half its rate. Chrome plays that by a straight line between its samples, which
+ * takes 2.5 dB at 8 kHz and 4 at 10; so each sample kept is first raised against its two neighbours by about as much as the
+ * line will take, and what is heard is within 1 dB up to 10 kHz. Made at 24 kHz instead, it would be another sound: white noise
+ * keeps its level in half the width, 3 dB up, and a low-pass closes far steeper near its top.
+ */
+export function halved(x: Float32Array): Float32Array {
+  const y = new Float32Array(Math.ceil(x.length / 2));
+  for (let i = 0; i < y.length; i++) y[i] = 1.6 * x[2 * i] - 0.3 * ((x[2 * i - 1] ?? 0) + (x[2 * i + 1] ?? 0));
+  return y;
+}
+
+/** A key's row in `RECIPES`: `act` at 48 kHz, finished. `dull`: kept at 24 kHz, for what a low-pass of 2,400 Hz or less closes. */
+export function row(key: SoundKey, act: Act, end: End, dull = false): readonly [SoundKey, { readonly variants: number; readonly make: Recipe }] {
   const moved = key.endsWith('.step') || key.endsWith('.stroke');
   return [key, {
     variants: VARIANTS(key),
     make: (r, variant) => {
-      const k = KIT(48000);
-      return { rate: 48000, channels: [finish(k, act(k, r, moved ? PITCH[variant] : 1), end)] };
+      const k = KIT(48000), x = finish(k, act(k, r, moved ? PITCH[variant] : 1), end);
+      return dull ? { rate: 24000, channels: [halved(x)] } : { rate: 48000, channels: [x] };
     },
   }];
 }
 
 /** A set's three rows. */
-export const rows = (set: SoundSet, acts: Readonly<Record<BlockAct, Act>>, end: (act: BlockAct) => End): ReturnType<typeof row>[] =>
-  ACTS.map((act) => row(KEY[set][act], acts[act], end(act)));
+export const rows = (set: SoundSet, acts: Readonly<Record<BlockAct, Act>>, end: (act: BlockAct) => End, dull?: boolean): ReturnType<typeof row>[] =>
+  ACTS.map((act) => row(KEY[set][act], acts[act], end(act), dull));

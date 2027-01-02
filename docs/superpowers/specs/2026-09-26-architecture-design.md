@@ -1791,7 +1791,7 @@ High adds MSAA, a shadow cascade (about 2 ms), LOD 1 km and RD16 (dGPU target). 
 
 - Medium GPU total ≈ 80 MB, against a brief target < 150 MB.
 - JS heap + SAB ≤ 450 MB at High, including the hysteresis worst case (gated by G1). Ultra is desktop-only.
-- Audio: SP8c1 at most 17 MB (16.6 by its spec's estimate, §4.5): the 105 sounds of blocks, water and lava 7.2 MB, three stereo echoes (0.5 / 1.0 / 2.2 s, 48 kHz) 1.4 MB, and at most 8 MB of places, of which the three dearest always fit. About 7.4 MB are left for SP8c2's placed sounds and SP8c3's music (at most 2 resident phrases ≈ 6 MB). Audio total ≤ 24 MB (amended by SP8c1).
+- Audio: SP8c1 at most 17 MB (15.7 by its spec's estimate, §4.5): the 105 sounds of blocks, water and lava 6.3 MB, three stereo echoes (0.5 / 1.0 / 2.2 s, 48 kHz) 1.4 MB, and at most 8 MB of places, of which the three dearest always fit. About 8.3 MB are left for SP8c2's placed sounds and SP8c3's music (at most 2 resident phrases ≈ 6 MB). Audio total ≤ 24 MB (amended by SP8c1).
 - R4 measures the quad assumption in SP4a, gates it from SP8b1 with caves, water and ores, and reads it again with leaves in SP8b2 (amended by SP8b1).
 
 **Map, inspector and LOD throughput** (honest figures):

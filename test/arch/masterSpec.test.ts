@@ -7377,7 +7377,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     ['§5.2: the Audio tab', '- **Settings:** ', ['Master, Effects, Ambience and Mute'], ['Audio (SP8c)', 'master, music, sfx and ambient volumes']],
     ['§5.9: the key K', 'WASD; ', ['K (mute; SP8c1)', 'Audio volumes (SP8c1) and music frequency (SP8c3) live in Settings'], []],
     ['§6.3: the unit tests', '- **Audio:** DSP ', ['`test/sounds.lock.json`', 'the sound-pack manifest\'s fallbacks and the music\'s schedule per frequency setting (SP8c3)'], []],
-    ['§7: the memory', '- Audio: ', ['at most 17 MB', 'echoes (0.5 / 1.0 / 2.2 s', 'at most 8 MB of places', 'About 7.4 MB', 'Audio total ≤ 24 MB'], ['4 ambience loops of 8 s', '3 reverb IRs (0.4 / 1.2 / 2.5 s stereo)']],
+    ['§7: the memory', '- Audio: ', ['at most 17 MB', 'echoes (0.5 / 1.0 / 2.2 s', 'at most 8 MB of places', 'About 8.3 MB', 'Audio total ≤ 24 MB'], ['4 ambience loops of 8 s', '3 reverb IRs (0.4 / 1.2 / 2.5 s stereo)']],
     ['§8: risk 18', '18. **Audio autoplay and CPU.** ', ['in a worker of their own', 'phrase by phrase (SP8c3)', 'until then and only if the sound is not muted, shows a small sign'], ['muted indicator', 'Synthesis runs in workers after the first reveal']],
   ];
 

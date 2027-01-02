@@ -53,7 +53,7 @@ Today the game is silent. The user (2026-12-30): "El mundo presentaría sonidos 
 - The chosen recipes are ported, not invented again. What makes them fast [m]: short filter warm-ups, filter coefficients each 16 samples, small sounds taken from a bank of 16 to 64, and no loudness measured while making.
 - **Beds:** laps of 3 to 7 s (0.6 times the trial's), each layer of a place with its own length, closed on themselves. A bed holds nothing one could recognise; such things are loose sounds.
 - **Movement** slower than about 0.5 Hz is done by the player (§5.3); faster is inside the loop.
-- **Blocks:** 4 steps, 2 breaks and 2 places for each of the 12 sets, plus 6 of water and 3 of lava: 105 sounds [e]. Mono, 48 kHz, cut where they have fallen 50 dB. A step keeps its two contacts, heel and toe, as chosen.
+- **Blocks:** 4 steps, 2 breaks and 2 places for each of the 12 sets, plus 6 of water and 3 of lava: 105 sounds [e]. Mono, 48 kHz, cut where they have fallen 50 dB; the six that a low-pass of 2,400 Hz or less closes (dirt, mud, ash, abyss, wool, lava) are made so too, then brought to 24 kHz, their treble raised first by what the straight line of §4.3 takes: as played, each third up to 10 kHz that is under 40 dB below the loudest stays within 1 dB [m]. A step keeps its two contacts, heel and toe, as chosen.
 
 **Levels** are constants in the recipes, written by a tool; a test measures them again. Each target is the level the user heard [r]:
 - **Places:** −20 LUFS over the whole clip, so the mountain's calm and its strong wind count together; caves −22, −22 and dripstone −23; the abyss as its recipe leaves it, −34 with its loudest moment at −27. **One** constant, −19.5 dB, takes them all to the game: a place at −20 then lies 12 dB under a step on grass (−27.5), and caves and abyss stay as far below it as in the clips.
@@ -71,10 +71,10 @@ Chrome draws a straight line between samples when it changes the rate [m]. That 
 ### 4.5 Memory
 | Part | MB |
 |---|---|
-| Blocks, water, lava: 105 sounds / three stereo echoes, 0.5, 1.0 and 2.2 s | 7.2 / 1.4 [e] |
+| Blocks, water, lava: 105 sounds / three stereo echoes, 0.5, 1.0 and 2.2 s | 6.3 / 1.4 [m] |
 | Places kept, **at most** | 8.0 |
-| **This part** | **16.6** |
-| Left for music and placed sounds, of the master's 24 | 7.4 |
+| **This part** | **15.7** |
+| Left for music and placed sounds, of the master's 24 | 8.3 |
 
 - Measured again with the laps and rates above: all 16 take 24.2 MB; the three dearest, jungle 2.5, savanna 2.3 and abyss 2.1, take 6.9 [m]. So three always fit, which is also the most that sound at once (§5.3), with the high wind's 0.2 beside them.
 - **Dropping:** a place that sounds, fades or is needed now is never dropped. To make one that is needed, the one unheard for longest goes, and one that the director wishes for ahead of need only after all the others. A place ahead of need is made only if it fits with nothing dropped, so a border cannot make and drop places without end.
@@ -240,7 +240,7 @@ AU3's label for a cave becomes "sky light 0 under the surface", and cave mouths 
 | Frames over 33 ms with the sound on | 0 | 0 |
 | Allocation at rest | the bound of `zeroAlloc` as it is | none of its own |
 | Audio thread, Chrome | 160 ms a second (mine) | outdoors about 50; at worst, a jungle cave's mouth with all three echoes, 110 to 140 [e] from 69 to 88 with two beds and two echoes [m] |
-| Samples in memory | 17 MB | 16.6 [e] (§4.5) |
+| Samples in memory | 17 MB | 15.7 (§4.5) |
 | First ambience / all blocks, after the reveal | 1 s / 3 s (mine) | 0.2 / 1.6 s [e] |
 | World revealed, 4 workers | 7,000 ms, the gate of today | unchanged: before the reveal only the echoes are made |
 
@@ -311,11 +311,11 @@ Target 25 to 30 minutes each. Every push runs GitHub's tests; the laptop runs wh
 
 The pins in `masterSpec.test.ts` that read these lines change with them, in the same commit. What goes on:
 - **To SP8c2:** waterfalls and lava falls, near lava, currents; a short capped list of hardened lava from the sim; sounds muffled by rock; left and right for blocks; a fall heard as it is revealed; AU2's scene. Creatures will own a source of the same kind.
-- **To SP8c3:** the music's bus, volume and frequency; packs and their store; files in place of any key; AU4's gaps; about 7.4 MB less what SP8c2 takes. **To SP8d:** the ground under slabs and stairs. **To SP8b2:** try the "shut in" rule under a dense wood, which may read as a roof.
+- **To SP8c3:** the music's bus, volume and frequency; packs and their store; files in place of any key; AU4's gaps; about 8.3 MB less what SP8c2 takes. **To SP8d:** the ground under slabs and stairs. **To SP8b2:** try the "shut in" rule under a dense wood, which may read as a roof.
 
 ## 13. The user's answers (2027-01-01): 1a, 2a, 3a
 1. **Flying high, what do you want to hear?** (a) The biome below fades with height and a soft wind takes its place; (b) the biome sounds the same at any height; (c) it fades almost to silence. The sea goes the same way. **Answer: a,** as §5.3 has it.
-2. **A third echo for huge caves?** You heard the narrow tunnel and the great cavern (4 s) apart. The design has the tunnel and the cave you chose, eco 3 (2.2 s), which also serves the largest caves. Adding the cavern costs 1.5 MB, leaving 5.9 for music and placed sounds (the master asks 6 for music alone), and some processor. **Answer: two sizes,** judged on the walk.
+2. **A third echo for huge caves?** You heard the narrow tunnel and the great cavern (4 s) apart. The design has the tunnel and the cave you chose, eco 3 (2.2 s), which also serves the largest caves. Adding the cavern costs 1.5 MB, leaving 6.8 for music and placed sounds (the master asks 6 for music alone), and some processor. **Answer: two sizes,** judged on the walk.
 3. **Lava, when you fall in or fill a bucket:** (a) made from the water you chose, lower and thicker, and judged by ear at midway; (b) a sound of its own, nearer to your volcano. The risk of (a) is the "retro" bubble you disliked. **Answer: a,** and b if it fails the user's ear.
 
 ## 14. Calls made here, for the user to check
