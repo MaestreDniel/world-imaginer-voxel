@@ -11,6 +11,7 @@ const brief = (root: string) => sortViolations(checkBanned(scanTree(root))).map(
 
 test('bad fixture tree reports every banned use', () => {
   expect(brief(fixture('bad'))).toEqual([
+    'src/audio/trig.ts:1 math-member',
     'src/core/encoder.ts:1 engine-dependent-api',
     'src/core/fround.ts:1 math-member',
     'src/core/localeSort.ts:1 engine-dependent-api',
@@ -130,5 +131,16 @@ describe('hot-module import rule', () => {
     expect(importClauseBindings('{ a, b as c, type T }')).toEqual({ names: ['a', 'c'], namespace: false });
     expect(importClauseBindings('d, { e }')).toEqual({ names: ['e', 'd'], namespace: false });
     expect(importClauseBindings('* as ns')).toEqual({ names: [], namespace: true });
+  });
+
+  test('of audio/, only the recipes are hot (SP8c1 Task 2)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'hot-'));
+    try {
+      mkdirSync(join(root, 'src/audio/synth'), { recursive: true });
+      for (const f of ['src/audio/keys.ts', 'src/audio/synth/kit.ts']) writeFileSync(join(root, f), "import { a } from './b';\nexport const c = () => a();\n");
+      expect(brief(root)).toEqual(['src/audio/synth/kit.ts:2 hot-import-reference']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

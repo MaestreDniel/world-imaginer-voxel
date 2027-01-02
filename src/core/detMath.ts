@@ -1,8 +1,8 @@
 /**
  * Deterministic transcendentals (SP1 spec §1.5, Appendix A). Only IEEE + − × ÷, Math.abs/floor/trunc,
- * int32 & and |, and one exact 2^k table. The operation order is part of the contract: do not
- * reassociate, factor or "simplify" any expression. Coefficients are shortest round-trip literals
- * with their bit patterns in comments (checked by T-DM7).
+ * int32 & and |, one exact 2^k table and, in detLog, the bits of a double. The operation order is part
+ * of the contract: do not reassociate, factor or "simplify" any expression. Coefficients are shortest
+ * round-trip literals with their bit patterns in comments (checked by T-DM7).
  */
 const INV_PIO2 = 0.6366197723675814; // 0x3FE45F306DC9C883
 const PIO2_1 = 1.5707963267341256; // 0x3FF921FB54400000 (31 significant bits)
@@ -82,4 +82,43 @@ export function detSmoothstep(e0: number, e1: number, x: number): number { // pr
   let t = (x - e0) / (e1 - e0);
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   return t * t * (3 - 2 * t);
+}
+// The sound's four (SP8c1 spec §8.1), ported from its trial operation by operation. They have no golden: `DETMATH_FNS`
+// does not list them.
+const TWO_54 = 18014398509481984; // 0x4350000000000000
+const SQRT2 = 1.4142135623730951; // 0x3FF6A09E667F3BCD
+const L3 = 0.3333333333333333; // 0x3FD5555555555555
+const L5 = 0.2; // 0x3FC999999999999A
+const L7 = 0.14285714285714285; // 0x3FC2492492492492
+const L9 = 0.1111111111111111; // 0x3FBC71C71C71C71C
+const L11 = 0.09090909090909091; // 0x3FB745D1745D1746
+const BITS = new DataView(new ArrayBuffer(8));
+/** ln x: x = m · 2^e with m in (√2/2, √2], then ln m = 2 atanh((m − 1) / (m + 1)) by its series. */
+export function detLog(x: number): number {
+  if (!(x > 0)) return x === 0 ? -Infinity : NaN;
+  if (x === Infinity) return x;
+  let e = -1023;
+  BITS.setFloat64(0, x);
+  let hi = BITS.getUint32(0);
+  if (hi < 0x00100000) { // subnormal
+    BITS.setFloat64(0, x * TWO_54);
+    hi = BITS.getUint32(0);
+    e = e - 54;
+  }
+  e = e + (hi >>> 20);
+  BITS.setUint32(0, (hi & 0xfffff) | 0x3ff00000);
+  let m = BITS.getFloat64(0);
+  if (m > SQRT2) { m = m * 0.5; e = e + 1; }
+  const s = (m - 1) / (m + 1);
+  const z = s * s;
+  return e * LN2 + 2 * s * (1 + z * (L3 + z * (L5 + z * (L7 + z * (L9 + z * (L11 + z / 13))))));
+}
+/** a^b for a ≥ 0; NaN for a negative a, a whole b too. */
+export function detPow(a: number, b: number): number { return b === 0 ? 1 : detExp(b * detLog(a)); }
+export function detTan(x: number): number { return detSin(x) / detCos(x); }
+export function detTanh(x: number): number {
+  if (x > 19) return 1;
+  if (x < -19) return -1;
+  const e = detExp(2 * x);
+  return (e - 1) / (e + 1);
 }

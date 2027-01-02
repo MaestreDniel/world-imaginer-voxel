@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { detCos, detErf, detExp, detExp2, detSin, detSmoothstep } from '../../src/core/detMath';
+import { detCos, detErf, detExp, detExp2, detLog, detPow, detSin, detSmoothstep, detTan, detTanh } from '../../src/core/detMath';
 import { f64Hex, nextDown, nextUp, refErf, testFloat, testRng } from '../harness/stats';
 
 const grid = (lo: number, hi: number, n: number) => Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1));
@@ -49,6 +49,25 @@ describe('T-DM1 error bounds', () => {
       expect(maxAbsErr(detErf, refErf, xs)).toBeLessThanOrEqual(1e-7);
     }
   });
+  // SP8c1 Task 2: the sound's four (its spec §8.1).
+  test('log ≤ 1e-12 · max(1, |ln x|)', () => {
+    const wide = uniform(-1000, 1000, 1 << 16, 63).map((e) => 2 ** e);
+    for (const xs of [wide, uniform(0.5, 2, 1 << 16, 64)]) {
+      expect(xs.reduce((m, x) => Math.max(m, Math.abs(detLog(x) - Math.log(x)) / Math.max(1, Math.abs(Math.log(x)))), 0)).toBeLessThanOrEqual(1e-12);
+    }
+  });
+  test('pow ≤ 5e-9 relative for a in 2^[-20, 20], b in [-8, 8]', () => {
+    const bs = uniform(-8, 8, 1 << 16, 66);
+    const worst = uniform(-20, 20, 1 << 16, 65).reduce((m, e, i) => {
+      const ref = (2 ** e) ** bs[i]!;
+      return Math.max(m, Math.abs(detPow(2 ** e, bs[i]!) - ref) / ref);
+    }, 0);
+    expect(worst).toBeLessThanOrEqual(5e-9);
+  });
+  test('tan ≤ 1e-8 relative for |x| ≤ 1.5; tanh ≤ 2.5e-9 absolute for |x| ≤ 25', () => {
+    expect(maxRelErr(detTan, Math.tan, uniform(-1.5, 1.5, 1 << 16, 67))).toBeLessThanOrEqual(1e-8);
+    expect(maxAbsErr(detTanh, Math.tanh, uniform(-25, 25, 1 << 16, 68))).toBeLessThanOrEqual(2.5e-9);
+  });
 });
 
 describe('T-DM2 special values', () => {
@@ -65,6 +84,11 @@ describe('T-DM2 special values', () => {
     ['erf(0)', () => detErf(0), 0], ['erf(-0)', () => detErf(-0), 0], ['erf(1e300)', () => detErf(1e300), 1],
     ['erf(6.1)', () => detErf(6.1), 1],
     ['smoothstep below', () => detSmoothstep(0, 1, -1), 0], ['smoothstep above', () => detSmoothstep(0, 1, 2), 1],
+    ['log(0)', () => detLog(0), -Infinity], ['log(-0)', () => detLog(-0), -Infinity], ['log(-1)', () => detLog(-1), NaN],
+    ['log(NaN)', () => detLog(NaN), NaN], ['log(Inf)', () => detLog(Infinity), Infinity], ['log(1)', () => detLog(1), 0],
+    ['pow(0, 2)', () => detPow(0, 2), 0], ['pow(0, 0)', () => detPow(0, 0), 1], ['pow(3, 0)', () => detPow(3, 0), 1],
+    ['pow(-1, 2)', () => detPow(-1, 2), NaN],
+    ['tanh(20)', () => detTanh(20), 1], ['tanh(-20)', () => detTanh(-20), -1], ['tanh(0)', () => detTanh(0), 0],
     ['smoothstep mid', () => detSmoothstep(0, 1, 0.5), 0.5], ['smoothstep NaN', () => detSmoothstep(0, 1, NaN), NaN],
   ];
   test.each(cases)('%s', (_name, f, expected) => {
@@ -72,6 +96,9 @@ describe('T-DM2 special values', () => {
   });
   test('detSin(2^21) is finite (domain edge is inclusive)', () => {
     expect(Number.isFinite(detSin(2097152))).toBe(true);
+  });
+  test('log(5e-324), the least subnormal', () => {
+    expect(Math.abs(detLog(5e-324) - -744.4400719213812)).toBeLessThanOrEqual(1e-9);
   });
   test('exp2(k) === 2^k exactly for every integer k in [-1074, 1023]', () => {
     for (let k = -1074; k <= 1023; k++) expect(detExp2(k)).toBe(2 ** k);
@@ -131,6 +158,21 @@ describe('T-DM5 monotonicity', () => {
       }
     }
   });
+  test('log over 2^16 neighbours round 1 and round 2, where the exponent changes', () => {
+    for (const mid of [1, 2]) {
+      let x = mid;
+      for (let s = 0; s < 1 << 15; s++) x = nextDown(x);
+      const first = detLog(x);
+      let p = first;
+      for (let s = 0; s < 1 << 16; s++) {
+        x = nextUp(x);
+        const v = detLog(x);
+        if (v < p) throw new Error(`log decreases at ${x}`);
+        p = v;
+      }
+      expect(p).toBeGreaterThan(first);
+    }
+  });
   test('exp and exp2 across the k-switch points', () => {
     for (let k = -1000; k <= 1000; k++) {
       for (const [f, x0] of [[detExp, (k - 0.5) * Math.LN2], [detExp2, k - 0.5]] as const) {
@@ -151,7 +193,7 @@ describe('T-DM5 monotonicity', () => {
 test('T-DM7 coefficient literals: bits match their comment, shortest form, ≤ 17 significant digits', () => {
   const src = readFileSync(new URL('../../src/core/detMath.ts', import.meta.url), 'utf8');
   const found = [...src.matchAll(/^const ([A-Z0-9_]+) = ([-0-9.e+]+); \/\/ 0x([0-9A-F]{16})/gm)];
-  expect(found.length).toBe(29);
+  expect(found.length).toBe(36);
   for (const [, name, lit, hex] of found) {
     expect(f64Hex(Number(lit)), name).toBe(hex);
     expect(String(Number(lit)), name).toBe(lit);

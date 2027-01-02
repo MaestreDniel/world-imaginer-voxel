@@ -169,6 +169,7 @@ const DIR = 'test/unit';
  * `select` move there from `rest`. Projected as above, before and after: heavy-a 4:52 and 4:44, heavy-b 4:52 and 4:48,
  * heavy-c 4:42 and 4:35, liveness 4:36, rest 4:43 and 4:40. `surfaceFuzz` alone (264 s there) now sets `heavy-b`.
  * SP8b1 Task caves: `terrainMemo` and `carverPathScan` (under 1 s each on the laptop) join `heavy-b`; then `loadRunWorker`.
+ * SP8c1's new unit files join `heavy-b`: Task 2's `soundKeys`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -179,7 +180,8 @@ export const SHARDS = {
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
-    'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker'),
+    'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker',
+    'soundKeys'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
