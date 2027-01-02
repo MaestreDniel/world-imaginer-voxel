@@ -180,7 +180,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       'waterfalls-light-slice-0': { files: [W, LIGHT, SOUND, LISTEN], env: large('0/2'), whole: [LIGHT, SOUND, LISTEN] },
       // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides a slice.
       'waterfalls-caves-slice-1': { files: [W, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
-      caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
+      // SP8b1 (its spec §8): relief, out of `rest`, on an idle worker; it reads no split variable.
+      caves: { files: [C, m('relief')], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' }, whole: [m('relief')] },
       // SP7c spec §1 (lever 1), SP7e Task 6: U2's leaf range 1/3 (`METRICS_U2_PART`); 0/3, with U4, in `region-params`.
       // SP7e Task 44: its sim cases (lavaSim), over the budget in `persist-render`; DT1's lava case beside them (R52).
       'caves-presets-params': { files: [C, PARAMS, m('lavaSim'), m('dt1Lava')], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' } },
@@ -231,10 +232,10 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     for (const f of [T, C, W, PARAMS, F2]) expect(rest.filter((a) => a === f), f).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/noise.metric.ts');
     expect(rest).not.toContain('test/metrics/fluidSim.metric.ts');
-    expect(rest).toHaveLength(2 * 25);
+    expect(rest).toHaveLength(2 * 26);
   });
 
-  test('the caves\' default-group part beside another file is the split\'s smallest (SP7d Task 11d, rulings R24): `caves` alone holds the four costliest regions, the rider the two cheapest', () => {
+  test('the caves\' default-group part beside another threaded file is the split\'s smallest (SP7d Task 11d, rulings R24): `caves` holds the four costliest regions, the rider the two cheapest', () => {
     const C = 'test/metrics/caves.metric.ts';
     const parts = cavePartSites(caveSites('quick', 'default'));
     const holders = Object.keys(METRIC_SHARDS).flatMap((name) => {
@@ -243,12 +244,12 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       return m === null ? [] : [{ name, k: Number(m[1]), n: Number(m[2]), files: shardArgs(METRIC_SHARDS, name) }];
     });
     expect(holders.map((h) => [h.name, h.k, h.n, h.files])).toEqual([
-      ['waterfalls-caves-slice-1', 1, 2, ['test/metrics/waterfalls.metric.ts', C]], ['caves', 0, 2, [C]],
+      ['waterfalls-caves-slice-1', 1, 2, ['test/metrics/waterfalls.metric.ts', C]], ['caves', 0, 2, [C, 'test/metrics/relief.metric.ts']],
     ]);
     expect(parts.map((p) => p.length)).toEqual([4, 2]);
     for (const h of holders) {
       const size = parts[h.k]!.length;
-      expect(size, h.name).toBe(h.files.length > 1 ? Math.min(...parts.map((p) => p.length)) : Math.max(...parts.map((p) => p.length)));
+      expect(size, h.name).toBe(h.files.includes('test/metrics/waterfalls.metric.ts') ? Math.min(...parts.map((p) => p.length)) : Math.max(...parts.map((p) => p.length)));
     }
   });
 
@@ -277,7 +278,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^terrain-surface-large-slice-1: test\/metrics\/apply\.metric\.ts test\/metrics\/editSession\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^waterfalls-light-slice-0: test\/metrics\/light\.metric\.ts test\/metrics\/listen\.metric\.ts test\/metrics\/sound\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts test\/metrics\/relief\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/dt1Lava\.metric\.ts test\/metrics\/lavaSim\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts test\/metrics\/features\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^persist-render: test\/metrics\/dt1Sim\.metric\.ts test\/metrics\/g1\.metric\.ts test\/metrics\/persistCopies\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
