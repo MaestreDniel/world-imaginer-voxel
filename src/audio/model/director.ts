@@ -60,6 +60,8 @@ const SILENT = 1e-6;
 /** Seconds for a whole change of power, from 0 to 1, and after a jump or for the first answer. A part takes its part. */
 const MOVE_S = 3.5;
 const FAST_S = 1;
+/** So many times as fast does a place go that makes room: half of the land, the most that one can be, in 0.5 s. */
+const ROOM_RATE = 3.5;
 /** Seconds of want before a place is needed. */
 const WANT_S = 0.5;
 /** Seconds that what sounds may wait for a place that is not made. */
@@ -217,6 +219,29 @@ export function createDirector(t: BiomeTable): Director {
     own.cave = SHUT[at]! * CAVE_SHARE[size]!;
   }
 
+  /**
+   * Room for a place that waits: the weakest of those that go for good gives its power to the strongest land that falls,
+   * and that one alone is then crossed with the new place. Without it all would reach 0 together, and the new one would
+   * start from silence. False if there is no such pair: what falls then falls as ever.
+   */
+  function makeRoom(i: DirectorInput): boolean {
+    let heir = -1;
+    for (let u = 0; u < PLACES.length; u++) {
+      if (u !== RIVER && power[u]! > goal[u]! && (heir < 0 || power[u]! > power[heir]!)) heir = u;
+    }
+    let out = -1;
+    for (let u = 0; u < PLACES.length; u++) {
+      if (u !== heir && goal[u] === 0 && power[u]! > 0 && (out < 0 || power[u]! < power[out]!)) out = u;
+    }
+    if (out < 0) return false;
+    const left = power[out]! - (i.dt / (fast ? FAST_S : MOVE_S)) * ROOM_RATE;
+    const given = left < SILENT ? power[out]! : power[out]! - left;
+    power[out] = left < SILENT ? 0 : left;
+    // The river is over the land: its power is not the land's.
+    if (out !== RIVER) power[heir]! += given;
+    return true;
+  }
+
   /** One step of the power to the aim. */
   function move(i: DirectorInput): void {
     let sounding = false;
@@ -230,6 +255,9 @@ export function createDirector(t: BiomeTable): Director {
       if (!here) missing += aim[u]!;
       else if (u !== RIVER) taken += aim[u]!;
     }
+    // The wait counts from the first place that was missing until all that is wanted is there, whatever it is by then.
+    const holds = own.late < HOLD_S;
+    if (missing > 0 || own.late > 0) own.late += i.dt;
     // A fourth place waits for its turn.
     let waiting = false;
     let free = MOST - countOver0(power);
@@ -238,11 +266,14 @@ export function createDirector(t: BiomeTable): Director {
       goal[weakest(goal, power)] = 0;
       waiting = true;
     }
-    // While a place is not made, what falls stays in its stead, as much of it as the missing one would have.
-    if (missing > 0 && sounding && own.late < HOLD_S) {
+    if (waiting && makeRoom(i)) return;
+    // While a place is not made, what falls stays in its stead, as much of it as the missing one would have;
+    // the river by the same part, out of the sum.
+    if (missing > 0 && sounding && holds) {
       let falling = 0;
-      for (let u = 0; u < UNITS.length; u++) falling += Math.max(0, power[u]! - goal[u]!);
-      const held = falling > 0 ? clamp01(Math.min(missing, 1 - taken) / falling) : 0;
+      for (let u = 0; u < UNITS.length; u++) if (u !== RIVER) falling += Math.max(0, power[u]! - goal[u]!);
+      const share = Math.max(0, Math.min(missing, 1 - taken));
+      const held = share < falling ? share / falling : share > 0 ? 1 : 0;
       for (let u = 0; u < UNITS.length; u++) goal[u]! += Math.max(0, power[u]! - goal[u]!) * held;
     }
 
@@ -254,8 +285,6 @@ export function createDirector(t: BiomeTable): Director {
       else power[u]! += (goal[u]! - power[u]!) * (part / far);
       if (goal[u] === 0 && power[u]! < SILENT) power[u] = 0;
     }
-    // The wait counts from the first place that was missing until all that is wanted is there, whatever it is by then.
-    if (missing > 0 || own.late > 0) own.late += i.dt;
     if (missing === 0 && !waiting && part >= far) {
       own.late = 0;
       if (known) fast = false;

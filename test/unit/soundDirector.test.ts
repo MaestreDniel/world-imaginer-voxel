@@ -363,6 +363,66 @@ describe('the director: how it moves (SP8c1 spec §5.3)', () => {
     expect(p.on()).toEqual(['meadow', 'swamp', 'desert', 'sky']);
   });
 
+  // Lit as the open, so that no roof comes down on the old places and the squares are the power alone.
+  const CAVE: Over = { where: WHERE.cave };
+  test.each([
+    ['plains 47, desert 1, jungle 1, then a cave', { biomes: { plains: 47, desert: 1, jungle: 1 } }, 0, CAVE, 'cave'],
+    ['the same, then savanna', { biomes: { plains: 47, desert: 1, jungle: 1 } }, 0, { biomes: { savanna: 49 } }, 'savanna'],
+    ['three alike, then a cave', { biomes: { plains: 16, desert: 16, jungle: 16 } }, 0, CAVE, 'cave'],
+    ['a wood at dusk by a river, then a cave', { ...FOREST, river: [0, 0] }, 0.5, CAVE, 'cave'],
+  ] as const)('from three places to a fourth there is no hole: %s', (_name, from, night, to, place) => {
+    for (const [jumped, most] of [[false, 4.05], [true, 1.2]] as const) {
+      const p = stage(from);
+      p.input.y = 63;
+      p.input.night = night;
+      p.run(SETTLE);
+      expect(p.on()).toHaveLength(3);
+      p.hear(to);
+      p.input.jumped = jumped;
+      let least = 1;
+      let high = 0;
+      p.run(most, (s) => {
+        least = Math.min(least, squares(s, ['river']));
+        high = Math.max(high, UNITS.filter((_u, i) => s.weight[i]! > 0).length);
+      });
+      expect(least).toBeGreaterThan(0.99);
+      expect(high).toBe(3);
+      expect([p.on(), p.weight(place)]).toEqual([[place], 1]);
+    }
+  });
+
+  test('from three places to three others: two cross with the strongest, the third comes when it is gone', () => {
+    const p = stage({ biomes: { plains: 47, desert: 1, jungle: 1 } });
+    p.run(SETTLE);
+    p.hear({ biomes: { savanna: 24, swamp: 15, volcano: 10 } });
+    let least = 1;
+    p.run(4.5, (s) => { least = Math.min(least, squares(s)); });
+    expect(least).toBeGreaterThan(0.75);
+    expect(p.on()).toEqual(['swamp', 'savanna', 'volcano']);
+    expect(squares(p.run(1))).toBeCloseTo(1, 5);
+  });
+
+  test('after a jump, a place that waited is as fast as the rest', () => {
+    const p = stage({ biomes: { plains: 20, desert: 15, jungle: 14 } });
+    p.run(SETTLE);
+    p.hear({ biomes: { plains: 20, desert: 15, swamp: 14 } });
+    p.input.jumped = true;
+    p.run(0.25);
+    expect(p.weight('swamp')).toBe(0);
+    p.run(0.4); // 0.3 s for the jungle to go, 0.3 s for the swamp to come
+    expect(p.weight('swamp') ** 2).toBeCloseTo(14 / 49, 5);
+  });
+
+  test('the deep sea falls over 0.7 s, not at once', () => {
+    const p = stage({ sea: [0, 0], deep: 1, land: [0, 32], biomes: {} });
+    p.run(SETTLE);
+    p.hear({ sea: [0, 0], deep: 1, land: [0, 64], biomes: {} });
+    p.run(1 / FPS);
+    expect(p.weight('coast')).toBeGreaterThan(0.98);
+    p.run(0.7 - 1 / FPS);
+    expect(p.weight('coast')).toBeCloseTo(dB(-4) + (1 - dB(-4)) / Math.E, 2);
+  });
+
   test('384 blocks a second over borders: `wanted` 2 only after 0.5 s, never a fourth place; at once for the first answer and after `jumped`', () => {
     const p = stage();
     p.run(1 / FPS);
@@ -410,6 +470,29 @@ describe('the director: how it moves (SP8c1 spec §5.3)', () => {
     p.away.clear();
     p.run(4);
     expect([p.on(), p.weight('abyss')]).toEqual([['abyss'], 1]);
+  });
+
+  test('a river stays with its land while the next place is not made, and goes with it', () => {
+    const p = stage({ ...FOREST, river: [0, 0] });
+    p.input.y = 63;
+    p.run(SETTLE);
+    p.away.add('cave');
+    p.hear(CAVE);
+    p.run(2.9);
+    expect([p.weight('forest'), p.weight('river')]).toEqual([1, 1]);
+    p.run(0.1 + 1.75);
+    expect(p.weight('forest') ** 2).toBeCloseTo(0.5, 1);
+    expect(p.weight('river')).toBeCloseTo(p.weight('forest'), 5);
+    p.run(1.85);
+    expect(p.on()).toEqual([]);
+    // A river that goes on takes nothing from what the land may hold.
+    const q = stage({ ...FOREST, river: [0, 0] });
+    q.input.y = 63;
+    q.run(SETTLE);
+    q.away.add('desert');
+    q.hear({ ...DESERT, river: [0, 0] });
+    q.run(2.9);
+    expect([q.weight('forest'), q.weight('river')]).toEqual([1, 1]);
   });
 
   test('the 3 s are from the first want, whatever is wanted next', () => {
