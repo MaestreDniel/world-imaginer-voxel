@@ -36,11 +36,11 @@ describe('started sub-projects', () => {
     expect(currentSpOf([...upTo3b, 'SP4a', 'SP3c', 'SP3d', 'SP3e'])).toBe('SP4a');
   });
 
-  test('SP_DEPS covers all 33 sub-projects and SP_ORDER follows it', () => {
+  test('SP_DEPS covers all 35 sub-projects and SP_ORDER follows it', () => {
     expect(SP_ORDER).toEqual([
       'SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c',
       'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP7f', 'SP8a', 'SP8b1', 'SP8b2', 'SP8b3',
-      'SP8c', 'SP8d', 'SP9', 'SP10', 'SP11', 'SP12',
+      'SP8c1', 'SP8c2', 'SP8c3', 'SP8d', 'SP9', 'SP10', 'SP11', 'SP12',
     ]);
     // SP7b was split into SP7b, SP7c and SP7d, in that order (SP7b spec §15.1); SP7c into SP7c and SP7e, SP7e after SP7d
     // (SP7c spec §15.1); SP7d into SP7d and SP7f, SP7f after SP7e (SP7d spec §13).
@@ -64,6 +64,9 @@ describe('started sub-projects', () => {
     // and SP8b3 follow in a chain that SP9 waits for (SP8b1 spec §11).
     expect([SP_DEPS.SP8b1, SP_DEPS.SP8b2, SP_DEPS.SP8b3]).toEqual([['SP7a', 'SP8a'], ['SP8b1'], ['SP8b2']]);
     expect(SP_DEPS.SP9).toEqual(['SP8b3', 'SP8a', 'SP8d']);
+    // SP8c was split into SP8c1 (effects and ambience), SP8c2 (placed sounds) and SP8c3 (music and packs); the last two
+    // need SP8c1 alone (SP8c1 spec §12).
+    expect([SP_DEPS.SP8c1, SP_DEPS.SP8c2, SP_DEPS.SP8c3]).toEqual([['SP7a', 'SP5a'], ['SP8c1'], ['SP8c1']]);
   });
 
   test('duplicates and unknown ids are rejected', () => {
@@ -76,14 +79,21 @@ describe('started sub-projects', () => {
     expect(validateStarted(['SP0', 'SP1', 'SP2b'])).toEqual(['SP2b started before its dependency SP2a']);
   });
 
-  test('parallel SPs: SP8c before SP8b1 is fine once SP7a and SP5a have started', () => {
-    const path = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP4a', 'SP4b', 'SP4c', 'SP3c', 'SP8a', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP8c', 'SP8b1'];
+  test('parallel SPs: SP8c1 before SP8b1 is fine once SP7a and SP5a have started', () => {
+    const path = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP4a', 'SP4b', 'SP4c', 'SP3c', 'SP8a', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP8c1', 'SP8b1'];
     expect(validateStarted(path)).toEqual([]);
   });
 
-  test('parallel SPs: SP8c without SP7a is rejected', () => {
-    const path = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP8c'];
-    expect(validateStarted(path)).toEqual(['SP8c started before its dependency SP7a']);
+  test('parallel SPs: SP8c1 without SP7a is rejected', () => {
+    const path = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP8c1'];
+    expect(validateStarted(path)).toEqual(['SP8c1 started before its dependency SP7a']);
+  });
+
+  test('SP8c2 and SP8c3 need SP8c1, and SP8c3 does not need SP8c2', () => {
+    const path = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP4a', 'SP4b', 'SP4c', 'SP3c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a'];
+    expect(validateStarted([...path, 'SP8c3'])).toEqual(['SP8c3 started before its dependency SP8c1']);
+    expect(validateStarted([...path, 'SP8c2'])).toEqual(['SP8c2 started before its dependency SP8c1']);
+    expect(validateStarted([...path, 'SP8c1', 'SP8c3', 'SP8c2'])).toEqual([]);
   });
 
   test('parallel SPs: SP3c, SP3d and SP3e may start after SP4a; SP4a and SP3c need SP3b, SP3d needs SP3c, SP3e needs SP3d', () => {
