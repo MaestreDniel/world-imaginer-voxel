@@ -7434,6 +7434,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     const open = [
       'A world opened under an ice sheet may sound like a cave', 'Not tried: a slow computer, a 44.1 kHz output, a phone, Safari',
       'Not read: the audio thread at a jungle cave\'s mouth', 'Below 20 frames a second a landing may miss its block', 'Lakes are silent, and three places at once may be too few',
+      'Not listened to: the blend of the two echoes',
     ];
     expect(lines).toHaveLength(on.length + open.length);
     for (const [i, phrase] of open.entries()) expect(lines[on.length + i]!.startsWith(`- **${phrase} (`), lines[on.length + i]).toBe(true);

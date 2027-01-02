@@ -378,7 +378,7 @@ The laptop (i7-12700H, Iris Xe). "Bench": Chrome in a window, 1920 × 1080 at 24
 |---|---|---|---|
 | Sound's share of a frame, p95 / worst, streaming | 0.3 / 3 ms | 0.085 / 1.725 ms (185 of 185 sounds played) | bench |
 | The same, live edits | 0.3 / 3 ms | 0.065 / 0.515 ms (120 of 120) | bench |
-| Frames over 33 ms with the sound | 0 | 0 in the gated legs | bench, the second runs |
+| Frames over 33 ms with the sound | 0 | 0 in the gated legs; one of 45.8 ms in the wait before L7, which no gate counts. The silent run has one there too, 41.7 | bench, the second runs |
 | Allocation at rest | `zeroAlloc` as it is | holds; the sound's own 3.3 B a frame, of 8 | Node |
 | Audio thread | 160 ms a second | 67 to 74: the jungle, echoes up, steps, 20 s | headless, `/?sounds` |
 | The same at its worst, a jungle cave's mouth | 160 ms a second | **not read:** no page plays it | – |
@@ -390,15 +390,22 @@ The laptop (i7-12700H, Iris Xe). "Bench": Chrome in a window, 1920 × 1080 at 24
 | CI, two cold full passes | 360 s, 20 jobs, each under 5:00 | 317 s (53305090159) and 311 s (53305713505), 20 jobs, the longest 289 s | GitHub, faae8ab1 |
 
 - **With and without the sound** the bench reads the same frames (p95 4.165 ms), GPU time (2.49 and 2.48 ms at p95) and GPU memory (144.67 and 144.78 MB). The main thread's p95 goes from 2.66 to 2.78 ms streaming and from 3.70 to 3.91 in the live edits.
-- **The first runs,** which are not the kept ones, had a frame of 33.3 ms on L14 with the sound, and L0's usual hover frame (70.8 ms with it, 50.0 without). An earlier pair, on f98af4df with the drive not kept awake, had two frames of 150 and 154 ms in the run **without** sound, with 1.2 to 1.5 ms of main thread: the length of the drive's waking (`docs/backlog.md`).
+- **The first runs,** which are not the kept ones, had a frame of 33.3 ms on L14 with the sound, L0's usual hover frame (70.8 ms with it, 50.0 without) and the one in the wait before L7 (41.7 and 37.5). An earlier pair, on f98af4df with the drive not kept awake, had two frames of 150 and 154 ms in the run **without** sound, with 1.2 to 1.5 ms of main thread: the length of the drive's waking (`docs/backlog.md`).
 - **The sentinel bands** for GPU memory are overrun in every run, with sound and without. They are older than SP8a's textures; the gate of 150 MB holds. Nothing was restated (backlog).
+- **Two main-thread bands of the caves** are overrun as well, by the kept run with the sound most of all. It looks like noise, as the first runs go the other way or stay inside; two runs of each do not prove it. The gate on `cullMainMaxMs`, 1.5 ms, holds.
+
+| ms | Band | With sound, first / kept | Without, first / kept |
+|---|---|---|---|
+| `caveMainP95` | 1.215 to 1.605 | 1.405 / **1.76** | **1.63** / 1.465 |
+| `cullMainMaxMs` | 0.545 to 0.595 | 0.575 / **0.83** | 0.545 / **0.61** |
+
 - **The silent record** says `dirty: true`; its fingerprint of the code is the other record's.
 - **Metrics:** AU1 0 and 0, AU2 15 voices of 24, AU4 100 % (fast tier, faae8ab1). AU3 read 100 % when it was made (5c3e8604) and holds its 95 % in both cold passes, whose figure was not kept.
 - **Battery** on faae8ab1: 11,176 passed, 1 expected fail, 32 skipped. On 74486f86: typecheck, arch and the files touched, and a green push run (53306945132).
 
 ### 16.3 The [g] and the [e]
 - **Heard at midway (the user, 2027-01-02): all 35 sounds "vale".** That settles the guesses of §5.1 on dirt, gravel, ash, mud, wool, ice, abyss rock and lava, the high wind of §5.3, and the 16 places by layers. Stone and wood were heard with their echo, and so was a fall into shallow water. Two were skipped, swimming upwards and undoing a bucket; both have changed since (Task 24g).
-- **Still guesses:** the figures of §5.3 to §7.2 that only a walk shows (heights, distances, the closed house, under water, the menus). The user has walked the world with them and named two things, both done (§16.4); they were not asked about one by one.
+- **Still guesses:** plants and torches 6 dB down (§4.2), the small splash after ice broken by a click (§5.1), a landing up to 6 dB louder with the height (§5.2), and the figures of §5.3 to §7.2 that only a walk shows (heights, distances, the closed house, under water, the menus). The user has walked the world with them and named two things, both done (§16.4); they were not asked about one by one. Wool's 3 dB (§4.2) are no guess now: its midway clip had them, beside snow's.
 - **Estimates now read:** the first ambience (0.2 s expected, 0.40 read), the blocks (1.6 s, 0.81 to 0.87), the memory (15.7 MB, 15.74) and the 105 sounds. The worst case of the audio thread, 110 to 140, stays an estimate.
 
 ### 16.4 What differs from the design
@@ -416,7 +423,12 @@ The laptop (i7-12700H, Iris Xe). "Bench": Chrome in a window, 1920 × 1080 at 24
 
 **Dropped:** nothing of §10's list.
 
-**The late tasks,** not in the plan as approved:
+**The late tasks,** not in the plan as approved (715d587e):
+- **6b:** six dull sets at 24 kHz, as the 105 sounds passed 7.5 MB.
+- **10b:** the echo's 13 dB taken on stone's break, not on a noise.
+- **15c:** the sound tests' seconds, and the jungle under its 2.5 MB.
+- **23c:** the whole walking frame with the sound under its 256 bytes.
+- **24d:** `surfaceFuzz.test.ts` in two, as its CI job read 297 s of 300.
 - **24e:** ice on any sea sounds like snow, and a world that opens under water is no cave.
 - **24f:** nothing old is heard after a mute, and a worker that never answers counts as dead.
 - **24g:** no splash at each bob, storm wind by the natural ground, and a faster first ambience.
@@ -434,6 +446,8 @@ The laptop (i7-12700H, Iris Xe). "Bench": Chrome in a window, 1920 × 1080 at 24
 - A slow computer, a 44.1 kHz output, a phone and Safari.
 - Below 20 frames a second a landing may miss its block (§5.2); a world opened under an ice sheet may sound like a cave.
 - How often a walk crosses biome borders, and whether three places at once are enough there. Lakes are silent.
+- The rule for "shut in" still rests on three windows of one seed and hand-made rooms; AU3 reads those windows and leaves the mouths of caves out.
+- The blend of the two echoes, in spaces between the tunnel's size and the cave's: at midway each was heard alone, and on the walk nobody asked about it.
 - The user's check of §11, by links, and a house built by hand, which no link holds.
 
 ## Threshold log
