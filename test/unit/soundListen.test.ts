@@ -18,8 +18,15 @@ describe('caveAt and surfaceBiomeAt (SP8c1 spec §6)', () => {
       const cave = new Uint8Array(4096);
       // y 20 is section 5's fifth layer; the voxel is local (5, 7).
       cave[(4 << 8) | (7 << 4) | 5] = LUSH_CAVE + cx;
+      // What a read with no range check would find, so that its zeros are not luck. At y 320 and 400 it runs on into the
+      // proto set: section 1's fluid and section 9's cave. At y -65 it takes the empty generated-block mask for slot 0,
+      // the first dense channel written (this cave), at its top layer.
+      cave.fill(9, 15 << 8);
+      const caves = new Map([[0, 7], [9, 8], [23, 7]]);
       for (let sy = 0; sy < 24; sy++) {
-        w.setProto(sy, new Uint16Array(4096), new Uint8Array(4096), sy === 5 ? cave : sy === 0 || sy === 23 ? new Uint8Array(4096).fill(7) : undefined);
+        const uniform = caves.get(sy);
+        w.setProto(sy, new Uint16Array(4096), new Uint8Array(4096).fill(sy === 1 ? WATER_SOURCE : 0),
+          sy === 5 ? cave : uniform === undefined ? undefined : new Uint8Array(4096).fill(uniform));
         w.shareFinal(sy, new Uint8Array(4096));
       }
       w.aux().surfaceBiome[(7 << 4) | 5] = 20 + cx;
@@ -166,6 +173,19 @@ describe('where the listener is (SP8c1 spec §6)', () => {
     expect(at(11, 3)).toEqual(['open', 6]);
   });
 
+  test('sky 11 and 10 of the 14 rays shut a place in; sky 12 or 9 rays do not', () => {
+    // No east wall (its ray and the two corners that rise) and no roof; then a window to the north as well.
+    const ten = (x: number, y: number): boolean => x === 3 || y === 68;
+    const nine = (x: number, y: number, z: number): boolean => ten(x, y) || (x === 0 && z === -3);
+    const of = (hole: (x: number, y: number, z: number) => boolean, sky: number): readonly [string, number] => {
+      const h = settle(reader(shell(hole, () => sky)));
+      return [where(h), h[HEARD.blocked]!];
+    };
+    expect(of(ten, 11)).toEqual(['room', 10]);
+    expect(of(ten, 12)).toEqual(['open', 10]);
+    expect(of(nine, 11)).toEqual(['open', 9]);
+  });
+
   test('a dug tunnel keeps the last kind of cave; the first one is plain', () => {
     let cave = 0;
     let rock = STONE;
@@ -180,6 +200,11 @@ describe('where the listener is (SP8c1 spec §6)', () => {
     rock = ABYSS_STONE;
     expect([where(settle(r, h, -25.5)), h[HEARD.caveBiome]]).toEqual(['abyss', 3]);
     rock = STONE;
+    expect([where(settle(r, h, -25.5)), h[HEARD.caveBiome]]).toEqual(['cave', 1]);
+    // Nor is the abyss of a natural cave.
+    cave = ABYSS_CAVE;
+    expect([where(settle(r, h, -25.5)), h[HEARD.caveBiome]]).toEqual(['abyss', 3]);
+    cave = 0;
     expect([where(settle(r, h, -25.5)), h[HEARD.caveBiome]]).toEqual(['cave', 1]);
     cave = PLAIN_CAVE;
     expect(settle(r, h, -25.5)[HEARD.caveBiome]).toBe(0);
@@ -208,6 +233,12 @@ describe('where the listener is (SP8c1 spec §6)', () => {
     // A wall 20 blocks away stops the ray that reaches it.
     const wall = settle(reader({ block: (x) => (x === 20 ? STONE : AIR) }));
     expect([wall[HEARD.blocked], wall[HEARD.mean]]).toEqual([1, Math.round((13 * 24 + 19.5) * 64 / 14)]);
+    // A corner ray rises 0.6 of its side: it meets a ceiling 6 blocks up, whose face is 5.5 away, 5.5 / 0.6 blocks along
+    // x and z; one 10 blocks up is beyond its 24 blocks, and only the ray straight up ends there.
+    const ceiling = (up: number): Int32Array => settle(reader({ block: (_x, y) => (y === 65 + up ? STONE : AIR) }));
+    const low = ceiling(6);
+    expect([low[HEARD.blocked], low[HEARD.mean]]).toEqual([5, Math.round((9 * 24 + 5.5 + 4 * (5.5 / 0.6) * Math.hypot(1, 0.6, 1)) * 64 / 14)]);
+    expect([ceiling(9)[HEARD.blocked], ceiling(10)[HEARD.blocked]]).toEqual([5, 1]);
     // No ray slips out through a corner whose post is missing.
     const posts = settle(reader(shell((x, _y, z) => Math.abs(x) === 3 && Math.abs(z) === 3, () => 0)));
     expect(posts[HEARD.blocked]).toBe(14);
