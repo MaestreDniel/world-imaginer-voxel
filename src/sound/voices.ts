@@ -1,6 +1,7 @@
 /**
- * The voices: short sounds, each source → level → fade → bus (SP8c1 spec §7.1). The fade gain is for fades alone. It is
- * set to 0 when made and its ramp starts `LEAD_S` ahead, as a ramp scheduled after its start is lost and clicks.
+ * The voices: short sounds, each source → level → fade → bus, a loose one panned before the bus (SP8c1 spec §7.1). The fade
+ * gain is for fades alone. It is set to 0 when made and its ramp starts `LEAD_S` ahead, as a ramp scheduled after its start
+ * is lost and clicks.
  *
  * A voice leaves the list on its source's `ended`, or when it is dropped. `ended` does not come from a suspended or
  * closed context, so `clear` empties the list itself.
@@ -21,15 +22,21 @@ export interface VoiceStart {
   readonly at: number;
   /** After `at`, where it fades out; 0: whole. */
   readonly cutS: number;
+  /** One of a place's; else an effect. */
+  readonly loose: boolean;
+  /** −1…1; null: not panned. */
+  readonly pan: number | null;
 }
 
 export interface Voices {
-  /** Over `VOICES_MAX`, the oldest gives way. */
+  /** Over `VOICES_MAX` the oldest loose one gives way, then the oldest effect; to a loose one no effect does: it stays out. */
   start(v: VoiceStart): void;
   /** How many of a key start less than `withinS` from `at`. */
   near(key: string, at: number, withinS: number): number;
   /** Drops what has not begun. */
   dropWaiting(): void;
+  /** Drops all that go to `bus`. */
+  dropFrom(bus: AudioNode): void;
   clear(): void;
   /** Without those giving way. */
   readonly sounding: number;
@@ -42,6 +49,9 @@ interface Voice {
   readonly source: AudioBufferSourceNode;
   readonly level: GainNode;
   readonly fade: GainNode;
+  readonly pan: StereoPannerNode | null;
+  readonly bus: AudioNode;
+  readonly loose: boolean;
   readonly at: number;
   /** Where its cut begins; Infinity: whole. */
   readonly cutAt: number;
@@ -62,6 +72,7 @@ export function createVoices(context: AudioContext): Voices {
     v.source.disconnect();
     v.level.disconnect();
     v.fade.disconnect();
+    v.pan?.disconnect();
   }
 
   function fadeOut(v: Voice, from: number, seconds: number): void {
@@ -84,8 +95,13 @@ export function createVoices(context: AudioContext): Voices {
 
   return {
     start(o) {
-      if (sounding >= VOICES_MAX) giveWay(voices.find((v) => !v.leaving)!);
+      if (sounding >= VOICES_MAX) {
+        const oldest = voices.find((v) => v.loose && !v.leaving) ?? (o.loose ? undefined : voices.find((v) => !v.leaving));
+        if (oldest === undefined) return;
+        giveWay(oldest);
+      }
       const source = context.createBufferSource(), level = context.createGain(), fade = context.createGain();
+      const pan = o.pan === null ? null : context.createStereoPanner();
       source.buffer = o.buffer;
       source.playbackRate.value = o.pitch;
       level.gain.value = o.gain;
@@ -94,9 +110,17 @@ export function createVoices(context: AudioContext): Voices {
       fade.gain.linearRampToValueAtTime(1, o.at + FADE_S);
       source.connect(level);
       level.connect(fade);
-      fade.connect(o.bus);
+      if (pan === null) fade.connect(o.bus);
+      else {
+        pan.pan.value = o.pan!;
+        fade.connect(pan);
+        pan.connect(o.bus);
+      }
       source.start(o.at);
-      const v: Voice = { key: o.key, source, level, fade, at: o.at, cutAt: o.cutS > 0 ? o.at + Math.max(o.cutS, FADE_S) : Infinity, leaving: false };
+      const v: Voice = {
+        key: o.key, source, level, fade, pan, bus: o.bus, loose: o.loose, at: o.at,
+        cutAt: o.cutS > 0 ? o.at + Math.max(o.cutS, FADE_S) : Infinity, leaving: false,
+      };
       if (o.cutS > 0) fadeOut(v, v.cutAt, CUT_FADE_S);
       source.onended = () => end(v);
       voices.push(v);
@@ -111,6 +135,7 @@ export function createVoices(context: AudioContext): Voices {
       const now = context.currentTime;
       for (const v of voices.filter((w) => w.at > now)) end(v);
     },
+    dropFrom(bus) { for (const v of voices.filter((w) => w.bus === bus)) end(v); },
     clear() { for (const v of [...voices]) end(v); },
     get sounding() { return sounding; },
     get sources() { return voices.length; },
