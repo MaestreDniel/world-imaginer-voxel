@@ -2,7 +2,7 @@
  * One of `surfaceFuzz.test.ts`'s fast-path fuzzes (SP6b spec §3.5), moved verbatim out of it by SP8c1 Task 24d so the two
  * run in different unit shards, as SP7c Task 35d did with `surfaceFuzzCaves.test.ts`: the run-top-gated floor leaves, 100 s
  * of that file's 250 s on an EPYC 7763 (run 53266917444). The ceiling-gated and water-gated fuzzes (82 and 66 s) stay
- * there. The describe's title is kept; `withCaveGates`, which both files use, is in `test/harness/surfaceGates.ts`.
+ * there. The describe's title is kept; `withCaveGates`, which the three files use, is in `test/harness/surfaceGates.ts`.
  */
 import { describe, expect, test } from 'vitest';
 import type { Condition, Rule } from '../../src/gen/surface/rules';

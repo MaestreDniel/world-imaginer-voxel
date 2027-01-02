@@ -150,8 +150,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // other three by the median of three each, `water` (87.1) 0.746, `refsReveal` (43.3) 0.754 and `refsSettle` (64.7) 0.853.
     // SP8b1's box shortcut in U2's biome witness search (its spec §8): `livenessCaveBiomes` takes 0.70 of its time on the
     // laptop, its new comparison with the whole grid included (34.9 and 35.4 s to 24.9 and 24.4 s). Not read on CI yet, so
-    // it keeps its entry, as the metric files above do; at 62 it would start after `relight` and
-    // `workerPool`, still among the first four of `heavy-c`.
+    // it keeps its entry, as the metric files above do; at 62 it would start after `relight`,
+    // `surfaceFuzzFloors` and `workerPool`, the fifth of `heavy-c` and not its second.
     // SP8c1: `soundPlaces` and `soundBank` read 37.6 and 10.8 s on a 9V74 (run 53259447886), times 0.53 and 0.31, what
     // Task 15c left of each on the laptop.
     // SP8c1 Task 24d: `surfaceFuzzFloors` split off `surfaceFuzz` (was 193.7), which read 250 s on an EPYC 7763 (run

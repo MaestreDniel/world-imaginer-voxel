@@ -1,7 +1,7 @@
 /**
- * The cave gates of the fast-path fuzzes (SP6b spec §3.5), which `surfaceFuzz.test.ts` (its water-gated fuzz) and
- * `surfaceFuzzFloors.test.ts` (the run-top-gated one) both draw: moved verbatim out of the first when SP8c1 Task 24d
- * split it. `surfaceFuzzCaves.test.ts` keeps its own copy. Apart from `surfaceFuzz.ts`, which many more files import.
+ * The cave gates of the fast-path fuzzes (SP6b spec §3.5), which `surfaceFuzz.test.ts` (its water-gated fuzz),
+ * `surfaceFuzzFloors.test.ts` (the run-top-gated one) and `surfaceFuzzCaves.test.ts` all draw: moved verbatim out of the
+ * first when SP8c1 Task 24d split it. Apart from `surfaceFuzz.ts`, which many more files import.
  */
 import { CAVE_BIOME_NAMES, type CaveBiomeName } from '../../src/core/constants';
 import { ruleLeaves, type Condition, type Rule } from '../../src/gen/surface/rules';
