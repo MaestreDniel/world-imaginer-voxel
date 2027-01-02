@@ -1049,6 +1049,13 @@ expect(soundProblem('L0-L6', { stream: { sound: { asked: 185, played: 184 } } })
 **Files:** those the minors name, and their tests. **Interfaces:** the blocks of those files.
 - [ ] The small findings the controller kept from every review, each with its file and line, in one commit, `fix`. Over 30 minutes of them: two tasks.
 
+### Task 24d: `surfaceFuzz.test.ts` in two
+Added on 2027-01-02. `unit (heavy-b)` read 297 s of 300 on an EPYC 7763 (run 53266917444): `surfaceFuzz` alone 250 s, its three long fuzzes 82, 100 and 66 s one after the other on one worker.
+**Files:** *Create:* `test/unit/surfaceFuzzFloors.test.ts`; a harness file for what both need, if it is more than imports. *Modify:* `test/unit/surfaceFuzz.test.ts`, `.github/scripts/unitShards.mjs`, `test/unit/shards.test.ts`, `test/harness/fileCost.ts`, `test/harness/impactMap.ts` if arch asks.
+**Interfaces:** none; `surfaceFuzzCaves.test.ts` shows how SP7c Task 35d did the same.
+- [ ] **Move** the fuzz "with run-top-gated floor leaves", unchanged, to the new file: no tree, column, seed, assertion or bound changes. Show it: the number of tests before and after, and a fault planted in the fast path that the moved fuzz catches in its new home.
+- [ ] **Place** the new file in `heavy-c` (199 s in that run) with a `FILE_COST` of its own, and take as much off `surfaceFuzz`'s, by the seconds above. The rule of `shards.test.ts` must still hold: the files without a cost stay in the shard with the least sum; say in the report which one that is, and move nothing else without need.
+
 ### Task S: `apply.test.ts` in two, only if `check` passes 4:55
 **Files:** *Create:* `test/harness/applyWorld.ts`, `test/integration/applyFluids.test.ts`. *Modify:* `test/integration/apply.test.ts`, `test/harness/impactMap.ts` (`BUNDLE_EDGES`: the new harness file takes the entry), `test/harness/fileCost.ts`. *Test:* `test/unit/fileCost.test.ts` (its order of the longest).
 D §9. It is the longest file of `check` (167 to 224 s), on one worker.
