@@ -393,7 +393,8 @@
  * `spEntry('SP8b3', 'SP8c')` became `spEntry('SP8b3', 'SP8c1')`, and the earlier describes' pins of SP8c's lines read the
  * part that holds each phrase; the older specs' SP8c bullets keep their name. Task 1b lands the other rows of §12's table,
  * with AU1 to AU4's rows in THRESHOLDS, pinned in that describe too; the earlier describes' pins of those lines (§4.3's
- * caps, §4.18's making, §5.2's Settings, risk 18, "Banned APIs") moved to their new words.
+ * caps, §4.18's making, §5.2's Settings, risk 18, "Banned APIs") moved to their new words. The review's fix adds §1's `audio/model/` and
+ * `sound/` rows and §5.9's key K, which §12's table does not name.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -7340,6 +7341,8 @@ describe('master spec amendments (SP8c1 §12)', () => {
   /** Each amended line: its head (unique), phrases it now holds, phrases that left the whole master. */
   const AMENDED: ReadonlyArray<readonly [what: string, head: string, now: readonly string[], gone: readonly string[]]> = [
     ['§1: the audio rows are SP8c1\'s', '                                created by SP4a with the Medium fields it uses; ', ['SP8c1 adds the audio rows'], ['SP8c adds the audio rows']],
+    ['§1: the modules of `audio/model/`', '    audio/model/', ['listen.ts biomePlaces.ts director.ts stock.ts', 'feet.ts (SP8c1)', 'emitterCluster.ts (SP8c2)', 'musicScheduler.ts (SP8c3)'], ['ambienceModel', 'footstepCadence']],
+    ['§1: the modules of `sound/`', '      engine.ts ', ['volumes.ts voices.ts echoes.ts beds.ts decode.ts runRule.ts (SP8c1)', 'the buses effects and ambience → master'], ['buses.ts', 'master/music/sfx/ambient buses', 'sfx.ts footsteps.ts ambience.ts']],
     ['the determinism rules: `audio/`', '- In `core/`, `gen/`, `world/blocks/**` (its ids', ['`audio/**` (SP8c1: every sound is the same bytes in every engine'], []],
     ['the hot files: `audio/synth/`', '- In `core/noise/**`, `core/spline/**`, ', ['`audio/synth/**` (SP8c1)'], []],
     ['§2.5: no emitters in the meshes', '  /* no emitters here: ', ['by reading the store round the listener (§4.18)'], ['emitters?: Float32Array', 'audio candidates: kind, x, y, z, strength']],
@@ -7353,7 +7356,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
       'At most 8 MB of places are kept', 'the lowest rate that does it no harm, 8, 12, 16, 24 or 48 kHz by its content', 'Music (SP8c3) is synthesised on demand as 8-16 s phrases',
     ], ['**Synthesis jobs.**', 'Generators run as `AUDIO_SYNTH` jobs on the pool', 'All buffers are synthesised at 48000 Hz']],
     ['§4.18: the engine', '**Engine (`sound/engine.ts`).** ', [
-      '48,000 Hz', '{effects, ambience} → low-pass (under water) → master → limiter', 'SP8c3 adds the music\'s', 'not muted, the tab is visible and a click or key has been given', 'the key K', 'never ends the world',
+      '48,000 Hz', '{effects, ambience} → low-pass (under water) → master → limiter', 'SP8c3 adds the music\'s', 'not muted, the tab is visible and a click or key has been given', 'until then, if not muted, a small sign says so', 'the key K', 'never ends the world',
     ], ['buses master → {music, sfx, ambient}']],
     ['§4.18: variants and seeds', '**Procedural synthesis (`audio/synth/*`).** ', ['`deriveSeed(AUDIO_SEED, \'<key>/<variant>/<draw>\')`', 'the music\'s phrases (SP8c3)'], ['\'audio.<key>\'']],
     ['§4.18: the blocks', '- Block sounds: ', ['12 sets', '`break` and `place` 2 variants each, `step` 4', 'no `hit`', '`mud` and `ash`', 'as the user chose them by ear'], ['filtered-noise bursts shaped by group']],
@@ -7364,7 +7367,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     ['§4.18: three echoes', '- Echoes: ', ['tunnel 0.5 s, open air 1.0 s and cave 2.2 s', '13 dB under the dry sound', 'set to 0'], ['open 0.4 s, room 1.2 s, cave 2.5 s', 'always running while the preset enables reverb']],
     ['§4.18: edits and steps', '**SFX (`sound/`, `audio/model/`).** ', ['one wrap round the edit path\'s `post`', 'every 1.6 blocks walked', 'Landing'], ['Break/place from `interaction`']],
     ['§4.18: the listener and the director', '**Ambience (`audio/model/`).** ', [
-      '14 fixed rays of 24 blocks', 'two rays and one row of the biome grid a frame', 'shut in', 'at most three places sound at once',
+      '14 fixed rays of 24 blocks', 'two rays and one row of the biome grid a frame', 'shut in', 'at most three places sound at once', '(0 at 64 blocks, full at 8)',
     ], ['At 4 Hz the listener context is estimated', '8 short probe rays']],
     ['§4.18: the placed sounds', '**Positional sources (SP8c2).** ', ['found by reading the store round the listener, not by mesh jobs', 'exactly 1 candidate per 8-block cluster per kind'], ['Mesh jobs are the only producer', 'Emitters ride on']],
     ['§4.18: the music is SP8c3\'s', '**Music (`sound/music.ts`; SP8c3).** ', ['**Always** = the next piece starts right after the previous one'], []],
@@ -7372,9 +7375,10 @@ describe('master spec amendments (SP8c1 §12)', () => {
       '`block.<set>.<step|break|place>`', '`fluid.<water|lava>.<splash|stroke>`', '`echo.<tunnel|cave|air>`', '`ambient.<place>.<layer>`', 'SP8c2 adds its own',
     ], ['<break|place|step|hit>', '`fluid.<splash|swim|lavaPop>`', '`ambient.<wind|surf|cave|birds|crickets|abyss>`']],
     ['§5.2: the Audio tab', '- **Settings:** ', ['Master, Effects, Ambience and Mute'], ['Audio (SP8c)', 'master, music, sfx and ambient volumes']],
+    ['§5.9: the key K', 'WASD; ', ['K (mute; SP8c1)', 'Audio volumes (SP8c1) and music frequency (SP8c3) live in Settings'], []],
     ['§6.3: the unit tests', '- **Audio:** DSP ', ['`test/sounds.lock.json`', 'the sound-pack manifest\'s fallbacks and the music\'s schedule per frequency setting (SP8c3)'], []],
     ['§7: the memory', '- Audio: ', ['at most 17 MB', 'echoes (0.5 / 1.0 / 2.2 s', 'at most 8 MB of places', 'About 7.4 MB', 'Audio total ≤ 24 MB'], ['4 ambience loops of 8 s', '3 reverb IRs (0.4 / 1.2 / 2.5 s stereo)']],
-    ['§8: risk 18', '18. **Audio autoplay and CPU.** ', ['in a worker of their own', 'phrase by phrase (SP8c3)'], ['Synthesis runs in workers after the first reveal']],
+    ['§8: risk 18', '18. **Audio autoplay and CPU.** ', ['in a worker of their own', 'phrase by phrase (SP8c3)', 'until then and only if the sound is not muted, shows a small sign'], ['muted indicator', 'Synthesis runs in workers after the first reveal']],
   ];
 
   test.each(AMENDED)('%s', (_what, head, now, gone) => {
@@ -7403,7 +7407,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     for (const phrase of ['the busiest hour of edits, steps and loose sounds', 'SP8c2: the worst scene']) expect(au2[0]).toContain(phrase);
     expect(au2[1]).toContain(`≤ ${THRESHOLDS.AU2!.value!.max} voices, Medium's cap`);
     expect(au2[1]).toContain('SP8c2: voices playing ≤ preset cap');
-    for (const phrase of ['cave = sky light 0 under the surface', 'the mouths of caves are left out', 'three windows']) expect(au3[0]).toContain(phrase);
+    for (const phrase of ['cave = sky light 0 under the surface', 'open surface = sky light 15 at or over the surface', 'the mouths of caves are left out', 'three windows']) expect(au3[0]).toContain(phrase);
     expect(au3[1]).toBe(`≥ ${Math.round(THRESHOLDS.AU3!.value!.min! * 100)} % correct labels`);
     for (const phrase of ['the sound under the feet', 'SP8c3: the gaps between pieces of music']) expect(au4[0]).toContain(phrase);
     expect(au4[1]).toBe('100 % / SP8c3: within the stated ranges, 0 pieces when Never');
