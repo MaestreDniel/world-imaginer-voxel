@@ -187,10 +187,16 @@ export function finish(k: Kit, x: Float32Array, { hp, out, ceiling }: End): Floa
 const PITCH = [1, 0.95, 1.05, 0.98] as const;
 
 /**
- * Every other sample of `x`: a sound that a low-pass has closed already, at half its rate. Made at 24 kHz instead, it would be
- * another sound: white noise keeps its level in half the width, 3 dB up, and a low-pass closes far steeper near its top.
+ * `x`, which a low-pass has closed already, at half its rate. Chrome plays that by a straight line between its samples, which
+ * takes 2.5 dB at 8 kHz and 4 at 10; so each sample kept is first raised against its two neighbours by about as much as the
+ * line will take, and what is heard is within 1 dB up to 10 kHz. Made at 24 kHz instead, it would be another sound: white noise
+ * keeps its level in half the width, 3 dB up, and a low-pass closes far steeper near its top.
  */
-const halved = (x: Float32Array): Float32Array => Float32Array.from({ length: Math.ceil(x.length / 2) }, (_, i) => x[2 * i]);
+export function halved(x: Float32Array): Float32Array {
+  const y = new Float32Array(Math.ceil(x.length / 2));
+  for (let i = 0; i < y.length; i++) y[i] = 1.6 * x[2 * i] - 0.3 * ((x[2 * i - 1] ?? 0) + (x[2 * i + 1] ?? 0));
+  return y;
+}
 
 /** A key's row in `RECIPES`: `act` at 48 kHz, finished. `dull`: kept at 24 kHz, for what a low-pass of 2,400 Hz or less closes. */
 export function row(key: SoundKey, act: Act, end: End, dull = false): readonly [SoundKey, { readonly variants: number; readonly make: Recipe }] {

@@ -5,10 +5,11 @@
  */
 import { describe, expect, test } from 'vitest';
 import { BLOCK_ACTS, BLOCK_KEY, SOUND_SETS, type SoundKey } from '../../src/audio/keys';
+import { halved } from '../../src/audio/synth/blocks/shared';
 import { makeSound, RECIPES } from '../../src/audio/synth/index';
 import type { MadeSound, SoundRef } from '../../src/audio/types';
 import { compare, FIGURES } from '../harness/soundFigures';
-import { faults, THIRDS } from '../harness/soundMeasure';
+import { faults, THIRDS, toRate } from '../harness/soundMeasure';
 import { isBed, levelOf, levelTarget, meanThirds } from '../harness/soundToolRun';
 
 /** dB. */
@@ -75,6 +76,17 @@ test('105 sounds, at most 7.5 MB', () => {
   const bytes = SINGLES.flatMap(([key, { variants }]) => Array.from({ length: variants }, (_, variant) => makeSound({ key, variant }).channels))
     .flat().reduce((sum, x) => sum + x.byteLength, 0);
   expect(bytes).toBeLessThanOrEqual(BANK_MAX_BYTES);
+});
+
+test('a sound at half its rate, as Chrome plays it: within 1 dB up to 10 kHz; past its ends, silence', () => {
+  for (const hz of [100, 1000, 4000, 6300, 8000, 10000]) {
+    const turn = 2 * Math.PI * hz / 48000, x = Float32Array.from({ length: 4800 }, (_, i) => Math.sin(turn * i));
+    const played = toRate(halved(x), 24000, 48000);
+    let re = 0, im = 0;
+    for (let i = 480; i < 4320; i++) [re, im] = [re + played[i]! * Math.cos(turn * i), im + played[i]! * Math.sin(turn * i)];
+    expect(Math.abs(20 * Math.log10(Math.hypot(re, im) / 1920)), `${hz} Hz`).toBeLessThanOrEqual(1);
+  }
+  expect(halved(Float32Array.of(1, 1, 1, 1, 1))).toEqual(Float32Array.of(1.3, 1, 1.3));
 });
 
 /** The level of each 5 ms of a sound's first channel, one each `hop` ms, with 10 ms of silence before it: dB. */

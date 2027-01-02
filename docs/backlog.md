@@ -139,7 +139,7 @@ What SP8c1 hands on (its spec §12).
 - **Sound packs and their store (→ SP8c3).** The `packs` store comes with a new version of `wi10`.
 - **Files in place of any key (→ SP8c3).** The player takes a sound by its key and does not know where the samples came from.
 - **AU4's gaps (→ SP8c3).** Those between pieces of music.
-- **The memory left (→ SP8c3).** About 7.4 MB of the master's 24, less what SP8c2 takes.
+- **The memory left (→ SP8c3).** About 8.3 MB of the master's 24, less what SP8c2 takes.
 - **The ground under slabs and stairs (→ SP8d).** SP8c1 takes the block half a block under the feet.
 - **The "shut in" rule under a dense wood (→ SP8b2).** To be tried with real trees: the leaves may read as a roof, and give a wood an echo.
 
