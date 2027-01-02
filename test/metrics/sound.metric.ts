@@ -55,7 +55,10 @@ const RUN = 3.6 * 1.6;
 /** The two places with the most loose sounds, a minute each in turn. */
 const LOUD: readonly UnitId[] = ['jungle', 'volcano'];
 const BOX = 32 ** 3;
-/** The voices an hour's busiest moment has at the least, or the scene would not try the cap. */
+/**
+ * The voices the hour's busiest moment has at the least: it shows that the scene is busy, not that it reaches the cap.
+ * That voices give way at 24 is held by `soundEngine.test.ts` and `soundBeds.test.ts`.
+ */
 const BUSY = 12;
 
 /** `n` blocks of four materials in turn, broken or put. */
