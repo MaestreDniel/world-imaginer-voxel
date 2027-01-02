@@ -233,6 +233,7 @@ export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/integration/worldJobs.test.ts': [TASK_HANDLER],
   'test/metrics/waterfalls.metric.ts': ['test/harness/waterfallSampleWorker.ts'],
   'test/tools/loadCost.ts': ['test/harness/loadRun.ts'],
+  'test/tools/sound.ts': ['test/harness/soundToolRun.ts'],
   'test/unit/harnessHelpers.test.ts': ['src/workers/simHandler.ts'],
   'test/unit/regionHarness.test.ts': [TASK_HANDLER],
 };
