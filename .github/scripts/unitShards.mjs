@@ -181,7 +181,7 @@ export const SHARDS = {
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'generatedBlocks', 'goldens.sp8b1', 'contactRounds', 'ores',
     'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker',
-    'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks'),
+    'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks', 'soundMeasure', 'soundBank'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
     'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter', 'textureTiles',
