@@ -164,7 +164,7 @@ export function createDirector(t: BiomeTable): Director {
   let known = false;
   let fast = true;
 
-  /** A water biome's dry point has a sound only where it is ice: a drained sea is silent. */
+  /** A dry point of a water biome sounds as itself only in the frozen ones: a drained sea is silent. Ice is counted apart. */
   const sounds = (b: number): boolean => t.water[b] === 0 || t.place[b] === SNOW;
 
   function aimLand(i: DirectorInput): void {
@@ -184,6 +184,8 @@ export function createDirector(t: BiomeTable): Director {
       wood += n;
       if (t.coldNight[b] === 0) warm += n;
     }
+    // The ice of any sea or river is a frozen one's: snow, and the mountain never takes it.
+    if (h[HEARD.ice]! > 0) aim[SNOW]! += h[HEARD.ice]! / cells;
     if (wood > 0) own.warm = warm / wood;
     const night = Math.max(0, Math.min(1, i.night));
     aim[FOREST_NIGHT] = aim[FOREST]! * night;
@@ -207,6 +209,7 @@ export function createDirector(t: BiomeTable): Director {
     ahead.fill(0);
     ahead[CAVE] = 1;
     for (let b = 0; b < biomes; b++) if (h[HEARD.near + b]! > 0 && sounds(b)) ahead[t.place[b]!] = 1;
+    if (h[HEARD.nearIce]! > 0) ahead[SNOW] = 1;
     if (h[HEARD.seaX] !== NONE) ahead[COAST] = 1;
     if (h[HEARD.riverX] !== NONE) ahead[RIVER] = 1;
     ahead[FOREST_NIGHT] = ahead[FOREST]!;
