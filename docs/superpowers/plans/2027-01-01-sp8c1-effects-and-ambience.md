@@ -1078,7 +1078,7 @@ Found by Task 24b's links. **Files:** `src/audio/model/listen.ts`, its tests, an
 
 ### Task 24g: Branch review, what is heard
 **Files:** `src/audio/model/{feet,director,listen,editSounds}.ts`, their tests, `test/unit/zeroAlloc.test.ts`; D §5.2-5.4, §6. A failing test first for each, through the real modules.
-- [ ] **Afloat with the jump key held there is no splash at each bob** (R1; now one each 0.85 s): the leaving splash comes only once the body has really left: on the ground or a ladder, or over 0.5 block from where it came out, up or down. Back in the same fluid first: neither splash. A bank, a waterfall and a fall from above keep theirs. Swimming strokes stay, but for a bob in place: up and down within one block is no stroke.
+- [ ] **Afloat with the jump key held there is no splash at each bob** (R1; now one each 0.85 s): the leaving splash comes only once the body has really left: over 0.5 block from where it came out, up or down, in the air (the ground and a ladder play their own step: 24k). Back in the same fluid first: neither splash. A waterfall and a fall from above keep theirs. Swimming strokes stay, but for a bob in place: up and down within one block is no stroke.
 - [ ] **High ground is the natural ground** (R2): the director reads `naturalY`, so a tower or a bridge over a plain brings no storm wind. Plan lines on `groundY` corrected.
 - [ ] **A world that opens under open water** (R3) gets neither the roof's drop nor a cave's echo.
 - [ ] **A hole in a frozen sea is not a sea** (R4): an open-water point about to be the nearest, with ice at one of its 4 neighbours at the sea's level, counts as ice.
