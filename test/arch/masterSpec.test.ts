@@ -7277,7 +7277,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
         '`audio/synth` DSP generators', '`audio/model` pure decision logic', '`sound/engine` with buses, gesture resume and persisted volumes',
         'block SFX by `SOUND` group and footsteps', 'splash/swim/lava', 'ambience estimator', 'beds (wind, surf, cave, abyss)', 'grains (drips, crickets;',
         'the three fixed reverbs', 'Adds the **Audio** tab to SP5b\'s `ui/settingsPanel.ts`', '`core/params/graphicsPresets.ts`',
-        'applying the Medium audio row until SP11 adds the graphics rows', 'an immersive soundscape that follows biome, depth, time and water',
+        'the cap on the voices alone (`audioVoices`, 24 at Medium)', 'SP11 adds the rows of spatialisation and reverb', 'an immersive soundscape that follows biome, depth, time and water',
         'a cut, paste or move is one accepted batch and so one break-or-place event', 'the cave ambience may read the tag and the enclosure', 'AU3\'s cave labels',
         '"Oscuro y silencioso"', 'AU3\'s abyss label from the nibble at the eye', 'the `SOUND` group `abyss` now assigned to five blocks',
         'underwater muffling from `eyeFluid`', 'audio unit tests (including engine resume)', 'manual listening checklist (cave, surface, underwater, abyss, footsteps on every group)',
@@ -7340,7 +7340,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
 
   /** Each amended line: its head (unique), phrases it now holds, phrases that left the whole master. */
   const AMENDED: ReadonlyArray<readonly [what: string, head: string, now: readonly string[], gone: readonly string[]]> = [
-    ['§1: the audio rows are SP8c1\'s', '                                created by SP4a with the Medium fields it uses; ', ['SP8c1 adds the audio rows'], ['SP8c adds the audio rows']],
+    ['§1: of the audio rows SP8c1 adds the voices\'', '                                created by SP4a with the Medium fields it uses; ', ['SP8c1 adds `audioVoices`, SP11 the other rows, spatialisation and reverb among them'], ['SP8c adds the audio rows', 'SP8c1 adds the audio rows', 'applying the Medium audio row']],
     ['§1: the modules of `audio/model/`', '    audio/model/', ['listen.ts biomePlaces.ts director.ts stock.ts', 'feet.ts (SP8c1)', 'emitterCluster.ts (SP8c2)', 'musicScheduler.ts (SP8c3)'], ['ambienceModel', 'footstepCadence']],
     ['§1: the modules of `sound/`', '      engine.ts ', ['volumes.ts voices.ts echoes.ts beds.ts decode.ts runRule.ts (SP8c1)', 'the buses effects and ambience → master'], ['buses.ts', 'master/music/sfx/ambient buses', 'sfx.ts footsteps.ts ambience.ts']],
     ['the determinism rules: `audio/`', '- In `core/`, `gen/`, `world/blocks/**` (its ids', ['`audio/**` (SP8c1: every sound is the same bytes in every engine'], []],
@@ -7349,7 +7349,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     ['§4.1: the pool\'s `AUDIO_SYNTH` is the music\'s', '  │    jobs: T, D, L, MESH, ', ['AUDIO_SYNTH (music alone, SP8c3; amended by SP8c1)'], []],
     ['§4.1: the sounds\' worker', '  ├─ Sounds worker (1): ', ['the effects and the ambience', 'one sound at a time', 'places made on arrival'], []],
     ['§4.3: no cap for the sounds', '- LOD, MAP, SLICE and METRIC ≤ 1 ', ['SP8c3\'s `AUDIO_SYNTH` jobs obey this cap too, for music alone', 'the effects and the ambience have a worker of their own'], ['AUDIO_SYNTH ≤ 1']],
-    ['§4.16: the audio rows are SP8c1\'s', '- `core/params/graphicsPresets.ts` is created by SP4a', ['SP8c1 adds the audio rows'], []],
+    ['§4.16: of the audio rows SP8c1 adds the voices\'', '- `core/params/graphicsPresets.ts` is created by SP4a', ['SP8c1 adds `audioVoices`, SP11 the other rows, spatialisation and reverb among them'], []],
     ['§4.18: the split', '**Split.** ', ['SP8c1: where the listener is', 'SP8c2: the sources of the placed sounds', 'SP8c3: when the music plays'], ['ambience weights, emitter clustering and voice selection']],
     ['§4.18: the making', '**Making the sounds.** ', [
       'a worker of their own, which stays alive, and not on the pool', 'While the loading screen is up: the three echoes alone', 'every other place is made on arrival',
@@ -7404,7 +7404,7 @@ describe('master spec amendments (SP8c1 §12)', () => {
     const [au1, au2, au3, au4] = [cells('AU1'), cells('AU2'), cells('AU3'), cells('AU4')];
     for (const phrase of ['`mismatches`', '`test/sounds.lock.json`', '`faults`', 'a NaN or a peak over 0.99']) expect(au1[0]).toContain(phrase);
     expect(au1[1]).toBe('0 / 0');
-    for (const phrase of ['the busiest hour of edits, steps and loose sounds', 'SP8c2: the worst scene']) expect(au2[0]).toContain(phrase);
+    for (const phrase of ['the busiest hour of edits, steps and loose sounds', 'It reads 15', '`soundEngine.test.ts` and `soundBeds.test.ts` hold the cap', 'SP8c2: the worst scene']) expect(au2[0]).toContain(phrase);
     expect(au2[1]).toContain(`≤ ${THRESHOLDS.AU2!.value!.max} voices, Medium's cap`);
     expect(au2[1]).toContain('SP8c2: voices playing ≤ preset cap');
     for (const phrase of ['cave = sky light 0 under the surface', 'open surface = sky light 15 at or over the surface', 'the mouths of caves are left out', 'three windows']) expect(au3[0]).toContain(phrase);
@@ -7425,7 +7425,10 @@ describe('master spec amendments (SP8c1 §12)', () => {
       ['SP8c3', 'The music\'s bus, volume and frequency'], ['SP8c3', 'Sound packs and their store'], ['SP8c3', 'Files in place of any key'],
       ['SP8c3', 'AU4\'s gaps'], ['SP8c3', 'The memory left'], ['SP8d', 'The ground under slabs and stairs'], ['SP8b2', 'The "shut in" rule under a dense wood'],
     ];
-    expect(lines).toHaveLength(on.length);
+    /** Known limits, and what nobody tried: no sub-project has them. */
+    const open = ['A world opened under an ice sheet may sound like a cave', 'Not tried: a slow computer, a 44.1 kHz output, a phone, Safari'];
+    expect(lines).toHaveLength(on.length + open.length);
+    for (const [i, phrase] of open.entries()) expect(lines[on.length + i]!.startsWith(`- **${phrase} (`), lines[on.length + i]).toBe(true);
     for (const [i, [sp, phrase]] of on.entries()) expect(lines[i]!.startsWith(`- **${phrase} (→ ${sp}`), lines[i]).toBe(true);
   });
 

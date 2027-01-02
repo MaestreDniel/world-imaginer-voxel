@@ -21,6 +21,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 - **Touch controls (the user, 2026-12-24).** On a phone the published page opens and a tap breaks the block under the crosshair, but the player cannot move or turn the camera: every control was designed for a keyboard and a mouse. No SP has taken this. It needs its own design (moving, looking, breaking and placing, the hotbar and the menus on a small screen), and a first look at how the page runs on a phone, which nobody has measured.
 - **Configurable Ctrl+Z / Ctrl+Y for blocks** → master §10's SP10 entry ("Received from SP5c"), with SP5c's key map.
+- **K and L do nothing while a panel has the focus (SP8c1's branch review, 2027-01-02).** After a click in the settings panel the focus is on its button, slider or box, and `worldIgnoresKeys` drops every world key there (SP5b's rule), so "Mute (K)" and "Night vision (L)" do nothing until the focus leaves. Both have their box in the panel. By reading, not tried in a browser. If mended, for both keys together: let them through unless the focus is in a text field.
 
 ## Saved worlds
 
@@ -142,6 +143,8 @@ What SP8c1 hands on (its spec §12).
 - **The memory left (→ SP8c3).** About 8.3 MB of the master's 24, less what SP8c2 takes.
 - **The ground under slabs and stairs (→ SP8d).** SP8c1 takes the block half a block under the feet.
 - **The "shut in" rule under a dense wood (→ SP8b2).** To be tried with real trees: the leaves may read as a roof, and give a wood an echo.
+- **A world opened under an ice sheet may sound like a cave (SP8c1, Task 24e).** With no answer before, an eye under water is in the open only if nothing but water lies over it, and ice is not water. Not tried in a world.
+- **Not tried: a slow computer, a 44.1 kHz output, a phone, Safari (SP8c1's spec §15).** The sound was made and measured on one laptop, in Chrome, at 48 kHz.
 
 ## Documents
 

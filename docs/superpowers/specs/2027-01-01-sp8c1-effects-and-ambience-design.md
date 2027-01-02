@@ -181,7 +181,7 @@ ambience: beds ─────────────────┼───�
 effects and loose, sends ───────┴─► 3 echoes ──┘   (each send is taken after its own volume)
 ```
 - One `AudioContext` at **48,000 Hz**, so that the echoes always fit. Made while the world loads: the first one blocks the page for 25 ms [m].
-- **Voices:** 24 at Medium (M:1324) for effects and loose sounds; beds are outside the count, as AU2 says. Over 24 the oldest loose sound goes first, then the oldest effect. At most 3 equal sounds in 50 ms.
+- **Voices:** 24 at Medium (M:1324; `audioVoices` in `core/params/graphicsPresets.ts`) for effects and loose sounds; beds are outside the count, as AU2 says. Over 24 the oldest loose sound goes first, then the oldest effect. At most 3 equal sounds in 50 ms.
 - **No clicks:** each voice has a second gain only for fades, set to 0 when made, started 20 ms ahead, 10 ms long. Without the 20 ms, a stall of 10 ms loses the fade in 40 of 40 tries [m].
 - Volumes move with `setTargetAtTime`, never by `.value`. **Limiter:** the browser's compressor at −3 dB, ratio 20, and a fixed −1.7 dB after it. Levels are set so that it rarely acts.
 - **Silent echoes cost nothing** once their tail is over and their send is exactly 0: with two beds 27 ms of audio thread a second in place of 69 to 88 [m]. `setTargetAtTime` never reaches 0, so a send under −80 dB is set to 0.
@@ -196,7 +196,7 @@ effects and loose, sends ───────┴─► 3 echoes ──┘   (ea
 ### 7.3 The page `/?sounds`
 A route beside `/?textures`, with a link on the start screen, in the inventory and in the help. Public, in English. It makes its own sounds with the game's recipes and plays them with the game's engine, so it cannot differ. It says whether every fingerprint matches the recorded one, and names those that do not: this is the check for Firefox. One that does not match is a bug to mend before the exit: some function outside `detMath` has slipped in.
 - A card for each set of blocks (step, break, place, a walk at real pace) and each place (play, its layers one by one, day or night). Switches for echo size and amount, and for under water.
-- **Compare with a file:** the user picks a clip or the folder of approved clips from their disk; the page matches it to the place, sets both to one loudness and switches between them. No audio file enters the repository or the site. It also proves G5.
+- **Compare with a file:** the user picks a clip or the folder of approved clips from their disk; the page matches it to the place, or asks for the card when it does not know the name, sets both to one loudness and switches between them. No audio file enters the repository or the site. It also proves G5.
 - **For the phone:** the mixer's tool (§8.2) writes clips of the layered places to a folder outside the repository, and refuses one inside it. A private page, as in the earlier rounds, sets them beside the approved ones.
 
 ### 7.4 When something fails
@@ -227,7 +227,7 @@ A route beside `/?textures`, with a link on the start screen, in the inventory a
 | | Here | Later |
 |---|---|---|
 | AU1 | whole: the same bytes, no NaN, no clipping | |
-| AU2 | the cap: at most 24 voices in the busiest hour of edits, steps and loose sounds | waterfalls, lava and clusters: SP8c2 |
+| AU2 | at most 24 voices in the busiest hour of edits, steps and loose sounds: it reads 15, so the cap itself is held by `soundEngine.test.ts` and `soundBeds.test.ts` | waterfalls, lava and clusters: SP8c2 |
 | AU3 | whole: 95 % right at 2,000 places in three windows, **with a new label** | |
 | AU4 | the sound under the feet for every state: 100 % | the music's gaps: SP8c3 |
 
@@ -244,7 +244,7 @@ AU3's label for a cave becomes "sky light 0 under the surface", and cave mouths 
 | First ambience / all blocks, after the reveal | 1 s / 3 s (mine) | 0.2 / 1.6 s [e] |
 | World revealed, 4 workers | 7,000 ms, the gate of today | unchanged: before the reveal only the echoes are made |
 
-**Measuring.** The bench is silent by default and gains `&sound=1`: the streaming unit (L0 to L6) and the edit legs, muted in the browser, with and without it. Its edits sound through the wrap of §5.1, and as it flies, it throws a scripted step each 0.35 s. **It reports the voices it played;** a run with fewer than its script asks for does not count. Each run is a few minutes, after the clock check and with the user's yes to the window. Firefox is checked by hand on `/?sounds`.
+**Measuring.** The bench is silent by default and gains `&sound=1`: the streaming unit (L0 to L6) and the edit legs, muted in the browser, with and without it. Its edits sound through the wrap of §5.1, and as it flies, it throws a scripted step each 0.35 s. **Its figure of the sound's time leaves the edits out:** it is `listen`, `frame` and `play`, not the reply's handler. In Node, a full paste of 32,768 cells, with a `generated` that costs nothing, takes 3.0 ms the first time, about 1.1 the next ones and 0.2 once warm [m]: about the bound of 3 ms, once a session. **`load.revealMs` says nothing of the sound either,** as the bench makes it after the reveal: the exit times the loads by itself (the plan's Task 25). **It reports the voices it played;** a run with fewer than its script asks for does not count. Each run is a few minutes, after the clock check and with the user's yes to the window. Firefox is checked by hand on `/?sounds`.
 
 **CI wall time is an exit criterion: 360 s on two full passes, 20 jobs as now, every job under 5:00.** The last two whole runs read 5:46 and 5:33 [r]. Each new file is named in its job's table: unplaced, a metric file falls into `rest`, projected at 4:57. "There" is a slow machine (EPYC 7763); work takes about 1.6 times as long there as here [r].
 
@@ -306,7 +306,7 @@ Target 25 to 30 minutes each. Every push runs GitHub's tests; the laptop runs wh
 | M:1350-1364 | layers and loose sounds (§5.3, §6); no birds, no abyss drone, no rumbles; three echoes of 0.5, 1.0 (open air) and 2.2 s |
 | M:492, M:1366 | sources found by reading the store round the listener, not by mesh jobs (SP8c2) |
 | M:1370 | the keys of §4.1 |
-| M:1331, M:1407, M:1550; M:1636-1639; M:1793 | the audio row and the tab of §7.2; §8.3; §4.5 |
+| M:1331, M:1407, M:1550; M:1636-1639; M:1793 | the voices' row (`audioVoices`; spatialisation and reverb stay with SP11) and the tab of §7.2; §8.3; §4.5 |
 | M:254-262 (Banned APIs) | `audio/` under the determinism rules |
 
 The pins in `masterSpec.test.ts` that read these lines change with them, in the same commit. What goes on:

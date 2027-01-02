@@ -1,6 +1,7 @@
 /**
  * The graphics presets (master §4.16) as pure data. SP4a creates the module with the Medium row's fields it reads
- * (SP4a spec §6.10, D17); SP8c1 adds the audio rows, SP11 the Low, High and Ultra rows and the other fields.
+ * (SP4a spec §6.10, D17); SP8c1 adds `audioVoices`, SP11 the Low, High and Ultra rows and the other fields, the sound's
+ * spatialisation and reverb among them.
  */
 
 export interface GraphicsPreset {
@@ -24,9 +25,11 @@ export interface GraphicsPreset {
    * Ultra 8, each clamped to RD.
    */
   readonly simDistance: number;
+  /** The most effects and loose sounds at once (SP8c1 spec §7.1); the beds are outside the count. SP11 adds Low 16, High 32 and Ultra 48. */
+  readonly audioVoices: number;
 }
 
-/** The Medium row (the iGPU 60 fps target), SP4a's fields only. */
+/** The Medium row (the iGPU 60 fps target), the fields read today. */
 export const MEDIUM: GraphicsPreset = Object.freeze({
   rd: 12,
   uploadBudgetMs: 2,
@@ -37,4 +40,5 @@ export const MEDIUM: GraphicsPreset = Object.freeze({
   pixelRatioCap: 1,
   fogBand: 64,
   simDistance: 6,
+  audioVoices: 24,
 });

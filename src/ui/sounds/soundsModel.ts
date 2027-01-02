@@ -10,6 +10,14 @@ export const soundName = ({ key, variant }: SoundRef): string => `${key}#${varia
 /** 'forest-night' → 'Forest night'. */
 export const titleOf = (id: string): string => id.charAt(0).toUpperCase() + id.slice(1).replaceAll('-', ' ');
 
+/** The id of a card's heading. */
+export const titleId = (card: string): string => `${card}-title`;
+
+/** To a screen reader a card's buttons are the card's name and their own text, whatever it is then: 'Meadow Stop'. */
+export function nameButtons(card: string, buttons: Iterable<{ readonly id: string; setAttribute(name: string, value: string): void }>): void {
+  for (const b of buttons) b.setAttribute('aria-labelledby', `${titleId(card)} ${b.id}`);
+}
+
 /** The names whose prints differ from the record's, or that one of the two lacks: in the record's order, then the others. */
 export function wrongKeys(prints: ReadonlyMap<string, string>, lock: { readonly sounds: Readonly<Record<string, string>> }): string[] {
   return [...new Set([...Object.keys(lock.sounds), ...prints.keys()])].filter((name) => prints.get(name) !== lock.sounds[name]);

@@ -18,7 +18,7 @@ import type { BedSpec, MadeSound, PlaceSpec, PlaceTable, SoundRef } from '../../
 import { decodeFile } from '../../sound/decode';
 import { AMBIENCE_DB, dbGain } from '../../sound/volumes';
 import { el } from '../common/dom';
-import { titleOf } from './soundsModel';
+import { nameButtons, titleOf } from './soundsModel';
 
 // ---------------------------------------------------------------- the clips' names
 
@@ -234,6 +234,7 @@ export function createCompare(o: {
     const buttons = { ours: button('ours', 'Hear the game'), file: button('file', 'Hear the file') };
     pair.append(buttons.ours, buttons.file);
     box.append(line, pair);
+    nameButtons(target.card, [buttons.ours, buttons.file]);
     // Two places the engine is given in place of the others: blocks are a place too here, as loud as the game plays them.
     const ours = target.place ?? PLACES[0], stand = PLACES.find((p) => p !== ours)!, places = { ours, file: stand }, level = target.place === null ? -AMBIENCE_DB : 0;
     const row: Row = {
@@ -401,7 +402,7 @@ export function createCompare(o: {
     if (target !== undefined) { giveOne(target, file!); return; }
     homeless = file!;
     pickLabel.hidden = false;
-    news.textContent = `${file!.name} is not the name of an approved clip`;
+    news.textContent = `${file!.name}: choose the card to compare it with`;
   });
   one.input.accept = 'audio/*,.mp3,.wav,.ogg';
   const folder = input('sounds-folder', 'A folder of clips', (files) => {

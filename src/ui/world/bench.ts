@@ -919,7 +919,7 @@ export function caveRoute(
  * `BYTES_PER_ELEMENT`, `SectionRendererCounts.revealUploadBytes`; rulings P53), `revealRemeshes` (the static remeshes the
  * coordinator accepted from the manager since the last row) and `revealStore` (the bytes the manager's store holds).
  * SP8c1 (spec §9) adds `soundMs`: the sound's `listen`, `frame` and `play` of the frame, written as `playerMs` is; 0 in a
- * silent run.
+ * silent run. What an edit's reply sounds like is not timed: the design's §9 has its reading in Node.
  */
 export const BENCH_FIELDS = [
   'leg', 'rawMs', 'snappedMs', 'mainMs', 'coordinatorMs', 'uploadMs', 'rows', 'structuralKind', 'structuralMB', 'gpuMs', 'calls',
@@ -1240,7 +1240,7 @@ export interface FrameFigures {
 export interface BenchSoundCount { readonly asked: number; readonly played: number }
 /** The stream's count and L10's; null where the legs that ask did not run. */
 export interface BenchSoundRun { readonly stream: BenchSoundCount | null; readonly edit: BenchSoundCount | null }
-/** With `played` under `asked` the run does not count. `p95Ms` and `worstMs` are of the frames' `soundMs`. */
+/** With `played` under `asked` the run does not count. `p95Ms` and `worstMs` are of the frames' `soundMs`, without the edits' sounds. */
 export interface SoundFigures extends BenchSoundCount { readonly p95Ms: number; readonly worstMs: number }
 
 export interface StreamFigures {

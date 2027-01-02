@@ -217,6 +217,21 @@ describe('the page', () => {
     expect(dom.el('sounds-place-forest-night-other').textContent).toBe('Day');
   });
 
+  /** What a screen reader calls it: the texts of the elements that label it. */
+  const spoken = (id: string): string => (dom.el(id).getAttribute('aria-labelledby') ?? '').split(' ').map((by) => dom.el(by).textContent).join(' ');
+
+  test('each card is a section under its own name, and its buttons are called by the card\'s name and their own', () => {
+    mount();
+    for (const set of SOUND_SETS) expect(dom.el(`sounds-set-${set}`).tagName.toLowerCase(), set).toBe('section');
+    expect(['sounds-set-stone', 'sounds-fluid-lava', 'sounds-place-forest-night', 'sounds-place-mountain'].map(spoken)).toEqual(['Stone', 'Lava', 'Forest night', 'Mountain']);
+    expect(['sounds-set-stone-step', 'sounds-fluid-water-splash', 'sounds-place-forest-other'].map(spoken)).toEqual(['Stone Step', 'Water Splash', 'Forest Night']);
+    const all = dom.body.querySelectorAll('section').flatMap((c) => c.querySelectorAll('button')).map((b) => spoken(b.id));
+    expect(all.length).toBeGreaterThan(100);
+    expect(new Set(all).size).toBe(all.length);
+    click('sounds-place-meadow-play');
+    expect(spoken('sounds-place-meadow-play')).toBe('Meadow Stop');
+  });
+
   test('a place without a row has a card that says so, and breaks nothing', () => {
     mount();
     expect(buttons('sounds-place-mountain')).toEqual([]);
@@ -596,6 +611,21 @@ describe('the page', () => {
       await reading();
       click('sounds-set-stone-hear-ours');
       expect(line('sounds-set-stone')).toMatch(/at the game's loudness \(.*\); part of the game's sound cannot be made$/);
+    });
+
+    test('a file of another name: the line says what to do, and the list of cards appears', async () => {
+      mount();
+      pick('sounds-file', ['paseo.mp3', 'meadow']);
+      expect(dom.el('sounds-file-news').textContent).toBe('paseo.mp3: choose the card to compare it with');
+      expect(dom.el('sounds-file-card').parentElement!.hidden).toBe(false);
+    });
+
+    test('the two buttons of a comparison carry the card\'s name too', async () => {
+      mount();
+      pick('sounds-file', ['bloque-piedra-2.mp3', 'stone']);
+      await reading();
+      expect(['ours', 'file'].map((side) => dom.el(`sounds-set-stone-hear-${side}`).getAttribute('aria-labelledby')))
+        .toEqual(['ours', 'file'].map((side) => `sounds-set-stone-title sounds-set-stone-hear-${side}`));
     });
 
     test('a folder with one name twice: the cards are counted, not the files', async () => {
