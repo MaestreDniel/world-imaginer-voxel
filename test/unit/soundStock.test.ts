@@ -270,6 +270,25 @@ describe('the high wind, one sound in two units', () => {
     expect(names(s.takeDropped())).toEqual(namesOf('mountain').filter((n) => n !== `${wind}#0`));
     expect([s.ready('sky'), s.ready('mountain'), s.ready('forest'), s.bytes]).toEqual([true, false, true, PLACES_MAX_BYTES]);
   });
+  test('the same with the sky needed, not held', () => {
+    const s = createStock({ ...SPECS, forest: { place: 'forest', beds: [bed('air', 37.5)], loose: [] } });
+    make(s, ['mountain', 'desert', 'cave', 'swamp']);
+    for (const u of ['desert', 'cave', 'swamp'] as const) s.hold(u, true, 0);
+    s.wish(['sky', 'forest'], []);
+    const air = s.next()!;
+    // Before the next `next()`, which would take `wind0` back.
+    expect(names(s.takeDropped())).toEqual(namesOf('mountain').filter((n) => n !== `${wind}#0`));
+    s.stored(air);
+    expect(fill(s)).toEqual([]);
+    expect([s.ready('sky'), s.ready('mountain'), s.ready('forest'), s.bytes]).toEqual([true, false, true, PLACES_MAX_BYTES]);
+  });
+  test('a held sky has its own weight when the mountain may go: a place that fits only without it is refused, and nothing dropped', () => {
+    const s = createStock(SPECS);
+    make(s, ['mountain', 'desert', 'cave', 'swamp']);
+    for (const u of ['desert', 'cave', 'swamp', 'sky'] as const) s.hold(u, true, 0);
+    s.wish(['forest'], []); // 6 MB held and 2 needed are the whole bound; `wind0` is over it
+    expect([s.next(), s.takeDropped(), s.ready('mountain'), s.bytes]).toEqual([null, null, true, PLACES_MAX_BYTES]);
+  });
   test('the sky let go, then the mountain: `wind0` goes with the last of the two', () => {
     const s = createStock(SPECS);
     make(s, ['sky', 'mountain', 'desert', 'cave', 'swamp']);

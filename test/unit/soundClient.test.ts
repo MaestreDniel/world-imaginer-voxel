@@ -107,6 +107,21 @@ describe('createSoundClient', () => {
     expect(h.dead).not.toHaveBeenCalled();
   });
 
+  test('what the first worker still sends once the second is up is no answer and no death', () => {
+    const h = harness();
+    h.client.make(STEP);
+    const first = h.workers[0]!, { onmessage, onerror, onmessageerror } = first, id = h.idOf(first);
+    first.onerror!({});
+    const second = h.workers[1]!;
+    for (const late of [() => onmessage!({ data: answer(id) }), () => onmessage!({ data: 'not an answer' }), () => onerror!({}), () => onmessageerror!({})]) {
+      late();
+      expect([h.made, h.failed, h.dead, second.terminate].map((f) => f.mock.calls.length)).toEqual([0, 0, 0, 0]);
+      expect([h.client.busy, h.client.workers, h.spawn.mock.calls.length]).toEqual([true, 1, 2]);
+    }
+    second.onmessage!({ data: answer(id) });
+    expect(h.made).toHaveBeenCalledTimes(1);
+  });
+
   test('sounds made in between do not forgive a death', () => {
     const h = harness();
     h.client.make(STEP);
