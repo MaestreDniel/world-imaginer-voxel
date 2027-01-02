@@ -406,7 +406,7 @@ sound?: { asked: number; played: number; p95Ms: number; worstMs: number }; // pl
 |---|---|
 | block, water, lava | loudest 0.4 s at `LEVEL` + `TRIM` (`$S/samples/blocks/sounds.mjs:307`): step −26, break −23, place −25, splash −23, stroke −27; glass and sand −1, grass and snow −1.5; a relative as its parent |
 | bed | the lap at −26 LUFS, integrated |
-| loose sound | loudest 0.4 s at −30 LUFS; the volcano's ember: peak at −7.5 dBFS |
+| loose sound | loudest 0.4 s at −30 LUFS; the volcano's ember: peaks by its size, the biggest at −7.5 dBFS |
 | echo | none: its level is `ECHO_DB` |
 
 - **`level`** of a bed or loose sound lifts it from there to the LUFS of its task's table. That is the layer's own loudness in the −20 mix, **with its movement**: `levels` takes it from the mixer (10).
@@ -783,7 +783,7 @@ Loose, snow only: `snow`, 24 k, 3 × 2.2 s, 1.5 a minute, `minGap` 12, loudest �
 
 | Loose, echo null (`pit` puts it in) | Level | A minute, least gap | Pan | Run |
 |---|---|---|---|---|
-| volcano `ember`, 24 k, 8 × 0.6 s | peak −6 in the mix, `vary` [−9, 0] | 11.4 groups, 28.5 embers; 0.6 s [g] | 0.65 | 1–4, gap 0.12–0.9, fall [0, 0] [g] |
+| volcano `ember`, 24 k, 8 × 0.6 s | the biggest peaks at −6 in the mix, each by its size (the R6 player's list), `vary` [−1.5, 1.5] | 11.4 groups, 28.5 embers; 0.6 s [g] | 0.65 | 1–4, gap 0.12–0.9, fall [0, 0] [g] |
 | volcano `bubble`, 16 k, 5 × 2.0 s | loudest −19.3, `vary` [−1, 0.8] | 12; 1.5 s | 0.6 | – |
 
 - [ ] **The moving colour** (D §8.2), a new test: a surf made as `sweep.mjs` does, one filter moving from 380 to 1,900 Hz, against the three loops with the mover's gains, on the same wave. In each octave from 100 to 6,400 Hz, over the 0.2 s blocks within 25 dB of the loudest, the mean difference is at most 1.5 dB.
@@ -808,6 +808,12 @@ Loose, snow only: `snow`, 24 k, 3 × 2.2 s, 1.5 a minute, `minGap` 12, loudest �
   - soundStock: unitBytes add up to 24.5 MB at most (by these tables about 24.5 with the new river: if it is missed, report it, and the controller decides); any three places and 'sky' fit in PLACES_MAX_BYTES
 - [ ] **The steps of a place.** The winds keep their natural difference, as the surf's.
 - [ ] **The sixteen.** One run of all the sound unit files, with their seconds in the report. Bound: 10 s together. If it is missed, no clip is shortened and no figure loosened: the user chooses.
+
+### Task 15c: The sound tests' seconds, and the jungle's bytes
+Added on 2027-01-02. Two bounds missed by Tasks 10 to 15a: the sound unit files take about 20 s together where the plan allows 10, and `unitBytes('jungle')` is 2,547,968 where it allows 2,500,000. Neither bound moves.
+**Files:** *Modify:* `test/harness/soundMixer.ts`, `test/harness/soundMeasure.ts`, the sound unit files, `src/audio/places/wet.ts`, `src/audio/synth/places/wet.ts`, `src/audio/synth/draws.ts`, `test/sounds.lock.json`. *Test:* `test/unit/soundPlaces.test.ts`.
+- [ ] **Seconds.** Profile first (`node --cpu-prof`), then take out what is computed twice or slowly: a mix, a filter or a sound made again for another assertion, per-sample closures, generic resampling where a plain loop does. Every place keeps its 120 s, its seed and every assertion, and every measured number stays equal to 1e-3 dB before and after (report the largest difference). Report the seconds of each sound file before and after, on a quiet machine, twice. If 10 s is still missed, say by how much and on what: the user chooses.
+- [ ] **Bytes.** Jungle `small` goes from a lap of 4.0 s to 3.72 (no other lap of the place divides it): about 2,494,000 bytes. Its level and thirds are taken again by the steps of a place; a test holds `unitBytes('jungle')` at 2,500,000 at most.
 
 ### Task 16a: `/?sounds`: cards, switches, fingerprints
 **Files:** *Create:* `src/ui/sounds/soundsPage.ts`, `src/ui/sounds/soundsModel.ts`, `src/ui/sounds/sounds.css`. *Modify:* `src/main.ts`, `test/tools/uiSmoke.ts`, `test/harness/browserMap.ts` (`src/ui/sounds/` into `NO_BROWSER_ROW`). *Test:* `test/unit/soundsPage.test.ts`, `test/unit/uiSmoke.test.ts`.
@@ -997,6 +1003,13 @@ expect(normalizeSettings({ volumes: { master: 140, effects: 33.4, ambience: 'x' 
 - [ ] **Tests, the ends:** `releaseOnFailure` stops the sound even if the pool's `terminate` throws; `handleContextLoss` stops it before the notice; the streaming `failAfterReveal`'s release list has it; `stop()` twice, and while a sound is being made or copied: 0.
 - [ ] **Write.** One `guard(f)` round the body of every method, listener and callback. `stop`: listeners, rule, sign, client, engine. Outside the guard: the `onended` of a voice and of a bed's piece (`voices.ts`, `beds.ts`), which only let go of a source that has ended; a throw there ends no world, as `src/` listens to no window `error`.
 - [ ] **Smoke,** in the step `world` or one beside it: after a click `contexts` and `workers` are 1 and, within 30 s, `beds` > 0. Then 0 in every field but `played` after `forceFatal`, after `WEBGL_lose_context`, and after **a failed load**: a script given by `Page.addScriptToEvaluateOnNewDocument` wraps `window.Worker` and sends an `error` event to the first `task.worker` once `__wiTest.sound().contexts` is 1. A throw planted in the live page's `AudioContext.prototype.createGain`, then an edit: the notice shows and `__wiWorld.frames` goes on rising.
+
+### Task 23c: The whole frame with the sound, under its 256 bytes
+Added on 2027-01-02. `frame` and `listen` at rest read 35 to 50 B a call, held at 78 by a limit Task 23a set itself; the whole walking frame with the sound read 250 to 267 B where every frame step is held at 256 (`FRAME_STEP_ALLOC_MAX`).
+**Files:** *Modify:* `src/ui/world/worldSound.ts`, `src/audio/model/feet.ts`, `src/sound/beds.ts`, `src/sound/engine.ts`, `src/audio/model/director.ts`, `src/ui/styles.css` as needed. *Test:* `test/unit/zeroAlloc.test.ts`, `test/unit/worldSound.test.ts`.
+- [ ] **Test first:** the walking frame step at rest with the world's sound hooked in (`listen`, `frame`), two places sounding, holds `FRAME_STEP_ALLOC_MAX` as it is, and does so wherever the test stands in the file (run it first, in its place and last).
+- [ ] **Write.** Take out boxed numbers: state in a `Float64Array`, no number handed through a call that is not inlined, `===` before `sameLevel` for each layer. No bound of the file moves; 23a's 78 comes down to what is then read, if lower.
+- [ ] **The Audio tab:** the Mute box stands at the left of its column, in line with the sliders, at any width.
 
 ### Task 24a: The bench with sound
 **Files:** *Modify:* `src/ui/world/bench.ts`, `src/ui/world/worldPage.ts` (the bench's own edit path and frame step), `test/tools/measureChrome.ts`, `test/tools/laptopParts.ts`. *Test:* `test/unit/bench.test.ts`, `test/unit/measureChrome.test.ts`, `test/unit/laptopParts.test.ts`.

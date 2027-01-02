@@ -360,7 +360,7 @@ R7's values, U2's leaves and the slice's record are the same. On four of the lap
 - E5.paste's teleports generated 831 columns the file had already made; they take them from the first time. One repeated column in 16 is generated again and must be equal, so a fault of T over a freed record is tried there on one repeat in 16, no longer on all; `pasteStale` never compared the terrain outside the paste, and this does.
 - N3 read the field at its points again for every shift. Z2 made a second raster that its first one holds.
 
-The recorded values are equal but for times and one frame count that nothing gates. On four of the laptop's CPUs the job goes from 168.9 and 164.6 s to 148.9 and 145.1. Projected 4:25 to 4:39 of its 5:00 on the 8370C; no CI run has confirmed it. N2 is most of what is left, 169 s there, with nothing in it computed twice.
+The recorded values are equal but for times and one frame count that nothing gates. On four of the laptop's CPUs the job goes from 168.9 and 164.6 s to 148.9 and 145.1. Projected 4:25 to 4:39 of its 5:00 on the 8370C; CI read 252 s on a 7763 (run 53247911033). N2 is most of what is left, 169 s there, with nothing in it computed twice.
 
 If a job still passes its limit, `O1` on quick reads fewer seeds and the six are pooled on full.
 

@@ -4,7 +4,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 ## CI
 
-- **`metrics-quick (rest)` on a slow machine (SP8b1, 2027-01-02).** It read 300 s on a Xeon 8370C, of its 300 (run 53236707630 on `main`). Four of its tests have computed less twice since; projected 4:25 to 4:39 there. To read on the next 8370C. N2 alone takes 169 s, in one test that could be split by its fields.
+- **`metrics-quick (rest)` on a slow machine (SP8b1, 2027-01-02).** It read 300 s on a Xeon 8370C, of its 300 (run 53236707630 on `main`). Four of its tests have computed less twice since; projected 4:25 to 4:39 there, and read 252 s on a 7763 (run 53247911033; 286 and 279 before). To read on the next 8370C. N2 alone takes 169 s, in one test that could be split by its fields.
 - **Require `ci-ok` in branch protection** if branch protection is enabled for `main`: it is the one status that summarises every job, and it treats the skipped metrics jobs as success only on the docs-only path.
 - **Rebalance the metrics-quick shards** when a job's slow-test summary shows one shard running much longer than the others (the shards are listed only in `metricShards.mjs`).
 - **`unit (rest)` took 4:23 of its 5:00 on `main` (run 52030354288, 2026-12-27, on an EPYC 7763, the slow machine).** To watch as tests are added. The quick `rest` shard is the other one: on a 7763 it read 254 s before SP7e's Task 83 made `F1`'s rest state generate its regions in every run, and 4:13 after it (run 52025810219, 2026-12-26, on b0597432); on a faster EPYC 9V45, 2:38 (run 52030354288).
