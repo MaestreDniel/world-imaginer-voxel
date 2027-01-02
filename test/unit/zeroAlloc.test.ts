@@ -113,11 +113,13 @@ import { createBiomeTable } from '../../src/audio/model/biomePlaces';
 import { createDirector, type DirectorInput } from '../../src/audio/model/director';
 import { createFeetTracker, type FeetInput } from '../../src/audio/model/feet';
 import { createHeard, HEARD, listen, NONE, WHERE } from '../../src/audio/model/listen';
+import { createTurns } from '../../src/audio/model/turns';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, GLASS, ICE, LADDER, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
+import type { Scene } from '../../src/audio/types';
 import type { SoundWorkerLike } from '../../src/engine/soundClient';
 import { SURFACE_BIOMES } from '../../src/gen/biomes/registry';
 import { createWorldSound, movementHeld, type SoundFrame, type WorldSound } from '../../src/ui/world/worldSound';
@@ -1782,6 +1784,33 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     expectAtRest(g);
     expect(on).toBeGreaterThan(N);
     expect(high).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test(`${N} steps of the ambience's turns (SP8c1 spec §5.6), through all four states, over places entered, jumps and changes of the setting, grow the heap by less than 256 KB`, () => {
+    const turns = createTurns(createRand(1), 'frequent');
+    const scene: Scene = { weight: new Float32Array(UNITS.length), wanted: new Uint8Array(UNITS.length), warmNight: 0.5, tunnel: 0.25, cave: 0.75 };
+    const places = ['meadow', 'forest', 'forest-night', 'desert'].map((u) => UNITS.indexOf(u as (typeof UNITS)[number]));
+    const river = UNITS.indexOf('river');
+    const settings = ['frequent', 'standard', 'never', 'frequent', 'always', 'standard'] as const;
+    let k = 0;
+    let [full, between, silent] = [0, 0, 0];
+    const g = allocationOver(() => {
+      // 30 frames a second; each setting for 273 s and each place for 68 s, a river beside it.
+      const i = k++;
+      if ((i & 8191) === 0) turns.set(settings[(i >> 13) % settings.length]!);
+      const at = places[(i >> 11) & 3]!;
+      scene.weight.fill(0);
+      scene.wanted.fill(2);
+      scene.weight[at] = 0.75;
+      scene.weight[river] = 0.5;
+      turns.step(scene, 1 / 30, (i & 16383) === 9000);
+      const w = scene.weight[at]!;
+      if (w === 0.75) full++;
+      else if (w === 0) silent++;
+      else between++;
+    }, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    for (const n of [full, between, silent]) expect(n).toBeGreaterThan(1000);
   }, TIMEOUT_MS);
 
   test(`${N} frames of the feet (SP8c1 spec §5.2), walking, landing, climbing and swimming, grow the heap by less than 256 KB`, () => {

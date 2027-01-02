@@ -84,7 +84,7 @@ const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainS
   'lavaLakes', 'freeze', 'brokenIce', 'impactMap', 'select', 'terrainMemo', 'carverPathScan', 'loadRunWorker',
   'soundKeys', 'soundListen', 'soundKit', 'soundLock', 'soundEngine', 'soundBlocks', 'soundMeasure',
   'soundClient', 'soundStock', 'soundEdits', 'soundDirector', 'soundRun', 'soundFeet', 'soundLayers',
-  'soundRules', 'soundBeds', 'worldSound', 'soundsPage');
+  'soundRules', 'soundBeds', 'worldSound', 'soundsPage', 'soundTurns');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -148,13 +148,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // brings impactMap and select from rest, by FILE_COST's new entries: 52. Task caves' terrainMemo and carverPathScan: 54.
     // loadRunWorker: 55. SP8c1 adds its new unit files, two of them to heavy-c: 25 there.
     // Its Task 24d's surfaceFuzzFloors: 26.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(73);
+    // Its Task 24l's soundTurns joins heavy-b: 74 in heavy-a and heavy-b.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(74);
     expect(HEAVY_C).toHaveLength(26);
     expect(LIVENESS).toHaveLength(22);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(121);
+    expect(new Set(named).size).toBe(122);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 121);
+    expect(rest).toHaveLength(2 * 122);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

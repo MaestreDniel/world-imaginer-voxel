@@ -161,6 +161,21 @@ Share: of the ground, 6 × 6 km, seed 42 [m].
 ### 5.5 Under water
 With the eye in a fluid, the steps, blocks and ambience pass a low-pass at about 500 Hz and the ambience falls 4 dB [g]. It follows `eyeFluid`, which the frame already has. A world that opens under open water has the open's ambience, with neither the roof's drop nor a cave's echo: the water's own dimming is no roof.
 
+### 5.6 How often the ambience sounds
+The user on 2027-01-02: between always and never "faltan algunas opciones intermedias". Four settings, in `audio/model/turns.ts`, pure and on an injected clock; each stretch is drawn anew, evenly from its range.
+
+| Setting | Sound | Silence |
+|---|---|---|
+| always | without end | – |
+| frequent (to start with) | 2 to 3 min | 30 to 60 s |
+| standard | 1 to 2 min | 2 to 3 min |
+| never | – | without end |
+
+- **The turn:** a stretch of sound, a fade out of 8 s, a silence, a fade in of 5 s, and again. The fades are outside the two stretches, flat at both ends, and make no step of gain over 0.0183 in 10 ms. A world opens sounding; with `never` it opens silent.
+- **The place entered is heard.** The place is the strongest of the director's weights, before the turn's gain: the river is left out, and the forest and its night are one, with the power of both. Another one for 2 s on end, in a silence or a fade out, starts a new stretch of sound, from where the gain is. In a stretch of sound or a fade in it changes nothing but which place is the last: the director crosses them. The 2 s may begin before the fade out does. A jump counts as entering at once, also into the same place. Nothing heard at all is no place, and the last one stands.
+- **The setting changed:** to `always` it fades in and stays; to `never` it fades out and stays; from `never` a new stretch begins, and from `always` one is drawn from then on; between `frequent` and `standard` what is left of a stretch is cut to the new one's longest, and a fade goes on.
+- **What it leaves alone:** the echoes' sends, the warm nights, and what is wanted, so that a silent place stays made. Only with `never`, once silent, is nothing wanted.
+
 ## 6. Where the listener is
 - `listen(...)` in `audio/model/`: pure, whole numbers, writes into a given array. It runs in the frame's second read section, two rays and one row of the biome grid a frame, two rows until the first grid is whole: **about 3 µs a frame** and no allocation of its own [m, Node, memory not shared]; on shared memory 4 to 9, and 8 to 17 while the first grid is read [m, Node]. **It reads:** 14 fixed rays of 24 blocks; light, fluid and cave byte at the eye; the height of the ground below; a grid of 33 × 33 points, 4 blocks apart. A full answer takes 7 frames, the first grid 17 (0.57 s at 30 a second), each later one 33.
 - The store gains two point reads, `caveAt` and `surfaceBiomeAt`, about 6 lines each. Today's ways build a view at each call. **`lightAt` throws outside y −64 to 319** and flight reaches 400, so y is held in range first, as `eyeSkyLight` does, and `caveAt` answers "none" there.
