@@ -2,8 +2,9 @@
 import type { PlaceTable } from '../types';
 import { CAVES } from './caves';
 import { DRY } from './dry';
+import { MOUNTAIN } from './mountain';
 import { SHORE } from './shore';
 import { WET } from './wet';
 import { WOODS } from './woods';
 
-export const PLACE_SPECS: PlaceTable = { ...CAVES, ...WOODS, ...SHORE, ...DRY, ...WET };
+export const PLACE_SPECS: PlaceTable = { ...CAVES, ...WOODS, ...SHORE, ...DRY, ...WET, ...MOUNTAIN };

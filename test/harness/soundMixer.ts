@@ -185,10 +185,10 @@ export function mixLayer(spec: PlaceSpec, layer: string, o: MixOptions): [Float3
   return out;
 }
 
-/** The mountain's lowest wind alone, at `SKY_DB` and without its spells. */
+/** The mountain's lowest wind alone, without its spells: at `SKY_DB`, whatever its level in the mountain, as the engine plays it. */
 function skySpec(): PlaceSpec | undefined {
   const wind = PLACE_SPECS.mountain?.beds.find((b) => b.layer === 'wind0');
-  return wind && { place: 'mountain', beds: [{ ...wind, level: wind.level + SKY_DB, movement: { kind: 'still' } }], loose: [] };
+  return wind && { place: 'mountain', beds: [{ ...wind, level: SKY_DB, movement: { kind: 'still' } }], loose: [] };
 }
 
 /** A whole place, or the sky. Throws `RangeError` when it has no row. */

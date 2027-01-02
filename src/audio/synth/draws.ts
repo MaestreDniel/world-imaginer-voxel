@@ -152,4 +152,8 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.river.run': [-9.21],
   'ambient.river.small': [-8.29],
   'ambient.river.big': [-7.06],
+  'ambient.mountain.wind0': [0.44],
+  'ambient.mountain.wind1': [-0.73],
+  'ambient.mountain.wind2': [-1.62],
+  'ambient.mountain.horn': [-10.67],
 };
