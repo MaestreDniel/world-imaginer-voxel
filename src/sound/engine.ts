@@ -174,6 +174,8 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
   let inMenu = false;
   let played = 0;
   let closed = false;
+  /** Until the browser has been told to close the context. */
+  let contexts = 1;
   let quieted = false;
   /** The silent source whose end is the fade's. */
   let fading: AudioBufferSourceNode | null = null;
@@ -298,19 +300,23 @@ function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
       }
     },
     counts: () => ({
-      voices: voices.sounding, beds: beds.beds, sources: voices.sources + beds.sources + (fading === null ? 0 : 1), contexts: closed ? 0 : 1, workers: 0, played,
+      voices: voices.sounding, beds: beds.beds, sources: voices.sources + beds.sources + (fading === null ? 0 : 1), contexts, workers: 0, played,
     }),
     stop() {
       if (closed) return;
       closed = true;
       context.onstatechange = null;
-      endFading();
-      beds.clear();
-      voices.clear();
-      bank.clear();
-      copying.length = 0;
-      trim.disconnect();
-      context.close().catch(() => {});
+      try {
+        endFading();
+        beds.clear();
+        voices.clear();
+        bank.clear();
+        copying.length = 0;
+        trim.disconnect();
+      } finally { // whatever throws, the context does not stay open
+        context.close().catch(() => {});
+        contexts = 0;
+      }
     },
     load(ref, s) {
       if (closed) return;

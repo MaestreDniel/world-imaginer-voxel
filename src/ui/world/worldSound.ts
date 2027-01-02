@@ -155,7 +155,7 @@ export function createWorldSound(o: Options): WorldSound {
     }),
     settings: (s) => guard(() => made!.settings(s)),
     play: (ask) => guard(() => made!.play(ask)),
-    /** Counted, not assumed, also after the end: a leak shows. */
+    /** Counted, not assumed, also after the end: a leak shows, but for a worker whose `terminate` threw. */
     counts() {
       try {
         return made?.counts() ?? NO_SOUND;

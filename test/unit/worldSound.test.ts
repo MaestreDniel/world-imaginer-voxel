@@ -67,7 +67,8 @@ const wishes = vi.hoisted((): (readonly string[])[] => []);
 vi.mock('../../src/audio/model/stock', async (original) => {
   const real = await original<typeof import('../../src/audio/model/stock')>();
   return { ...real, createStock: (...a: Parameters<typeof real.createStock>) => {
-    const s = real.createStock(...a), wish = s.wish;
+    const s = real.createStock(...a), wish = s.wish, failed = s.failed;
+    s.failed = (ref) => { plant.check('a failed sound'); failed(ref); };
     s.wish = (needed, ahead) => { wishes.push([...needed]); wish(needed, ahead); };
     return s;
   } };
@@ -708,6 +709,30 @@ describe('the guard (SP8c1 spec §7.4)', () => {
     }
   });
 
+  test('a throw in a click, and in the browser\'s answer to it', async () => {
+    for (const where of ['the click', 'the answer']) {
+      const option = { refuseResume: true }, r = rig({ audio: createFalseAudio(option) });
+      await turn();
+      const sign = document.getElementById('sound-sign')!;
+      expect([sign.hidden, r.notices], where).toEqual([false, []]);
+      if (where === 'the click') r.audio.context.resume = () => { throw new Error('planted in resume'); };
+      else {
+        option.refuseResume = false;
+        Object.defineProperty(sign, 'hidden', { set() { throw new Error('planted in the sign'); } });
+      }
+      win.dispatchEvent(new Event('pointerdown'));
+      await turn();
+      expectOff(r, where);
+    }
+  });
+
+  test('a throw as the worker tells of a sound that failed', () => {
+    const r = rig({ held: true });
+    plant.at = 'a failed sound';
+    r.worker.onmessage!({ data: { type: 'soundFailed', id: r.worker.asked[0]!.id, error: 'no recipe' } } as MessageEvent);
+    expectOff(r, 'failed');
+  });
+
   test('a notice that throws ends nothing', () => {
     const sound = createWorldSound({
       store: flatWorld(() => 'plains').store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: FULL, muted: false },
@@ -767,6 +792,26 @@ describe('the end (SP8c1 spec §7.2)', () => {
     r.sound.stop();
     r.sound.stop();
     expect(order).toEqual(['listener', 'listener', 'listener', 'sign', 'worker', 'engine']);
+  });
+
+  test.each(['sign', 'worker', 'engine'] as const)('a throw in the end of the %s: `stop` does not throw, and the other ends still run', async (part) => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = rig(), fail = (): never => { throw new Error(`planted in the ${part}`); };
+    await r.ready();
+    const gone = vi.spyOn(win, 'removeEventListener');
+    if (part === 'sign') document.getElementById('sound-sign')!.remove = fail;
+    if (part === 'worker') r.worker.terminate = fail;
+    if (part === 'engine') r.engine.stop = fail;
+    expect(() => r.sound.stop()).not.toThrow();
+    expect(told).toHaveBeenCalledTimes(1);
+    told.mockRestore();
+    await turn();
+    expect(gone).toHaveBeenCalledTimes(3);
+    expect(document.getElementById('sound-sign') === null).toBe(part !== 'sign');
+    expect(r.worker.ended).toBe(part !== 'worker');
+    expect(r.audio.context.state).toBe(part === 'engine' ? 'running' : 'closed');
+    expect(r.sound.counts()).toMatchObject({ contexts: part === 'engine' ? 1 : 0, workers: 0 }); // what is left open shows
+    expect(r.notices).toEqual([]);
   });
 
   test('twice, while a sound is being made or copied, and with a reply still on its way: all 0', async () => {
