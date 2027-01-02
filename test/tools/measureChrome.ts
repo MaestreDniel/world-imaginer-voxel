@@ -4,15 +4,15 @@
  * streaming bench (`?bench=medium`: SP4c's live legs, SP5a's edit, SP5b's save, SP5c's paste, SP6a's cave and X-ray legs,
  * SP7a's water segment, SP7b's reveal leg, SP7c's flood leg) or the
  * enter bench (`?bench=enter`, `runEnter`) in our own headful Chrome on a hardware GPU, or a review link's frames
- * (`--route link`, SP7f spec §10), reads the page's JSON over CDP and writes it into `docs/superpowers/specs/assets/sp8b1/`
- * (every route since SP8b1; SP4a's-SP8a's files stay in `assets/sp4a/` … `assets/sp8a/`). With `--shot` the
+ * (`--route link`, SP7f spec §10), reads the page's JSON over CDP and writes it into `docs/superpowers/specs/assets/sp8c1/`
+ * (every route since SP8c1; SP4a's-SP8b1's files stay in `assets/sp4a/` … `assets/sp8b1/`). With `--shot` the
  * bench freezes at a review shot's moment and the tool saves a 1920 × 1080 PNG there instead (§8.7, amended while
  * planning: the shots need the GPU). A page cannot write files, which is why this tool exists; the Firefox cells are the
  * user's, by hand (the enter bench's `&auto=1` form).
  *
  * Run it with `npm run measure:chrome -- --route spike|flight|bench|enter|link [--gpu iris|rtx] [--workers 4]
  * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only] [--ozone-platform x11] [--sim rd]
- * [--legs <units>] [--link <path> --name <id> --rd 12|16]`. In order:
+ * [--sound] [--legs <units>] [--link <path> --name <id> --rd 12|16]`. In order:
  * 1. it refuses without DISPLAY or WAYLAND_DISPLAY: headful only, since headless rAF is not tied to the display;
  * 2. it refuses when the 1-minute load average is above MEASURE_LOAD_MAX, printing `uptime` (a quiet machine);
  * 3. it reads the PRIME profile (`prime-select query`, never with an argument) and passes the GPU choice to Chrome as
@@ -96,14 +96,15 @@ const WINDOW_READS = 8;
 /** The pause between two steps of the sequence, so the window manager applies each one before the next. */
 const WINDOW_STEP_MS = 300;
 /**
- * Where every route writes (SP8b1 spec §7: the generated world is new, so the cells are re-measured; SP8a spec §9 moved
+ * Where every route writes (SP8c1 spec §9: the bench with and without sound; SP8b1 spec §7 moved them to `assets/sp8b1/`
+ * for the new generated world; SP8a spec §9 moved
  * them to `assets/sp8a/` for the painted blocks; SP7e spec §14 to `assets/sp7e/` for SP7e's; SP7f spec §10 to `assets/sp7f/` for SP7f's cells, the leg run and the link frames
  * included; SP7d spec §6.3 to `assets/sp7d/` for SP7d's cells, SP7c spec §12.3 to `assets/sp7c/`, SP7b spec §1.3 to
- * `assets/sp7b/` for SP7b's and the OS cells of Ubuntu 26.04). SP4a's-SP8a's files stay in `assets/sp4a/`,
+ * `assets/sp7b/` for SP7b's and the OS cells of Ubuntu 26.04). SP4a's-SP8b1's files stay in `assets/sp4a/`,
  * `assets/sp4b/`, `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`, `assets/sp5c/`, `assets/sp6a/`, `assets/sp6b/`,
- * `assets/sp7a/`, `assets/sp7b/`, `assets/sp7c/`, `assets/sp7d/`, `assets/sp7f/`, `assets/sp7e/` and `assets/sp8a/`.
+ * `assets/sp7a/`, `assets/sp7b/`, `assets/sp7c/`, `assets/sp7d/`, `assets/sp7f/`, `assets/sp7e/`, `assets/sp8a/` and `assets/sp8b1/`.
  */
-export const ASSETS = 'docs/superpowers/specs/assets/sp8b1';
+export const ASSETS = 'docs/superpowers/specs/assets/sp8c1';
 
 /**
  * The display's frame interval the cells are measured at (SP7b spec §1.3): the panel eDP-1 at 240 Hz, ± the tolerance.
@@ -140,6 +141,8 @@ export interface MeasureArgs {
   readonly ozoneX11: boolean;
   /** `--sim rd` (SP7b spec §13.4): the bench's reveal manager at the RD (`&sim=rd`), the worst case, recorded once. */
   readonly simRd: boolean;
+  /** `--sound` (SP8c1 spec §9): the bench with its sound made and asked for (`&sound=1`), in a muted Chrome. */
+  readonly sound: boolean;
   /**
    * `--legs <unit>,<unit>` (SP7d spec §6.2, D10): the bench units run alone, one fresh page each, in `BENCH_UNITS` order
    * with the sentinel unit L0-L6 first; null for the whole script.
@@ -159,7 +162,8 @@ export interface MeasureArgs {
  * `--shot` belongs to the bench and needs `--renderer`, whose name the shot's file carries. The enter route measures
  * the probe's renderer, as `G1.enter` reads it, so it takes no `--renderer`. `--ozone-platform` takes only x11 (native
  * Wayland is Chrome's own choice under the Wayland session). `--sim` takes only rd and only on the bench route (SP7b spec
- * §13.4), whose file name then carries `-sim-rd`. `--legs` (SP7d spec §6.2) takes bench units, comma-separated, each
+ * §13.4), whose file name then carries `-sim-rd`. `--sound` (SP8c1 spec §9) belongs to the bench route too, with `--legs`
+ * as without, but not with `--shot`; its file name ends `-sound`. `--legs` (SP7d spec §6.2) takes bench units, comma-separated, each
  * once, on the bench route only and without `--shot`, `--sim` or `--workers`; they are kept in `BENCH_UNITS` order with
  * the sentinel unit (`SENTINEL_BENCH_UNIT`, L0-L6) added when absent. `--route link` (SP7f spec §10) needs `--link` (a page
  * path starting `/?`), `--name` and `--rd` 12 or 16, which no other route takes; it takes no `--workers`, `--renderer`,
@@ -175,6 +179,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let shot: MeasureArgs['shot'] = null;
   let ozoneX11 = false;
   let simRd = false;
+  let sound = false;
   let legs: BenchUnit[] | null = null;
   let link: string | null = null;
   let name: string | null = null;
@@ -215,6 +220,8 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
       const v = value();
       if (v !== 'rd') throw new Error(`--sim takes only rd (the simulation distance at the RD), not ${v}`);
       simRd = true;
+    } else if (a === '--sound') {
+      sound = true;
     } else if (a === '--legs') {
       const given: BenchUnit[] = [];
       for (const u of value().split(',')) {
@@ -246,12 +253,14 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   if (shot !== null && renderer === null) throw new Error('--shot needs --renderer batch|mesh (the shot\'s file names the renderer)');
   if (renderer !== null && route === 'enter') throw new Error('--renderer does not apply to --route enter (the cell is the probe\'s renderer)');
   if (simRd && route !== 'bench') throw new Error('--sim rd applies to --route bench only');
+  if (sound && route !== 'bench') throw new Error('--sound applies to --route bench only');
+  if (sound && shot !== null) throw new Error('--sound is not taken with --shot');
   if (legs !== null && route !== 'bench') throw new Error('--legs applies to --route bench only');
   if (legs !== null && (shot !== null || simRd || workers !== null)) throw new Error('--legs is not taken with --shot, --sim or --workers');
   if (route !== 'link' && (link !== null || name !== null || rd !== null)) throw new Error('--link, --name and --rd apply to --route link only');
   if (route === 'link' && (link === null || name === null || rd === null)) throw new Error('--route link needs --link <path>, --name <id> and --rd 12|16');
   if (route === 'link' && renderer !== null) throw new Error('--renderer does not apply to --route link (it opens the link as it is)');
-  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11, simRd, legs, link, name, rd };
+  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11, simRd, sound, legs, link, name, rd };
 }
 
 /**
@@ -259,7 +268,8 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
  * `flight-<gpu>-chrome.json`, `bench-<gpu>-chrome.json`, `enter-<gpu>-chrome.json`, `-w4` for a 4-worker run. A forced
  * `--renderer` adds `-<renderer>`, so it never overwrites the cell the probe's renderer selected (G1 reads
  * `flight-iris-chrome.json` and `bench-iris-chrome.json`). `--sim rd` adds `-sim-rd` last, so the worst-case run never
- * overwrites the gated bench cell (SP7b spec §13.4). A shot is `review-<shot>-<renderer>.png`. A leg run (SP7d spec
+ * overwrites the gated bench cell (SP7b spec §13.4), and `--sound` adds `-sound` after everything, a leg run's units
+ * too (SP8c1 spec §9). A shot is `review-<shot>-<renderer>.png`. A leg run (SP7d spec
  * §6.2) is `bench-<gpu>-chrome-legs-<units joined by +>.json`, never a gated name, with `-<renderer>` when forced (as
  * above: never the probe's renderer's file, the committed leg calibration among them). A link run (SP7f spec §10) is
  * `frames-<gpu>-chrome-<name>-rd<rd>.json`, never a gated name.
@@ -267,9 +277,10 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
 export function outputName(a: MeasureArgs): string {
   if (a.shot !== null) return `review-${a.shot}-${a.renderer ?? 'auto'}.png`;
   if (a.route === 'link') return `frames-${a.gpu}-chrome-${a.name}-rd${a.rd}.json`;
-  if (a.legs !== null) return `bench-${a.gpu}-chrome-legs-${a.legs.join('+')}${a.renderer === null ? '' : `-${a.renderer}`}.json`;
+  const sound = a.sound ? '-sound' : '';
+  if (a.legs !== null) return `bench-${a.gpu}-chrome-legs-${a.legs.join('+')}${a.renderer === null ? '' : `-${a.renderer}`}${sound}.json`;
   const base = a.route === 'spike' ? `spike-chrome-${a.gpu}` : `${a.route}-${a.gpu}-chrome`;
-  return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}${a.simRd ? '-sim-rd' : ''}.json`;
+  return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}${a.simRd ? '-sim-rd' : ''}${sound}.json`;
 }
 
 /**
@@ -302,7 +313,7 @@ const ROUTE_QUERY: Readonly<Record<Exclude<MeasureArgs['route'], 'link'>, string
 
 /**
  * The page path: `/?spike=batch`, `/?flight=sp4a`, `/?bench=medium` or `/?bench=enter` (the enter bench's setup page),
- * then `&workers=4`, `&renderer=`, `&shot=` and `&sim=rd` when given.
+ * then `&workers=4`, `&renderer=`, `&shot=`, `&sim=rd` and `&sound=1` when given.
  */
 export function routePath(a: MeasureArgs): string {
   if (a.route === 'link') return linkPath(a);
@@ -311,6 +322,7 @@ export function routePath(a: MeasureArgs): string {
   if (a.renderer !== null) q.push(`renderer=${a.renderer}`);
   if (a.shot !== null) q.push(`shot=${a.shot}`);
   if (a.simRd) q.push('sim=rd');
+  if (a.sound) q.push('sound=1');
   return `/?${q.join('&')}`;
 }
 
@@ -383,7 +395,8 @@ const RTX_ANGLE_VULKAN = ['--use-angle=vulkan', '--enable-features=Vulkan,Vulkan
  * The headful window's flags, added after startChrome's own (ruling P4; the `--user-data-dir` repeat is harmless and
  * keeps this list complete on its own). The environment carries the GPU choice (ruling P6); the RTX alone also gets
  * ANGLE's Vulkan backend (ruling P60), while the Iris Xe keeps ANGLE's default OpenGL backend. `--ozone-platform x11`
- * runs Chrome on XWayland (SP7b spec §1.3's fallback).
+ * runs Chrome on XWayland (SP7b spec §1.3's fallback). With `--sound` (SP8c1 spec §9) nothing is heard, and the sound
+ * runs without the click that Chrome asks of a player.
  */
 export function chromeArgs(a: MeasureArgs, profileDir: string): string[] {
   return [
@@ -397,6 +410,7 @@ export function chromeArgs(a: MeasureArgs, profileDir: string): string[] {
     '--password-store=basic',
     ...(a.gpu === 'rtx' ? RTX_ANGLE_VULKAN : []),
     ...(a.ozoneX11 ? ['--ozone-platform=x11'] : []),
+    ...(a.sound ? ['--mute-audio', '--autoplay-policy=no-user-gesture-required'] : []),
   ];
 }
 
@@ -649,6 +663,25 @@ export function benchLine(r: unknown): string {
     + `main p95 ${ms(['main', 'p95'])}, GPU MB ${n(['gpuMB'])}, partial column frames ${n(['partialColumnFrames'])}`;
 }
 
+/** The blocks of a page's JSON whose `sound` each unit's script fills; the other units ask for none. */
+const SOUND_BLOCKS: Readonly<Partial<Record<BenchUnit, 'stream' | 'edit'>>> = { 'L0-L6': 'stream', 'L7-L14': 'edit' };
+
+/**
+ * Why a page's JSON, measured with `--sound`, does not count (SP8c1 spec §9), or null when it does: a block of `unit`
+ * (null: the whole script) has no `sound`, or its script asked for none, or fewer played than it asked for.
+ */
+export function soundProblem(unit: BenchUnit | null, page: unknown): string | null {
+  const blocks = unit === null ? Object.values(SOUND_BLOCKS) : [SOUND_BLOCKS[unit]];
+  const problems = blocks.flatMap((block) => {
+    if (block === undefined) return [];
+    const asked = numberAt(page, [block, 'sound', 'asked']);
+    const played = numberAt(page, [block, 'sound', 'played']);
+    if (asked === undefined || played === undefined) return [`no \`${block}.sound\` in the page's JSON`];
+    return asked > 0 && played >= asked ? [] : [`${played} of ${asked} sounds played in \`${block}\``];
+  });
+  return problems.length === 0 ? null : `${unit ?? 'the script'}: ${problems.join('; ')}: the run does not count`;
+}
+
 // ---------------------------------------------------------------- the tool's fields, the leg run and a link's frames
 
 /** The fields the tool adds to every JSON it writes (ruling P9; SP7d D21's provenance), from `toolFields`. */
@@ -694,7 +727,8 @@ export interface LegIo {
 /**
  * A leg run (SP7d spec §6.2): each unit's page JSON (`units`, the re-run's when re-run), the first JSON of a unit re-run
  * (`firstRuns`), its sentinel band verdict and whether it was re-run (`bandVerdicts`), the units that erred twice and
- * their last error (`errors`), and each unit's own `displayIntervalMs` (`intervals`, null without one).
+ * their last error (`errors`), and each unit's own `displayIntervalMs` (`intervals`, null without one); `soundProblems`,
+ * only when there is one, why a unit's sound does not count (`soundProblem`).
  */
 export interface LegRun {
   readonly units: Partial<Record<BenchUnit, unknown>>;
@@ -702,6 +736,7 @@ export interface LegRun {
   readonly bandVerdicts: Partial<Record<BenchUnit, UnitBandVerdict & { readonly rerun: boolean }>>;
   readonly errors: Partial<Record<BenchUnit, string>>;
   readonly intervals: Partial<Record<BenchUnit, number | null>>;
+  readonly soundProblems?: Partial<Record<BenchUnit, string>>;
 }
 
 /**
@@ -737,16 +772,23 @@ function errorOf(page: unknown): string | null {
  * the whole script (data, never a gate); in error again, the unit is in `errors` (SP7d Task 8's M-2) and the other units
  * still run. A page or Chrome lost (`io.dead()`, before a unit or after its error) is no unit's error: the run rejects
  * with the reason and what it had measured (`LegRunLost`), and no later unit runs against the dead target (Step 3b,
- * tools-runlegs). `log` receives each line the tool prints.
+ * tools-runlegs). `log` receives each line the tool prints. `problemOf` (`soundProblem` in a run with sound) is asked of
+ * each unit's kept JSON; what it says is printed after the unit, and no unit is run again for it.
  */
-export async function runLegs(io: LegIo, legs: readonly BenchUnit[], log: (line: string) => void = () => undefined): Promise<LegRun> {
+export async function runLegs(
+  io: LegIo, legs: readonly BenchUnit[], log: (line: string) => void = () => undefined,
+  problemOf: (unit: BenchUnit, page: unknown) => string | null = () => null,
+): Promise<LegRun> {
   const units: Partial<Record<BenchUnit, unknown>> = {};
   const firstRuns: Partial<Record<BenchUnit, unknown>> = {};
   const bandVerdicts: Partial<Record<BenchUnit, UnitBandVerdict & { readonly rerun: boolean }>> = {};
   const errors: Partial<Record<BenchUnit, string>> = {};
   const intervals: Partial<Record<BenchUnit, number | null>> = {};
-  const lost = (unit: BenchUnit, why: string, error: string | null) =>
-    new LegRunLost(unit, why, error, { units, firstRuns, bandVerdicts, errors, intervals });
+  const soundProblems: Partial<Record<BenchUnit, string>> = {};
+  const soFar = (): LegRun => ({
+    units, firstRuns, bandVerdicts, errors, intervals, ...(Object.keys(soundProblems).length === 0 ? {} : { soundProblems }),
+  });
+  const lost = (unit: BenchUnit, why: string, error: string | null) => new LegRunLost(unit, why, error, soFar());
   const once = async (unit: BenchUnit, again: boolean): Promise<{ readonly page: unknown; readonly error: string | null }> => {
     const before = io.dead();
     if (before !== null) throw lost(unit, before, null);
@@ -784,24 +826,30 @@ export async function runLegs(io: LegIo, legs: readonly BenchUnit[], log: (line:
     units[unit] = run.page;
     bandVerdicts[unit] = { ...verdict, rerun };
     intervals[unit] = numberAt(run.page, ['displayIntervalMs']) ?? null;
+    const problem = run.error === null ? problemOf(unit, run.page) : null;
+    if (problem !== null) {
+      soundProblems[unit] = problem;
+      log(problem);
+    }
   }
-  return { units, firstRuns, bandVerdicts, errors, intervals };
+  return soFar();
 }
 
-/** A leg run's exit code (SP7d Task 8's M-2): 1 when a unit erred twice, else 0 (a unit out of band is data, never a gate). */
+/** A leg run's exit code (SP7d Task 8's M-2): 1 when a unit erred twice or its sound does not count, else 0 (a unit out of band is data, never a gate). */
 export function legExitCode(r: LegRun): 0 | 1 {
-  return Object.keys(r.errors).length > 0 ? 1 : 0;
+  return Object.keys(r.errors).length > 0 || r.soundProblems !== undefined ? 1 : 0;
 }
 
 /**
  * A leg run's JSON (SP7d spec §6.2; `bench-<gpu>-chrome-legs-<units>.json`, never a gated cell): the tool's fields
  * (`toolFields`, as the whole script's), `selectedLegs`, and the run's `units`, `bandVerdicts`, `intervals`, `errors` and,
- * when a unit was re-run, `firstRuns`.
+ * when a unit was re-run, `firstRuns`; `soundProblems` where a unit has one.
  */
 export function legRunFile(r: LegRun, legs: readonly BenchUnit[], tool: ToolFields): Record<string, unknown> {
   return {
     ...tool, selectedLegs: [...legs], units: r.units, bandVerdicts: r.bandVerdicts, intervals: r.intervals, errors: r.errors,
     ...(Object.keys(r.firstRuns).length === 0 ? {} : { firstRuns: r.firstRuns }),
+    ...(r.soundProblems === undefined ? {} : { soundProblems: r.soundProblems }),
   };
 }
 
@@ -1621,7 +1669,8 @@ async function main(argv: readonly string[]): Promise<number> {
     if (a.legs !== null) {
       // A leg run (SP7d spec §6.2): one fresh page load per unit in the same tab, each polled for its own JSON (the
       // previous document's never answers), read against its band and re-run once when out of band or in error
-      // (`runLegs`); never a gated cell. It exits 1 when a unit erred twice (`legExitCode`), else 0 (data, never a gate).
+      // (`runLegs`); never a gated cell. It exits 1 when a unit erred twice or its sound does not count (`legExitCode`),
+      // else 0 (data, never a gate).
       const legs = a.legs;
       const page = cdp;
       const run = await runLegs({
@@ -1640,7 +1689,7 @@ async function main(argv: readonly string[]): Promise<number> {
           });
         },
         dead: watch.dead,
-      }, legs, (line) => console.log(line)).catch((e: unknown) => {
+      }, legs, (line) => console.log(line), a.sound ? soundProblem : undefined).catch((e: unknown) => {
         // The page is gone, not what was measured on it: written under a name of its own, then the loss is the run's error.
         if (e instanceof LegRunLost && e.measured) {
           const lostFile = join(ROOT, ASSETS, lostOutputName(a));
@@ -1663,7 +1712,9 @@ async function main(argv: readonly string[]): Promise<number> {
       }, 'cell');
       for (const w of warnings) console.warn(`WARNING: ${w}`);
       const code = legExitCode(run);
-      if (code !== 0) console.error(`${Object.keys(run.errors).join(', ')} erred twice; the file is written, the run exits 1`);
+      const erred = Object.keys(run.errors);
+      if (erred.length > 0) console.error(`${erred.join(', ')} erred twice; the file is written, the run exits 1`);
+      if (run.soundProblems !== undefined) console.error(`${Object.values(run.soundProblems).join('\n')}\nthe file is written, the run exits 1`);
       return code;
     }
     const url = new URL(routePath(a), server.url).href;
@@ -1719,7 +1770,10 @@ async function main(argv: readonly string[]): Promise<number> {
     else console.log(flightLine(result));
     const displayIntervalMs = numberAt(result, ['displayIntervalMs']) ?? null;
     for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors, displayIntervalMs, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
-    return 0;
+    const tooFew = a.sound ? soundProblem(null, result) : null;
+    if (tooFew === null) return 0;
+    console.error(`${tooFew}; the file is written, the run exits 1`);
+    return 1;
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

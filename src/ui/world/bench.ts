@@ -97,6 +97,8 @@ import { medianInterval, percentile, snapFrameTime } from '../../render/frameTim
 import type { GpuEstimate, WorldRenderer } from '../../render/renderer';
 import type { RevealManager } from '../../render/reveal';
 import type { RevealProbe, SectionRenderer, SectionRendererCounts, SectionRendererKind, StructuralKind } from '../../render/sectionRenderer';
+import { BLOCK_KEY, SOUND_SETS } from '../../audio/keys';
+import type { SoundAsk } from '../../audio/types';
 import { el } from '../common/dom';
 import { downloadText } from '../common/files';
 import { CAVE_KIND, MIN_Y } from '../../core/constants';
@@ -581,6 +583,17 @@ const FLOOD_LEG = REVEAL_LEG + 1;
 const LEG_STARTS: readonly number[] = BENCH_LEGS.map((_, i) => BENCH_LEGS.slice(0, i).reduce((s, l) => s + l.seconds, 0));
 export const BENCH_SECONDS = LEG_STARTS[LEG_STARTS.length - 1]! + BENCH_LEGS[BENCH_LEGS.length - 1]!.seconds;
 
+/**
+ * The steps of a run with sound (SP8c1 spec §9): one each `everyS` s of script time while the camera flies, L1 to L4,
+ * the first `everyS` after L1's start.
+ */
+const STEP_EVERY_S = 0.35;
+export const BENCH_STEPS = {
+  everyS: STEP_EVERY_S, fromS: LEG_STARTS[1]!, count: Math.floor((LEG_STARTS[5]! - LEG_STARTS[1]!) / STEP_EVERY_S),
+} as const;
+/** The steps asked for, in turn: each set's own. */
+const STEP_ASKS: readonly SoundAsk[] = SOUND_SETS.map((set) => ({ key: BLOCK_KEY[set].step, gainDb: 0, delayS: 0, cutS: 0 }));
+
 /** L5's window, where the page measures the refill (spec §8.3: until `filledRadius` at RD 12 is 12). */
 export const BENCH_REFILL = { leg: 5, fromS: LEG_STARTS[5]!, toS: LEG_STARTS[5]! + BENCH_LEGS[5]!.seconds, rd: BENCH_RD } as const;
 
@@ -905,12 +918,14 @@ export function caveRoute(
  * index bytes marked for upload since the last row: the backends' update ranges' counts × the index array's
  * `BYTES_PER_ELEMENT`, `SectionRendererCounts.revealUploadBytes`; rulings P53), `revealRemeshes` (the static remeshes the
  * coordinator accepted from the manager since the last row) and `revealStore` (the bytes the manager's store holds).
+ * SP8c1 (spec §9) adds `soundMs`: the sound's `listen`, `frame` and `play` of the frame, written as `playerMs` is; 0 in a
+ * silent run.
  */
 export const BENCH_FIELDS = [
   'leg', 'rawMs', 'snappedMs', 'mainMs', 'coordinatorMs', 'uploadMs', 'rows', 'structuralKind', 'structuralMB', 'gpuMs', 'calls',
   'triangles', 'geometryMB', 'texturesMB', 'drawingBufferMB', 'heapMB', 'sabMB', 'partial', 'mixed', 'genCap',
   'tMs', 'mark', 'revealed2', 'revealed4', 'revealedRd', 'playerMs', 'cullMs', 'culled', 'walks',
-  'revealMs', 'revealWrites', 'revealBytes', 'revealRemeshes', 'revealStore',
+  'revealMs', 'revealWrites', 'revealBytes', 'revealRemeshes', 'revealStore', 'soundMs',
 ] as const;
 export type BenchField = (typeof BENCH_FIELDS)[number];
 
@@ -1221,6 +1236,13 @@ export interface FrameFigures {
   readonly genCapMin: number;
 }
 
+/** How many sounds a run's script asked for and how many of them the engine played (SP8c1 spec §9). */
+export interface BenchSoundCount { readonly asked: number; readonly played: number }
+/** The stream's count and L10's; null where the legs that ask did not run. */
+export interface BenchSoundRun { readonly stream: BenchSoundCount | null; readonly edit: BenchSoundCount | null }
+/** With `played` under `asked` the run does not count. `p95Ms` and `worstMs` are of the frames' `soundMs`. */
+export interface SoundFigures extends BenchSoundCount { readonly p95Ms: number; readonly worstMs: number }
+
 export interface StreamFigures {
   readonly frames: FrameFigures['frames'];
   readonly main: FrameFigures['main'];
@@ -1246,6 +1268,8 @@ export interface StreamFigures {
   readonly dropped: number;
   readonly failed: number;
   readonly storeFull: number;
+  /** Only in `stream`, of a run with sound. */
+  readonly sound?: SoundFigures;
 }
 
 /**
@@ -1305,6 +1329,8 @@ export interface EditFigures {
   readonly streamingRefused: number;
   readonly timedOut: readonly string[];
   readonly frames: StreamFigures;
+  /** Of a run with sound: one asked for each edit accepted. */
+  readonly sound?: SoundFigures;
 }
 
 /** One L11 part's frame figures (snapped, over its script window) and its edits' `editVisibleP95` (null with none). */
@@ -2493,6 +2519,13 @@ function editFiguresOf(rec: BenchRecord, idx: readonly number[], fixed: BenchFix
   };
 }
 
+/** The block's `sound` over its rows `idx`, as a part to spread; none without a count, so a silent run's JSON is as ever. */
+function soundPart(rec: BenchRecord, idx: readonly number[], count: BenchSoundCount | null | undefined): { readonly sound?: SoundFigures } {
+  if (count === null || count === undefined) return {};
+  const ms = pick(rec.soundMs, idx);
+  return { sound: { ...count, p95Ms: percentile(ms, 95), worstMs: maxOf(ms) } };
+}
+
 const meanOf = (values: readonly number[]): number => values.reduce((a, v) => a + v, 0) / values.length;
 
 /**
@@ -2914,8 +2947,8 @@ function floodFiguresOf(rec: BenchRecord, idx: readonly number[], fixed: BenchFi
  * `caves` over L13 with the driver's `caveRun` and `xray` over L14 with its `xrayRun` (SP6a spec §10.6), `water` over LW
  * with its `waterRun` (SP7a spec §13.6; its frames are its own leg's, never the stream's), `reveal` over LR with its
  * `revealRun` (SP7b spec §13.4; its frames its own leg's, as LW's), `flood` over L15 with its `floodRun` and the edit
- * latency's samples (SP7c spec §12.3; its frames its own leg's), every long frame and every
- * structural frame. `gpuMB` is the largest per-frame sum of the breakdown, which is reported at that
+ * latency's samples (SP7c spec §12.3; its frames its own leg's), `stream.sound` and `edit.sound` from the driver's
+ * `soundRun` (SP8c1 spec §9), every long frame and every structural frame. `gpuMB` is the largest per-frame sum of the breakdown, which is reported at that
  * frame. The live legs' MESH set is the RD they ran at: 12, or the reservation's
  * cap below it. It throws on a full record (`n` at `capacity`), whose last frames were dropped (final review GOV-7).
  */
@@ -2931,6 +2964,7 @@ export function summarizeBench(
   waterRun: BenchWaterRun = NO_WATER_RUN,
   revealRun: BenchRevealRun = NO_REVEAL_RUN,
   floodRun: BenchFloodRun = NO_FLOOD_RUN,
+  soundRun: BenchSoundRun | null = null,
 ): BenchResult {
   // A full record dropped the frames after it, so the last legs' figures (L11's parts) would read a cut part (final
   // review GOV-7): an error, not a JSON.
@@ -2943,7 +2977,8 @@ export function summarizeBench(
     all.push(i);
     byLeg[rec.leg[i]!]?.push(i);
   }
-  const stream = streamFiguresOf(rec, all.filter((i) => rec.leg[i]! >= 1 && rec.leg[i]! < FIRST_LIVE), fixed);
+  const streamRows = all.filter((i) => rec.leg[i]! >= 1 && rec.leg[i]! < FIRST_LIVE);
+  const stream: StreamFigures = { ...streamFiguresOf(rec, streamRows, fixed), ...soundPart(rec, streamRows, soundRun?.stream) };
 
   const fullOf = discSize(fixed.rdClampedTo ?? BENCH_RD);
   const times = BENCH_LIVE_LEGS.map((_, k) => legTimes(rec, byLeg[FIRST_LIVE + k]!, fullOf));
@@ -3019,7 +3054,7 @@ export function summarizeBench(
     L5: { refillMs: fixed.refillMs },
     L6: { frames: legs.L6.frames },
     live,
-    edit: editFiguresOf(rec, byLeg[EDIT_LEG]!, fixed, editRun, saveRun.samplesFrom),
+    edit: { ...editFiguresOf(rec, byLeg[EDIT_LEG]!, fixed, editRun, saveRun.samplesFrom), ...soundPart(rec, byLeg[EDIT_LEG]!, soundRun?.edit) },
     persist: persistFiguresOf(rec, byLeg[SAVE_LEG]!, fixed, saveRun),
     paste: pasteFiguresOf(rec, byLeg[PASTE_LEG]!, pasteRun, saveRun.flushes),
     caves: caveFiguresOf(rec, byLeg[CAVES_LEG]!, caveRun),
@@ -3257,6 +3292,12 @@ export interface BenchPublish {
 /** A live leg's index in the record (SP4c spec §8.4). */
 export type LiveLeg = 7 | 8 | 9;
 
+/** The page's sound (SP8c1 spec §9): a sound asked of it, and how many it has played so far, also after its end. */
+export interface BenchSoundHooks {
+  play(ask: SoundAsk): void;
+  played(): number;
+}
+
 /** What the page gives the driver once its world exists, before the script's first pose. */
 export interface BenchWorld {
   /** The largest RD the store's reservation allows (`reservationRdCap`, capped at RD_MAX). */
@@ -3314,6 +3355,8 @@ export interface BenchWorld {
   readonly reveal?: BenchRevealHooks;
   /** L15's hooks (SP7c spec §12.3): the teleport, its disc, the edit, the sim's figures. Absent, the script ends after LR. */
   readonly flood?: BenchFloodHooks;
+  /** With `&sound=1` (SP8c1 spec §9). Absent, the run is silent. An edit's sound comes through `edit.post` by itself. */
+  readonly sound?: BenchSoundHooks;
   /**
    * The page's last `ticked` (SP7d spec §6.2), null before the first and once none came for `BENCH_QUIET_SPAN_MS` (the
    * sim posts only with changes, or at its queue's end): the quiet-sim barrier reads it (`simQuiet`). Absent, no `ticked`
@@ -3370,6 +3413,8 @@ export interface BenchDriver {
   readonly record: BenchRecord;
   /** `&sim=rd` (SP7b spec §13.4): the page's reveal manager runs with its simulation distance at the RD. */
   readonly simRd: boolean;
+  /** `&sound=1` (SP8c1 spec §9): the page makes its sound and binds it. */
+  readonly sound: boolean;
   /** The RD the script's steps were clamped to (the reservation's cap below 12), or null. */
   readonly rdClampedTo: number | null;
   /**
@@ -3543,7 +3588,7 @@ const sweepOffset = (k: number): number => {
 
 export function createBenchDriver(o: {
   readonly shot: BenchShot | null; readonly capacity?: number; readonly publish: BenchPublish; readonly simRd?: boolean;
-  readonly legs?: BenchUnit | null;
+  readonly legs?: BenchUnit | null; readonly sound?: boolean;
 }): BenchDriver {
   const record = createBenchRecord(o.capacity ?? BENCH_FRAME_CAPACITY);
   const start = { x: 0, z: 0 };
@@ -3746,6 +3791,30 @@ export function createBenchDriver(o: {
   let floodPasteAccepted: boolean | null = null;
   let floodClicksAccepted = 0;
   const floodTimedOut: string[] = [];
+  // The sound (SP8c1 spec §9): its hooks (null until `bind`, and in a silent run), the steps and L10's edits asked for, and
+  // the sounds played at L1's start, at L10's first edit and at the newest reply to an edit of L10 (NaN before).
+  let sound: BenchSoundHooks | null = null;
+  let stepsAsked = 0;
+  let editsAsked = 0;
+  const soundsPlayed = new Float64Array(3).fill(Number.NaN);
+  const [AT_L1, AT_L10, AT_REPLY] = [0, 1, 2] as const;
+  /** The steps due at `tS` of the timed script; a late frame asks for all it missed. */
+  const stepSounds = (tS: number): void => {
+    if (sound === null || tS < BENCH_STEPS.fromS) return;
+    if (Number.isNaN(soundsPlayed[AT_L1]!)) soundsPlayed[AT_L1] = sound.played();
+    while (stepsAsked < BENCH_STEPS.count && tS >= BENCH_STEPS.fromS + (stepsAsked + 1) * BENCH_STEPS.everyS) {
+      sound.play(STEP_ASKS[stepsAsked++ % STEP_ASKS.length]!);
+    }
+  };
+  const soundRun = (): BenchSoundRun | null => {
+    if (sound === null) return null;
+    const [l1, l10, reply] = soundsPlayed as unknown as [number, number, number];
+    // Nothing between L6 and L10 asks for a sound, so L10's start stands for the stream's end.
+    return {
+      stream: Number.isNaN(l1) ? null : { asked: stepsAsked, played: (Number.isNaN(l10) ? sound.played() : l10) - l1 },
+      edit: Number.isNaN(l10) ? null : { asked: editsAsked, played: Number.isNaN(reply) ? 0 : reply - l10 },
+    };
+  };
   const capped = (rd: number): number => Math.min(rd, rdMax);
 
   /** The live legs' pose (SP4c spec §8.4): x, z and the yaw kept; pitch −15; y 150 until L9's arrival, then kept. */
@@ -3802,6 +3871,11 @@ export function createBenchDriver(o: {
     pendingPosts++;
     edit!.post([{ x, y, z, op: 'set', value, expect }]).then((r) => {
       pendingPosts--;
+      if (r.ok && sound !== null) {
+        // The page's wrap heard this reply first, so its sound is played by now, and none of L11's yet.
+        editsAsked++;
+        soundsPlayed[AT_REPLY] = sound.played();
+      }
       onOutcome(r.ok);
     }, () => {
       pendingPosts--;
@@ -3842,6 +3916,7 @@ export function createBenchDriver(o: {
       editPhase = L10_EDITS;
       phaseS = tS;
       editsPosted = 0;
+      if (sound !== null) soundsPlayed[AT_L10] = sound.played();
     }
     if (editPhase === L10_EDITS) {
       if (editsPosted < BENCH_EDIT.count) {
@@ -5057,6 +5132,7 @@ export function createBenchDriver(o: {
       }
       const r = benchPose(uS, start, out);
       writeRow(r.leg, tS);
+      stepSounds(uS);
       return capped(r.rd);
     }
     if (unitToStart) {
@@ -5079,6 +5155,7 @@ export function createBenchDriver(o: {
   return {
     record,
     simRd: o.simRd === true,
+    sound: o.sound === true,
     get rdClampedTo() {
       return rdMax < BENCH_RD ? rdMax : null;
     },
@@ -5099,6 +5176,7 @@ export function createBenchDriver(o: {
       water = world.water ?? null;
       revealHooks = world.reveal ?? null;
       floodHooks = world.flood ?? null;
+      sound = world.sound ?? null;
       sceneHooks = { setTime: (h) => world.setTime(h), walk: (on) => world.walk(on) };
     },
     pose(tS, out, fogRd) {
@@ -5114,6 +5192,7 @@ export function createBenchDriver(o: {
         if (tS < BENCH_SECONDS) {
           const r = benchPose(tS, start, out);
           writeRow(r.leg, tS);
+          stepSounds(tS);
           return capped(r.rd);
         }
         if (liveStep(tS, out) && !frozenLive) return capped(scriptRd);
@@ -5208,6 +5287,7 @@ export function createBenchDriver(o: {
             samples: Number.isNaN(floodSamples[0]!) || Number.isNaN(floodSamples[1]!) ? null : { from: floodSamples[0]!, to: floodSamples[1]! },
             rimRefused: floodRimRefused, clicksRefused: floodClicks - floodClicksAccepted, timedOut: [...floodTimedOut], teleportError: floodError,
           },
+          soundRun(),
         );
         // A unit page's JSON names its unit (SP7d spec §6.2); the whole script's keeps `unit: null`.
         if (unit !== null) result = { ...result, unit, quiet: { waitS: unitFromS - quietFromS, firstTickedS } };
@@ -5254,6 +5334,9 @@ declare global {
  * §13.4's worst case, recorded once. Bench only: the world route never reads it.
  */
 export const benchSimRd = (query: URLSearchParams): boolean => query.get('sim') === 'rd';
+
+/** `&sound=1` (SP8c1 spec §9): the bench sounds, muted in the browser by measureChrome. Silent by default. */
+export const benchSound = (query: URLSearchParams): boolean => query.get('sound') === '1';
 
 /** The route's query: the given `workers` and `renderer`, RD 12, no position (the spawn), no capture mode. */
 export function benchQuery(query: URLSearchParams): WorldQuery {
@@ -5333,7 +5416,7 @@ export async function mountBenchRoute(app: HTMLElement, query: URLSearchParams):
     publish.result({ route: 'bench=medium', error: '&legs= is not taken with &shot=' });
     return;
   }
-  const driver = createBenchDriver({ shot, publish, simRd: benchSimRd(query), legs });
+  const driver = createBenchDriver({ shot, publish, simRd: benchSimRd(query), legs, sound: benchSound(query) });
   const { mountWorldPage } = await import('./worldPage');
   // The legs after the timed script at their caps: the live legs, L10, L11 (its hover included), L12 (its fill included),
   // L13, L14, LW, LR and L15.

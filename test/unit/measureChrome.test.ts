@@ -15,7 +15,7 @@ import { buildImpactMap } from '../harness/impactMap';
 import {
   ASSETS, BENCH_PART_PATHS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
-  legExitCode, legRunFile, LegRunLost, LINK_STATE, LINK_WAIT, linkFrames, linkPath, linkProblem, lostOutputName, lostRunFile, runLegs, scriptFile, snapFrameMs, toolFields, waitLinkReady, type LegIo, type LinkState,
+  legExitCode, legRunFile, LegRunLost, LINK_STATE, LINK_WAIT, linkFrames, linkPath, linkProblem, lostOutputName, lostRunFile, runLegs, scriptFile, snapFrameMs, soundProblem, toolFields, waitLinkReady, type LegIo, type LinkState,
   unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
@@ -35,16 +35,16 @@ const RTX = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/
 const SWIFTSHADER = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device …))';
 
 const args = (o: Partial<MeasureArgs>): MeasureArgs => ({
-  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null, ...o,
+  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, sound: false, legs: null, link: null, name: null, rd: null, ...o,
 });
 
 describe('measureChrome: arguments (SP4a spec §9.5)', () => {
   test('the route, the GPU and 4 workers; --probe-only sets probeOnly', () => {
     expect(parseMeasureArgs(['--route', 'flight', '--gpu', 'rtx', '--workers', '4']))
-      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
+      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, sound: false, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--skip-build', '--renderer', 'mesh']))
-      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
+      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false, simRd: false, sound: false, legs: null, link: null, name: null, rd: null });
   });
 
   test('--gpu defaults to the gate machine, the Iris Xe', () => {
@@ -73,10 +73,10 @@ describe('measureChrome: arguments (SP4a spec §9.5)', () => {
 describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
   test('parseMeasureArgs([\'--route\', \'bench\', \'--workers\', \'4\'])', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--workers', '4']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, sound: false, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'bench', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'bench', '--shot', 'fly96', '--renderer', 'mesh']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false, simRd: false, sound: false, legs: null, link: null, name: null, rd: null });
   });
 
   test('--shot fly96 is refused without --route bench and without --renderer; an unknown shot is refused', () => {
@@ -116,7 +116,7 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
 
   test('--sim rd (SP7b spec §13.4): the bench route only; it appends &sim=rd to the path and -sim-rd to the file name, so the gated cell is never overwritten', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--sim', 'rd']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: true, legs: null, link: null, name: null, rd: null });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: true, sound: false, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'bench']).simRd).toBe(false);
     for (const route of ['flight', 'enter', 'spike']) {
       expect(() => parseMeasureArgs(['--route', route, '--sim', 'rd'])).toThrow(/--sim rd applies to --route bench only/);
@@ -130,12 +130,41 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(outputName(args({ route: 'bench', gpu: 'iris' }))).toBe('bench-iris-chrome.json');
   });
 
+  test('--sound (SP8c1 spec §9): the bench route only, with `--legs` and `--sim rd` too, never with a shot; its file is its own and its Chrome is mute', () => {
+    const parse = (line: string): MeasureArgs => parseMeasureArgs(line.split(' '));
+    expect(parse('--route bench').sound).toBe(false);
+    expect(outputName(parse('--route bench --gpu iris --legs L7-L14 --sound'))).toBe('bench-iris-chrome-legs-L0-L6+L7-L14-sound.json');
+    expect(outputName(parse('--route bench --sound'))).toBe('bench-iris-chrome-sound.json');
+    expect(outputName(parse('--route bench --workers 4 --renderer mesh --sim rd --sound'))).toBe('bench-iris-chrome-w4-mesh-sim-rd-sound.json');
+    expect(routePath(parse('--route bench --sound'))).toBe('/?bench=medium&sound=1');
+    expect(unitRoutePath(parse('--route bench --legs L0-L6 --sound'), 'L0-L6')).toBe('/?bench=medium&sound=1&legs=L0-L6');
+    for (const route of ['flight', 'enter', 'spike']) expect(() => parse(`--route ${route} --sound`)).toThrow('--sound applies to --route bench only');
+    expect(() => parse('--route bench --shot fly96 --renderer batch --sound')).toThrow('--sound is not taken with --shot');
+    const flags = ['--mute-audio', '--autoplay-policy=no-user-gesture-required'];
+    expect(chromeArgs(parse('--route bench --sound'), '/tmp/wi10-x')).toEqual(expect.arrayContaining(flags));
+    expect(chromeArgs(parse('--route bench'), '/tmp/wi10-x').filter((f) => flags.includes(f))).toEqual([]);
+  });
+
+  test('`soundProblem`: fewer sounds than the script asked for, none asked, or no `sound` at all; the units that ask for none have none', () => {
+    const all = { asked: 185, played: 185 };
+    expect(soundProblem('L0-L6', { stream: { sound: all } })).toBeNull();
+    expect(soundProblem('L0-L6', { stream: { sound: { asked: 185, played: 184 } } })).toContain('184 of 185');
+    expect(soundProblem('L0-L6', { stream: { sound: { asked: 0, played: 0 } } })).toContain('0 of 0');
+    expect(soundProblem('L0-L6', { stream: {} })).toContain('no `stream.sound`');
+    expect(soundProblem('L7-L14', { edit: { sound: { asked: 117, played: 116 } } })).toContain('116 of 117');
+    expect(soundProblem('L7-L14', { stream: { sound: all } })).toContain('no `edit.sound`');
+    expect(soundProblem('LW', {})).toBeNull();
+    // The whole script's page has both.
+    expect(soundProblem(null, { stream: { sound: all }, edit: { sound: all } })).toBeNull();
+    expect(soundProblem(null, { stream: { sound: all }, edit: {} })).toContain('no `edit.sound`');
+  });
+
   test('the result poll\'s timeout covers the whole bench script at its caps (883 s at 240 Hz, SP7d\'s re-posed L15 included) with 10 minutes to spare for the load (SP7b rulings R33 (6))', () => {
     expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
   });
 
-  test('every route writes to assets/sp8b1 since SP8b1 (its spec §7: the new world); SP4a\'s-SP8a\'s files stay where they are', () => {
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8b1');
+  test('every route writes to assets/sp8c1 since SP8c1; the older files stay where they are', () => {
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8c1');
   });
 
   test('the bench summary line, read defensively', () => {
@@ -153,7 +182,7 @@ const loadOf = (revealMs: number, saved: boolean) => ({
 describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
   test('`--route enter` parses; `--workers` and `--shot` refuse it', () => {
     expect(parseMeasureArgs(['--route', 'enter', '--gpu', 'rtx']))
-      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
+      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, sound: false, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'enter']).gpu).toBe('iris');
     expect(() => parseMeasureArgs(['--route', 'enter', '--workers', '4'])).toThrow(/--workers 4 applies to --route flight or bench only/);
     expect(() => parseMeasureArgs(['--route', 'enter', '--shot', 'fly96', '--renderer', 'batch'])).toThrow(/--shot applies to --route bench only/);
@@ -185,10 +214,10 @@ describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
     expect(enterSummary([], { gpu: 'iris', renderer: IRIS, shaderCache: 'cold', newWorldRevealMs: ms }).newWorldRevealMs).toBe(2345.5);
   });
 
-  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp8b1/`', () => {
+  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp8c1/`', () => {
     expect(outputName(args({ route: 'enter', gpu: 'iris' }))).toBe('enter-iris-chrome.json');
     expect(outputName(args({ route: 'enter', gpu: 'rtx' }))).toBe('enter-rtx-chrome.json');
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8b1');
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp8c1');
   });
 
   test('`enterRatio` of pairs whose first is 10× slower is the median of the five kept pairs\' ratios (the first discarded)', () => {
@@ -792,6 +821,25 @@ describe('measureChrome: the leg run\'s errors and warnings (SP7f §10; SP7d Tas
       },
     };
   };
+
+  test('a leg run with sound (SP8c1 spec §9): each unit\'s problem is printed after it, goes into the file and makes the exit code 1; a silent run looks for none', async () => {
+    const page = (unit: BenchUnit, block: 'stream' | 'edit', played: number): Record<string, unknown> => {
+      const p = inBand(unit);
+      return { ...p, [block]: { ...(p[block] as object | undefined), sound: { asked: 100, played } } };
+    };
+    const answers = { 'L0-L6': [page('L0-L6', 'stream', 100)], 'L7-L14': [page('L7-L14', 'edit', 99)], LW: [inBand('LW')] };
+    const log: string[] = [];
+    const r = await runLegs(fakeIo(answers), ['L0-L6', 'L7-L14', 'LW'], (l) => log.push(l), soundProblem);
+    expect(Object.keys(r.soundProblems ?? {})).toEqual(['L7-L14']);
+    const said = log.findIndex((l) => l.includes('99 of 100'));
+    expect(said).toBeGreaterThan(log.findIndex((l) => l.startsWith('L7-L14:')));
+    expect(said).toBeLessThan(log.findIndex((l) => l.startsWith('LW:')));
+    expect(legExitCode(r)).toBe(1);
+    expect(legRunFile(r, ['L0-L6', 'L7-L14', 'LW'], {} as Parameters<typeof legRunFile>[2])).toMatchObject({ soundProblems: r.soundProblems });
+    const silent = await runLegs(fakeIo(answers), ['L0-L6', 'L7-L14', 'LW']);
+    expect(silent).not.toHaveProperty('soundProblems');
+    expect(legExitCode(silent)).toBe(0);
+  });
 
   test('a unit that publishes { error } is run once more; erring again it is in errors, out of band, the other units still run, and the exit code is 1 (M-2)', async () => {
     const io = fakeIo({ 'L0-L6': [inBand('L0-L6')], LW: [{ route: 'bench=medium', error: 'boom' }, { route: 'bench=medium', error: 'boom again' }], L15: [inBand('L15')] });

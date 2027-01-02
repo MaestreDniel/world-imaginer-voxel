@@ -224,6 +224,22 @@ describe('the sound\'s four ends in the page (SP8c1 spec §7.2)', () => {
     expect(between('      // The HUD\'s timer would read the disposed renderer', '        ],').replace(/\s+/g, ' ')).toContain('() => sound?.stop(), () => pool?.terminate()');
     expect(between('    handleContextLoss(world, {', '    });')).toMatch(/stopSound: \(\) => sound\?\.stop\(\),/);
   });
+
+  test('the bench makes its own, only under `&sound=1`: its edits, its frames and its teleports reach it, and it ends with the script, a failure and the teardown (SP8c1 spec §9)', () => {
+    const bench = between('      const bench = opts.bench;\n', '\n    }\n\n    // Every navigation the page starts');
+    expect(bench).toContain('const benchSound = bench.sound ? makeSound(() => {}) : null;');
+    expect(bench).toContain('teardown.push(() => benchSound?.stop());\n      benchSound?.revealed();');
+    expect(bench).toMatch(/const stop = \(\): void => \{\s+stopped = true;\s+cancelAnimationFrame\(raf\);\s+benchSound\?\.stop\(\);\s+\};/);
+    expect(bench.slice(bench.indexOf('release: ['), bench.indexOf('onError:'))).toContain('() => benchSound?.stop(),');
+    expect(bench).toContain('const benchEdits = benchSound === null ? quietEdits : benchSound.wrap(quietEdits);');
+    expect(bench.indexOf('const benchEdits = ')).toBeLessThan(bench.indexOf('edits: benchEdits,'));
+    expect(bench).toMatch(/onArrive: \(\) => \{\s+landing = false;\s+benchSound\?\.jumped\(\);\s+\},/);
+    expect(bench).toContain('listen: (read) => timedBenchSound.listen(read, fly)');
+    // Before the recorder takes the row, so that the frame's main time holds the sound's.
+    expect(bench.indexOf('timedBenchSound.frame(')).toBeLessThan(bench.indexOf('bench.record.soundMs[bench.record.n] = soundTiming[0]!;'));
+    expect(bench.indexOf('bench.record.soundMs[bench.record.n] = soundTiming[0]!;')).toBeLessThan(bench.indexOf('recorder.frame('));
+    expect(bench).toContain('sound: { play: timedBenchSound.play, played: () => benchSound.counts().played },');
+  });
 });
 
 describe('reloadRd (the reloads after the reveal: the failure panel\'s and the context loss\'s, final review UI-3)', () => {

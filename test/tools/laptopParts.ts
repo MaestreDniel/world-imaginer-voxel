@@ -26,7 +26,7 @@ import { ROOT } from '../arch/scan.ts';
 import { ASSETS } from './measureChrome.ts';
 import { G_CLEAN, G_STEPS, MILESTONE_COMMANDS } from './select.ts';
 
-export type PartId = 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7' | 'L8' | 'LA' | 'FP1' | 'FP2' | 'FP3' | 'FP4' | 'FP5' | 'FP6' | 'FP7';
+export type PartId = 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7' | 'L8' | 'LA' | 'LS' | 'FP1' | 'FP2' | 'FP3' | 'FP4' | 'FP5' | 'FP6' | 'FP7';
 export type Condition = 'ac' | 'clock' | 'memory' | 'load' | 'display';
 
 export interface LaptopPart {
@@ -70,7 +70,7 @@ export interface LedgerEntry {
 }
 
 /** Where the results, the copies and the ledger go, from the repository's root (untracked). */
-const RUNS = '.superpowers/sp8b1/runs';
+const RUNS = '.superpowers/sp8c1/runs';
 
 const MEMORY_MIN_MB = 6_000;
 const LOAD_MAX = 1;
@@ -121,6 +121,7 @@ export const PARTS: readonly LaptopPart[] = [
   chrome('L6', 'entering a world in Chrome', 'about 1 min 30 s', '--route enter --gpu iris', 'enter-iris-chrome.json'),
   // The script adds the sentinel unit L0-L6 by itself, so the file names both.
   chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '9 to 16 min', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
+  chrome('LS', 'the same legs as LA, with the sound on', '9 to 16 min', '--route bench --gpu iris --legs L7-L14 --sound', 'bench-iris-chrome-legs-L0-L6+L7-L14-sound.json'),
   {
     id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s, 12 min for SP8a\'s, 6 to 7 min for SP8b1\'s',
     // The later sets run on the build the first one made: if that build failed, their readings are of an older one.

@@ -4163,6 +4163,27 @@ export function timedRevealStep(m: RevealManager, now: () => number, out: Float6
   return timed;
 }
 
+/** The parts of the sound that the bench times (SP8c1 spec §9): `s`'s, whose time on `now`'s clock is added to `out[0]`. */
+export function timedSound(s: Pick<WorldSound, 'listen' | 'frame' | 'play'>, now: () => number, out: Float64Array): Pick<WorldSound, 'listen' | 'frame' | 'play'> {
+  return {
+    listen(read, eye) {
+      const t0 = now();
+      s.listen(read, eye);
+      out[0] += now() - t0;
+    },
+    frame(f) {
+      const t0 = now();
+      s.frame(f);
+      out[0] += now() - t0;
+    },
+    play(ask) {
+      const t0 = now();
+      s.play(ask);
+      out[0] += now() - t0;
+    },
+  };
+}
+
 /** After a saved world's reveal (SP5b spec §3.4 step 5): a player left walking walks again, through F's `switchMode`. */
 export function restoreMode(start: Pick<RestoredStart, 'walk'>, switchMode: () => void): void {
   if (start.walk) switchMode();
@@ -4983,13 +5004,14 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // What a load already over would make from here on, nothing would end.
     if (state !== 'loading') return;
     // The sound (SP8c1 spec §4.4, §7.1): its context and the echoes are made during the load. The routes that measure or
-    // capture are silent. Its one line waits for the notices, which come after the reveal.
+    // capture are silent, but for the bench's `&sound=1`, which makes its own after the reveal. Its one line waits for the
+    // notices, which come after the reveal.
     let soundLine: string | null = null;
     let soundNotice = (text: string): void => { soundLine = text; };
-    const sound = opts.flight !== undefined || opts.bench !== undefined || q.enterBench || q.shot ? null : createWorldSound({
-      store, biomes: SURFACE_BIOMES, generated: (x, y, z) => generatedValue(store, x, y, z), settings, host,
-      notice: (text) => soundNotice(text),
+    const makeSound = (notice: (text: string) => void): WorldSound => createWorldSound({
+      store, biomes: SURFACE_BIOMES, generated: (x, y, z) => generatedValue(store, x, y, z), settings, host, notice,
     });
+    const sound = opts.flight !== undefined || opts.bench !== undefined || q.enterBench || q.shot ? null : makeSound((text) => soundNotice(text));
     if (sound !== null) {
       liveSound = sound;
       teardown.push(() => sound.stop());
@@ -5348,9 +5370,17 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       reveal.setLive(true);
       settle();
       let stopped = false;
+      // The sound under `&sound=1` (SP8c1 spec §9), which shows no notice: too few sounds played tell that it broke. Its
+      // time since the last recorded frame is kept in `soundTiming`.
+      const benchSound = bench.sound ? makeSound(() => {}) : null;
+      teardown.push(() => benchSound?.stop());
+      benchSound?.revealed();
+      const soundTiming = new Float64Array(1);
+      const timedBenchSound = benchSound === null ? null : timedSound(benchSound, () => performance.now(), soundTiming);
       const stop = (): void => {
         stopped = true;
         cancelAnimationFrame(raf);
+        benchSound?.stop();
       };
       // The live legs' teleport and preview driver (SP4c spec §8.4), and L11's autosave (SP5b spec §6.2), created below.
       let benchTeleport: Teleport | null = null;
@@ -5375,6 +5405,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           stop,
           show: () => bench.fail(`${cause}\n${shown}`),
           release: [
+            () => benchSound?.stop(),
             () => benchMap?.dispose(),
             () => benchTeleport?.dispose(),
             () => benchDriver?.dispose(),
@@ -5403,7 +5434,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // through the same hook as the live legs' (`onColumnRevealed` holds one).
         const editLatency = latency!;
         const simLog = benchLog!;
-        const benchEdits = createEditPath({
+        const quietEdits = createEditPath({
           sim: editsCounted(simLog.sim, simFigures),
           coordinator,
           latency: editLatency,
@@ -5411,6 +5442,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           notices: { show() {}, hide() {} },
           reveal,
         });
+        const benchEdits = benchSound === null ? quietEdits : benchSound.wrap(quietEdits);
         // The sim's failure: thread 15 dead, the path disabled, every sim pin released, and the script ends with it.
         simFailure = () => {
           store.markDead(SIM_THREAD);
@@ -5475,7 +5507,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           pool: workers,
           fly,
           state: frame,
-          onArrive: () => { landing = false; },
+          onArrive: () => {
+            landing = false;
+            benchSound?.jumped();
+          },
           onFail: (cause) => { landingFailure = { cause }; },
         });
         benchTeleport = teleporter;
@@ -5682,6 +5717,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             simDropped: () => counts.simDropped,
             now: () => performance.now(),
           },
+          ...(benchSound === null || timedBenchSound === null ? {} : {
+            sound: { play: timedBenchSound.play, played: () => benchSound.counts().played },
+          }),
           // A unit page's quiet-sim barrier (SP7d spec §6.2): the newest `ticked`, none once no post came for the span.
           lastTicked: () => simFigures.recent(BENCH_QUIET_SPAN_MS),
           // … and the sim's queue, which L15's paste fills for longer than that span with no post (SP7e spec §14).
@@ -5765,6 +5803,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // shots and the draw counts are unchanged. No pointer lock is taken.
         // L12's tool (SP5c spec §10.4): its reach and its frame step, which runs only from L12 (`createBenchPaste`).
         const benchAim = createAim({ fly, world, locked: () => true, hud, reach: () => aimReach(benchPaste.tool, fly), selection: benchPaste });
+        // The camera flies by script: no feet, and no menu opens.
+        const heardFrame: SoundFrame = { dtMs: 0, t: 0, eyeFluid: 0, paused: false, walk, walking: false, moving: false, x: 0, y: 0, z: 0 };
         const step = createFrameStep({
           fly,
           walk,
@@ -5783,6 +5823,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           // The bench's walk, eye and aim touch the fluid as its reveals show it (SP7b spec §7, D8).
           reveal,
           aim: (read) => benchAim.aim(read, false),
+          ...(timedBenchSound === null ? {} : { listen: (read) => timedBenchSound.listen(read, fly) }),
           state: frame,
           timeSpeed: () => benchClock.speed,
           fogStep: (dtMs) => fogStep.step(dtMs),
@@ -5817,6 +5858,17 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             if (bench.record.n === 1) benchMapCreate();
             if (bench.record.n < bench.record.capacity) bench.record.revealMs[bench.record.n] = revealTiming[0]!;
             revealTiming[0] = 0;
+            if (timedBenchSound !== null) {
+              heardFrame.dtMs = dtMs;
+              heardFrame.t = frame.t;
+              heardFrame.eyeFluid = frame.eyeFluid;
+              heardFrame.x = fly.x;
+              heardFrame.y = fly.y;
+              heardFrame.z = fly.z;
+              timedBenchSound.frame(heardFrame);
+              if (bench.record.n < bench.record.capacity) bench.record.soundMs[bench.record.n] = soundTiming[0]!;
+              soundTiming[0] = 0;
+            }
             recorder.frame(timing[T_RAW]!, performance.now() - timing[T_START]!, timing[T_COORD]!, timing[T_UPLOAD]!, timing[T_ROWS]!, counts.genCap);
             timing[T_COORD] = 0;
             timing[T_UPLOAD] = 0;
