@@ -22,11 +22,15 @@ export const FLAT_Q_DB = -3.01;
 export const SEND_HZ = 300;
 /** A send under this is set to 0. */
 const SEND_FLOOR = dbGain(-80);
-/** A smaller step in a send is left out: 0.1 dB. */
-const SEND_STEP = dbGain(0.1);
+const STEP = dbGain(0.1);
 const SEND_TAU_S = 0.05;
 /** In this many `SEND_TAU_S` a send has fallen by 87 dB, and is set to 0. */
 const SEND_TAUS = 10;
+
+/** Two factors under 0.1 dB apart: a change not worth scheduling. To 0, and from it, always is. */
+export function sameLevel(a: number, b: number): boolean {
+  return a === b || (b > 0 && b < a * STEP && b > a / STEP);
+}
 
 export interface Echoes {
   /** Where sounds go in: 'place' is tunnel and cave, as `LooseSpec.echo`. */
@@ -59,7 +63,7 @@ export function createEchoes(context: AudioContext, out: AudioNode): Echoes {
     let at = 0;
     return (share) => {
       const to = share * full < SEND_FLOOR ? 0 : share * full;
-      if (to === at || (to > 0 && to < at * SEND_STEP && to > at / SEND_STEP)) return;
+      if (sameLevel(at, to)) return;
       at = to;
       const now = context.currentTime;
       gain.gain.cancelScheduledValues(now);

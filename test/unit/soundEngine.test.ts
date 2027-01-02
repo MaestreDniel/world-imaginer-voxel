@@ -444,7 +444,7 @@ describe('volumes', () => {
       expect([e.kind, e.time, e.tau]).toEqual(['target', t, 0.015]);
       expect(e.value).toBeCloseTo(v, 9);
     }
-    expect(r.gains.map((g, i) => g.gain.events.length - before[i]!).reduce((a, b) => a + b)).toBe(3);
+    expect(r.gains.map((g, i) => g.gain.events.length - before[i]!).reduce((a, b) => a + b), 'the three, and the ambience\'s two ways to the echoes').toBe(5);
   });
 });
 

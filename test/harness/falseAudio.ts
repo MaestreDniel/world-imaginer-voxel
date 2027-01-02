@@ -139,7 +139,7 @@ export class FalseGain extends FalseNode {
   readonly gain = new FalseParam(this.owner, 1);
 }
 
-class FalsePanner extends FalseNode {
+export class FalsePanner extends FalseNode {
   readonly pan = new FalseParam(this.owner, 0);
 }
 

@@ -3,14 +3,16 @@
  *
  *   effects ──┬─────────────┬─► low-pass ─► master ─► quiet ─► limiter ─► -1.7 dB ─► out
  *   ambience ─┤             │
- *             └─► echoes ───┘
+ *             └─► echoes ───┘   (a loose sound's share has an ambience gain of its own: a send passes the bus by)
  *
  * It decides nothing of what sounds or when it runs: `play` is asked, and the rule of start and stop (spec §7.2) calls
  * `resume`, `quiet`, `suspend` and `unquiet`. What is loaded goes to the browser a little each `frame`. No timer anywhere: a
  * fade's end is the `ended` of a silent source, as a hidden tab's timers take a second.
  */
 import type { SoundKey } from '../audio/keys';
-import type { MadeSound, Rand, Scene, SoundAsk, SoundRef } from '../audio/types';
+import { PLACE_SPECS } from '../audio/places/index';
+import type { MadeSound, PlaceTable, Rand, Scene, SoundAsk, SoundRef } from '../audio/types';
+import { createBeds } from './beds';
 import { createEchoes, echoOf, FLAT_Q_DB } from './echoes';
 import { createVoices, LEAD_S } from './voices';
 import { BUS_GAIN, dbGain, VOLUME_KINDS, type VolumeKind, type Volumes } from './volumes';
@@ -19,7 +21,7 @@ import { BUS_GAIN, dbGain, VOLUME_KINDS, type VolumeKind, type Volumes } from '.
 export type SoundContext = AudioContext;
 
 export interface SoundCounts {
-  /** At most 24; beds are not among them. */
+  /** At most 24, effects and loose sounds; beds are not among them. */
   voices: number;
   beds: number;
   /** All that hold a source of the browser's: a voice giving way and a fade's silent one too. */
@@ -117,6 +119,8 @@ export function createSoundEngine(o: {
   /** The browser changed `state`. */
   changed(): void;
   context?: () => SoundContext;
+  /** The places; `PLACE_SPECS` if left out. */
+  specs?: PlaceTable;
 }): SoundEngine {
   const context = o.context?.() ?? new AudioContext({ sampleRate: RATE });
   const gains: Record<VolumeKind, GainNode> = { master: context.createGain(), effects: context.createGain(), ambience: context.createGain() };
@@ -134,6 +138,11 @@ export function createSoundEngine(o: {
   gains.effects.connect(muffle);
   gains.effects.connect(echoes.into.place);
   gains.ambience.connect(muffle);
+  const wet = { air: context.createGain(), place: context.createGain() };
+  for (const to of ['air', 'place'] as const) {
+    wet[to].gain.value = gains.ambience.gain.value;
+    wet[to].connect(echoes.into[to]);
+  }
   muffle.connect(gains.master);
   gains.master.connect(hush);
   hush.connect(limiter);
@@ -144,6 +153,10 @@ export function createSoundEngine(o: {
   const silence = context.createBuffer(1, QUIET_S * RATE, RATE);
   const voices = createVoices(context);
   const bank = new Map<SoundKey, Kept>();
+  const beds = createBeds({
+    context, voices, bus: gains.ambience, wet, specs: o.specs ?? PLACE_SPECS, rand: o.rand,
+    bufferOf: (key, variant) => bank.get(key)?.buffers[variant],
+  });
   const copying: Copying[] = []; // in the order they came
   let ambience: number = VOLUME_KINDS.find((k) => k.id === 'ambience')!.start;
   let isUnder = false;
@@ -179,7 +192,8 @@ export function createSoundEngine(o: {
 
   function ambienceTo(tau: number): void {
     const down = (isUnder ? UNDER_DB : 0) + (inMenu ? MENU_DB : 0);
-    gains.ambience.gain.setTargetAtTime(BUS_GAIN.ambience(ambience) * dbGain(down), context.currentTime, tau);
+    const to = BUS_GAIN.ambience(ambience) * dbGain(down);
+    for (const g of [gains.ambience, wet.air, wet.place]) g.gain.setTargetAtTime(to, context.currentTime, tau);
   }
 
   /** At most `room` samples of it; gives how many. */
@@ -203,6 +217,20 @@ export function createSoundEngine(o: {
     let kept = bank.get(key);
     if (kept === undefined) bank.set(key, kept = { buffers: [], last: -1 });
     kept.buffers[variant] = buffer;
+  }
+
+  function copyOn(): void {
+    let room = COPY_MAX;
+    while (room > 0 && copying.length > 0) {
+      const c = copying[0]!, echo = echoOf(c.ref.key) !== undefined;
+      if (echo && room < COPY_MAX) return; // an echo has its frame to itself: giving it blocks the page
+      room -= copySome(c, room);
+      if (c.channel < c.sound.channels.length) return;
+      copying.shift();
+      keep(c.ref, c.buffer!);
+      o.stored(c.ref);
+      if (echo) return;
+    }
   }
 
   function dropCopy(ref: SoundRef): void {
@@ -244,7 +272,7 @@ export function createSoundEngine(o: {
       const variant = nextVariant(kept, o.rand);
       voices.start({
         key: ask.key, buffer: kept.buffers[variant]!, bus: gains.effects, at, cutS: ask.cutS,
-        gain: dbGain(ask.gainDb + o.rand.range(-VARY_DB, VARY_DB)), pitch: o.rand.range(...PITCH),
+        gain: dbGain(ask.gainDb + o.rand.range(-VARY_DB, VARY_DB)), pitch: o.rand.range(...PITCH), loose: false, pan: null,
       });
       kept.last = variant;
       played++;
@@ -259,13 +287,14 @@ export function createSoundEngine(o: {
       }
     },
     counts: () => ({
-      voices: voices.sounding, beds: 0, sources: voices.sources + (fading === null ? 0 : 1), contexts: closed ? 0 : 1, workers: 0, played,
+      voices: voices.sounding, beds: beds.beds, sources: voices.sources + beds.sources + (fading === null ? 0 : 1), contexts: closed ? 0 : 1, workers: 0, played,
     }),
     stop() {
       if (closed) return;
       closed = true;
       context.onstatechange = null;
       endFading();
+      beds.clear();
       voices.clear();
       bank.clear();
       copying.length = 0;
@@ -304,20 +333,13 @@ export function createSoundEngine(o: {
       ambienceTo(MUFFLE_TAU_S);
     },
     setScene(s) {
-      if (!closed) echoes.send(s.tunnel, s.cave);
+      if (closed) return;
+      echoes.send(s.tunnel, s.cave);
+      beds.setScene(s);
     },
     frame() {
-      let room = COPY_MAX;
-      while (room > 0 && copying.length > 0) {
-        const c = copying[0]!, echo = echoOf(c.ref.key) !== undefined;
-        if (echo && room < COPY_MAX) return; // an echo has its frame to itself: giving it blocks the page
-        room -= copySome(c, room);
-        if (c.channel < c.sound.channels.length) return;
-        copying.shift();
-        keep(c.ref, c.buffer!);
-        o.stored(c.ref);
-        if (echo) return;
-      }
+      copyOn();
+      if (!closed && !quieted && context.state === 'running') beds.frame(context.currentTime);
     },
   };
 }
