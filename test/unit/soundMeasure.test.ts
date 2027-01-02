@@ -2,13 +2,13 @@
 import { expect, test, vi } from 'vitest';
 import type { SoundKey } from '../../src/audio/keys';
 import { createRand } from '../../src/audio/rand';
-import { DRAWS } from '../../src/audio/synth/draws';
+import { DRAWS, GAINS } from '../../src/audio/synth/draws';
 import { RECIPES, type Recipe } from '../../src/audio/synth/index';
 import { kitAt } from '../../src/audio/synth/kit';
 import type { MadeSound } from '../../src/audio/types';
 import { compare, type Figure, FIGURES } from '../harness/soundFigures';
 import { faults, loudness, peakDb, THIRDS, thirds, toRate } from '../harness/soundMeasure';
-import { gainTo, meanThirds, pickDraws, run } from '../harness/soundToolRun';
+import { gainTo, meanThirds, nearest, pickDraws, run } from '../harness/soundToolRun';
 
 const sine = (hz: number, rate: number, seconds: number, a = 0.1): Float32Array =>
   Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => a * Math.sin(2 * Math.PI * hz * i / rate));
@@ -319,6 +319,18 @@ test('compare: brought to one loudness as `loudness` hears it', () => {
   expect(c.worst).toBeCloseTo(160 - shift, 1);
 });
 
+test('compare: each third weighs what `loudness` makes of it', () => {
+  const heard = (hz: number): number => loudness([sine(hz, 48000, 2)], 48000).integrated;
+  const only = (...list: readonly number[]): number[] => THIRDS.map((hz) => (list.includes(hz) ? -40 : -200));
+  for (const hz of THIRDS) {
+    if (hz === 1000) continue;
+    // Without one of two equal thirds, the other is brought up by what the lost one weighed: from that, its weight over 1,000 Hz's.
+    const { worst, atHz } = compare(only(1000), figure(only(1000, hz)), 63);
+    expect(atHz).toBe(hz);
+    expect(Math.abs(10 * Math.log10(10 ** ((160 - worst) / 10) - 1) - (heard(hz) - heard(1000))), `${hz} Hz`).toBeLessThan(0.1);
+  }
+});
+
 test('compare: a figure without thirds is no figure to compare with', () => {
   expect(() => compare(FLAT, figure([]), 63)).toThrow(RangeError);
   expect(() => compare(FLAT.slice(1), figure(FLAT), 63)).toThrow(RangeError);
@@ -343,14 +355,21 @@ const TONED: Recipe = (r, variant) => {
   return shot(k.fade(k.toRms(x, [0.01, 0.05][variant]!)), 12000);
 };
 
+/** A click, then a low tail whose level the draw sets: at its level the click is over the ceiling, and the limiter turns it alone down. */
+const PRESSED: Recipe = (r) => {
+  const tail = 0.03 * (1 + r());
+  return shot(Float32Array.from({ length: 2400 }, (_, i) => (i < 48 ? Math.sin(Math.PI * i / 48) * Math.sin(2 * Math.PI * 2000 * i / 12000)
+    : i < 240 ? 0 : tail * Math.sin(Math.PI * (i - 240) / 2160) * Math.sin(2 * Math.PI * 315 * i / 12000))), 12000);
+};
+
 /** Runs `f` with a made-up sound in the bank, and a figure taken from its draws 2 and 5. */
-function withToned(f: (key: SoundKey, lines: string[]) => void): void {
+function withToned(f: (key: SoundKey, lines: string[]) => void, make: Recipe = TONED): void {
   const key = 'ambient.cave.toned', lines: string[] = [], bank = RECIPES as Map<SoundKey, { variants: number; make: Recipe }>;
   const draws = DRAWS as Partial<Record<SoundKey, readonly number[]>>, figures = FIGURES as Record<string, Figure>;
   const out = vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
   const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   try {
-    bank.set(key, { variants: 2, make: TONED });
+    bank.set(key, { variants: 2, make });
     draws[key] = [2, 5];
     figures['loose.cave.toned'] = figure(meanThirds(key));
     delete draws[key];
@@ -376,6 +395,49 @@ test('pickDraws: finds the planted draws, and the same twice', () => {
     expect(Math.max(...few.draws)).toBeLessThan(3);
     expect(few.mean).toBeGreaterThan(one.mean);
   });
+});
+
+test('pickDraws: compares from 100 Hz', () => {
+  withToned((key) => {
+    const figures = FIGURES as Record<string, Figure>, name = 'loose.cave.toned', { thirds: list } = figures[name]!;
+    figures[name] = figure(more(more(list, 63, 60), 80, 60));
+    expect(pickDraws(key, 6)).toMatchObject({ draws: [2, 5], worst: expect.closeTo(0, 1) as number });
+    figures[name] = figure(more(list, 100, 60));
+    expect(pickDraws(key, 6).atHz).toBe(100);
+  });
+});
+
+test('pickDraws: what it says is what the game then has, the limiter at work', () => {
+  withToned((key) => {
+    const { draws, gains, mean, worst } = pickDraws(key, 4), d = DRAWS as Partial<Record<SoundKey, readonly number[]>>, g = GAINS as typeof d;
+    try {
+      d[key] = draws;
+      const plain = compare(meanThirds(key), FIGURES['loose.cave.toned']!, 100);
+      g[key] = gains;
+      const game = compare(meanThirds(key), FIGURES['loose.cave.toned']!, 100);
+      expect(game.mean).toBeCloseTo(mean, 9);
+      expect(game.worst).toBeCloseTo(worst, 9);
+      // The limiter changes the sound: without the gains it would be another.
+      expect(Math.abs(plain.mean - mean)).toBeGreaterThan(0.3);
+    } finally {
+      delete g[key];
+    }
+  }, PRESSED);
+});
+
+test('nearest: goes round until a round changes nothing', () => {
+  // Each step is open only after the one before it: two a round, so three rounds.
+  const steps = ['0,0', '1,0', '1,1', '2,1', '2,2', '3,2', '3,3'];
+  const off = (set: readonly number[]): ReturnType<typeof compare> => {
+    const i = steps.indexOf(set.join());
+    return { mean: i < 0 ? 9 : 6 - i, worst: 9, atHz: 1000 };
+  };
+  expect(nearest(2, 4, off)).toEqual({ draws: [3, 3], mean: 0, worst: 9, atHz: 1000 });
+});
+
+test('nearest: of two with the same mean, the one with the least worst; of two alike, the first', () => {
+  const means = [2, 1, 1, 1, 3], worsts = [1, 5, 4, 4, 0];
+  expect(nearest(1, 5, ([draw]) => ({ mean: means[draw!]!, worst: worsts[draw!]!, atHz: 1000 })).draws).toEqual([2]);
 });
 
 test('meanThirds: each variant weighs the same, however loud its recipe makes it', () => {

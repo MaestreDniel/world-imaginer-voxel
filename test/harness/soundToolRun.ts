@@ -86,10 +86,25 @@ const FROM = 100;
 /** What `pickDraws` found: a draw and its gain for each variant, and how far their average is from the figure, dB. */
 export interface Picked { readonly draws: readonly number[]; readonly gains: readonly number[]; readonly mean: number; readonly worst: number; readonly atHz: number }
 
+type Off = ReturnType<typeof compare>;
+
 /**
- * Of `draws` draws for each variant, those whose average is nearest to the sound's figure. From draw 0 for all, it changes one
- * at a time to the best there is, the least mean and then the least worst, until a round changes nothing. Throws without a figure.
+ * A draw for each variant, of `draws`: from draw 0 for all, it changes one at a time to the best there is, the least mean and
+ * then the least worst, until a round changes nothing. `off`: how far a set is from the figure.
  */
+export function nearest(variants: number, draws: number, off: (set: readonly number[]) => Off): Off & { readonly draws: readonly number[] } {
+  let best = Array.from({ length: variants }, () => 0), now = off(best);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let variant = 0; variant < variants; variant++) for (let draw = 0; draw < draws; draw++) {
+      const set = best.with(variant, draw), then = off(set);
+      if (then.mean < now.mean || (then.mean === now.mean && then.worst < now.worst)) [best, now, changed] = [set, then, true];
+    }
+  }
+  return { draws: best, ...now };
+}
+
+/** Of `draws` draws for each variant, those whose average is nearest to the sound's figure, by `nearest`. Throws without a figure. */
 export function pickDraws(key: SoundKey, draws: number): Picked {
   const row = RECIPES.get(key), figure = FIGURES[figureKey(key)];
   if (row === undefined) throw new RangeError(`${key}: no such sound`);
@@ -99,16 +114,8 @@ export function pickDraws(key: SoundKey, draws: number): Picked {
     const raw = row.make(createRand(soundSeed(key, variant, draw)), variant), { gainDb } = gainTo(key, row.variants, raw, levelTarget({ key, variant })!);
     return { gainDb, powers: powers(atLevel(key, row.variants, raw, gainDb)) };
   }));
-  const off = (set: readonly number[]): ReturnType<typeof compare> => compare(average(set.map((draw, v) => made[v]![draw]!.powers)), figure, FROM);
-  let best = made.map(() => 0), now = off(best);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (let variant = 0; variant < row.variants; variant++) for (let draw = 0; draw < draws; draw++) {
-      const set = best.with(variant, draw), then = off(set);
-      if (then.mean < now.mean || (then.mean === now.mean && then.worst < now.worst)) [best, now, changed] = [set, then, true];
-    }
-  }
-  return { draws: best, gains: best.map((draw, v) => made[v]![draw]!.gainDb), ...now };
+  const best = nearest(row.variants, draws, (set) => compare(average(set.map((draw, v) => made[v]![draw]!.powers)), figure, FROM));
+  return { ...best, gains: best.draws.map((draw, v) => made[v]![draw]!.gainDb) };
 }
 
 const tableRow = (key: SoundKey, values: readonly number[]): string => `  '${key}': [${values.join(', ')}],`;
