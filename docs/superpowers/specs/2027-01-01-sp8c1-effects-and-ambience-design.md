@@ -155,7 +155,7 @@ Share: of the ground, 6 × 6 km, seed 42 [m].
 | river | 1.2 | river, over the land beside it | sure |
 | caves: plain, lush, dripstone / abyss | – | cave, lush cave, dripstone cave / **abyss: no bed at all,** a far drop or knock about each 11 s | sure |
 
-"Near open water" means a sea or river biome **and** water at y 63, so a frozen, drained or covered one falls silent by itself [m].
+"Near open water" means a sea or river biome **and** water at y 63, so a frozen, drained or covered one has no waves [m]. **Ice at y 63 over any sea or river biome sounds like the frozen ones, snow;** a drained or covered one is silent, but for a frozen ocean's or frozen river's dry ground, which is snow too.
 
 ### 5.5 Under water
 With the eye in a fluid, the steps, blocks and ambience pass a low-pass at about 500 Hz and the ambience falls 4 dB [g]. It follows `eyeFluid`, which the frame already has.

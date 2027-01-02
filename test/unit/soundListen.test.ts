@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest';
+import { UNITS } from '../../src/audio/keys';
+import { createBiomeTable } from '../../src/audio/model/biomePlaces';
+import { createDirector } from '../../src/audio/model/director';
 import { createHeard, HEARD, listen, NONE, WHERE, type ListenReader, type WaterKinds } from '../../src/audio/model/listen';
+import { SURFACE_BIOMES, type SurfaceBiome } from '../../src/gen/biomes/registry';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { AIR, ICE, PACKED_ICE, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 
 const ABYSS_STONE = REGISTRY.parseStateKey('abyss_stone');
@@ -271,7 +275,7 @@ describe('where the listener is (SP8c1 spec §6)', () => {
     let fake = tunnel(STONE);
     const r = reader({
       block: (x, y, z) => fake.block!(x, y, z), sky: (x, y, z) => fake.sky!(x, y, z),
-      natural: (x, z) => fake.natural?.(x, z) ?? 64, fluid: () => fluid,
+      natural: (x, z) => fake.natural?.(x, z) ?? 64, ground: 90, fluid: () => fluid,
     });
     const h = settle(r, createHeard(), -25.5);
     expect([where(h), h[HEARD.fluid]]).toEqual(['cave', 0]);
@@ -285,6 +289,54 @@ describe('where the listener is (SP8c1 spec §6)', () => {
     fluid = WATER_SOURCE;
     fake = tunnel(STONE);
     expect(where(settle(r, createHeard(), -25.5))).toBe('cave');
+  });
+
+  /**
+   * Water up to y 63 over a floor, between steep banks, its light falling by one a block: sky light 8 at y 57 (the
+   * shapes of (742, 57.5, 1658) and (734, 57.5, 1650) in the review links' world, both heard as a cave). `along`: open
+   * to the north and the south.
+   */
+  const pond = (floor: number, along: boolean): Fake => {
+    const rock = (x: number, y: number, z: number): boolean =>
+      y < floor || (y < 64 && Math.max(Math.abs(x), along ? 0 : Math.abs(z)) > 3 + (y - 57) / 2);
+    return {
+      block: (x, y, z) => (rock(x, y, z) ? STONE : AIR), fluid: (x, y, z) => (y < 64 && !rock(x, y, z) ? WATER_SOURCE : 0),
+      sky: (_x, y) => Math.max(0, Math.min(15, y - 49)),
+    };
+  };
+
+  test.each([['a pond', pond(56, false)], ['a channel', pond(55, true)]] as const)('a world that opens under the water of %s is no cave', (_name, fake) => {
+    const h = settle(reader(fake), createHeard(), 0.5, 57.5);
+    // Dark and shut in enough for a cave: it is the column of water that says otherwise.
+    expect([h[HEARD.fluid], h[HEARD.sky]]).toEqual([FLUID_WATER, 8]);
+    expect(h[HEARD.blocked]).toBeGreaterThanOrEqual(10);
+    expect([where(h), h[HEARD.loaded]]).toEqual(['open', 1]);
+    // Dry, the same place is a hole to the ear, as before.
+    expect(where(settle(reader({ ...fake, fluid: () => 0 }), createHeard(), 0.5, 57.5))).toBe('cave');
+  });
+
+  test('a world that opens in a flooded cave is in a cave: a natural one, or anything over the water', () => {
+    const at = (fake: Fake): readonly [string, number] => {
+      const h = settle(reader(fake), createHeard(), 0.5, 57.5);
+      return [where(h), h[HEARD.caveBiome]!];
+    };
+    const open = pond(56, false);
+    // The cave byte alone, under open water.
+    expect(at({ ...open, cave: () => LUSH_CAVE })).toEqual(['cave', 1]);
+    expect(at({ ...open, cave: () => ABYSS_CAVE })).toEqual(['abyss', 3]);
+    // No byte: a roof of rock over the water; air under a roof; lava.
+    const roof = (from: number, to: number): Fake => ({
+      ...open, block: (x, y, z) => (y >= from && y < to ? STONE : open.block!(x, y, z)), fluid: (x, y, z) => (y >= from ? 0 : open.fluid!(x, y, z)),
+      natural: () => to, ground: to,
+    });
+    expect(at(roof(60, 70))).toEqual(['cave', 0]);
+    expect(at(roof(66, 70))).toEqual(['cave', 0]);
+    expect(at({ ...open, fluid: () => LAVA_SOURCE })).toEqual(['cave', 0]);
+  });
+
+  test('once there is an answer, open water changes nothing', () => {
+    const h = settle(reader(tunnel(STONE)), createHeard(), -25.5);
+    expect(where(settle(reader(pond(56, false)), h, 0.5, 57.5))).toBe('cave');
   });
 
   test('the natural ground and the ground under the eye', () => {
@@ -317,9 +369,8 @@ describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
     expect([out[HEARD.landX], out[HEARD.landZ]]).toEqual([16, 0]);
   });
 
-  test('a frozen, drained or covered sea is not water: it is land of its own biome', () => {
+  test('a drained or covered sea is not water: it is land of its own biome', () => {
     const seas: ReadonlyArray<readonly [string, Fake]> = [
-      ['frozen', { block: (_x, y) => (y === 63 ? ICE : AIR), fluid: (_x, y) => (y < 63 ? WATER_SOURCE : 0) }],
       ['drained', { fluid: () => 0 }],
       ['covered', { block: (_x, y) => (y === 63 ? STONE : AIR), fluid: (_x, y) => (y < 63 ? WATER_SOURCE : 0) }],
       ['lava', { fluid: () => LAVA_SOURCE }],
@@ -328,10 +379,53 @@ describe('the biomes and the water around (SP8c1 spec §5.3, §6)', () => {
       const h = settle(reader({ ...f, biome: () => SEA }));
       expect([h[HEARD.seaX], h[HEARD.seaZ], h[HEARD.deep], h[HEARD.landX], h[HEARD.landZ]], name).toEqual([NONE, NONE, 0, 0, 0]);
       expect([h[HEARD.cells], h[HEARD.biome + SEA], h[HEARD.near + SEA]], name).toEqual([49, 49, 33 * 33]);
+      expect([h[HEARD.ice], h[HEARD.nearIce]], name).toEqual([0, 0]);
     }
     // Water under another biome (a lake in the plains) is land to the ear.
     const lake = settle(reader({ fluid: wet, biome: () => PLAINS }));
     expect([lake[HEARD.seaX], lake[HEARD.riverX], lake[HEARD.near + PLAINS]]).toEqual([NONE, NONE, 33 * 33]);
+  });
+
+  /** Ice at the sea's level over water, as the world makes it. */
+  const sheet = (ice: number): Fake => ({ block: (_x, y) => (y === 63 ? ice : AIR), fluid: (_x, y) => (y < 63 ? WATER_SOURCE : 0) });
+
+  test('ice at the sea\'s level over any water biome is land, counted as ice and not as its biome', () => {
+    for (const ice of [ICE, PACKED_ICE]) {
+      for (const b of [SEA, DEEP, RIVER]) {
+        const h = settle(reader({ ...sheet(ice), biome: () => b }));
+        expect([h[HEARD.seaX], h[HEARD.riverX], h[HEARD.landX], h[HEARD.landZ]]).toEqual([NONE, NONE, 0, 0]);
+        expect([h[HEARD.cells], h[HEARD.ice], h[HEARD.nearIce], h[HEARD.biome + b], h[HEARD.near + b]]).toEqual([49, 49, 33 * 33, 0, 0]);
+      }
+    }
+    // A land biome keeps its own sound, ice or not: a frozen lake in the plains is plains.
+    const lake = settle(reader({ ...sheet(ICE), biome: () => PLAINS }));
+    expect([lake[HEARD.ice], lake[HEARD.nearIce], lake[HEARD.biome + PLAINS]]).toEqual([0, 0, 49]);
+  });
+
+  test('the ice of any sea or river sounds like snow; drained, nothing; half open water, snow and coast (SP8c1 spec §5.4, §14)', () => {
+    const table = createBiomeTable(SURFACE_BIOMES);
+    /** What sounds after 10 s on the ice at (0, 64, 0), by name. */
+    const sounds = (b: SurfaceBiome, f: Fake): string[] => {
+      const r = reader({ ...f, biome: () => SURFACE_BIOMES.indexOf(b) });
+      const heard = createHeard();
+      const input = { heard, x: 0.5, y: 65.6, z: 0.5, night: 0, dt: 1 / 60, jumped: false, ready: () => true };
+      const director = createDirector(table);
+      let scene = director.step(input);
+      for (let i = 0; i < 600; i++) {
+        listen(r, table.water, 0.5, 65.6, 0.5, false, heard);
+        scene = director.step(input);
+      }
+      return UNITS.filter((_u, i) => scene.weight[i]! > 0);
+    };
+    for (const b of ['ocean', 'deep_ocean', 'warm_ocean', 'river', 'frozen_ocean', 'frozen_river'] as const) {
+      expect(sounds(b, sheet(ICE)), b).toEqual(['snow']);
+      expect(sounds(b, sheet(PACKED_ICE)), b).toEqual(['snow']);
+    }
+    for (const b of ['ocean', 'deep_ocean', 'river'] as const) expect(sounds(b, { fluid: () => 0 }), b).toEqual([]);
+    const half: Fake = {
+      block: (x, y) => (y === 63 && x < 30 ? ICE : AIR), fluid: (x, y) => (y < 63 || (y === 63 && x >= 30) ? WATER_SOURCE : 0),
+    };
+    expect(sounds('ocean', half).sort()).toEqual(['coast', 'snow']);
   });
 
   test('points that are not published count nowhere', () => {

@@ -11,7 +11,7 @@ import { presetText } from '../../src/ui/presets/presetFile';
 import { segmentText } from '../../src/ui/crossSection/model';
 import { RULE_WAITING, ruleSuffix, sliceRgba, sliceSummary, VOXEL_COLORS, voxelLegend, voxelReadout, voxelRgb } from '../../src/ui/crossSection/voxels';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, BEDROCK, GRASS_BLOCK, SNOW_BLOCK, STONE } from '../../src/world/blocks/index';
+import { AIR, BEDROCK, GRASS_BLOCK, ICE, SNOW_BLOCK, STONE } from '../../src/world/blocks/index';
 import { SLICE_SAMPLES, sliceIndex } from '../../src/workers/protocol';
 import { DEFAULT_DENSITY_TREE } from '../../src/core/params/defaultTrees';
 import type { Segment } from '../../src/metrics/crossSection';
@@ -56,6 +56,8 @@ import {
 } from '../tools/uiSmoke';
 import { PLACES, type PlaceId } from '../../src/audio/keys';
 import { createBiomeTable } from '../../src/audio/model/biomePlaces';
+import { createDirector } from '../../src/audio/model/director';
+import { createHeard, listen } from '../../src/audio/model/listen';
 import { PLACE_SPECS } from '../../src/audio/places/index';
 import { NO_SOUND, SOUND_NOTICE } from '../../src/ui/world/worldSound';
 import {
@@ -4751,6 +4753,33 @@ describe('SP8c1\'s review links: the sound (SP8c1 plan, Task 24b)', () => {
     for (let dz = -80; dz <= 80; dz += 8) for (let dx = -80; dx <= 80; dx += 8) kinds.add(table.water[samplePoint(ctx, x + dx, z + dz, false, p).biome]!);
     // 1 and 2: sea, and deep sea.
     expect([...kinds].filter((k) => k !== 1 && k !== 2), 'land or a river').toEqual([]);
+  });
+
+  test('the sea ice 40 blocks west and 56 south of (1432, 1710), over `ocean`, sounds like snow, not only the beach beside it (D §14)', async () => {
+    const [x, z] = [1392, 1766];
+    // The land within 16 blocks, which is what sounds: 3 × 3 columns. Beyond them nothing is published to the listener.
+    const [cx0, cz0] = [(x >> 4) - 1, (z >> 4) - 1];
+    const { view: v } = await genRegion({ seed: '42', params: resolveProfile('default'), cx0, cz0, w: 3, h: 3, upTo: 'D', order: 'spiral', threads: 1 });
+    expect([SURFACE_BIOMES[v.biome(x, z)], v.block(x, SEA_LEVEL, z)]).toEqual(['ocean', ICE]);
+    const publishedAt = (px: number, pz: number): boolean => px >> 4 >= cx0 && px >> 4 < cx0 + 3 && pz >> 4 >= cz0 && pz >> 4 < cz0 + 3;
+    const y = v.worldSurfaceWG(x, z) + 1.62;
+    const reader = {
+      publishedAt,
+      blockAt: (px: number, py: number, pz: number) => (publishedAt(px, pz) ? v.block(px, py, pz) : -1),
+      fluidAt: (px: number, py: number, pz: number) => (publishedAt(px, pz) ? v.fluid(px, py, pz) : 0),
+      // Not lit at this stage: the whole sky.
+      lightAt: (px: number, _py: number, pz: number) => (publishedAt(px, pz) ? 0xf0 : -1),
+      caveAt: (px: number, py: number, pz: number) => (publishedAt(px, pz) ? v.tag(px, py, pz) : -1),
+      surfaceBiomeAt: (px: number, pz: number) => (publishedAt(px, pz) ? v.biome(px, pz) : -1),
+      heightAt: (_kind: string, px: number, pz: number) => (publishedAt(px, pz) ? v.worldSurfaceWG(px, pz) : null),
+    };
+    const heard = createHeard();
+    for (let i = 0; i < 33; i++) listen(reader, table.water, x, y, z, false, heard);
+    const director = createDirector(table);
+    const input = { heard, x, y, z, night: 0, dt: 1 / 60, jumped: false, ready: () => true };
+    let scene = director.step(input);
+    for (let i = 0; i < 600; i++) scene = director.step(input);
+    expect(scene.weight[PLACES.indexOf('snow')]).toBeGreaterThan(0.8);
   });
 
   test('linkShots reads the beds of every link that has them, last, and checkBeds clicks before it waits', () => {

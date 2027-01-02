@@ -7,13 +7,13 @@
  * last call, and nothing of it before.
  *
  * The answer, in this order: the eye's column is not Published, the last answer stays; the eye is in a fluid, the last
- * place stays (spec §5.5); the abyss, by the cave byte or, where there is none, by the rock the rays end on in the dark;
- * shut in, a cave below the natural ground and a room at or above it; else open. It is harder to leave "shut in" than
- * to enter it, so the edge of a cave does not flicker.
+ * place stays (spec §5.5), and with none before, open water up to the surface is the open; the abyss, by the cave byte or,
+ * where there is none, by the rock the rays end on in the dark; shut in, a cave below the natural ground and a room at or
+ * above it; else open. It is harder to leave "shut in" than to enter it, so the edge of a cave does not flicker.
  */
 import { CAVE_BIOME, caveBiomeOf, SEA_LEVEL } from '../../core/constants';
 import { FLUID_WATER, fluidType } from '../../world/blocks/fluid';
-import { COLLIDE, SOUND } from '../../world/blocks/index';
+import { COLLIDE, ICE, PACKED_ICE, SOUND } from '../../world/blocks/index';
 import { SOUND_ABYSS } from '../../world/blocks/kinds';
 import type { At } from '../types';
 
@@ -70,6 +70,10 @@ export const HEARD = {
   biome: 18,
   /** + id: the same over the whole grid. */
   near: 50,
+  /** Points of a water biome under ice at the sea's level, within 16 blocks: in `cells`, and not under their biome. */
+  ice: 82,
+  /** The same over the whole grid. */
+  nearIce: 83,
 } as const;
 
 export const NONE = 0x7fffffff;
@@ -81,7 +85,7 @@ const RIVER = 3;
 
 const BIOMES = 32;
 /** The answer's length. The grid in the making uses the same indices, `PASS` further on. */
-const PASS = HEARD.near + BIOMES;
+const PASS = HEARD.nearIce + 1;
 /** The listener's own state, after both. */
 const RAY = 2 * PASS;
 const SHUT = RAY + 1;
@@ -195,6 +199,14 @@ function castRay(r: ListenReader, i: number, x: number, y: number, z: number, he
   if (skyAt(r, x + VOXELS[tip]!, y + VOXELS[tip + 1]!, z + VOXELS[tip + 2]!, skyAt(r, x, y, z, 15)) === 0) heard[SHUT]!++;
 }
 
+/** Whether the voxels from the eye up to the top of its column, as it is now, are all water. */
+function underOpenWater(r: ListenReader, x: number, y: number, z: number, top: number): boolean {
+  for (let at = y; at < top; at++) {
+    if (fluidType(r.fluidAt(x, at, z)) !== FLUID_WATER || COLLIDE[r.blockAt(x, at, z)] !== 0) return false;
+  }
+  return true;
+}
+
 /** The answer, from the 14 rays and what the eye's own voxel and column say now. */
 function answer(r: ListenReader, x: number, y: number, z: number, heard: Int32Array): void {
   const sky = skyAt(r, x, y, z, heard[HEARD.sky]!);
@@ -209,9 +221,15 @@ function answer(r: ListenReader, x: number, y: number, z: number, heard: Int32Ar
   heard[HEARD.naturalY] = naturalY;
   heard[HEARD.groundY] = r.heightAt('motionBlocking', x, z) ?? heard[HEARD.groundY]!;
   heard[HEARD.loaded] = 1;
-  // In a fluid the last place goes on. With none before (a world that opens under water), judge it as if it were dry.
+  // In a fluid the last place goes on. With none before (a world that opens under water), the water's own dimming would
+  // make a cave of a pond: under open water it is the open, but in a natural cave. Else judge it as if it were dry.
   if (fluid !== 0 && heard[KNOWN] === 1) return;
   heard[KNOWN] = 1;
+  if (fluid === FLUID_WATER && cave <= 0 && underOpenWater(r, x, y, z, heard[HEARD.groundY]!)) {
+    heard[HEARD.where] = WHERE.open;
+    heard[HEARD.caveBiome] = heard[KIND]!;
+    return;
+  }
   const biome = caveBiomeOf(cave);
   if (cave > 0 && biome !== CAVE_BIOME.abyss) heard[KIND] = biome;
   if (cave > 0 ? biome === CAVE_BIOME.abyss : sky === 0 && heard[ON_ABYSS]! > ABYSS_RAYS) {
@@ -253,16 +271,26 @@ function readRow(r: ListenReader, water: WaterKinds, x: number, z: number, heard
     if (id < 0 || id >= BIOMES) continue;
     const d2 = dx * dx + dz * dz;
     const kind = water[id]!;
-    // A frozen, drained or covered sea has no water at the sea's level: it is land, of its own biome.
-    if (kind !== 0 && fluidType(r.fluidAt(px, SEA_LEVEL, pz)) === FLUID_WATER) {
-      if (kind === RIVER) nearest(heard, HEARD.riverX, RIVER_D2, px, pz, d2);
-      else if (nearest(heard, HEARD.seaX, SEA_D2, px, pz, d2)) heard[PASS + HEARD.deep] = kind === DEEP_SEA ? 1 : 0;
-      continue;
+    // A frozen, drained or covered sea has no water at the sea's level: it is land, the frozen one as ice and the others
+    // of their own biome.
+    let near: number = HEARD.near + id;
+    let close: number = HEARD.biome + id;
+    if (kind !== 0) {
+      if (fluidType(r.fluidAt(px, SEA_LEVEL, pz)) === FLUID_WATER) {
+        if (kind === RIVER) nearest(heard, HEARD.riverX, RIVER_D2, px, pz, d2);
+        else if (nearest(heard, HEARD.seaX, SEA_D2, px, pz, d2)) heard[PASS + HEARD.deep] = kind === DEEP_SEA ? 1 : 0;
+        continue;
+      }
+      const state = r.blockAt(px, SEA_LEVEL, pz);
+      if (state === ICE || state === PACKED_ICE) {
+        near = HEARD.nearIce;
+        close = HEARD.ice;
+      }
     }
     nearest(heard, HEARD.landX, LAND_D2, px, pz, d2);
-    heard[PASS + HEARD.near + id]!++;
+    heard[PASS + near]!++;
     if (d2 > CLOSE_D2) continue;
-    heard[PASS + HEARD.biome + id]!++;
+    heard[PASS + close]!++;
     heard[PASS + HEARD.cells]!++;
   }
   if (row + 1 < GRID) {

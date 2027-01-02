@@ -22,17 +22,19 @@ const ASSETS_SP7F = new URL('../../docs/superpowers/specs/assets/sp7f/', import.
 const ASSETS_SP7E = new URL('../../docs/superpowers/specs/assets/sp7e/', import.meta.url);
 /** The gated Iris Xe Chrome cells, re-measured with SP8a's painted blocks (SP8a spec §9, Task 25): a cell not re-measured since. */
 const ASSETS_SP8A = new URL('../../docs/superpowers/specs/assets/sp8a/', import.meta.url);
+/** The same cells measured on SP8b1's world (SP8b1 spec §7): a cell not re-measured since. */
+const ASSETS_SP8B1 = new URL('../../docs/superpowers/specs/assets/sp8b1/', import.meta.url);
 /**
- * The same cells measured on SP8b1's world (SP8b1 spec §7), once they are committed: a gated read takes
- * `assets/sp8b1/<file>` when that file is there, else `assets/sp8a/<file>`, else `assets/sp7e/<file>`; older copies in
+ * The same cells measured on SP8c1's code (SP8c1 spec §9), once they are committed; the run with sound, `-sound`, is not read. A gated read takes
+ * `assets/sp8c1/<file>` when that file is there, else `assets/sp8b1/<file>`, else `assets/sp8a/<file>`, else `assets/sp7e/<file>`; older copies in
  * `assets/sp7f/`, `assets/sp7d/`, `assets/sp7c/`, `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
  */
-const ASSETS_SP8B1 = new URL('../../docs/superpowers/specs/assets/sp8b1/', import.meta.url);
-/** Where the gated Iris Xe `file` is read: the first of `assets/sp8b1/` and `assets/sp8a/` that holds it, else `assets/sp7e/`. */
-const irisDir = (file: string): URL => [ASSETS_SP8B1, ASSETS_SP8A].find((d) => existsSync(new URL(file, d))) ?? ASSETS_SP7E;
+const ASSETS_SP8C1 = new URL('../../docs/superpowers/specs/assets/sp8c1/', import.meta.url);
+/** Where the gated Iris Xe `file` is read: the first of `assets/sp8c1/`, `assets/sp8b1/` and `assets/sp8a/` that holds it, else `assets/sp7e/`. */
+const irisDir = (file: string): URL => [ASSETS_SP8C1, ASSETS_SP8B1, ASSETS_SP8A].find((d) => existsSync(new URL(file, d))) ?? ASSETS_SP7E;
 const read = <T>(file: string, dir: URL = irisDir(file)): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
-/** The RTX bench file: the newest measured, SP8b1's, SP8a's, SP7e's, SP7f's, SP7d's, SP7c's, else SP7b's (SP7b spec §13.4, recorded), else SP6a's. */
-const RTX_BENCH_DIR = [ASSETS_SP8B1, ASSETS_SP8A, ASSETS_SP7E, ASSETS_SP7F, ASSETS_SP7D, ASSETS_SP7C, ASSETS_SP7B].find((d) => existsSync(new URL('bench-rtx-chrome.json', d))) ?? ASSETS_SP6A;
+/** The RTX bench file: the newest measured, SP8c1's, SP8b1's, SP8a's, SP7e's, SP7f's, SP7d's, SP7c's, else SP7b's (SP7b spec §13.4, recorded), else SP6a's. */
+const RTX_BENCH_DIR = [ASSETS_SP8C1, ASSETS_SP8B1, ASSETS_SP8A, ASSETS_SP7E, ASSETS_SP7F, ASSETS_SP7D, ASSETS_SP7C, ASSETS_SP7B].find((d) => existsSync(new URL('bench-rtx-chrome.json', d))) ?? ASSETS_SP6A;
 
 const FULL = { window: { width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } };
 
@@ -47,10 +49,11 @@ function enterFile(saved: readonly number[], over: Partial<EnterFileOf> = {}): E
 }
 
 describe('the committed browser files\' derived figures (SP5b spec §6.2; final review GOV-4)', () => {
-  test('the four gated Iris Xe Chrome cells are read from assets/sp8b1/ when measured there, else from assets/sp8a/, else from assets/sp7e/', () => {
+  test('the four gated Iris Xe Chrome cells are read from assets/sp8c1/ when measured there, else from assets/sp8b1/, else from assets/sp8a/, else from assets/sp7e/', () => {
     for (const file of ['bench-iris-chrome.json', 'bench-iris-chrome-w4.json', 'flight-iris-chrome.json', 'enter-iris-chrome.json']) {
       expect(existsSync(new URL(file, ASSETS_SP8A)), `assets/sp8a/${file} (npm run measure:chrome)`).toBe(true);
-      expect(irisDir(file), file).toBe(existsSync(new URL(file, ASSETS_SP8B1)) ? ASSETS_SP8B1 : ASSETS_SP8A);
+      const newest = [ASSETS_SP8C1, ASSETS_SP8B1].find((d) => existsSync(new URL(file, d)));
+      expect(irisDir(file), file).toBe(newest ?? ASSETS_SP8A);
       expect(existsSync(new URL(file, ASSETS_SP7E)), `assets/sp7e/${file}, the last fallback`).toBe(true);
     }
     expect(irisDir('no-such-cell.json')).toBe(ASSETS_SP7E);

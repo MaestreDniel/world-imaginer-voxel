@@ -113,7 +113,7 @@ import { createDirector, type DirectorInput } from '../../src/audio/model/direct
 import { createFeetTracker, type FeetInput } from '../../src/audio/model/feet';
 import { createHeard, HEARD, listen, NONE, WHERE } from '../../src/audio/model/listen';
 import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, COBBLESTONE, GLASS, LADDER, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, GLASS, ICE, LADDER, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { PLACE_SPECS } from '../../src/audio/places/index';
 import { createRand } from '../../src/audio/rand';
@@ -1694,7 +1694,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
   }, TIMEOUT_MS);
 
   test(`${N} calls of the listener (SP8c1 spec §6), on a loaded column beside an absent one, grow the heap by less than 256 KB`, () => {
-    // One Published column at (2, −1): stones here and there, water, the western half dark; every ray and grid row that
+    // One Published column at (2, −1): stones, ice and water here and there, the western half dark; every ray and grid row that
     // leaves it reads absent columns. The eye walks it, in and out of the world's heights, over the absent column too,
     // and jumps now and then. Its places are boxed before, as `boxedTimes`' are: read from an array of doubles, the
     // harness would box all three on each call.
@@ -1704,7 +1704,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     const light = new Uint8Array(4096);
     const fluid = new Uint8Array(4096);
     for (let i = 0; i < 4096; i++) {
-      blocks[i] = (i & 15) < 8 && i % 7 === 0 ? STONE : AIR;
+      blocks[i] = (i & 15) < 8 && i % 7 === 0 ? STONE : i % 3 === 0 ? ICE : AIR;
       light[i] = (i & 15) < 8 ? 0 : 0xf0;
       fluid[i] = i % 5 === 0 ? WATER_SOURCE : 0;
     }
@@ -1725,17 +1725,20 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     let k = 0;
     let answers = 0;
     let grids = 0;
+    let ice = 0;
     s.enterRead();
     const g = allocationOver(() => {
       const i = k++ & 1023;
       listen(s, waters, xs[i]!, ys[i]!, zs[i]!, i === 1000, heard);
       answers += heard[HEARD.loaded]!;
       grids += heard[HEARD.passes]!;
+      ice += heard[HEARD.ice]!;
     }, WARM_UP, ZERO_ALLOC_MAX);
     s.exitRead();
     expectAtRest(g);
     expect(answers).toBeGreaterThan(0);
     expect(grids).toBeGreaterThan(0);
+    expect(ice).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 
   test(`${N} steps of the director (SP8c1 spec §5.3), over four answers, by day and night, with places that come late, grow the heap by less than 256 KB`, () => {

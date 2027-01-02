@@ -125,6 +125,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
     ...under(SP7E, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP8A, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
     ...under(SP8B1, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
+    // SP8c1's cells are not committed yet, and a declared file must exist: the four exact files take this line's place with them.
+    SP8C1,
   ],
   'test/metrics/params.metric.ts': PRESET_FIXTURES,
   'test/metrics/persist.metric.ts': ['test/fixtures/columnDiffV1.json'],
@@ -133,7 +135,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/tools/uiSmoke.ts': [GOLDENS, 'test/stateIds.lock.json'],
   'test/unit/bench.test.ts': ['src/main.ts', WORLD_PAGE],
   // `WORLD_PAGE`: the words of a failed painting, which `paintFailures` looks for.
-  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, SP8B1, WORLD_PAGE],
+  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D, SP7E, SP7F, SP8A, SP8B1, SP8C1, WORLD_PAGE],
   'test/unit/benchGates.test.ts': ['test/baselines.json'],
   'test/unit/buildHud.test.ts': [STYLES],
   'test/unit/carverPaths.test.ts': ['src/gen/caves/carvers.ts'],

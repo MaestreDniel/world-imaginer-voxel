@@ -316,7 +316,8 @@ const WHERE = { open: 0, room: 1, cave: 2, abyss: 3 } as const;
 const HEARD = { where: 0, caveBiome: 1, sky: 2, blocked: 3 /* of 14 rays */, mean: 4, fluid: 5 /* 0, FLUID_WATER, FLUID_LAVA */, loaded: 6,
   naturalY: 7, groundY: 8, passes: 9 /* whole grids read */, seaX: 10, seaZ: 11, riverX: 12, riverZ: 13, landX: 14, landZ: 15,
   deep: 16 /* 1: the nearest sea is deep */, cells: 17 /* land points within 16 blocks */, biome: 18 /* + id, under 32: their count */,
-  near: 50 /* + id: the same over the whole grid */ } as const;
+  near: 50 /* + id: the same over the whole grid */,
+  ice: 82 /* points of a water biome under ice at the sea's level, within 16 blocks: in `cells`, not under their biome */, nearIce: 83 /* the same over the whole grid */ } as const;
 const NONE = 0x7fffffff; type WaterKinds = Uint8Array; // by biome id: 0 land, 1 sea, 2 deep sea, 3 river
 function createHeard(): Int32Array; // the answer, then the listener's own state
 /** A frame's share: two rays and a row of the grid, inside a read section. Any y. `jumped`: afresh. */
