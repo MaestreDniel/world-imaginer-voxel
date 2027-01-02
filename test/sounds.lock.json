@@ -135,6 +135,22 @@
     "ambient.abyss.far#0": "288b3eb977f02603",
     "ambient.abyss.far#1": "610c6156a363050b",
     "ambient.abyss.far#2": "1ec285de76e19ef4",
-    "ambient.abyss.far#3": "765ba08fb185b12a"
+    "ambient.abyss.far#3": "765ba08fb185b12a",
+    "ambient.meadow.grass#0": "59e749d96ec25203",
+    "ambient.meadow.air#0": "252d4216b9208626",
+    "ambient.forest.crown#0": "c09d4fd1bbe390aa",
+    "ambient.forest.air#0": "1ca24fa628248909",
+    "ambient.forest.creak#0": "92d732997d95a56a",
+    "ambient.forest.creak#1": "83fdb44ccffd5250",
+    "ambient.forest.creak#2": "24bbccb69e6d63ba",
+    "ambient.forest.creak#3": "6266d961e39f8510",
+    "ambient.forest-night.low#0": "8593021c3f0281f4",
+    "ambient.forest-night.crowns#0": "def75aecf8c6f8c5",
+    "ambient.forest-night.leaves#0": "42832be6ffbcd601",
+    "ambient.forest-night.cricket0#0": "28c282a5624af69d",
+    "ambient.forest-night.cricket1#0": "84a3566a90b2d73a",
+    "ambient.forest-night.leaf#0": "e7f00a9b2094da51",
+    "ambient.forest-night.leaf#1": "11da127c88c497c5",
+    "ambient.forest-night.leaf#2": "113a3fbabf39e6a7"
   }
 }

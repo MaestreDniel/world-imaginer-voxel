@@ -37,6 +37,8 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.dripstone-cave.stone': [2, 0, 1, 14, 6, 4, 0, 1],
   // The drops: not the nearest that `seeds` prints. It leaves out the third at 1,000 Hz, where those put the place 3.5 dB off.
   'ambient.abyss.far': [3, 13, 0, 9],
+  'ambient.forest.creak': [3, 6, 0, 0],
+  'ambient.forest-night.leaf': [2, 12, 13],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -89,4 +91,15 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.dripstone-cave.still': [-8.4],
   'ambient.dripstone-cave.stone': [-16.56, -19.24, -19.26, -19.06, -18.91, -17.86, -16.73, -19.71],
   'ambient.abyss.far': [-22.8, -23.58, -22.69, -22.35],
+  'ambient.meadow.grass': [9.21],
+  'ambient.meadow.air': [-9.01],
+  'ambient.forest.crown': [-7.91],
+  'ambient.forest.air': [-8.31],
+  'ambient.forest.creak': [-9.64, -8.18, -10.62, -6.4],
+  'ambient.forest-night.low': [-8.01],
+  'ambient.forest-night.crowns': [-8.41],
+  'ambient.forest-night.leaves': [-9.86],
+  'ambient.forest-night.cricket0': [-12],
+  'ambient.forest-night.cricket1': [-11.49],
+  'ambient.forest-night.leaf': [4.38, 2.4, 0.72],
 };

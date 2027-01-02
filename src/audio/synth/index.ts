@@ -11,6 +11,7 @@ import { DRAWS, GAINS } from './draws';
 import { ECHO_RECIPES } from './echoes';
 import { db, kitAt } from './kit';
 import { CAVE_RECIPES } from './places/caves';
+import { WOOD_RECIPES } from './places/woods';
 
 const KIT = kitAt;
 const DB = db;
@@ -26,13 +27,14 @@ const WATER = WATER_RECIPES;
 const SOFT = SOFT_RECIPES;
 const RELATIVES = RELATIVE_RECIPES;
 const CAVES = CAVE_RECIPES;
+const WOODS = WOOD_RECIPES;
 
 /** A variant's sound, before its level; `variant` counts from 0. */
 export type Recipe = (r: Rand, variant: number) => MadeSound;
 
 /** Each recipe file adds its rows here. */
 export const RECIPES: ReadonlyMap<SoundKey, { readonly variants: number; readonly make: Recipe }> = new Map([
-  ...ECHOES, ...HARD, ...WATER, ...SOFT, ...RELATIVES, ...CAVES,
+  ...ECHOES, ...HARD, ...WATER, ...SOFT, ...RELATIVES, ...CAVES, ...WOODS,
 ]);
 
 /** dBFS. A game full of sounds needs the room over it. */

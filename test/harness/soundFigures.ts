@@ -106,6 +106,30 @@ export const FIGURES: Readonly<Record<string, Figure>> = {
   'loose.abyss.far': { lufs: -32.7, loudest: -27, perMinute: { far: 5.5 }, thirds: [
     -110.8, -106, -95, -94.1, -86, -89.2, -77, -63.2, -42.1, -58.9, -47.1, -46.7, -63, -68.8, -79.3, -74.9, -84.2, -89.3, -97.9, -103.9,
   ] },
+  'place.meadow': { lufs: -20, loudest: -16.5, thirds: [
+    -80.3, -75.5, -70.4, -65.1, -59, -54.1, -49.3, -45, -42.1, -40.1, -39, -38.5, -38.1, -37.2, -35.6, -34.1, -33.2, -33.2, -34.7, -37.6,
+  ] },
+  'layer.meadow.grass': { lufs: -20, loudest: NaN, thirds: [] },
+  'layer.meadow.air': { lufs: -28, loudest: NaN, thirds: [] },
+  'place.forest': { lufs: -20, loudest: -15.2, thirds: [
+    -64, -58.5, -53.3, -48.3, -44, -40.8, -38.8, -37.7, -37.6, -37.3, -36.5, -35.2, -33.6, -33, -32.9, -33.4, -34.7, -37.3, -41, -44.9,
+  ] },
+  'loose.forest.creak': { lufs: -26.2, loudest: -24.5, perMinute: { creak: 3 }, thirds: [
+    -90.3, -80.4, -71.3, -61.8, -52.8, -45.9, -41.4, -38.1, -37, -36.7, -39.2, -41, -44, -48.7, -59.3, -70.2, -82, -86.6, -89.1, -91.8,
+  ] },
+  'layer.forest.crown': { lufs: -20.5, loudest: NaN, thirds: [] },
+  'layer.forest.air': { lufs: -27.5, loudest: NaN, thirds: [] },
+  'place.forest-night': { lufs: -20, loudest: -17.9, thirds: [
+    -47.4, -42.7, -39, -36.3, -34.4, -33.4, -32.7, -32.3, -32.1, -32.3, -33.3, -34.6, -35.9, -37.2, -38.5, -39.9, -41.9, -42.6, -39.7, -49.4,
+  ] },
+  'loose.forest-night.leaf': { lufs: -43.7, loudest: -41.3, perMinute: { leaf: 3 }, thirds: [
+    -95.4, -92.5, -89.3, -85.8, -82.4, -78.6, -77.7, -73.8, -72.6, -67.5, -66, -63, -60.7, -60.1, -59.4, -58.7, -59.6, -59.8, -61.4, -62.4,
+  ] },
+  'layer.forest-night.low': { lufs: -22, loudest: NaN, thirds: [] },
+  'layer.forest-night.crowns': { lufs: -23, loudest: NaN, thirds: [] },
+  'layer.forest-night.leaves': { lufs: -24.5, loudest: NaN, thirds: [] },
+  'layer.forest-night.cricket0': { lufs: -32.5, loudest: NaN, thirds: [] },
+  'layer.forest-night.cricket1': { lufs: -33.5, loudest: NaN, thirds: [] },
 };
 
 /** dB: how much `loudness` makes of each third. */

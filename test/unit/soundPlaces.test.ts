@@ -118,6 +118,12 @@ test('the abyss: its knocks are made 4 dB under its drops', () => {
   expect([0, 1, 2, 3].map((variant) => levelTarget({ key: 'ambient.abyss.far', variant }))).toEqual([-30, -30, -34, -34].map((to) => ({ by: 'max', db: to })));
 });
 
+test('the night wood is as loud on a cold night, without its crickets, within 1 dB', () => {
+  const [warm, cold] = [false, true].map((coldNight) => loudness(mixPlace('forest-night', { ...MIX, coldNight }), RATE).integrated) as [number, number];
+  expect(cold).not.toBe(warm);
+  expect(Math.abs(cold - warm), `${warm.toFixed(2)} and ${cold.toFixed(2)} LUFS`).toBeLessThanOrEqual(1);
+});
+
 test('a sound through a space: as multiplied out, and cut where asked', () => {
   const k = kitAt(8000), r = createRand(1), x = k.white(700, r), ir = [k.white(900, r), k.white(900, r)] as const;
   for (const n of [500, 1200, 1700]) through(x, ir, n).forEach((y, c) => {
