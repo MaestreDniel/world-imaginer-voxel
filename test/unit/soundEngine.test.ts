@@ -162,6 +162,15 @@ describe('play', () => {
     expect(r.engine.counts()).toEqual({ ...SILENT, contexts: 1, played: 3 });
   });
 
+  test('a loaded sound keeps its own rate, its length and each of its channels', async () => {
+    const r = await rig(), left = Float32Array.of(0.5, -0.25, 0.125), right = Float32Array.of(-0.5, 0.75, 0);
+    r.engine.load({ key: 'block.wood.step', variant: 0 }, { rate: 24000, channels: [left, right] });
+    r.engine.play(ask('block.wood.step'));
+    const b = r.last().source.buffer!;
+    expect([b.sampleRate, b.length, b.numberOfChannels]).toEqual([24000, 3, 2]);
+    expect([b.getChannelData(0), b.getChannelData(1)]).toEqual([left, right]);
+  });
+
   test('delayS 0.1: 0.1 s and the lead later', async () => {
     const r = await rig();
     r.engine.play(ask(STONE, { delayS: 0.1 }));
@@ -401,6 +410,7 @@ describe('volumes', () => {
     r.engine.play(ask(STONE));
     const way = path(r.sources.at(-1)!), bus = way[3] as FalseGain, master = way[way.indexOf(r.hush as unknown as FalseNode) - 1] as FalseGain;
     const ambience = r.gains.find((g) => Math.abs(toDb(g.gain.value) - AMBIENCE_DB) < 1e-6)!;
+    expect(out(ambience)).toBe(master);
     const t = r.now(), before = r.gains.map((g) => g.gain.events.length);
     expect([bus.gain.value, master.gain.value]).toEqual([1, 1]);
     r.engine.setVolumes({ master: 50, effects: 20, ambience: 100 });
