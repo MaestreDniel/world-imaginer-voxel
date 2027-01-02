@@ -130,6 +130,25 @@ export const FIGURES: Readonly<Record<string, Figure>> = {
   'layer.forest-night.leaves': { lufs: -24.5, loudest: NaN, thirds: [] },
   'layer.forest-night.cricket0': { lufs: -32.5, loudest: NaN, thirds: [] },
   'layer.forest-night.cricket1': { lufs: -33.5, loudest: NaN, thirds: [] },
+  'place.coast': { lufs: -20, loudest: -14.3, thirds: [
+    -53.1, -49.2, -45.6, -42.1, -38.8, -36.5, -33.5, -33.1, -32.2, -32.9, -33.3, -33.8, -34.4, -35.5, -37, -38.2, -39.2, -40, -40.9, -42.4,
+  ] },
+  'layer.coast.surf': { lufs: -20.5, loudest: NaN, thirds: [] },
+  'layer.coast.foam': { lufs: -25, loudest: NaN, thirds: [] },
+  'layer.coast.hush': { lufs: -30, loudest: NaN, thirds: [] },
+  'layer.coast.wash': { lufs: -33, loudest: NaN, thirds: [] },
+  'place.volcano': { lufs: -20, loudest: -15.4, thirds: [
+    -34, -32.9, -32.4, -32.3, -31.7, -31.8, -32.2, -32.6, -33.6, -34.6, -36.1, -37.7, -39.1, -40.5, -42.2, -43.8, -45.4, -47.3, -49.8, -52.4,
+  ] },
+  'loose.volcano.ember': { lufs: -26.6, loudest: -26.5, perMinute: { ember: 11.4 }, thirds: [
+    -61.9, -60.7, -58.9, -57.9, -55.4, -53.5, -52.2, -49.6, -48.7, -49, -48.8, -49.3, -47.7, -45.6, -45.1, -44.1, -45, -46, -46.9, -49.5,
+  ] },
+  'loose.volcano.bubble': { lufs: -22, loudest: -19.3, perMinute: { bubble: 12 }, thirds: [
+    -53.1, -48.7, -44.9, -42.7, -36.6, -36.4, -37.5, -36.9, -38.6, -39.8, -41.7, -45.2, -46.4, -48, -49.5, -51.1, -53, -55.1, -57.9, -61.5,
+  ] },
+  'layer.volcano.deep': { lufs: -24.5, loudest: NaN, thirds: [] },
+  'layer.volcano.body': { lufs: -22.5, loudest: NaN, thirds: [] },
+  'layer.volcano.breath': { lufs: -32, loudest: NaN, thirds: [] },
 };
 
 /** dB: how much `loudness` makes of each third. */

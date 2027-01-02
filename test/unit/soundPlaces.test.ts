@@ -22,7 +22,7 @@ import type { BedSpec, LooseSpec, PlaceSpec, Rate } from '../../src/audio/types'
 import { ECHO_DB } from '../../src/sound/echoes';
 import { compare, type Figure, FIGURES } from '../harness/soundFigures';
 import { soundName } from '../harness/soundLock';
-import { loudness, THIRDS, thirds } from '../harness/soundMeasure';
+import { loudness, peakDb, THIRDS, thirds } from '../harness/soundMeasure';
 import { mixLayer, mixPlace } from '../harness/soundMixer';
 import { levelTarget, meanThirds, placeLevels, run } from '../harness/soundToolRun';
 
@@ -134,6 +134,56 @@ test('the night wood is as loud on a cold night, without its crickets, within 1 
   const warm = hear('forest-night').level.integrated, cold = loudness(mixPlace('forest-night', { ...MIX, coldNight: true }), RATE).integrated;
   expect(cold).not.toBe(warm);
   expect(Math.abs(cold - warm), `${warm.toFixed(2)} and ${cold.toFixed(2)} LUFS`).toBeLessThanOrEqual(1);
+});
+
+/** Hz: the octaves a moving colour is held in, each from its number to twice it. */
+const OCTAVES = [100, 200, 400, 800, 1600, 3200] as const;
+/**
+ * dB, in blocks of 0.2 s, one each 0.1: `x`, 48 kHz, from 100 Hz up, then each of `OCTAVES`, by the filters the
+ * trial's 1.5 dB was read with. They are 12 dB an octave: where the swell is low, the top octave holds much of what lies under it.
+ */
+function colour(x: Float32Array): number[][] {
+  const k = kitAt(RATE), hop = RATE / 10, bands = [k.hp(x, 100), ...OCTAVES.map((hz) => k.lp(k.hp(x, hz), 2 * hz))];
+  return Array.from({ length: x.length / hop - 1 }, (_, i) => bands.map((band) => db(rms(band, i * hop, (i + 2) * hop))));
+}
+/** dB by `OCTAVES`: how far `got` lies over `want` on average, over the blocks of `want` within 25 dB of its loudest. */
+function colourOff(got: Float32Array, want: Float32Array): number[] {
+  const a = colour(got), b = colour(want), top = Math.max(...b.map(([all]) => all!));
+  const loud = b.map((_, i) => i).filter((i) => b[i]![0]! > top - 25);
+  return OCTAVES.map((_, o) => loud.reduce((sum, i) => sum + a[i]![o + 1]! - b[i]![o + 1]!, 0) / loud.length);
+}
+
+test('the surf: three loops under the waves\' gains sound as one filter that moves from 380 to 1,900 Hz: 1.5 dB an octave', () => {
+  const spec = PLACE_SPECS.coast!, surf = [0, 1, 2].map((i) => spec.beds.findIndex((b) => b.layer === `surf${i}`)), o = { seconds: 40, seed: 1 };
+  // What `GAINS` took from each loop, its `level` gives back: one number is left for the three.
+  const over = surf.map((i) => spec.beds[i]!.level + GAINS[`ambient.coast.${spec.beds[i]!.layer}`]![0]!);
+  for (const v of over) expect(Math.abs(v - over[0]!)).toBeLessThan(0.02);
+  const loops = surf.map((i) => mixLayer(spec, spec.beds[i]!.layer, o)[0]).reduce((a, x) => a.map((v, i) => v + x[i]!));
+  // The swell, 0…1, out of the gains: they cross with equal power, and each is 0.09 + 0.91 of it.
+  const mover = createMover(spec, createRand(o.seed).fork('movement')), k = kitAt(RATE), n = o.seconds * RATE, steps = o.seconds * 100;
+  const swell = Array.from({ length: steps + 1 }, (_, s) => (Math.hypot(...surf.map((i) => mover.gain(i, 0, s / 100))) - 0.09) / 0.91);
+  expect(Math.min(...swell)).toBeLessThan(0.05);
+  expect(Math.max(...swell)).toBeGreaterThan(0.8);
+  const filter = k.lp(k.hp(k.pink(n, createRand(2)), 200), k.draw(swell.map((e) => 380 * 5 ** e), steps, n));
+  const off = colourOff(loops, k.gain(filter, k.draw(swell.map((e) => 10 ** (over[0]! / 20) * (0.09 + 0.91 * e)), steps, n)));
+  expect(Math.max(...off.map(Math.abs)), `by octave: ${off.map((v) => v.toFixed(2)).join(' ')} dB`).toBeLessThanOrEqual(1.5);
+});
+
+test('the furnace: its deep layer and its body tremble as one', () => {
+  // dB each 0.05 s, over the lap.
+  const [deep, body] = ['deep', 'body'].map((layer) => {
+    const [x] = makeSound({ key: `ambient.volcano.${layer}`, variant: 0 }).channels, e = Array.from({ length: 130 }, (_, i) => db(rms(x!, i * 600, (i + 1) * 600)));
+    const mean = e.reduce((a, v) => a + v, 0) / e.length;
+    return e.map((v) => v - mean);
+  }) as [number[], number[]];
+  const like = (shift: number): number => deep.reduce((sum, v, i) => sum + v * body[(i + shift) % 130]!, 0) / (130 * rms(Float32Array.from(deep)) * rms(Float32Array.from(body)));
+  const others = Array.from({ length: 110 }, (_, i) => like(i + 10));
+  expect(like(0), `${like(0).toFixed(2)}, elsewhere at most ${Math.max(...others).toFixed(2)}`).toBeGreaterThan(Math.max(...others));
+});
+
+test('the embers, before `vary`, peak at −6 dBFS in the mix', () => {
+  const spec = PLACE_SPECS.volcano!, even = { ...spec, loose: spec.loose.map((l): LooseSpec => ({ ...l, vary: [0, 0] })) };
+  expect(Math.abs(peakDb(mixLayer(even, 'ember', MIX)) + 6)).toBeLessThan(0.5);
 });
 
 test('a sound through a space: as multiplied out, and cut where asked', () => {

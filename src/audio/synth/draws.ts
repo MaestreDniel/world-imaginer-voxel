@@ -39,6 +39,8 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.abyss.far': [3, 13, 0, 9],
   'ambient.forest.creak': [3, 6, 0, 0],
   'ambient.forest-night.leaf': [2, 12, 13],
+  'ambient.volcano.ember': [11, 12, 15, 2, 1, 5, 0, 7],
+  'ambient.volcano.bubble': [3, 0, 2, 0, 0],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -102,4 +104,15 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'ambient.forest-night.cricket0': [-12],
   'ambient.forest-night.cricket1': [-11.49],
   'ambient.forest-night.leaf': [4.38, 2.4, 0.72],
+  'ambient.coast.surf0': [3.72],
+  'ambient.coast.surf1': [-0.14],
+  'ambient.coast.surf2': [-3.09],
+  'ambient.coast.foam': [-11.34],
+  'ambient.coast.hush': [-8.72],
+  'ambient.coast.wash': [-11.89],
+  'ambient.volcano.deep': [-6.63],
+  'ambient.volcano.body': [-8.18],
+  'ambient.volcano.breath': [-10.3],
+  'ambient.volcano.ember': [-7.5, -7.5, -7.5, -7.5, -7.5, -7.5, -7.5, -7.5],
+  'ambient.volcano.bubble': [-19.65, -20.85, -18.46, -20.52, -19.15],
 };
