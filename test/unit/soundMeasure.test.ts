@@ -1,4 +1,4 @@
-/** The sounds' measures and the tool that levels them (SP8c1 spec §4.2, §8.2). */
+/** The sounds' measures, the chosen sounds' figures, and the tool that picks the seeds and the levels (SP8c1 spec §4.2, §8.2). */
 import { expect, test, vi } from 'vitest';
 import type { SoundKey } from '../../src/audio/keys';
 import { createRand } from '../../src/audio/rand';
@@ -6,8 +6,9 @@ import { DRAWS } from '../../src/audio/synth/draws';
 import { RECIPES, type Recipe } from '../../src/audio/synth/index';
 import { kitAt } from '../../src/audio/synth/kit';
 import type { MadeSound } from '../../src/audio/types';
+import { compare, type Figure, FIGURES } from '../harness/soundFigures';
 import { faults, loudness, peakDb, THIRDS, thirds, toRate } from '../harness/soundMeasure';
-import { gainTo, run } from '../harness/soundToolRun';
+import { gainTo, meanThirds, pickDraws, run } from '../harness/soundToolRun';
 
 const sine = (hz: number, rate: number, seconds: number, a = 0.1): Float32Array =>
   Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => a * Math.sin(2 * Math.PI * hz * i / rate));
@@ -189,14 +190,15 @@ test('gainTo: where the limiter takes some of it back, it goes round again; what
   }
 });
 
-test('run: an unknown command or option gives 2, `levels` of nothing 1', () => {
+test('run: an unknown command or option gives 2, `levels` and `seeds` of nothing 1', () => {
   const out = vi.spyOn(console, 'log').mockImplementation(() => undefined), err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   try {
-    for (const argv of [[], ['level'], ['levels', '--keys', 'block.'], ['levels', 'block.']]) expect(run(argv), argv.join(' ')).toBe(2);
-    expect(err).toHaveBeenCalledTimes(4);
-    // An echo has no level of its own.
-    for (const key of ['block.granite.', 'echo.']) expect(run(['levels', '--key', key]), key).toBe(1);
-    expect(err).toHaveBeenCalledTimes(6);
+    for (const argv of [[], ['level'], ['levels', '--keys', 'block.'], ['levels', 'block.'], ['levels', '--draws', '4'],
+      ['seeds'], ['seeds', '--key', 'block.', '--draws', '0'], ['seeds', '--key', 'block.', '--draws', '1.5']]) expect(run(argv), argv.join(' ')).toBe(2);
+    expect(err).toHaveBeenCalledTimes(8);
+    // An echo has no level of its own, and no figure.
+    for (const command of ['levels', 'seeds']) for (const key of ['block.granite.', 'echo.']) expect(run([command, '--key', key]), key).toBe(1);
+    expect(err).toHaveBeenCalledTimes(12);
     expect(out).not.toHaveBeenCalled();
   } finally {
     out.mockRestore();
@@ -261,4 +263,150 @@ test('run: what a recipe throws is no wrong command line', () => {
     bank.delete(key);
     err.mockRestore();
   }
+});
+
+/** A figure of these thirds; the other numbers say nothing here. */
+const figure = (list: readonly number[]): Figure => ({ thirds: list, lufs: -20, loudest: -20 });
+const at = (hz: number): number => THIRDS.indexOf(hz);
+/** `list` with this many dB more at `hz`. */
+const more = (list: readonly number[], hz: number, by: number): number[] => list.map((v, i) => (i === at(hz) ? v + by : v));
+const FLAT = THIRDS.map(() => -40);
+
+test('compare: the same figure, and all of it 6 dB louder, give 0', () => {
+  const uneven = THIRDS.map((_, i) => -40 - 7 * Math.sin(i));
+  for (const by of [0, 6, -30]) {
+    const c = compare(uneven.map((v) => v + by), figure(uneven), 63);
+    expect(c.mean, `${by}`).toBeCloseTo(0, 9);
+    expect(c.worst, `${by}`).toBeCloseTo(0, 9);
+  }
+});
+
+test('compare: 4 dB more, or less, at 1,000 Hz alone is the worst, and is found there', () => {
+  for (const by of [4, -4]) {
+    const c = compare(more(FLAT, 1000, by), figure(FLAT), 63);
+    expect(c.atHz).toBe(1000);
+    // At one loudness the other 19 thirds take some of it.
+    expect(Math.abs(c.worst - 4)).toBeLessThan(0.5);
+    expect(c.mean).toBeGreaterThan(4 / 20);
+    expect(c.mean).toBeLessThan(0.6);
+  }
+});
+
+test('compare: a third 21 dB under the loudest of the chosen sound does not count, one 19 dB under does', () => {
+  const far = figure(more(FLAT, 2000, -21)), near = figure(more(FLAT, 2000, -19));
+  expect(compare(more(FLAT, 2000, -9), far, 63).worst).toBeCloseTo(0, 9);
+  expect(compare(more(FLAT, 2000, -9), near, 63)).toMatchObject({ atHz: 2000 });
+  // What the sound made has there says nothing: the chosen one decides what counts.
+  expect(compare(more(FLAT, 2000, -60), figure(FLAT), 63).worst).toBeGreaterThan(50);
+});
+
+test('compare: from 100 Hz, 63 and 80 are left out, and with them the loudest', () => {
+  const got = more(more(FLAT, 63, 30), 80, -30);
+  expect(compare(got, figure(FLAT), 100).worst).toBeCloseTo(0, 9);
+  expect(compare(got, figure(FLAT), 63).worst).toBeGreaterThan(20);
+  expect(compare(more(FLAT, 100, 3), figure(FLAT), 100).atHz).toBe(100);
+  // A rumble 40 dB over the rest hides nothing of it.
+  const rumble = more(FLAT, 63, 40);
+  expect(compare(more(rumble, 1000, 4), figure(rumble), 100).atHz).toBe(1000);
+});
+
+test('compare: brought to one loudness as `loudness` hears it', () => {
+  // All the sound in one third, then in another: each has the other's level less the two weights.
+  const heard = (hz: number): number => loudness([sine(hz, 48000, 2)], 48000).integrated + 20;
+  const two = (a: number, b: number): number[] => THIRDS.map((_, i) => (i === at(100) ? a : i === at(4000) ? b : -200));
+  const c = compare(two(-200, -40), figure(two(-40, -40)), 63), shift = 10 * Math.log10(1 + 10 ** ((heard(100) - heard(4000)) / 10));
+  expect(c.atHz).toBe(100);
+  expect(c.worst).toBeCloseTo(160 - shift, 1);
+});
+
+test('compare: a figure without thirds is no figure to compare with', () => {
+  expect(() => compare(FLAT, figure([]), 63)).toThrow(RangeError);
+  expect(() => compare(FLAT.slice(1), figure(FLAT), 63)).toThrow(RangeError);
+});
+
+test('FIGURES: every row is whole; the seven chosen materials are there', () => {
+  for (const [key, f] of Object.entries(FIGURES)) {
+    expect(key).toMatch(/^(block|fluid|place|loose|layer)\./);
+    expect(Number.isFinite(f.lufs), key).toBe(true);
+    if (key.startsWith('layer.')) continue;
+    expect(f.thirds, key).toHaveLength(THIRDS.length);
+    expect([...f.thirds, f.loudest].every(Number.isFinite), key).toBe(true);
+    expect(f.loudest, key).toBeGreaterThanOrEqual(f.lufs);
+  }
+  for (const set of ['stone', 'grass', 'sand', 'wood', 'snow', 'glass']) for (const act of ['step', 'break', 'place']) expect(FIGURES).toHaveProperty([`block.${set}.${act}`]);
+  for (const act of ['splash', 'stroke']) expect(FIGURES).toHaveProperty([`fluid.water.${act}`]);
+});
+
+/** A made-up sound whose draw sets its tone: each variant a band of noise somewhere in an octave of its own, at a level of its own. */
+const TONED: Recipe = (r, variant) => {
+  const k = kitAt(12000), f = [250, 1000][variant]! * 2 ** r(), x = k.bp(k.white(1200, r), f, 4);
+  return shot(k.fade(k.toRms(x, [0.01, 0.05][variant]!)), 12000);
+};
+
+/** Runs `f` with a made-up sound in the bank, and a figure taken from its draws 2 and 5. */
+function withToned(f: (key: SoundKey, lines: string[]) => void): void {
+  const key = 'ambient.cave.toned', lines: string[] = [], bank = RECIPES as Map<SoundKey, { variants: number; make: Recipe }>;
+  const draws = DRAWS as Partial<Record<SoundKey, readonly number[]>>, figures = FIGURES as Record<string, Figure>;
+  const out = vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
+  const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    bank.set(key, { variants: 2, make: TONED });
+    draws[key] = [2, 5];
+    figures['loose.cave.toned'] = figure(meanThirds(key));
+    delete draws[key];
+    f(key, lines);
+  } finally {
+    bank.delete(key);
+    delete draws[key];
+    delete figures['loose.cave.toned'];
+    out.mockRestore();
+    err.mockRestore();
+  }
+}
+
+test('pickDraws: finds the planted draws, and the same twice', () => {
+  withToned((key) => {
+    const one = pickDraws(key, 6);
+    expect(one.draws).toEqual([2, 5]);
+    expect(one.worst).toBeLessThan(0.1);
+    expect(one.gains).toHaveLength(2);
+    expect(pickDraws(key, 6)).toEqual(one);
+    // Draw 5 is not among the first 3: another set, and it says how far it is.
+    const few = pickDraws(key, 3);
+    expect(Math.max(...few.draws)).toBeLessThan(3);
+    expect(few.mean).toBeGreaterThan(one.mean);
+  });
+});
+
+test('meanThirds: each variant weighs the same, however loud its recipe makes it', () => {
+  withToned((key) => {
+    const t = meanThirds(key), loudest = (from: number, to: number): number => Math.max(...t.filter((_, i) => THIRDS[i]! >= from && THIRDS[i]! <= to));
+    // The recipe has them 14 dB apart.
+    expect(Math.abs(loudest(250, 500) - loudest(1000, 2000))).toBeLessThan(5);
+  });
+});
+
+test('run: `seeds` prints how near the best draws come, then their rows; 1 without a figure', () => {
+  withToned((key, lines) => {
+    const { gains } = pickDraws(key, 6);
+    expect(run(['seeds', '--key', key, '--draws', '6'])).toBe(0);
+    expect(lines).toEqual([
+      expect.stringMatching(/^ambient\.cave\.toned: mean 0\.0\d dB, worst 0\.\d\d at \d+ Hz$/),
+      `\nDRAWS:\n  '${key}': [2, 5],\n\nGAINS:\n  '${key}': [${gains.join(', ')}],`,
+    ]);
+    // A bed has no draws to pick: it is passed over.
+    const bank = RECIPES as Map<SoundKey, { variants: number; make: Recipe }>, more = ['ambient.cave.toned-bed', 'ambient.cave.toned-other'] as const;
+    try {
+      bank.set(more[0], { variants: 1, make: TONED });
+      expect(run(['seeds', '--key', key, '--draws', '1'])).toBe(0);
+      bank.set(more[1], { variants: 2, make: TONED });
+      lines.length = 0;
+      expect(run(['seeds', '--key', key, '--draws', '1'])).toBe(1);
+      expect(lines[1]).toContain(`'${key}'`);
+      expect(lines.join()).not.toContain('toned-');
+      expect(() => pickDraws(more[1], 1)).toThrow(RangeError);
+    } finally {
+      for (const k of more) bank.delete(k);
+    }
+  });
 });

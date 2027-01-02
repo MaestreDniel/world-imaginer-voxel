@@ -4,6 +4,8 @@
  * - `levels [--key <prefix>]` measures every sound whose key begins so, and prints for each variant its level now, the one
  *   it should have and the gain that brings it there; then the rows of `GAINS` in `src/audio/synth/draws.ts`, to paste.
  *   A new row of `DRAWS` asks for a new one of `GAINS`. Gives 1 when a sound cannot be brought to its level, or there is none.
+ * - `seeds --key <prefix> [--draws 16]` picks for each of those sounds, beds aside, the draws whose average comes nearest to
+ *   the chosen sound's figure, and prints how near, then the rows of `DRAWS` and `GAINS`. Gives 1 when one has no figure.
  */
 import { parseArgs } from 'node:util';
 import { soundSeed, type BlockAct, type SoundKey, type SoundSet } from '../../src/audio/keys';
@@ -11,8 +13,9 @@ import { createRand } from '../../src/audio/rand';
 import { DRAWS } from '../../src/audio/synth/draws';
 import { atLevel, makeSound, RECIPES } from '../../src/audio/synth/index';
 import type { MadeSound, SoundRef } from '../../src/audio/types';
+import { compare, FIGURES } from './soundFigures';
 import { soundName } from './soundLock';
-import { loudness, peakDb } from './soundMeasure';
+import { loudness, peakDb, thirds } from './soundMeasure';
 
 /** What a level is: LUFS of the whole, LUFS of its loudest 0.4 s, or dBFS of its largest sample. */
 export interface LevelTarget { readonly by: 'integrated' | 'max' | 'peak'; readonly db: number }
@@ -60,6 +63,77 @@ export function gainTo(key: SoundKey, variants: number, raw: MadeSound, target: 
   return { gainDb, db };
 }
 
+/** The power in each third of a sound brought to one loudness, 0 LUFS in its loudest 0.4 s. */
+function powers(s: MadeSound): number[] {
+  const { max } = loudness(s.channels, s.rate);
+  return thirds(s.channels, s.rate).map((v) => 10 ** ((v - max) / 10));
+}
+
+/** dB: several sounds' power, averaged. */
+const average = (list: readonly (readonly number[])[]): number[] =>
+  list[0]!.map((_, i) => 10 * Math.log10(list.reduce((sum, p) => sum + p[i]!, 0) / list.length));
+
+/** The thirds of a sound: its variants averaged in power, each brought to one loudness first, as in `FIGURES`. */
+export function meanThirds(key: SoundKey): number[] {
+  return average(Array.from({ length: RECIPES.get(key)?.variants ?? 1 }, (_, variant) => powers(makeSound({ key, variant }))));
+}
+
+/** The name in `FIGURES` of a block's, a fluid's or a loose sound. */
+const figureKey = (key: SoundKey): string => key.replace(/^ambient\./, 'loose.');
+/** Hz: blocks and loose sounds are compared from here. */
+const FROM = 100;
+
+/** What `pickDraws` found: a draw and its gain for each variant, and how far their average is from the figure, dB. */
+export interface Picked { readonly draws: readonly number[]; readonly gains: readonly number[]; readonly mean: number; readonly worst: number; readonly atHz: number }
+
+/**
+ * Of `draws` draws for each variant, those whose average is nearest to the sound's figure. From draw 0 for all, it changes one
+ * at a time to the best there is, the least mean and then the least worst, until a round changes nothing. Throws without a figure.
+ */
+export function pickDraws(key: SoundKey, draws: number): Picked {
+  const row = RECIPES.get(key), figure = FIGURES[figureKey(key)];
+  if (row === undefined) throw new RangeError(`${key}: no such sound`);
+  if (figure === undefined) throw new RangeError(`${key}: no figure`);
+  // Each as the game would have it: at its level, under its ceiling.
+  const made = Array.from({ length: row.variants }, (_, variant) => Array.from({ length: draws }, (_, draw) => {
+    const raw = row.make(createRand(soundSeed(key, variant, draw)), variant), { gainDb } = gainTo(key, row.variants, raw, levelTarget({ key, variant })!);
+    return { gainDb, powers: powers(atLevel(key, row.variants, raw, gainDb)) };
+  }));
+  const off = (set: readonly number[]): ReturnType<typeof compare> => compare(average(set.map((draw, v) => made[v]![draw]!.powers)), figure, FROM);
+  let best = made.map(() => 0), now = off(best);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let variant = 0; variant < row.variants; variant++) for (let draw = 0; draw < draws; draw++) {
+      const set = best.with(variant, draw), then = off(set);
+      if (then.mean < now.mean || (then.mean === now.mean && then.worst < now.worst)) [best, now, changed] = [set, then, true];
+    }
+  }
+  return { draws: best, gains: best.map((draw, v) => made[v]![draw]!.gainDb), ...now };
+}
+
+const tableRow = (key: SoundKey, values: readonly number[]): string => `  '${key}': [${values.join(', ')}],`;
+
+function seeds(prefix: string, draws: number): number {
+  const drawRows: string[] = [], gainRows: string[] = [];
+  let missing = 0;
+  for (const [key, { variants }] of RECIPES) {
+    // An echo has no draw to pick, and a bed is compared in its place.
+    if (!key.startsWith(prefix) || key.startsWith('echo.') || isBed(key, variants)) continue;
+    if (FIGURES[figureKey(key)] === undefined) {
+      console.error(`${key}: no figure`);
+      missing++;
+      continue;
+    }
+    const p = pickDraws(key, draws);
+    console.log(`${key}: mean ${p.mean.toFixed(2)} dB, worst ${p.worst.toFixed(2)} at ${p.atHz} Hz`);
+    drawRows.push(tableRow(key, p.draws));
+    gainRows.push(tableRow(key, p.gains));
+  }
+  if (drawRows.length > 0) console.log(`\nDRAWS:\n${drawRows.join('\n')}\n\nGAINS:\n${gainRows.join('\n')}`);
+  else if (missing === 0) console.error(`no sound whose draws can be picked begins with '${prefix}'`);
+  return missing > 0 || drawRows.length === 0 ? 1 : 0;
+}
+
 function levels(prefix: string): number {
   const rows: string[] = [];
   let missed = 0;
@@ -75,7 +149,7 @@ function levels(prefix: string): number {
       console.log(`${soundName(ref)}: ${levelOf(makeSound(ref), target.by).toFixed(2)} ${unit} (${target.by}), target ${target.db}, `
         + `gain ${gainDb.toFixed(2)}${near ? '' : `: no nearer than ${db.toFixed(2)}`}`);
     }
-    rows.push(`  '${key}': [${gains.join(', ')}],`);
+    rows.push(tableRow(key, gains));
   }
   if (rows.length === 0) {
     console.error(`no sound with a level of its own begins with '${prefix}'`);
@@ -85,19 +159,34 @@ function levels(prefix: string): number {
   return missed > 0 ? 1 : 0;
 }
 
-const USAGE = 'node test/tools/sound.ts levels [--key <prefix>]';
+const USAGE = `node test/tools/sound.ts levels [--key <prefix>]
+node test/tools/sound.ts seeds --key <prefix> [--draws 16]`;
+
+/** The command, ready to run. Throws `TypeError` when the command line is wrong. */
+function parse(argv: readonly string[]): () => number {
+  const { values: { key, draws }, positionals } = parseArgs({
+    args: [...argv], allowPositionals: true, options: { key: { type: 'string' }, draws: { type: 'string' } },
+  });
+  const [command] = positionals;
+  if (positionals.length !== 1 || (command !== 'levels' && command !== 'seeds')) throw new TypeError('one command');
+  if (command === 'levels') {
+    if (draws !== undefined) throw new TypeError('`levels` takes no --draws');
+    return () => levels(key ?? '');
+  }
+  if (key === undefined) throw new TypeError('`seeds` needs --key');
+  if (draws !== undefined && !/^[1-9]\d*$/.test(draws)) throw new TypeError(`--draws ${draws}: not a number of draws`);
+  return () => seeds(key, Number(draws ?? 16));
+}
 
 /** Runs the tool; gives the exit code: 2 when the command line is wrong. What a recipe throws goes on, with its stack. */
 export function run(argv: readonly string[]): number {
-  let prefix: string;
+  let command: () => number;
   try {
-    const { values, positionals } = parseArgs({ args: [...argv], allowPositionals: true, options: { key: { type: 'string', default: '' } } });
-    if (positionals.length !== 1 || positionals[0] !== 'levels') throw new TypeError('one command');
-    prefix = values.key;
+    command = parse(argv);
   } catch (e) {
     if (!(e instanceof TypeError)) throw e;
     console.error(`${e.message}\n${USAGE}`);
     return 2;
   }
-  return levels(prefix);
+  return command();
 }
