@@ -15,7 +15,7 @@ import { createMover, SKY_DB, type Mover } from '../audio/model/movement';
 import { CROSS_S, nextPiece, type Piece } from '../audio/model/pieces';
 import type { BedSpec, LooseSpec, PlaceSpec, PlaceTable, Rand, Scene } from '../audio/types';
 import { sameLevel } from './echoes';
-import { LEAD_S, type Voices } from './voices';
+import { LEAD_S, type AtEnd, type Voices } from './voices';
 import { dbGain } from './volumes';
 
 /** 0.3 s, and as much again for the stall that may come just before. */
@@ -95,6 +95,7 @@ interface Side {
 export function createBeds(o: {
   context: AudioContext;
   voices: Voices;
+  atEnd: AtEnd;
   /** The ambience's bus. */
   bus: AudioNode;
   /** Where the echoes' shares go; each carries the ambience's volume itself. */
@@ -153,7 +154,7 @@ export function createBeds(o: {
       cross.connect(s.swing);
       source.start(piece.at, piece.from);
       const p: Playing = { source, cross, pitch: createGlide(source.playbackRate, s.pitch * mover.pitch(bed, piece.at)) };
-      source.onended = () => end(s, p);
+      source.onended = o.atEnd(() => end(s, p));
       s.playing.push(p);
       s.piece = piece;
     }

@@ -16,7 +16,7 @@ import type { Edit, MakeSoundMsg, SoundMadeMsg } from '../../src/workers/protoco
 import { FLUID_WATER, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import type { VoxelStore } from '../../src/world/store/store';
-import { createFalseAudio } from '../harness/falseAudio';
+import { createFalseAudio, type FalseContext } from '../harness/falseAudio';
 import { installDom } from './fixtures/domShim';
 
 /** The part that throws from now on, '' for none. */
@@ -724,6 +724,27 @@ describe('the guard (SP8c1 spec §7.4)', () => {
       await turn();
       expectOff(r, where);
     }
+  });
+
+  test('a throw in the end of a sound or of a bed\'s piece, which the browser calls: nothing reaches it, and the next frame turns the sound off', async () => {
+    for (const loop of [false, true]) {
+      const r = rig();
+      await r.ready();
+      r.sound.play({ key: 'block.stone.step', gainDb: 0, delayS: 0, cutS: 0 });
+      const source = (r.audio.context as unknown as FalseContext).made.findLast((s) => s.loop === loop && s.live)!;
+      source.disconnect = () => { throw new Error('planted in an end'); };
+      r.run(60 * 12); // a piece lasts up to 9 s
+      expect(source.live).toBe(false);
+      expectOff(r, loop ? 'a piece' : 'a sound');
+    }
+  });
+
+  test('a throw as the worker tells that it died for good: here the console\'s', () => {
+    const r = rig({ held: true });
+    vi.spyOn(console, 'error').mockImplementationOnce(() => { throw new Error('planted in the console'); });
+    r.worker.postMessage = () => { throw new Error('dead'); };
+    expect(() => { for (let i = 0; i < 2; i++) (r.worker.onerror as ((e: unknown) => void) | null)?.({ message: 'killed' }); }).not.toThrow();
+    expectOff(r, 'dead', []);
   });
 
   test('a throw as the worker tells of a sound that failed', () => {

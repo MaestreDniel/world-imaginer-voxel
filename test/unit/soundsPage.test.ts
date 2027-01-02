@@ -553,6 +553,40 @@ describe('the page', () => {
       expect(line('sounds-set-stone')).toContain('cannot be made');
     });
 
+    test('a compared place that was let go, and the worker dies as it makes it again: the card says that the game\'s side is gone', async () => {
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      await reading();
+      click('sounds-place-meadow-hear-ours');
+      expect(line('sounds-place-meadow')).toContain('at the game\'s loudness');
+      click('sounds-place-river-play');
+      reply = () => 'die';
+      click('sounds-place-meadow-hear-ours');
+      expect(dom.el('sounds-status').dataset.state).toBe('failed');
+      expect(line('sounds-place-meadow')).toBe('amb-pradera.mp3: ready; the game\'s sound cannot be made');
+      click('sounds-place-meadow-hear-file');
+      await run(60);
+      expect([loops(), heard().length]).toEqual([[2], 1]);
+    });
+
+    test('once the worker is dead no place is let go, as none can be made again: the compared one is heard after another was asked for', async () => {
+      held = true;
+      mount();
+      pick('sounds-file', ['amb-pradera.mp3', 'meadow']);
+      await reading();
+      click('sounds-place-meadow-hear-ours');
+      while (!line('sounds-place-meadow').includes('at the game\'s loudness')) workers[0]!.answer();
+      reply = () => 'die';
+      held = false;
+      workers[0]!.answer();
+      expect(dom.el('sounds-status').dataset.state).toBe('failed');
+      click('sounds-place-river-play');
+      click('sounds-place-meadow-hear-ours');
+      await run(60);
+      expect(line('sounds-place-meadow')).toMatch(/at the game's loudness \([^)]*\)$/);
+      expect(loops().length).toBeGreaterThan(0);
+    });
+
     test('one of the game\'s sounds cannot be made: the file is matched to the others, and the card says so', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const all = reply;

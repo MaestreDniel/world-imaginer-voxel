@@ -12,6 +12,9 @@ export const LEAD_S = 0.02;
 export const FADE_S = 0.01;
 const CUT_FADE_S = 0.03;
 
+/** What a source's `onended` is given: the browser calls it, and nothing that `f` throws may reach the browser. */
+export type AtEnd = (f: () => void) => () => void;
+
 export interface VoiceStart {
   readonly key: string;
   readonly buffer: AudioBuffer;
@@ -58,7 +61,7 @@ interface Voice {
   leaving: boolean;
 }
 
-export function createVoices(context: AudioContext): Voices {
+export function createVoices(context: AudioContext, atEnd: AtEnd): Voices {
   const voices: Voice[] = []; // the oldest first
   let sounding = 0;
 
@@ -122,7 +125,7 @@ export function createVoices(context: AudioContext): Voices {
         cutAt: o.cutS > 0 ? o.at + Math.max(o.cutS, FADE_S) : Infinity, leaving: false,
       };
       if (o.cutS > 0) fadeOut(v, v.cutAt, CUT_FADE_S);
-      source.onended = () => end(v);
+      source.onended = atEnd(() => end(v));
       voices.push(v);
       sounding++;
     },
