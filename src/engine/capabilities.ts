@@ -1,7 +1,6 @@
 import { DEFAULT_MAX_BLOCK_BYTES, DEFAULT_MAX_BYTE_BYTES } from '../world/store/pool';
-import type { CapabilityReport, StoreReservation, WorkerProbe } from './capabilityRules';
+import { WORKER_TIMEOUT_MS, type CapabilityReport, type StoreReservation, type WorkerProbe } from './capabilityRules';
 
-const WORKER_TIMEOUT_MS = 5000;
 /** The growable-SAB probe's maximum and its one growth. */
 const GROW_PROBE_MAX = 1 << 20;
 const GROW_PROBE_STEP = 1 << 16;
@@ -48,6 +47,9 @@ interface WorkerResult {
   workerIsolated: boolean | null;
   sabShared: boolean;
 }
+
+/** What a page without isolation reports of its worker: nothing asked, so its cause is told at once. */
+const WORKER_NOT_TRIED: WorkerResult = { workerProbe: 'not-tried', workerIsolated: null, sabShared: false };
 
 function probeWorker(): Promise<WorkerResult> {
   return new Promise((resolve) => {
@@ -106,7 +108,7 @@ function probeWebgl(): GlResult {
 }
 
 export async function probeCapabilities(): Promise<CapabilityReport> {
-  const worker = await probeWorker();
+  const worker = crossOriginIsolated ? await probeWorker() : WORKER_NOT_TRIED;
   const nav = navigator as Navigator & { deviceMemory?: number };
   return {
     secureContext: isSecureContext,

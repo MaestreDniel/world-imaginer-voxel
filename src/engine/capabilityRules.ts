@@ -1,4 +1,8 @@
-export type WorkerProbe = 'ok' | 'not-isolated' | 'load-error' | 'timeout';
+/** How long the page waits for its first worker, ms: the script's download is inside it, so a slow connection needs room. */
+export const WORKER_TIMEOUT_MS = 30_000;
+
+/** 'not-tried': the page itself is not isolated, so no worker of it can be, and the page says so without the wait. */
+export type WorkerProbe = 'ok' | 'not-isolated' | 'load-error' | 'timeout' | 'not-tried';
 
 export interface CapabilityReport {
   secureContext: boolean;
@@ -52,7 +56,7 @@ const MESSAGES: Record<CauseCode, string> = {
   'page-not-isolated': 'The page is not cross-origin isolated: the COOP/COEP headers are missing on the page.',
   'worker-not-isolated': 'Worker scripts are missing the COOP/COEP headers.',
   'worker-load-error': 'The worker script failed to load (see the browser console).',
-  'worker-timeout': 'The worker did not answer within 5 s.',
+  'worker-timeout': `The first worker did not answer within ${WORKER_TIMEOUT_MS / 1000} s: the connection may be slow. Reload the page to try again.`,
   'sab-not-shared': 'SharedArrayBuffer is not shared between the page and its workers.',
   'no-webgl2': 'WebGL2 is not available in this browser.',
   'no-growable-sab': 'SharedArrayBuffer cannot grow (new SharedArrayBuffer(0, {maxByteLength}) failed): the 3D world needs a growable shared store.',
@@ -62,7 +66,7 @@ const MESSAGES: Record<CauseCode, string> = {
   'no-timer-query': 'GPU time unavailable; frame timing is CPU-side only',
 };
 
-const WORKER_CAUSE: Record<Exclude<WorkerProbe, 'ok'>, CauseCode> = {
+const WORKER_CAUSE: Record<Exclude<WorkerProbe, 'ok' | 'not-tried'>, CauseCode> = {
   'not-isolated': 'worker-not-isolated',
   'load-error': 'worker-load-error',
   timeout: 'worker-timeout',
@@ -96,7 +100,7 @@ function causesOf(report: CapabilityReport): { blocking: CauseCode[]; warnings: 
   const warnings: CauseCode[] = [];
   if (!report.secureContext) blocking.push('insecure-context');
   if (!report.pageIsolated) blocking.push('page-not-isolated');
-  if (report.workerProbe !== 'ok') blocking.push(WORKER_CAUSE[report.workerProbe]);
+  if (report.workerProbe !== 'ok' && report.workerProbe !== 'not-tried') blocking.push(WORKER_CAUSE[report.workerProbe]);
   if (!report.sabShared) blocking.push('sab-not-shared');
   if (!report.webgl2) blocking.push('no-webgl2');
   else {

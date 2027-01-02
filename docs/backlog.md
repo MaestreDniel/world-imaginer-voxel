@@ -13,7 +13,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 ## Browsers
 
-- **On a slow connection the game can refuse to start (since SP0; seen on 2027-01-02).** `probeWorker` (`src/engine/capabilities.ts`) gives the first worker 5 s, its download included, and then says "cannot start: the worker did not answer within 5 s", though a reload works. Seen three times on production with pings of 1.3 to 2.3 s or a loaded laptop. To do: a longer wait, or count the 5 s from the script's arrival, and a button to try again.
+- **A button to try again when the first worker does not arrive (the user, 2027-01-02).** On a slow connection the page waits 30 s for its first worker's script (`WORKER_TIMEOUT_MS`, `src/engine/capabilityRules.ts`) and then says to reload; a button there would save the player the reload by hand.
 - **Verify the 3D page in Safari and other browsers (SP4a §11).** SP4a was measured and checked in Chrome (RegionBatch) and Firefox (RegionMesh) on Linux only. Safari needs a look at least for `SharedArrayBuffer` growth under COOP/COEP, `WEBGL_multi_draw` (which decides the section renderer) and the pointer lock.
 - **The hotbar's and the inventory's pictures under Firefox's `privacy.resistFingerprinting` (SP8a's branch review, 2026-12-29).** With that setting on (it is off by default) Firefox gives false pixels when a page reads a canvas back, and `src/ui/common/tileIcons.ts` makes each picture with `toDataURL`, so the slots would show stripes. Known from how Firefox works, not tried. Two ways out: draw one known picture, read it back and fall back to the flat squares when it differs; or show the canvas itself and read nothing back.
 

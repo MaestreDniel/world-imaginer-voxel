@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { probeGrowableSab, probeStoreReservation } from '../../src/engine/capabilities';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { probeCapabilities, probeGrowableSab, probeStoreReservation } from '../../src/engine/capabilities';
 import { LAYER_COUNT } from '../../src/textures/layers';
-import { evaluateCapabilities, evaluateWorldCapabilities, type CapabilityReport, type CauseCode } from '../../src/engine/capabilityRules';
+import { evaluateCapabilities, evaluateWorldCapabilities, WORKER_TIMEOUT_MS, type CapabilityReport, type CauseCode } from '../../src/engine/capabilityRules';
 
 const OK: CapabilityReport = {
   secureContext: true, pageIsolated: true, workerProbe: 'ok', workerIsolated: true, sabShared: true,
@@ -34,7 +34,15 @@ describe('evaluateCapabilities', () => {
   test('a worker that does not answer is reported as a timeout', () => {
     const e = evaluateCapabilities({ ...OK, workerProbe: 'timeout', workerIsolated: null, sabShared: false });
     expect(e.blocking.map((c) => c.code)).toEqual(['worker-timeout', 'sab-not-shared']);
-    expect(e.blocking[0]!.message).toMatch(/5 s/);
+    expect(WORKER_TIMEOUT_MS).toBe(30_000);
+    expect(e.blocking[0]!.message).toBe('The first worker did not answer within 30 s: the connection may be slow. Reload the page to try again.');
+  });
+
+  test('a script that fails to load and missing headers keep their words', () => {
+    const first = (r: Partial<CapabilityReport>) => evaluateCapabilities({ ...OK, ...r }).blocking[0]!.message;
+    expect(first({ workerProbe: 'load-error' })).toBe('The worker script failed to load (see the browser console).');
+    expect(first({ workerProbe: 'not-isolated' })).toBe('Worker scripts are missing the COOP/COEP headers.');
+    expect(first({ pageIsolated: false })).toBe('The page is not cross-origin isolated: the COOP/COEP headers are missing on the page.');
   });
 
   test('worker without headers', () => {
@@ -141,5 +149,101 @@ describe('the growable-SAB and reservation probes (SP4a spec §8.5)', () => {
     vi.stubGlobal('SharedArrayBuffer', undefined);
     expect(probeGrowableSab()).toBe(false);
     expect(probeStoreReservation()).toBeNull();
+  });
+});
+
+describe('the worker probe, with a false Worker', () => {
+  /** A worker that does nothing until the test answers for it. */
+  class FalseWorker {
+    static made: FalseWorker[] = [];
+    onmessage: ((e: { data: { isolated: boolean } }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    onmessageerror: (() => void) | null = null;
+    sab: SharedArrayBuffer | null = null;
+    readonly terminate = vi.fn<() => void>();
+    constructor() { FalseWorker.made.push(this); }
+    postMessage(m: { sab: SharedArrayBuffer | null }): void { this.sab = m.sab; }
+    answer(isolated: boolean): void {
+      if (isolated) Atomics.store(new Int32Array(this.sab!), 0, 42);
+      this.onmessage!({ data: { isolated } });
+    }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    FalseWorker.made = [];
+    vi.stubGlobal('Worker', FalseWorker);
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('crossOriginIsolated', true);
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Starts the probe; `report` stays null until it ends. */
+  function start() {
+    const p: { report: CapabilityReport | null; worker: FalseWorker } = { report: null, worker: null! };
+    void probeCapabilities().then((r) => { p.report = r; });
+    p.worker = FalseWorker.made[0]!;
+    return p;
+  }
+  /** The causes the worker alone gives (the false page has no WebGL2). */
+  const causes = (r: CapabilityReport) => evaluateWorldCapabilities({ ...OK, workerProbe: r.workerProbe, workerIsolated: r.workerIsolated, sabShared: r.sabShared }, LAYER_COUNT);
+
+  test('an answer after 12 s starts the page', async () => {
+    const p = start();
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(p.report).toBeNull();
+    p.worker.answer(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.report).toMatchObject({ workerProbe: 'ok', workerIsolated: true, sabShared: true });
+    expect(causes(p.report!).ok).toBe(true);
+    expect(p.worker.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('no answer in 30 s is a timeout: the worker stopped, no timer left, and a late answer changes nothing', async () => {
+    const p = start();
+    await vi.advanceTimersByTimeAsync(WORKER_TIMEOUT_MS - 1);
+    expect(p.report).toBeNull();
+    expect(p.worker.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.report).toMatchObject({ workerProbe: 'timeout', workerIsolated: null, sabShared: false });
+    expect(causes(p.report!).blocking[0]!.code).toBe('worker-timeout');
+    expect(p.worker.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    p.worker.answer(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.report!.workerProbe).toBe('timeout');
+    expect(p.worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['a script that fails to load', (w: FalseWorker) => w.onerror!(), 'worker-load-error'],
+    ['a message it cannot read', (w: FalseWorker) => w.onmessageerror!(), 'worker-load-error'],
+    ['a worker without its headers', (w: FalseWorker) => w.answer(false), 'worker-not-isolated'],
+  ] as const)('%s is told at once', async (_name, end, code) => {
+    const p = start();
+    end(p.worker);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(causes(p.report!).blocking.map((c) => c.code)).toEqual([code, 'sab-not-shared']);
+    expect(p.worker.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test.each([
+    ['a page without its headers', true, ['page-not-isolated', 'sab-not-shared', 'no-webgl2']],
+    ['an insecure context', false, ['insecure-context', 'page-not-isolated', 'sab-not-shared', 'no-webgl2']],
+  ] as const)('%s is told at once: no worker is asked', async (_name, secure, blocking) => {
+    vi.stubGlobal('isSecureContext', secure);
+    vi.stubGlobal('crossOriginIsolated', false);
+    const p = start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.report).toMatchObject({ secureContext: secure, pageIsolated: false, workerProbe: 'not-tried', workerIsolated: null, sabShared: false });
+    expect(evaluateCapabilities(p.report!).blocking.map((c) => c.code)).toEqual(blocking);
+    expect(FalseWorker.made).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

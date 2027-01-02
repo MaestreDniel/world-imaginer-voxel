@@ -4963,8 +4963,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       longTasks.observe({ type: 'longtask' });
     }
 
-    // 2. Capabilities (§8.5).
+    // 2. Capabilities (§8.5). The probe's wait for the first worker ends by itself, and says why.
+    loading.hold(true);
     const caps = await probeCapabilities();
+    loading.hold(false);
     report = caps;
     const evaluation = evaluateWorldCapabilities(caps, LAYER_COUNT);
     if (!evaluation.ok || caps.reservation === null) {
