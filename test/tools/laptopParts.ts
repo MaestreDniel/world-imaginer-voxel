@@ -123,9 +123,10 @@ export const PARTS: readonly LaptopPart[] = [
   chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '9 to 16 min', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
   chrome('LS', 'the same legs as LA, with the sound on', '9 to 16 min', '--route bench --gpu iris --legs L7-L14 --sound', 'bench-iris-chrome-legs-L0-L6+L7-L14-sound.json'),
   {
-    id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s, 12 min for SP8a\'s, 6 to 7 min for SP8b1\'s',
+    id: 'L7', what: 'the review links\' readings', length: 'about 23 min for SP7e\'s, 12 min for SP8a\'s, 6 to 7 min for SP8b1\'s, about 11 min for SP8c1\'s',
     // The later sets run on the build the first one made: if that build failed, their readings are of an older one.
-    commands: [`${SMOKE} --links sp7e`, `${SMOKE} --skip-build --links sp8a`, `${SMOKE} --skip-build --links sp8b1`], needs: ['memory', 'load'], artifacts: [], goesOn: true,
+    commands: [`${SMOKE} --links sp7e`, `${SMOKE} --skip-build --links sp8a`, `${SMOKE} --skip-build --links sp8b1`, `${SMOKE} --skip-build --links sp8c1`],
+    needs: ['memory', 'load'], artifacts: [], goesOn: true,
   },
   {
     id: 'L8', what: 'the older bundle\'s check', length: 'about 20 s', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
