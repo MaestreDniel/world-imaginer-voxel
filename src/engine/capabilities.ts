@@ -48,6 +48,9 @@ interface WorkerResult {
   sabShared: boolean;
 }
 
+/** What a page without isolation reports of its worker: nothing asked, so its cause is told at once. */
+const WORKER_NOT_TRIED: WorkerResult = { workerProbe: 'not-tried', workerIsolated: null, sabShared: false };
+
 function probeWorker(): Promise<WorkerResult> {
   return new Promise((resolve) => {
     let worker: Worker;
@@ -105,7 +108,7 @@ function probeWebgl(): GlResult {
 }
 
 export async function probeCapabilities(): Promise<CapabilityReport> {
-  const worker = await probeWorker();
+  const worker = crossOriginIsolated ? await probeWorker() : WORKER_NOT_TRIED;
   const nav = navigator as Navigator & { deviceMemory?: number };
   return {
     secureContext: isSecureContext,

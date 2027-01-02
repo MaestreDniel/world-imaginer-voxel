@@ -232,4 +232,18 @@ describe('the worker probe, with a false Worker', () => {
     expect(p.worker.terminate).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  test.each([
+    ['a page without its headers', true, ['page-not-isolated', 'sab-not-shared', 'no-webgl2']],
+    ['an insecure context', false, ['insecure-context', 'page-not-isolated', 'sab-not-shared', 'no-webgl2']],
+  ] as const)('%s is told at once: no worker is asked', async (_name, secure, blocking) => {
+    vi.stubGlobal('isSecureContext', secure);
+    vi.stubGlobal('crossOriginIsolated', false);
+    const p = start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.report).toMatchObject({ secureContext: secure, pageIsolated: false, workerProbe: 'not-tried', workerIsolated: null, sabShared: false });
+    expect(evaluateCapabilities(p.report!).blocking.map((c) => c.code)).toEqual(blocking);
+    expect(FalseWorker.made).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
