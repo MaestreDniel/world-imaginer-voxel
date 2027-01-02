@@ -78,6 +78,13 @@ export const FIGURES: Readonly<Record<string, Figure>> = {
   'fluid.water.stroke': { lufs: -28.6, loudest: -27, thirds: [
     -68, -63.6, -61.3, -58.1, -54.5, -53.6, -52.1, -49.5, -46.7, -45.6, -44, -43.3, -42.5, -43, -43.4, -44.7, -46.3, -48.8, -50.9, -52.7,
   ] },
+  'place.cave': { lufs: -22, loudest: -18.9, thirds: [
+    -58.3, -52.6, -47.1, -42.1, -37.3, -34, -31.8, -31, -31.4, -32.9, -35.8, -40.1, -45.1, -48.5, -54.8, -55.7, -59.4, -64.7, -69, -73.5,
+  ] },
+  'loose.cave.drop': { lufs: -28.9, loudest: -28.6, perMinute: { drop: 6 }, thirds: [
+    -96.6, -90.8, -84.8, -79, -73, -67.4, -62.1, -59.8, -55, -51.3, -43.4, -43.2, -44.5, -41.1, -46.5, -44.3, -48.2, -55.1, -56.4, -62,
+  ] },
+  'layer.cave.still': { lufs: -22, loudest: NaN, thirds: [] },
 };
 
 /** dB: how much `loudness` makes of each third. */

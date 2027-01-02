@@ -208,23 +208,23 @@ test('run: an unknown command or option gives 2, `levels` and `seeds` of nothing
 
 test('run: `levels` prints a line a variant, then the rows of GAINS', () => {
   const lines: string[] = [], out = vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
-  // Made-up rows, as the bank may hold few yet.
+  // Made-up rows, which no place has: so no place's levels follow.
   const bank = RECIPES as Map<SoundKey, { variants: number; make: Recipe }>;
   try {
     bank.set('ambient.cave.planted', { variants: 1, make: () => shot(sine(997, 48000, 2, 0.05)) });
-    bank.set('ambient.cave.drops', { variants: 2, make: (_, v) => shot(sine(997, 48000, 1, v === 0 ? 0.02 : 0.01)) });
-    expect(run(['levels', '--key', 'ambient.cave.'])).toBe(0);
+    bank.set('ambient.cave.planted-drops', { variants: 2, make: (_, v) => shot(sine(997, 48000, 1, v === 0 ? 0.02 : 0.01)) });
+    expect(run(['levels', '--key', 'ambient.cave.planted'])).toBe(0);
     expect(lines).toEqual([
       'ambient.cave.planted#0: -26.02 LUFS (integrated), target -26, gain 0.02',
-      'ambient.cave.drops#0: -33.98 LUFS (max), target -30, gain 3.98',
-      'ambient.cave.drops#1: -40.00 LUFS (max), target -30, gain 10.00',
-      "\nGAINS:\n  'ambient.cave.planted': [0.02],\n  'ambient.cave.drops': [3.98, 10],",
+      'ambient.cave.planted-drops#0: -33.98 LUFS (max), target -30, gain 3.98',
+      'ambient.cave.planted-drops#1: -40.00 LUFS (max), target -30, gain 10.00',
+      "\nGAINS:\n  'ambient.cave.planted': [0.02],\n  'ambient.cave.planted-drops': [3.98, 10],",
     ]);
     bank.set('ambient.cave.silent', { variants: 1, make: () => shot(new Float32Array(4800)) });
     expect(run(['levels', '--key', 'ambient.cave.silent'])).toBe(1);
     expect(lines[4]).toMatch(/^ambient\.cave\.silent#0: .*: no nearer than /);
   } finally {
-    for (const key of ['ambient.cave.planted', 'ambient.cave.drops', 'ambient.cave.silent'] as const) bank.delete(key);
+    for (const key of ['ambient.cave.planted', 'ambient.cave.planted-drops', 'ambient.cave.silent'] as const) bank.delete(key);
     out.mockRestore();
   }
 });

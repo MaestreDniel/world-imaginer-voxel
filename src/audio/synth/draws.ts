@@ -32,6 +32,7 @@ export const DRAWS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   // Dirt has no figure: these draws do not stop while they are heard, as the first would.
   'block.dirt.step': [0, 2, 3, 3],
   'block.dirt.break': [0, 1],
+  'ambient.cave.drop': [10, 1, 3, 6, 5, 6],
 };
 
 /** The gain of each variant, dB, that brings it to its level; absent: 0. */
@@ -76,4 +77,6 @@ export const GAINS: Readonly<Partial<Record<SoundKey, readonly number[]>>> = {
   'block.wool.place': [-0.66, 1.55],
   'fluid.lava.splash': [7.77],
   'fluid.lava.stroke': [-2.71, -1.59],
+  'ambient.cave.still': [-8.22],
+  'ambient.cave.drop': [-14.98, -13.62, -11.4, -13.41, -14.02, -14.14],
 };

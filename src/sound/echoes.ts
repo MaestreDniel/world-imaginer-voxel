@@ -18,7 +18,8 @@ export const ECHO_DB: Readonly<Record<EchoId, number>> = { tunnel: -1, cave: -1.
 
 /** A filter's Q, in dB, that leaves no bump at its corner. */
 export const FLAT_Q_DB = -3.01;
-const SEND_HZ = 300;
+/** The high-pass before tunnel and cave. */
+export const SEND_HZ = 300;
 /** A send under this is set to 0. */
 const SEND_FLOOR = dbGain(-80);
 /** A smaller step in a send is left out: 0.1 dB. */
