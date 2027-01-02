@@ -290,18 +290,23 @@ describe('movements', () => {
     ['foam', SURF, (m, t) => m.gain(FOAM, 0, t)],
     ['wash', SURF, (m, t) => m.gain(WASH, 0, t)],
   ];
-  test.each(LED)('no jump in %s', (_name, beds, read) => {
-    const m = moverOf(beds);
-    // The steepest line there is, the foam's 2 ÷ 1.1 s at its crest, makes 0.0182 in 10 ms.
-    expect(largestStep((t) => read(m, t), (a, b) => b - a)).toBeLessThan(0.0183);
-  });
-  // The plan's bound, which the plan's own curves miss. At worst, with seeds 1 and 2: 0.12 dB in the winds,
-  // 0.22 in the horn, 0.12 in the surf, 0.46 in the foam and 0.28 in the wash. The last four are faint there;
-  // the winds are not, at a gain of 0.72 to 0.75. It stands as written until the curves or the bound are ruled on.
-  test.fails.each(LED)('no step over 0.1 dB in 10 ms in %s', (_name, beds, read) => {
-    const m = moverOf(beds, 2);
-    const [[, most]] = reach((t) => Math.abs(dbStep(read(m, t), read(m, t + 0.01)))) as [readonly [number, number]];
-    expect(most).toBeLessThanOrEqual(0.1);
+  /**
+   * The user's ruling of 2027-01-02: a step of gain, for 0.1 dB is a ratio, broken where a bed is near silence and
+   * nothing is heard. The steepest line there is, the foam's 2 ÷ 1.1 s at its crest, makes 0.0182 in 10 ms. Each 10 ms
+   * of ten hours was read once, with seeds 1 and 2; the largest step of each curve, in gain and, at another moment, in
+   * dB with the gain it starts from:
+   *   the winds 0.0122 · 0.12 dB at 0.73    the horn 0.0066 · 0.22 dB at 0.04    the surf 0.0052 · 0.12 dB at 0.13
+   *   the foam 0.0178 · 0.46 dB at 0.06     the wash 0.0049 · 0.28 dB at 0.16
+   * Here, for the seconds it takes: each 10 ms of 3,000 s, with every stretch and wave in them, and two steps a second
+   * of the ten hours.
+   */
+  const STEP = 0.0183;
+  const SEEDED = LED.flatMap(([name, beds, read]) => [1, 2].map((seed) => [name, seed, beds, read] as const));
+  test.each(SEEDED)('no step of gain of 0.0183 in 10 ms in %s, seed %i', (_name, seed, beds, read) => {
+    const m = moverOf(beds, seed);
+    expect(largestStep((t) => read(m, t), (a, b) => b - a)).toBeLessThan(STEP);
+    const [[, most]] = reach((t) => Math.abs(read(m, t + 0.01) - read(m, t))) as [readonly [number, number]];
+    expect(most).toBeLessThan(STEP);
   });
 });
 
