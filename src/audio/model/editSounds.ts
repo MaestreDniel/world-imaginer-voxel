@@ -86,7 +86,7 @@ function askOf(change: number, state: number, delayS: number): SoundAsk {
 
 /**
  * The sounds of a batch, by the sim's reply. `generated` gives a voxel's generated value, −1 where it is not known;
- * `r` picks whether many edits make 3 sounds or 4.
+ * `r` picks, of many edits, the cells looked at and whether they make 3 sounds or 4.
  */
 export function editSounds(edits: readonly EditLike[], out: OutcomeLike, generated: At, r: Rand): SoundAsk[] {
   if (edits.length === 1 && edits[0]!.bucket === 'take') {
@@ -118,12 +118,17 @@ function eachSound(edits: readonly EditLike[], prev: Uint32Array, next: Uint32Ar
 function commonest(edits: readonly EditLike[], prev: Uint32Array, next: Uint32Array, generated: At, r: Rand): SoundAsk[] {
   let changed = 0;
   for (let k = 0; k < edits.length; k++) if (prev[k] !== next[k]) changed++;
-  // Odd, so that in a box of an even side it does not fall on the same column of every row.
-  const stride = Math.ceil(changed / MAX_LOOKED) | 1;
+  // One cell looked at in each stretch of `stride` changed ones, at a drawn place: a fixed step would keep to one
+  // column of a box whose width divides it.
+  const stride = Math.ceil(changed / MAX_LOOKED);
+  let look = r.int(0, stride - 1);
   const seen: number[] = [];
   let nth = 0;
   for (let k = 0; k < edits.length; k++) {
-    if (prev[k] === next[k] || nth++ % stride !== 0) continue;
+    if (prev[k] === next[k]) continue;
+    const at = nth++;
+    if (at !== look) continue;
+    look = at - (at % stride) + stride + r.int(0, stride - 1);
     const [was, is] = oldAndNew(edits[k]!, prev[k]!, next[k]!, generated);
     const change = changeOf(was, is);
     if (change === SILENT) continue;

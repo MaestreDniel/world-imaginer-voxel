@@ -183,6 +183,13 @@ describe('3 edits or more at once', () => {
     expect([...counts].sort()).toEqual([3, 4]);
   });
 
+  test.each([[15, 15, 15], [5, 16, 16], [9, 16, 16], [3, 10, 20], [16, 16, 16]])('a box of %i x %i x %i with a wall of sand at x 0: the stone first', (w, h, d) => {
+    const cells = Array.from({ length: w * h * d }, (_, k): Cell => [of(k % w === 0 ? SAND : STONE), DRY]);
+    for (const seed of SEEDS) {
+      expect(asked(cells, unread, seed).slice(0, 2).map((a) => a.key)).toEqual(['block.stone.break', 'block.sand.break']);
+    }
+  });
+
   test('undone, 256 calls on the other side', () => {
     let calls = 0;
     const cells = Array.from({ length: 32_768 }, (): Cell => [DRY, NO_ENTRY, { op: 'revert', value: 0 }]);
