@@ -72,6 +72,10 @@
  *   - world: `/?rd=4` shows no start screen and reveals (`window.__wiWorld.revealed`, set by the page), with no page
  *     error (`world.png`); the canvas's `data-renderer` is the page's choice (`expectedRenderer`: RegionBatch where the
  *     browser has `WEBGL_multi_draw`, SP4b spec §8.6);
+ *   - world-sound (SP8c1 spec §7.2, §7.4), at RD 4 inside a cave (the `worm` pose), read with `__wiTest.sound()`: after a click one context,
+ *     one worker and, within 30 s, a bed; a placed block sounds. Every count but `played` is 0 after a forced fatal,
+ *     after a lost WebGL context, and after a load that fails once the sound is there; with `createGain` broken in the
+ *     live page an edit brings the sound's one notice, and the world's frames go on;
  *   - world-mesh: `?renderer=mesh` and `?renderer=batch` at RD 4 and two fixed cameras (`PARITY_VIEWS`: seed 42's
  *     spawn, and the ocean site over open water and a shore), in the capture mode (`&shot=1`: 08:00 paused, no HUD, no
  *     overlay), each read back after the reveal and three frames (`__wiWorld.frames`): the canvas's `data-renderer` is
@@ -657,8 +661,8 @@ export function presetProblems(text: string, expected: { readonly name: string; 
  * `textures` (SP8a spec §5) runs beside `selftest`, on a page of its own. The
  * Density steps run after `rule` and before `console`, on the mountain page the rule step opened, so the earlier
  * history and "4 modified" checks are untouched; SP3e's `preset profiles` step (its own id: `presets` is the preset-file
- * step) follows them on pages of its own. SP4a's 3D steps `start`, `world` and `world-mesh` (spec §9.6) come next, on
- * pages of their own, inside `runSmoke`, then SP4b's `stream` (spec §8.6: one step for both renderers, since the runner
+ * step) follows them on pages of its own. SP4a's 3D steps `start`, `world` and `world-mesh` (spec §9.6) come next, with
+ * SP8c1's `world-sound` after `world`, on pages of their own, inside `runSmoke`, then SP4b's `stream` (spec §8.6: one step for both renderers, since the runner
  * refuses a repeated id), then SP4c's `overlay` and `overlay-mesh` (spec §8.6: one step per renderer, each on its own
  * page), then SP5a's `build` and `walk` (SP5a spec §6.4, each on its own page), then SP5b's `menus`, `save`, `crash`,
  * `two tabs`, `export/import`, `places`, `modify` and `settings-world` (SP5b spec §6.5, on the saved world `menus`
@@ -670,7 +674,7 @@ export function presetProblems(text: string, expected: { readonly name: string; 
 export const SMOKE_STEPS = [
   'selftest', 'textures', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
   'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
-  'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
+  'preset profiles', 'start', 'world', 'world-sound', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
   'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
 ] as const;
 export type SmokeStep = (typeof SMOKE_STEPS)[number];
@@ -4177,10 +4181,10 @@ class Smoke {
   readonly tabs: Tabs | null;
   readonly downloads: string;
   /** The page errors seen so far (exceptions, console errors, failed loads; the favicon 404 aside), appended as they come. */
-  readonly errors: readonly string[];
+  readonly errors: string[];
   /** Where the 3D steps save `start.png`, `world.png`, `world-mesh.png` and `world-mesh-water.png` (--shots); null: none. */
   readonly shots: string | null;
-  constructor(page: Page, downloads: string, errors: readonly string[], shots: string | null = null, tabs: Tabs | null = null) {
+  constructor(page: Page, downloads: string, errors: string[], shots: string | null = null, tabs: Tabs | null = null) {
     this.page = page;
     this.downloads = downloads;
     this.errors = errors;
@@ -4192,6 +4196,13 @@ class Smoke {
   record(what: string): void {
     this.recorded.push(`${this.stepName.slice(0, this.stepName.indexOf(': '))}: ${what}`);
     console.log(`  RECORDED ${what}`);
+  }
+
+  /** Takes the page errors from `from` on that a step brought about itself out of the list; gives how many. */
+  expected(from: number, text: string): number {
+    const since = this.errors.splice(from), others = since.filter((e) => !e.includes(text));
+    this.errors.push(...others);
+    return since.length - others.length;
   }
 
   /** Saves `png` as `name` in the --shots directory, if one was given. */
@@ -5049,6 +5060,122 @@ async function worldRevealed(t: Smoke, what: string): Promise<boolean> {
   }
 }
 
+/** The sound's counts as `__wiTest.sound()` gives them (`SoundCounts` of `src/sound/engine.ts`). */
+export interface SoundRead { readonly voices: number; readonly beds: number; readonly sources: number; readonly contexts: number; readonly workers: number; readonly played: number }
+
+/** Whether the sound has ended: every count but `played` is 0 (SP8c1 spec §7.2). */
+export function soundEnded(c: SoundRead): boolean {
+  return [c.voices, c.beds, c.sources, c.contexts, c.workers].every((n) => n === 0);
+}
+
+/** The line for the player when the sound fails: `SOUND_NOTICE` of `src/ui/world/worldSound.ts` (a unit test keeps them equal). */
+export const SMOKE_SOUND_NOTICE = 'The sound stopped working; the world goes on';
+/** How long after the click the first bed may take, and a placed block's first sound after that (ms). */
+export const SOUND_BEDS_MS = 30_000;
+export const SOUND_EDIT_MS = 60_000;
+
+/**
+ * A page script for a load that fails with the sound already there: once its context is, the first task worker gets an
+ * `error` event, as if it had died. `__wiSoundAtFailure` keeps the counts of that moment.
+ */
+export const FAIL_LOAD_SCRIPT = `(() => {
+  const Real = window.Worker;
+  let first = true;
+  window.Worker = class extends Real {
+    constructor(url, options) {
+      super(url, options);
+      if (!first || !String(url).includes('task.worker')) return;
+      first = false;
+      const wait = () => {
+        const counts = window.__wiTest?.sound();
+        if (counts?.contexts !== 1) { requestAnimationFrame(wait); return; }
+        window.__wiSoundAtFailure = counts;
+        this.dispatchEvent(new ErrorEvent('error', { message: 'a task worker killed by the smoke' }));
+      };
+      wait();
+    }
+  };
+})()`;
+
+/** The `world-sound` step: the sound in a live world, its ends, and a throw in it (SP8c1 spec §7.2, §7.4). */
+async function runWorldSound(t: Smoke): Promise<void> {
+  const p = t.page;
+  const url = `${p.base}${cavePageQuery(reviewPose('worm'))}`; // a plain cave, whose place does not hang on the spawn's biome
+  const counts = (): Promise<SoundRead> => p.eval<SoundRead>('__wiTest.sound()');
+  const ended = async (what: string): Promise<void> => {
+    await sleep(500); // what would start again after the end has started by then
+    const c = await counts();
+    t.check(soundEnded(c), `${what}: every count of the sound but \`played\` is 0`, c);
+  };
+  /** A fresh world with a bed sounding after a click. */
+  const sounding = async (what: string): Promise<boolean> => {
+    await p.goto(url, `window.__wiWorld !== undefined`);
+    if (!(await worldRevealed(t, what))) return false;
+    await p.until('window.__wiWorld.frames >= 3', `three frames after the reveal (${what})`, 30_000);
+    await p.clickAt(VIEWPORT.width / 2, VIEWPORT.height / 2);
+    const ms = await p.until('__wiTest.sound().beds > 0', `a bed after the click (${what})`, SOUND_BEDS_MS).catch(() => null);
+    const c = await counts();
+    t.check(ms !== null && c.contexts === 1 && c.workers === 1, `${what}: after a click one context, one worker and, within ${SOUND_BEDS_MS / 1000} s, a bed (${ms === null ? 'none' : `${(ms / 1000).toFixed(1)} s`})`, c);
+    return ms !== null;
+  };
+
+  t.step('world-sound: a click and the beds, an edit that sounds; the counts after a fatal, a lost context and a failed load; a throw in the sound');
+  const errors0 = t.errors.length;
+
+  if (await sounding('the fatal')) {
+    await p.eval('(__wiTest.forceFatal(), true)');
+    await p.until(`document.getElementById('world-failed') !== null`, 'the failure panel', 5000);
+    await ended('after a forced fatal');
+  }
+
+  if (await sounding('the lost context')) {
+    await p.eval(`(document.querySelector('canvas[data-renderer]').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(), true)`);
+    await p.until(`document.getElementById('world-context-lost') !== null`, 'the lost context\'s notice', 5000);
+    await ended('after a lost WebGL context');
+  }
+
+  if (await sounding('the throw')) {
+    // A block put and taken where the eye is, in the air, until one sounds: the blocks are made after the place.
+    const placed = await p.eval<SoundRead>(`(async () => {
+      const at = __wiTest.pose(), x = Math.floor(at.x), y = Math.floor(at.y), z = Math.floor(at.z), until = performance.now() + ${SOUND_EDIT_MS};
+      window.__wiSoundEdit = async () => {
+        await __wiTest.edit(x, y, z, ${SMOKE_STATE.stone}, 0);
+        await __wiTest.edit(x, y, z, ${SMOKE_STATE.air}, 0);
+      };
+      while (__wiTest.sound().played === 0 && performance.now() < until) await __wiSoundEdit();
+      return __wiTest.sound();
+    })()`);
+    t.check(placed.played > 0, 'the throw: a placed block sounds', placed);
+    const errors1 = t.errors.length;
+    const frames = await p.eval<number>(`(async () => {
+      AudioContext.prototype.createGain = () => { throw new Error('planted by the smoke'); };
+      await __wiSoundEdit();
+      return window.__wiWorld.frames;
+    })()`);
+    const seen = await p.until(`document.getElementById('world-notices').textContent.includes(${JSON.stringify(SMOKE_SOUND_NOTICE)})`, 'the sound\'s notice', 10_000).then(() => true, () => false);
+    t.check(seen, `the throw: an edit with \`createGain\` broken brings "${SMOKE_SOUND_NOTICE}"`, await p.eval<string>(`document.getElementById('world-notices').textContent`));
+    await ended('after the throw');
+    const on = await p.until(`window.__wiWorld.frames >= ${frames + 30}`, 'thirty more frames', 30_000).then(() => true, () => false);
+    t.check(on, 'the throw: the world\'s frames go on', { frames, now: await p.eval<number>('window.__wiWorld.frames') });
+    const told = t.expected(errors1, 'planted by the smoke');
+    t.check(told === 1, `the throw: the console tells it once`, told);
+  }
+
+  const script = await p.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: FAIL_LOAD_SCRIPT });
+  try {
+    await p.goto(url, `window.__wiWorld !== undefined`);
+    await p.until(WORLD_SETTLED, 'the failed load settled', WORLD_MS);
+    const failed = await p.eval<{ shown: boolean; before: SoundRead | null }>(`({ shown: document.getElementById('loading-fail')?.hidden === false, before: window.__wiSoundAtFailure ?? null })`);
+    t.check(failed.shown && failed.before?.contexts === 1, 'a load that fails once the sound is there shows its panel', failed);
+    await ended('after a failed load');
+    const died = t.expected(errors0, 'a task worker killed by the smoke');
+    t.check(died === 1, 'the failed load: the console tells the worker\'s death once', died);
+  } finally {
+    await p.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script['identifier'] });
+  }
+  t.check(t.errors.length === errors0, 'world-sound: no other page error', t.errors.slice(errors0));
+}
+
 async function runWorld(t: Smoke): Promise<void> {
   const p = t.page;
 
@@ -5082,6 +5209,8 @@ async function runWorld(t: Smoke): Promise<void> {
     t.save('world.png', (await p.capture()).png);
   }
   t.check(t.errors.length === errors0, `/?rd=${WORLD_RD}: no page error`, t.errors.slice(errors0));
+
+  await runWorldSound(t);
 
   t.step('world-mesh: RegionMesh and RegionBatch at the same views (the spawn, the ocean) in the capture mode (08:00, no HUD), read back after the reveal, three frames and the end of the falls\' reveals');
   for (const { name, view, file } of PARITY_VIEWS) {

@@ -19,17 +19,44 @@ import type { VoxelStore } from '../../src/world/store/store';
 import { createFalseAudio } from '../harness/falseAudio';
 import { installDom } from './fixtures/domShim';
 
+/** The part that throws from now on, '' for none. */
+const plant = vi.hoisted(() => ({ at: '', check(part: string): void { if (this.at === part) throw new Error(`planted in ${part}`); } }));
 /** Places of 3.4 MB each, so that two of them fit and three do not. */
 vi.mock('../../src/audio/places/index', () => {
   const bed = { layer: 'bed', rate: 24000, seconds: 35, level: 1, width: 1, movement: { kind: 'still' }, depth: 0, hop: true };
-  return { PLACE_SPECS: Object.fromEntries(['meadow', 'forest', 'desert', 'savanna'].map((place) => [place, { place, beds: [bed], loose: [] }])) as PlaceTable };
+  const places = Object.fromEntries(['meadow', 'forest', 'desert', 'savanna'].map((place) => [place, {
+    place, loose: [], get beds() { plant.check('unitRefs'); return [bed]; },
+  }]));
+  return { PLACE_SPECS: places as unknown as PlaceTable };
+});
+vi.mock('../../src/audio/model/director', async (original) => {
+  const real = await original<typeof import('../../src/audio/model/director')>();
+  return { ...real, createDirector: (...a: Parameters<typeof real.createDirector>) => {
+    const d = real.createDirector(...a), step = d.step;
+    d.step = (input) => { plant.check('the director'); return step(input); };
+    return d;
+  } };
+});
+vi.mock('../../src/audio/model/feet', async (original) => {
+  const real = await original<typeof import('../../src/audio/model/feet')>();
+  return { ...real, createFeetTracker: () => {
+    const t = real.createFeetTracker(), frame = t.frame;
+    t.frame = (...a) => { plant.check('the tracker'); return frame(...a); };
+    return t;
+  } };
+});
+vi.mock('../../src/audio/model/editSounds', async (original) => {
+  const real = await original<typeof import('../../src/audio/model/editSounds')>();
+  return { ...real, editSounds: (...a: Parameters<typeof real.editSounds>) => { plant.check('editSounds'); return real.editSounds(...a); } };
 });
 /** The engines made, so that a test can watch the calls. */
 const engines = vi.hoisted((): SoundEngine[] => []);
 vi.mock('../../src/sound/engine', async (original) => {
   const real = await original<typeof import('../../src/sound/engine')>();
   return { ...real, createSoundEngine: (o: Parameters<typeof real.createSoundEngine>[0]) => {
-    const e = real.createSoundEngine(o);
+    plant.check('createSoundEngine');
+    const e = real.createSoundEngine(o), counts = e.counts;
+    e.counts = () => { plant.check('counts'); return counts(); };
     engines.push(e);
     return e;
   } };
@@ -117,8 +144,8 @@ interface Rig {
 }
 
 const open: WorldSound[] = [];
-function rig(o: { biomeOf?: (x: number) => SurfaceBiome; held?: boolean; muted?: boolean; context?: () => AudioContext; spawn?: () => FalseWorker } = {}): Rig {
-  const world = flatWorld(o.biomeOf ?? (() => 'plains')), worker = new FalseWorker(), audio = createFalseAudio(), notices: string[] = [];
+function rig(o: { biomeOf?: (x: number) => SurfaceBiome; held?: boolean; muted?: boolean; audio?: Rig['audio']; context?: () => AudioContext; spawn?: () => FalseWorker } = {}): Rig {
+  const world = flatWorld(o.biomeOf ?? (() => 'plains')), worker = new FalseWorker(), audio = o.audio ?? createFalseAudio(), notices: string[] = [];
   worker.held = o.held ?? false;
   const walk = createWalkState();
   Object.assign(walk, { x: 0.5, y: GROUND, z: 0.5, onGround: true });
@@ -164,6 +191,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const s of open.splice(0)) s.stop();
+  plant.at = '';
   engines.length = 0;
   wishes.length = 0;
   vi.unstubAllGlobals();
@@ -273,24 +301,24 @@ describe('what the ambience goes by (SP8c1 spec §5.3, §6)', () => {
   });
 });
 
-describe('the edits (SP8c1 spec §5.1)', () => {
-  const edit: Edit = { x: 3, y: 70, z: 3, value: STONE << 8, expect: 0 } as Edit;
-  const none = new Int32Array(0), nothing = new Uint32Array(0);
-  const accepted: EditOutcome = {
-    ok: true, prev: Uint32Array.of(0xffffffff), next: Uint32Array.of(STONE << 8), gathered: none, gatheredPrev: nothing, gatheredNext: nothing,
-    takenFluid: 0, takenEighths: 0,
+const edit: Edit = { x: 3, y: 70, z: 3, value: STONE << 8, expect: 0 } as Edit;
+const none = new Int32Array(0), nothing = new Uint32Array(0);
+const accepted: EditOutcome = {
+  ok: true, prev: Uint32Array.of(0xffffffff), next: Uint32Array.of(STONE << 8), gathered: none, gatheredPrev: nothing, gatheredNext: nothing,
+  takenFluid: 0, takenEighths: 0,
+};
+function path() {
+  let resolve!: (o: EditOutcome) => void;
+  const p = { waiting: false, on: true, promise: null as Promise<EditOutcome> | null, clicked: 0 as number | undefined };
+  const real: EditPath = {
+    post: (_e, tClick) => { p.clicked = tClick; return (p.promise = new Promise((done) => { resolve = done; })); },
+    pending: () => p.waiting, bulkPending: () => p.waiting, settled: () => Promise.resolve(), disable: () => { p.on = false; },
+    get enabled() { return p.on; },
   };
-  function path() {
-    let resolve!: (o: EditOutcome) => void;
-    const p = { waiting: false, on: true, promise: null as Promise<EditOutcome> | null, clicked: 0 as number | undefined };
-    const real: EditPath = {
-      post: (_e, tClick) => { p.clicked = tClick; return (p.promise = new Promise((done) => { resolve = done; })); },
-      pending: () => p.waiting, bulkPending: () => p.waiting, settled: () => Promise.resolve(), disable: () => { p.on = false; },
-      get enabled() { return p.on; },
-    };
-    return Object.assign(p, { path: real, answer: async (o: EditOutcome): Promise<void> => { resolve(o); await turn(); } });
-  }
+  return Object.assign(p, { path: real, answer: async (o: EditOutcome): Promise<void> => { resolve(o); await turn(); } });
+}
 
+describe('the edits (SP8c1 spec §5.1)', () => {
   test('an accepted stone gives one `place`, a refusal none; the promise is the path\'s own; `pending` and `enabled` stay live', async () => {
     const r = rig(), p = path(), wrapped = r.sound.wrap(p.path);
     await r.ready();
@@ -552,5 +580,214 @@ describe('settings, gestures and failures (SP8c1 spec §7.2, §7.4)', () => {
     dying.run(100);
     expect(dying.sound.counts()).toMatchObject({ contexts: 1, workers: 0 });
     expect([spawned, dying.notices.length, r.notices.length]).toEqual([2, 1, 0]);
+  });
+});
+
+describe('the guard (SP8c1 spec §7.4)', () => {
+  const NOTHING = { voices: 0, beds: 0, sources: 0, contexts: 0, workers: 0 };
+  /** All the page does with the sound: loading, the reveal, walking, edits, a jump, settings, a hidden tab, the counts. None of it may throw. */
+  async function playAll(r: Rig, onReady?: () => void): Promise<void> {
+    const p = path(), wrapped = r.sound.wrap(p.path);
+    const doc = document as unknown as { visibilityState: string; dispatchEvent(e: Event): boolean };
+    await turn();
+    r.sound.revealed();
+    r.run(400);
+    await turn();
+    onReady?.();
+    for (let i = 0; i < 4; i++) {
+      const out = wrapped.post([edit]);
+      await p.answer(accepted);
+      expect(await out).toBe(accepted);
+      r.run(40, () => { r.f.walk.x += 0.1; r.f.moving = true; });
+      r.sound.counts();
+    }
+    r.sound.play({ key: 'block.stone.step', gainDb: 0, delayS: 0, cutS: 0 });
+    r.sound.jumped();
+    r.run(20, () => { r.f.walk.x += 50; });
+    win.dispatchEvent(new Event('pointerdown'));
+    for (const state of ['hidden', 'visible']) {
+      doc.visibilityState = state;
+      doc.dispatchEvent(new Event('visibilitychange'));
+      r.run(10);
+      await turn();
+    }
+    r.sound.settings({ volumes: { ...FULL, master: 20 }, muted: true });
+    r.run(10);
+    await turn();
+    expect([wrapped.pending(), wrapped.enabled]).toEqual([false, true]);
+  }
+  /** One notice, nothing left running, and no listener that still answers. */
+  function expectOff(r: Rig, what: string, notices = [SOUND_NOTICE]): void {
+    expect(r.notices, what).toEqual(notices);
+    expect(r.sound.counts(), what).toMatchObject(NOTHING);
+    expect([r.audio.sources(), document.getElementById('sound-sign'), live.size], what).toEqual([0, null, 0]);
+    expect(r.worker.asked.length === 0 || r.worker.ended, what).toBe(true);
+    r.sound.stop();
+    expect(r.sound.counts(), what).toMatchObject(NOTHING);
+    expect(r.notices, what).toEqual(notices);
+  }
+  /** The listeners on `window` and `document` now. */
+  const live = new Set<string>();
+  beforeEach(() => {
+    live.clear();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const [name, target] of [['window', win], ['document', document as unknown as EventTarget]] as const) {
+      const add = target.addEventListener.bind(target), remove = target.removeEventListener.bind(target);
+      target.addEventListener = (type: string, ...a: unknown[]) => { live.add(`${name}.${type}`); (add as (...b: unknown[]) => void)(type, ...a); };
+      target.removeEventListener = (type: string, ...a: unknown[]) => { live.delete(`${name}.${type}`); (remove as (...b: unknown[]) => void)(type, ...a); };
+    }
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  test('with nothing planted it plays through, with no notice', async () => {
+    const r = rig();
+    expect(live.size).toBe(4);
+    await playAll(r);
+    expect(r.notices).toEqual([]);
+    expect(r.sound.counts()).toMatchObject({ contexts: 1, workers: 1 });
+    expect(r.sound.counts().played).toBeGreaterThan(4);
+    r.sound.stop();
+    expectOff(r, 'stop', []);
+  });
+
+  test.each(['createSoundEngine', 'unitRefs', 'the director', 'the tracker', 'editSounds', 'counts'])('a throw in %s, from the start and from the middle on', async (part) => {
+    plant.at = part;
+    const first = rig();
+    await playAll(first);
+    expectOff(first, `${part}, from the start`);
+    plant.at = '';
+    if (part === 'createSoundEngine' || part === 'unitRefs') return; // asked once, as the sound is made
+    const later = rig();
+    await playAll(later, () => { plant.at = part; });
+    expectOff(later, `${part}, later`);
+  });
+
+  test('a throw in `store.caveAt`', async () => {
+    const r = rig();
+    r.world.store.caveAt = () => { throw new Error('planted'); };
+    await playAll(r);
+    expectOff(r, 'caveAt');
+  });
+
+  test('a throw in the nth `createGain`, whichever it is: also half way through the engine, whose context is closed', async () => {
+    for (const n of [1, 2, 10, 15, 20, 21, 22, 23, 24, 25, 30, 40, 100]) {
+      const audio = createFalseAudio(), make = audio.context.createGain.bind(audio.context);
+      let calls = 0;
+      audio.context.createGain = () => { if (++calls >= n) throw new Error(`planted in call ${n}`); return make(); };
+      const r = rig({ audio });
+      await playAll(r);
+      r.sound.settings({ volumes: FULL, muted: false });
+      await turn();
+      for (let i = 0; i < 60; i++) { // two gains each: past the 100th
+        r.sound.play({ key: 'block.stone.step', gainDb: 0, delayS: 0, cutS: 0 });
+        r.run(5);
+      }
+      expectOff(r, `call ${n}`);
+      await turn();
+      expect(audio.context.state, `call ${n}`).toBe('closed');
+    }
+  });
+
+  test('a throw in a `visibilitychange`, and in the end of its fade', async () => {
+    for (const call of ['resume', 'suspend', 'createBufferSource'] as const) {
+      const r = rig();
+      await playAll(r, () => { r.audio.context[call] = () => { throw new Error(`planted in ${call}`); }; });
+      expectOff(r, call);
+    }
+  });
+
+  test('a throw in a worker\'s answer, also in one that comes while the sound is being made', async () => {
+    for (const early of [true, false]) {
+      const audio = createFalseAudio(), make = audio.context.createBuffer.bind(audio.context);
+      let calls = 0;
+      audio.context.createBuffer = (...a) => { if (++calls > 1) throw new Error('planted'); return make(...a); }; // the first is the engine's own
+      const r = rig({ held: !early, audio });
+      if (!early) r.worker.answer();
+      await playAll(r);
+      expectOff(r, early ? 'within the making' : 'after it');
+    }
+  });
+
+  test('a notice that throws ends nothing', () => {
+    const sound = createWorldSound({
+      store: flatWorld(() => 'plains').store, biomes: SURFACE_BIOMES, generated: () => 0, settings: { volumes: FULL, muted: false },
+      host: document.body, notice: () => { throw new Error('no row'); }, context: () => { throw new Error('none'); },
+    });
+    expect(() => sound.revealed()).not.toThrow();
+    expect(sound.counts()).toEqual({ ...NOTHING, played: 0 });
+  });
+
+  test('no AudioContext: the line, and nothing else', async () => {
+    const r = rig({ context: () => { throw new Error('none'); } });
+    await playAll(r);
+    expectOff(r, 'no context');
+    expect(r.worker.asked).toEqual([]);
+  });
+
+  test('a worker that dies twice on the way: one line, what is made sounds on, and where a place never comes the old one holds for 3 s and then goes, to silence', async () => {
+    const workers: FalseWorker[] = [];
+    const r = rig({ biomeOf: (x) => (x < 400 ? 'plains' : 'desert'), spawn: () => { const w = new FalseWorker(); workers.push(w); return w; } });
+    let weight: number[] = [];
+    const set = r.engine.setScene.bind(r.engine);
+    vi.spyOn(r.engine, 'setScene').mockImplementation((s) => { weight = [...s.weight]; set(s); });
+    await r.ready();
+    const die = (): void => { const w = workers.at(-1)!; w.held = true; (w.onerror as (e: unknown) => void)({ message: 'killed' }); };
+    const death = (w: FalseWorker): void => { w.postMessage = () => { throw new Error('killed'); }; };
+    die();
+    expect([r.sound.counts().workers, r.notices]).toEqual([0, []]);
+    const spawned = workers.length;
+    const push = workers.push.bind(workers);
+    workers.push = (w) => { death(w); return push(w); };
+    r.f.walk.x = 1000; // the desert, not made: it is asked for, and the second worker dies of it
+    r.run(120);
+    expect([workers.length, r.notices]).toEqual([spawned + 1, [SOUND_NOTICE]]);
+    expect(r.sound.counts()).toMatchObject({ contexts: 1, workers: 0 });
+    expect(weight[UNITS.indexOf('meadow')]).toBeGreaterThan(0.5);
+    expect(r.sound.counts().beds).toBeGreaterThan(0);
+    r.run(60 * 25);
+    expect(weight.every((w) => w === 0)).toBe(true);
+    expect(r.sound.counts().beds).toBe(0);
+    const before = r.sound.counts().played;
+    r.sound.play({ key: 'block.stone.step', gainDb: 0, delayS: 0, cutS: 0 });
+    expect([r.sound.counts().played, r.notices]).toEqual([before + 1, [SOUND_NOTICE]]);
+  });
+});
+
+describe('the end (SP8c1 spec §7.2)', () => {
+  const NOTHING = { voices: 0, beds: 0, sources: 0, contexts: 0, workers: 0 };
+
+  test('`stop` ends the listeners, the rule, the sign, the worker and the engine, in that order', async () => {
+    const r = rig(), order: string[] = [];
+    await r.ready();
+    const gone = win.removeEventListener.bind(win), stop = r.engine.stop, sign = document.getElementById('sound-sign')!, remove = sign.remove.bind(sign);
+    win.removeEventListener = (...a: Parameters<typeof gone>) => { order.push('listener'); gone(...a); };
+    sign.remove = () => { order.push('sign'); remove(); };
+    r.worker.terminate = () => { order.push('worker'); };
+    r.engine.stop = () => { order.push('engine'); stop(); };
+    r.sound.stop();
+    r.sound.stop();
+    expect(order).toEqual(['listener', 'listener', 'listener', 'sign', 'worker', 'engine']);
+  });
+
+  test('twice, while a sound is being made or copied, and with a reply still on its way: all 0', async () => {
+    const r = rig({ held: true });
+    expect(r.sound.counts()).toMatchObject({ contexts: 1, workers: 1 });
+    const late = r.worker.onmessage;
+    r.sound.stop();
+    r.sound.stop();
+    expect(r.sound.counts()).toEqual({ ...NOTHING, played: 0 });
+    r.worker.onmessage = late;
+    r.worker.answer();
+    expect(r.sound.counts()).toEqual({ ...NOTHING, played: 0 });
+
+    const copying = rig({ held: true });
+    copying.worker.answer();
+    copying.sound.revealed();
+    for (let i = 0; i < 2; i++) copying.worker.answer(); // given to the engine, and no frame has copied them
+    copying.sound.stop();
+    copying.sound.stop();
+    copying.run(3);
+    expect(copying.sound.counts()).toEqual({ ...NOTHING, played: 0 });
+    expect([copying.worker.ended, copying.notices]).toEqual([true, []]);
   });
 });

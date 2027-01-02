@@ -62,7 +62,7 @@ export interface WorldSound {
   settings(s: Pick<WorldSettings, 'volumes' | 'muted'>): void;
   play(ask: SoundAsk): void;
   counts(): SoundCounts;
-  /** Twice is fine. */
+  /** The listeners, the rule, the sign, the worker and the engine, in that order. Twice is fine. */
   stop(): void;
 }
 
@@ -85,7 +85,7 @@ export const SOUND_NOTICE = 'The sound stopped working; the world goes on';
 
 const GESTURES = ['keydown', 'pointerdown', 'pointerup'] as const;
 const LISTEN_OPTIONS = { capture: true, passive: true } as const;
-const SILENT: SoundCounts = { voices: 0, beds: 0, sources: 0, contexts: 0, workers: 0, played: 0 };
+export const NO_SOUND: SoundCounts = { voices: 0, beds: 0, sources: 0, contexts: 0, workers: 0, played: 0 };
 
 /** Whether a movement key is held: the walk's six, sprint apart. A current pushes the body without one (SP8c1 spec §5.2). */
 export function movementHeld(held: ReadonlySet<Action>): boolean {
@@ -114,7 +114,7 @@ export function createWorldSound(o: Options): WorldSound {
     if (told) return;
     told = true;
     console.error('The sound:', e);
-    o.notice(SOUND_NOTICE);
+    try { o.notice(SOUND_NOTICE); } catch (why) { console.error('The sound\'s notice:', why); }
   };
   const broke = (e: unknown): void => {
     if (over) return;
@@ -155,7 +155,15 @@ export function createWorldSound(o: Options): WorldSound {
     }),
     settings: (s) => guard(() => made!.settings(s)),
     play: (ask) => guard(() => made!.play(ask)),
-    counts: () => made?.counts() ?? SILENT,
+    /** Counted, not assumed, also after the end: a leak shows. */
+    counts() {
+      try {
+        return made?.counts() ?? NO_SOUND;
+      } catch (e) {
+        broke(e);
+        return NO_SOUND;
+      }
+    },
     stop: end,
   };
 }
@@ -170,8 +178,6 @@ function start(o: Options, ends: (() => void)[], guard: (f: () => void) => void,
   let dead = false;
   let isRevealed = false;
 
-  const sign = mountSoundSign(o.host);
-  ends.push(() => sign.dispose());
   const engine = createSoundEngine({
     rand: rand.fork('engine'),
     stored: (ref) => stock.stored(ref),
@@ -179,8 +185,6 @@ function start(o: Options, ends: (() => void)[], guard: (f: () => void) => void,
     ...(o.context === undefined ? {} : { context: o.context }),
   });
   ends.push(() => engine.stop());
-  const rule = createRunRule(engine, (show) => sign.show(show));
-  ends.push(() => rule.stop());
   const client = createSoundClient({
     made: (ref, s) => guard(() => {
       engine.load(ref, s);
@@ -193,13 +197,23 @@ function start(o: Options, ends: (() => void)[], guard: (f: () => void) => void,
       stock.failed(ref);
       askNext();
     }),
-    dead(error) {
+    dead: (error) => guard(() => {
       dead = true;
       tell(error);
-    },
+    }),
     ...(o.spawn === undefined ? {} : { spawn: o.spawn }),
   });
   ends.push(() => client.stop());
+  const sign = mountSoundSign(o.host);
+  ends.push(() => sign.dispose());
+  const rule = createRunRule({
+    get state() { return engine.state; },
+    resume: () => engine.resume(),
+    quiet: (done) => engine.quiet(() => guard(done)), // the browser calls it, at the fade's end
+    unquiet: () => engine.unquiet(),
+    suspend: () => engine.suspend(),
+  }, (show) => sign.show(show));
+  ends.push(() => rule.stop());
 
   function unloadDropped(): void {
     const dropped = stock.takeDropped();

@@ -112,8 +112,7 @@ function nextVariant(k: Kept, rand: Rand): number {
   for (let i = 0; ; i++) if (k.buffers[i] !== undefined && i !== k.last && skip-- === 0) return i;
 }
 
-/** Throws when there is no `AudioContext`. */
-export function createSoundEngine(o: {
+interface EngineOptions {
   rand: Rand;
   stored(ref: SoundRef): void;
   /** The browser changed `state`. */
@@ -121,8 +120,20 @@ export function createSoundEngine(o: {
   context?: () => SoundContext;
   /** The places; `PLACE_SPECS` if left out. */
   specs?: PlaceTable;
-}): SoundEngine {
+}
+
+/** Throws when there is no `AudioContext`, or one that cannot do this: then it is closed first. */
+export function createSoundEngine(o: EngineOptions): SoundEngine {
   const context = o.context?.() ?? new AudioContext({ sampleRate: RATE });
+  try {
+    return engineOn(context, o);
+  } catch (e) {
+    context.close().catch(() => {});
+    throw e;
+  }
+}
+
+function engineOn(context: AudioContext, o: EngineOptions): SoundEngine {
   const gains: Record<VolumeKind, GainNode> = { master: context.createGain(), effects: context.createGain(), ambience: context.createGain() };
   for (const k of VOLUME_KINDS) gains[k.id].gain.value = BUS_GAIN[k.id](k.start);
   const hush = context.createGain(), limiter = context.createDynamicsCompressor(), trim = context.createGain();
