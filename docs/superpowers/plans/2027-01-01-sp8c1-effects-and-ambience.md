@@ -1096,6 +1096,21 @@ Found by Task 24b's links. **Files:** `src/audio/model/listen.ts`, its tests, an
 - [ ] **Backlog:** K and L do nothing while a panel has the focus (A4); a world opened under an ice sheet may sound like a cave; the "shut in" rule under a dense wood goes to SP8b2; a slow computer, a 44.1 kHz output, a phone and Safari are not tried.
 - [ ] Commit `docs(sound): the branch review's words, and the cap in the presets`.
 
+### Task 24i: Two bounds as the user ruled them
+The user's word on 2027-01-02: the movers' bound is a step of gain, and the sound tests' 20 s on the laptop stand.
+**Files:** `test/unit/soundRules.test.ts`, this plan (Tasks 9 and 15c), the design (§9's line on the unit tests' seconds), `docs/backlog.md` if it names either. No file under `src/`.
+- [ ] **The movers' bound.** Why: 0.1 dB in 10 ms is a ratio, so it is broken where a sound is near silence and nothing can be heard. In its place: no step of gain of 0.0183 or more in 10 ms, for the five curves, with the seeds of both of today's tests (the default and 2), over at least the reach that the `test.fails` read (10 h). The five `test.fails` go; the measured steps stay in a comment, in gain and in dB. No curve changes. A jump planted in a mover must fail the test, for each of the two seeds. If the 10 h miss 0.0183 on some curve, stop and report its number: the bound is not moved.
+- [ ] **The seconds.** The design's "under 10 s together" becomes 20 s on the laptop, with the user's ruling and date, and a new reading of the sound unit files together, alone on the machine. Over 20 s: report it, do not raise it.
+- [ ] Commit `test(sound): the movers' step as a gain, and the tests' seconds, as the user ruled`.
+
+### Task 24j: The first worker may take longer to arrive
+Not the sound's: since SP0 a slow connection makes the page refuse to start (`docs/backlog.md`, "Browsers"). The user's word on 2027-01-02: more time for that download.
+**Files:** `src/engine/capabilities.ts`, `src/engine/capabilityRules.ts`, `test/unit/capabilityRules.test.ts`, a unit test for the probe with a false `Worker` (new file only if none fits; then its home in `unitShards.mjs`), `docs/backlog.md`.
+- [ ] **30 s in place of 5** (`WORKER_TIMEOUT_MS`), as the wait holds the script's download too. One constant feeds the message, which says the seconds, that the connection may be slow, and to reload. A script that fails to load, or a page or worker without its headers, is still told at once, with today's words.
+- [ ] **Tests:** an answer after 12 s starts the page; none in 30 s gives `worker-timeout`, the worker stopped and no timer left; an error is told at once. Find who else counts on 5 s (`grep` in `src`, `test` and `CLAUDE.md`), the smoke's and the bench's own waits among them: none may give up before the page does without saying why.
+- [ ] **What is seen meanwhile:** the world page shows its loading panel during the probe. Check it in the code for the world and for the spike page, and report; add nothing.
+- [ ] The backlog's entry goes, but for what stays open (a button to try again). Commit `fix(engine): the first worker has 30 s to arrive`.
+
 ### Task S: `apply.test.ts` in two, only if `check` passes 4:55
 **Files:** *Create:* `test/harness/applyWorld.ts`, `test/integration/applyFluids.test.ts`. *Modify:* `test/integration/apply.test.ts`, `test/harness/impactMap.ts` (`BUNDLE_EDGES`: the new harness file takes the entry), `test/harness/fileCost.ts`. *Test:* `test/unit/fileCost.test.ts` (its order of the longest).
 D §9. It is the longest file of `check` (167 to 224 s), on one worker.
